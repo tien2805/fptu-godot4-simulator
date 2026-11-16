@@ -4,7 +4,7 @@ Bản tổng hợp cho chủ dự án, gộp từ chín bản review trong `.cla
 
 - Mục 1 đến 3 đủ để chọn gói làm tiếp. Mục 4 đến 8 là phần tra cứu.
 - **Tác động** chấm 1 đến 5 theo mức người chơi cảm nhận được. **Công sức**: S là dưới một ngày công của agent, M là 1 đến 3 ngày, L là nhiều hơn.
-- Cả chín bản chỉ đọc code, chưa ai chạy game. Chỗ reviewer ghi "suy ra" hay "chưa chắc" thì bản này giữ nguyên mức đó (xem mục 8).
+- Cả chín bản chỉ đọc code, chưa ai chạy game. Sau đó có thêm một lượt soi bằng 144 ảnh chụp thật cho đồ họa và giao diện: xem mục 3b, nó đổi thứ tự ưu tiên ở ba chỗ. Chỗ reviewer ghi "suy ra" hay "chưa chắc" thì bản này giữ nguyên mức đó (xem mục 8).
 
 ## 1. Tóm tắt
 
@@ -156,6 +156,59 @@ Tên trong ngoặc là reviewer đã nêu. Số ngày là người biên tập c
 - Một vỏ chung: thẻ hạng kiểu cốt truyện, Chế độ Dễ, công thức "đòn trúng".
 
 Được gì: màn học hết là bản cũ của thứ đã chơi trong truyện. Công sức: sửa nhanh Extra là S; mỗi màn làm lại là M (Vovinam M đến L); khung lớp học là L. Rủi ro: phần thưởng đụng các con số cận chiến đã cân. Bạn quyết: bỏ phần giành chỗ đỗ của Màn 2; đổi luật Kết F sang "cấp 3 trở lên ở mọi lớp".
+
+## 3b. Bổ sung sau khi xem ảnh thật
+
+Sau khi viết các mục trên, bạn cho phép chụp ảnh trong game. Một agent đã chụp 144 ảnh (1600x900, mức đồ họa cao nhất), rồi reviewer đồ họa và reviewer giao diện soi lại bằng ảnh. Ảnh nằm ở `docs/shots/2026-11-17/` (không đưa vào git): `manifest.md` mô tả từng ảnh, thư mục `sheets/` có 18 tấm ghép để xem nhanh. Hai bản bổ sung gốc là `graphics_visual.md` và `ux_visual.md` trong `.claude/reviews/2026-11-17/`. Chụp lại bằng `bash tools/shots/run.sh`.
+
+**Ảnh xác nhận gần hết các phát hiện từ code.** Không phát hiện nào bị lật hẳn. Nhưng ảnh làm đổi thứ tự ưu tiên ở ba chỗ.
+
+### Ba thay đổi về ưu tiên
+
+1. **HUD đè lên nhau khi làm nhiệm vụ: thành lỗi giao diện số 1** (tác động 5, công sức S, thêm vào Gói 0). Bản review qua code đã đánh giá nhẹ chỗ này.
+   - Bảng tên nhiệm vụ che thanh máu của trùm và cắt đôi dòng hướng dẫn phím (`story_07`, `story_11`, `story_20`).
+   - Góc trên phải bị dồn: dòng ngày, mục tiêu, tin nhắn điện thoại và ô vũ khí chồng lên nhau (`ui_17`, `ui_27`); ô đếm ngược Ngày 7 che ô vũ khí (`story_19` tới `story_23`).
+   - Lớp HUD của đi tự do vẫn bật trong nhiệm vụ: mục tiêu vẫn ghi "tới cột sáng, bấm [E]", dải phím ghi "[Ctrl] đi bộ" trong khi nhiệm vụ bảo "NÚP [Ctrl]" (`story_04`, `story_06`).
+   - Bảng radio che chữ đầu của lời nhắc nhiệm vụ (`story_09`, `story_14`); bảng tạm dừng tràn khỏi màn hình khi mở phần điều khiển (`ui_10`).
+   - Nguyên nhân chung: mỗi lớp HUD tự đặt ở vị trí cố định. Cách sửa gốc là một chỗ duy nhất chia ô HUD, nhiệm vụ được ưu tiên hơn đi tự do.
+2. **Ban đêm phải nhìn thấy được trước đã, rồi mới tới neon** (tác động 5, công sức S, lên đầu Gói 5). Trên đường có đèn thì đêm ổn (`world_13`), còn lại gần như đen kịt: mặt đất đen hẳn, nhà chỉ còn bóng tím (`world_06`, `world_24`, `story_07`). Việc cần làm trước: nâng ánh sáng nền ban đêm, thêm một nguồn sáng nhẹ quanh nhân vật, thêm đèn ở quảng trường và chỗ làm nhiệm vụ. Lấy cảnh hoàng hôn làm chuẩn, vì đó là lúc game đúng chất Vice City nhất (`world_05`).
+3. **Gom các lỗi hình ảnh thành một đợt sửa** (tác động 4, công sức S, thêm vào Gói 0):
+   - một vệt xám nâu lơ lửng trên trời buổi sáng (`world_01`, `world_19`); nhiều khả năng là đèn phụ của `LookPresets` bị vẽ thành một mặt trời thứ hai;
+   - xuống xe rồi vẫn còn hình người ngồi trên xe (`people_08`, `people_09`);
+   - nước bắn ở màn ngập Ngày 0 và màn cano Ngày 6 hiện thành ô vuông trắng (`story_02`, `story_18`);
+   - chữ trên tường phòng bình Ngày 7 bị ngược (`story_22`); chữ trên thảm Màn 4 lộn ngược so với camera;
+   - tên tòa nhà (chữ cao khoảng 2,4 m) hiện xuyên vào cảnh phim và là dòng chữ to nhất màn hình trong campus (`cine_05`, `ui_17`);
+   - gạch sân campus bị kéo giãn; chớp trắng lúc trúng đòn che mất nhân vật vài khung hình (`cine_10`, `cine_13`).
+
+### Những điều khác ảnh cho thấy
+
+- **Ban ngày trông như game di động sạch sẽ:** ánh sáng phẳng, màu trắng bị cháy, da sáng trông như thạch cao (`world_01`). Cần ánh sáng ngày có khối hơn (tác động 4, công sức S).
+- **Bãi cỏ vằn chiếm nửa khung hình** ở hầu hết ảnh, chạy tới tận cửa cuốn nhà phố; phố không có vỉa hè lát, cửa cuốn nào cũng đóng (`world_10`, `world_35`). Thay cỏ và lát dải ven đường lên hạng 3 của đồ họa.
+- **Mặt kính các tòa tháp là "giấy kẻ ô"**, nhìn xa thành vân nhiễu; BE6 không có cửa hay tầng trệt.
+- **Căn tin ngoài thế giới mở có sàn cỏ và trống** (`world_28`), nên trận đánh căn tin Ngày 4 diễn ra trên bãi cỏ với bốn cái bàn.
+- **Nhân vật đứng cứng, vải loang lổ khi nhìn gần**; xe máy thì đẹp (`people_08`, `people_11`).
+- **HUD lúc đi tự do hợp phong cách Vice City** (`ui_11`, `world_13`). Reviewer giao diện rút lại đề xuất đổi nền menu.
+
+### Rút lại hoặc hạ mức
+
+- **Chỉnh sương ban ngày** không còn là ưu tiên: sương vẫn có tác dụng ở tầm xa (`world_32`). Vấn đề thật là đất trống.
+- **"Tấm kính nghiêng" ở Vincom** nhiều khả năng do chỗ đặt máy ảnh của công cụ chụp (nằm trong lòng tòa nhà rỗng), không phải lỗi game. Nên đi bộ tới xem một lần cho chắc.
+- **Số FPS trong ảnh** (31-60) không dùng để đánh giá được, vì lúc chụp có nhiều agent khác đang chạy.
+
+### Thứ tự nên làm, sau khi đã xem ảnh
+
+| # | Việc | Tác động | Công sức | Gói |
+|---|---|---|---|---|
+| 1 | Sửa HUD đè nhau trong nhiệm vụ và ở góc trên phải | 5 | S | 0 |
+| 2 | Nâng ban đêm lên mức nhìn thấy được | 5 | S | 5 |
+| 3 | Chỉ đường tới cột hồng khi đi tự do | 5 | S | 1 |
+| 4 | Gọi xe ôm, xe buýt để bỏ qua chặng đã đi | 5 | S | 1 |
+| 5 | Đợt sửa lỗi hình ảnh (vệt trên trời, người trên xe đỗ, ô vuông trắng, chữ ngược, tên tòa nhà) | 4 | S | 0 |
+| 6 | Sửa phím trong trận đánh và tín hiệu phản đòn | 4 | S | 0 |
+| 7 | Tạm dừng, thoát, lưu an toàn; thẻ hạng và thẻ thua | 4 | S | 0 |
+| 8 | Cài đặt PC và giới hạn 60 khung hình | 4 | S | 2 |
+
+Các việc còn lại giữ thứ tự như bảng ở mục 2.
 
 ## 4. Chi tiết theo từng mảng
 
@@ -1139,7 +1192,7 @@ Gộp từ danh sách "đừng đụng" của các reviewer, để không ai s�
 
 ## 8. Chưa kiểm chứng được
 
-Cả chín bản review chỉ đọc code và tài liệu; không ai chạy game, chạy test hay dựng một khung hình nào. Ảnh chụp trong game đang được chụp lúc này, và sẽ có một phụ lục hình ảnh cho đồ họa và giao diện sau bản này. Cho tới lúc đó, các điểm sau là suy ra:
+Cả chín bản review chỉ đọc code và tài liệu; không ai chạy game, chạy test hay dựng một khung hình nào. Sau đó đồ họa và giao diện đã được soi lại bằng 144 ảnh chụp thật (mục 3b); các mảng còn lại vẫn chỉ dựa trên code sau bản này. Cho tới lúc đó, các điểm sau là suy ra:
 
 - **Đồ họa:** mọi câu "có lẽ trông như"; mức sáng cửa sổ 0,12 hiện nay; nhà biến mất ở xa có lộ không (phần trăm sương tính theo công thức của Godot); đám đông nhạt cỡ nào; ô tô vuông cỡ nào; chỗ trống thật giữa lề và tường ở phố dày; hiệu quả gộp của "Đêm mưa".
 - **Thế giới mở:** bộ đếm tiền đọc ra sao khi chơi; bong bóng thoại hiện đã bận cỡ nào; mỗi trò nghịch buồn cười tới đâu; khung ban ngày có hợp với sự gấp gáp của truyện không.
