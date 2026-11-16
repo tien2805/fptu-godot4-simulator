@@ -29,3 +29,6 @@ assets/local/
 
 # Python bytecode from the offline tools/music helpers
 __pycache__/
+
+# In-game screenshots taken by tools/shots (large PNGs, regenerated on demand): never committed
+docs/shots/
