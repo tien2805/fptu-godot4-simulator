@@ -55,6 +55,19 @@ General rules:
 - **Rerun rule.** Re-run alone, up to 2 times. Fix direction if it repeats: keep the wave-2 enemies away from the
   thrower line during the bun checks, and wait one physics frame after each teleport before the throw.
 
+### test_weapons_core: the FreeRoam checks after the dismount (suspected, one failure seen)
+
+- **Symptom.** Failed once on "the weapon HUD is back on foot" and "after the cinematic the wheel opens again"
+  (`tests/test_weapons_core.gd:301`, `:311`) on 2026-11-17, with two test workers of the same agent and three other
+  agents running Godot. Passed alone right after, with no code change.
+- **Cause (suspected).** The test mounts the bike at frame 60, dismounts at frame 64 and checks at frame 68. Under load
+  the four frames are not enough for the dismount to finish, so the weapon HUD is still hidden and the wheel is still
+  blocked as "riding".
+- **Flake or real.** Flake: only these two checks fail and the test passes alone. Real: it fails alone, or "riding: the
+  wheel is blocked" fails too.
+- **Rerun rule.** Re-run alone, up to 2 times. Fix direction if it repeats: wait for the dismount to end (a state, not
+  a frame count) before the two checks.
+
 ### The perf gates
 
 `test_bike_perf`, `test_canal_perf`, `test_combat_perf`, `test_gunfight_perf`, `test_horror_perf`, `test_lair_perf`,
