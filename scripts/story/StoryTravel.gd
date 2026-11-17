@@ -83,7 +83,7 @@ const T_BTN_HOME: String = "Gọi xe về BE6"
 const T_BTN_NOTE: String = "Miễn phí. Tới nơi bạn đứng cạnh cột hồng, xe của bạn đỗ kế bên."
 const R_NONE: String = "Chưa có điểm hẹn nào để gọi xe ôm"
 const R_BUSY: String = "Đang dở việc, chú xe ôm không dám vô"
-const R_WANTED: String = "Đang bị truy nã: xe ôm thấy công an là quay đầu"
+const R_WANTED: String = "Đang bị truy nã: chú xe ôm không dám chở, cắt đuôi trước đã"
 ## A guard: in real play every zone is known by the time a free ride leads to it (see TravelZones), so this line shows
 ## only for a state the story cannot reach by itself (an edited save, a future beat order).
 const R_NEW: String = "Chú xe ôm chỉ chở tới nơi bạn đã từng tới. Tới đó một lần đã"
@@ -94,10 +94,10 @@ const JOKES: Array[String] = [
 	"Chú chạy 80 trong hẻm, vừa chạy vừa kể chuyện thằng con thi lại Triết lần thứ tư.",
 	"Chú hỏi đường bạn. Bạn hỏi lại chú. Hai chú cháu cùng mở bản đồ.",
 	"Cái mũ bảo hiểm chú đưa có mùi của ba trăm hành khách trước. Bạn nín thở suốt chuyến.",
-	"Chú vượt đèn vàng với câu thần chú: \"Vàng là còn đi được.\"",
-	"Chú bảo đi đường tắt. Đường tắt dài gấp đôi, nhưng không có công an.",
+	"Chú hỏi bạn học ngành gì. Nghe xong chú nhờ sửa giùm cái điện thoại bị đơ.",
+	"Chú bảo đi đường tắt. Đường tắt dài gấp đôi, nhưng ngang qua quán trà đá ngon.",
 	"Suốt chuyến chú mở bolero hết cỡ. Tới nơi bạn thuộc luôn điệp khúc.",
-	"Chú: \"Học FPT ra làm IT lương nghìn đô hả con?\" Bạn im lặng nhìn xa xăm.",
+	"Kẹt xe ở ngã tư. Chú tắt máy, mở cốp lấy bình trà đá mời bạn một ly.",
 	"Chú một tay lái, một tay cầm ly cà phê muối, không đổ giọt nào. Cao thủ.",
 	"Tới nơi chú không lấy tiền, chỉ xin năm sao trong lòng.",
 	"Chú kể hồi trẻ chú cũng rớt môn. Giờ chú có ba căn nhà. Bạn hoang mang.",
