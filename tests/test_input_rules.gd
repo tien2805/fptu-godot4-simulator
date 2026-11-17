@@ -54,6 +54,14 @@ func _initialize() -> void:
 	print("--- TEST INPUT RULES (Wave 7) ---")
 	_check(is_equal_approx(CombatData.INPUT_BUFFER_S, 0.2) and is_equal_approx(CombatData.DODGE_BUFFER_S, 0.4), "buffers: attacks 0.2 s, the roll 0.4 s")
 	_check(CombatData.DODGE_BUFFER_S >= CombatData.DODGE_COOLDOWN + 0.15 and CombatData.DODGE_BUFFER_S >= CombatData.HITSTUN_S + 2.0 / 60.0, "the roll's buffer covers the cooldown and the whole flinch (a press on the very frame of the hit too)")
+	# Wave 7 balance (T5): enemy pressure on Thường only; a boss keeps his own mix; the canteen fight has its own row
+	_check(is_equal_approx(CombatData.pressure_k(), 0.8) and is_equal_approx(CombatData.heavy_chance(0.25), 0.375) and is_equal_approx(CombatData.heavy_chance(0.4), 0.55) and is_equal_approx(CombatData.heavy_chance(0.7), 0.7), "Thường: enemies wait x0.8 between attacks; heavy chance x1.5, at most 0.55, never lowered")
+	Difficulty.set_easy(true)
+	_check(is_equal_approx(CombatData.pressure_k(), 1.0) and is_equal_approx(CombatData.heavy_chance(0.25), 0.25), "Dễ: the old tempo and mix")
+	Difficulty.set_easy(false)
+	var d4: Dictionary = MissionFight.tuned("d4", "clone")["stats"]
+	var d1: Dictionary = MissionFight.tuned("d1", "courier")["stats"]
+	_check(is_equal_approx(float(d4.get("tempo", 0.0)), 0.9) and d4.get("heavy_mix", true) == false and not d1.has("tempo"), "the canteen fight keeps a milder pressure of its own; the others take the difficulty's")
 	physics_frame.connect(_on_physics)
 
 
@@ -155,6 +163,8 @@ func _on_physics() -> void:
 			_d_double(t)
 		"d_edge":
 			_d_edge(t)
+		"d_pressure":
+			_d_pressure(t)
 
 
 # ---------------------------------------------------------------------------
@@ -585,7 +595,37 @@ func _d_edge(t: int) -> void:
 	if t == 90:
 		_check(mark["kinds"] == [1, 3], "behind the camera: an amber edge marker, then the gold one as the window opens (%s)" % str(mark["kinds"]))
 		combat.fight_active = false
-		_finish()
+		_next("d_pressure")
+
+
+## Wave 7 balance: the enemy's own rolls. 2000 attack choices with heavy_chance 0.3: about 45 % heavies on Thường, 30 % on Dễ
+## and for a boss; "heavy_mix" false keeps 30 %; the tempo factor is the fight's own when its stats carry one.
+func _d_pressure(t: int) -> void:
+	if t != 1:
+		if t == 3:
+			_finish()
+		return
+	var rows: Array = [[false, {}, 0.45], [true, {}, 0.3], [false, {"boss": true}, 0.3], [false, {"heavy_mix": false}, 0.3]]
+	for row: Array in rows:
+		Difficulty.set_easy(bool(row[0]))
+		var n := MeleeEnemy.new()
+		var st: Dictionary = {"heavy_chance": 0.3}
+		st.merge(row[1])
+		n.setup("clone", {"stats": st, "seed": 99, "ai": false})
+		var heavies: int = 0
+		for i: int in 2000:
+			n._choose_attack()
+			if n.attack_kind == "heavy":
+				heavies += 1
+		var share: float = float(heavies) / 2000.0
+		_check(absf(share - float(row[2])) < 0.04, "%s %s: %.0f %% of the attacks are heavies (about %.0f %%)" % ["Dễ" if bool(row[0]) else "Thường", str(row[1]), share * 100.0, float(row[2]) * 100.0])
+		_check(is_equal_approx(n._tempo_k(), 1.0 if bool(row[0]) else 0.8), "... and its time between attacks x%.1f" % n._tempo_k())
+		n.free()
+	Difficulty.set_easy(false)
+	var own := MeleeEnemy.new()
+	own.setup("clone", {"stats": {"tempo": 0.9}, "seed": 5, "ai": false})
+	_check(is_equal_approx(own._tempo_k(), 0.9), "a fight's own tempo wins over the difficulty's")
+	own.free()
 
 
 func _finish() -> void:

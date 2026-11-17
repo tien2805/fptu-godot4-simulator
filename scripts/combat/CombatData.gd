@@ -87,6 +87,16 @@ const ENEMY_RADIUS: float = 0.3
 const ENEMY_HEIGHT: float = 1.7
 const SEPARATION_M: float = 1.3
 const KO_STARS_S: float = 5.0
+## Wave 7 balance (plan 2026-11-17-w7-input.md T5). The input fixes (the kept roll, the 0.3 s counter window, the guard
+## held through a counter-strike) make the player's defence more reliable: with them the sloppy bot's fails on Thường fell
+## under the 1-3 band in every melee fight. The answer is enemy pressure, not undoing the fixes: on Thường every melee
+## enemy takes less time between its attacks (its think interval and its cooldown after an attack x PRESSURE.x). Dễ keeps
+## the old times (PRESSURE.y = 1). MeleeEnemy reads pressure_k() where it rolls those two times.
+const PRESSURE: Vector2 = Vector2(0.8, 1.0)   # Thường, Dễ
+## ... and its attacks are red heavies more often (heavy_chance x HEAVY_MIX.x, at most HEAVY_MIX_CAP): the counter cue makes
+## light attacks easy to answer, a heavy still needs the roll.
+const HEAVY_MIX: Vector2 = Vector2(1.5, 1.0)  # Thường, Dễ
+const HEAVY_MIX_CAP: float = 0.55
 const ENEMY_LIGHT: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_LIGHT_ALT: Dictionary = {"clip": "punch_l", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_HEAVY: Dictionary = {"clip": "kick", "from": 0.15, "hit_at": 0.5, "dur": 0.6, "hit": 0.2}
@@ -173,6 +183,17 @@ const UPPER_JOINTS: Array[String] = ["torso", "head", "shoulder_l", "shoulder_r"
 static var _pose_cache: Dictionary = {}
 static var _howl_scratch: Dictionary = {}
 static var _react_scratch: Dictionary = {}
+
+
+## The factor on the melee enemies' time between attacks for the current difficulty (see PRESSURE).
+static func pressure_k() -> float:
+	return float(Difficulty.pick(PRESSURE.x, PRESSURE.y))
+
+
+## An archetype's heavy_chance on the current difficulty (see HEAVY_MIX).
+static func heavy_chance(base: float) -> float:
+	var k: float = float(Difficulty.pick(HEAVY_MIX.x, HEAVY_MIX.y))
+	return base if k <= 1.0 else minf(base * k, maxf(base, HEAVY_MIX_CAP))
 
 
 ## The perfect-block window of the current difficulty (Thường 0.3 s, Dễ 0.4 s).

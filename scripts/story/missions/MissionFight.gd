@@ -31,10 +31,18 @@ var escalated: bool = false
 ## W5 sloppy-bot tuning (tests/sim_story_brawls.gd, plan 2026-11-03-w5-complete.md T5), per fight kind:
 ## [enemy damage factor Thường, Dễ, enemy HP factor Thường, Dễ]. Only these story brawls read it; the archetypes stay
 ## shared (Day 5 / Day 7 duels, the side Vovinam fights).
-const TUNE: Dictionary = {"d1": [0.8, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8], "d2": [1.15, 1.0, 1.3, 1.0]}
+## Wave 7 (T5, the same harness, 12 seeds, after the input fixes and CombatData.PRESSURE / HEAVY_MIX): d1's Thường damage
+## 0.8 -> 1.0 (0.58 fails with 0.8, 1.5 with 1.0) and d2's 1.15 -> 1.35 (Sói Xám is a boss: no heavy mix; 0.5 fails, as
+## before the wave).
+const TUNE: Dictionary = {"d1": [1.0, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8], "d2": [1.35, 1.0, 1.3, 1.0]}
 ## Per-archetype stat overrides in a fight kind (both difficulties): Dolly's 0.2 s tell, 45 % side-steps and 3-hit chains
 ## every 0.5-1.2 s (next to two clones and the food throwers) stalled the sloppy bot at wave 2 of the canteen brawl.
 const TUNE_FOE: Dictionary = {"d4": {"dolly": {"windup": 0.25, "dodge_chance": 0.35, "chain": 2, "cooldown": Vector2(0.8, 1.6)}}}
+## Wave 7 (plan 2026-11-17-w7-input.md T5): a fight kind's own enemy pressure, in place of the difficulty's
+## (CombatData.PRESSURE / HEAVY_MIX): "tempo" = [Thường, Dễ] factor on the enemies' think and cooldown times, "heavy_mix"
+## false = their heavy_chance as written. The canteen food fight sits on a cliff with the sloppy bot: a knock-down there
+## is followed by buns it cannot guard, and the full Thường pressure took it from 0.75 to 2.3-3.5 fails with runs of 7-8.
+const TUNE_PRESSURE: Dictionary = {"d4": {"tempo": [0.9, 1.0], "heavy_mix": false}}
 
 
 ## The spawn opts' "stats" (light / heavy damage scaled) and "hp_scale" for an archetype in this fight kind.
@@ -44,6 +52,11 @@ static func tuned(fight_kind: String, arch: String) -> Dictionary:
 	var k: float = float(Difficulty.pick(t[0], t[1]))
 	var st: Dictionary = {"light_dmg": float(a["light_dmg"]) * k, "heavy_dmg": float(a["heavy_dmg"]) * k}
 	st.merge((TUNE_FOE.get(fight_kind, {}) as Dictionary).get(arch, {}), true)
+	var tp: Dictionary = TUNE_PRESSURE.get(fight_kind, {})
+	if tp.has("tempo"):
+		st["tempo"] = float(Difficulty.pick((tp["tempo"] as Array)[0], (tp["tempo"] as Array)[1]))
+	if tp.has("heavy_mix"):
+		st["heavy_mix"] = bool(tp["heavy_mix"])
 	return {"stats": st, "hp_scale": float(Difficulty.pick(t[2], t[3]))}
 
 

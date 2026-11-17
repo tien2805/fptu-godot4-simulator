@@ -534,7 +534,7 @@ func _circle(delta: float, p: Node3D, dist: float) -> Vector3:
 			pose.set_pose(guard_pose)
 	if _think_t <= 0.0:
 		var th: Vector2 = stats["think"]
-		_think_t = _rng.randf_range(th.x, th.y)
+		_think_t = _rng.randf_range(th.x, th.y) * _tempo_k()   # Wave 7: Thường thinks faster
 		if _rng.randf() < 0.2:
 			_circle_dir = -_circle_dir
 		if ai and _cool_t <= 0.0 and combat.can_be_attacked() and _request_token():
@@ -627,7 +627,7 @@ func _to_idle_state() -> void:
 	_release_token()
 	if st == St.RECOVER:
 		var cd: Vector2 = stats["cooldown"]
-		_cool_t = _rng.randf_range(cd.x, cd.y)
+		_cool_t = _rng.randf_range(cd.x, cd.y) * _tempo_k()    # Wave 7: ... and comes back sooner
 	_forced = false
 	if not ai:
 		_enter(St.HOLD)
@@ -636,7 +636,12 @@ func _to_idle_state() -> void:
 
 
 func _choose_attack() -> void:
-	attack_kind = "heavy" if _rng.randf() < float(stats["heavy_chance"]) else "light"
+	# Wave 7: on Thường the rank and file throw more red heavies (CombatData.HEAVY_MIX). Not a boss (his telegraphed
+	# heavies are his openings, his chains are his pressure), and not where a fight says so (stats "heavy_mix": false).
+	var hc: float = float(stats["heavy_chance"])
+	if not bool(stats.get("boss", false)) and bool(stats.get("heavy_mix", true)):
+		hc = CombatData.heavy_chance(hc)
+	attack_kind = "heavy" if _rng.randf() < hc else "light"
 	chain_left = int(stats["chain"]) - 1 if attack_kind == "light" else 0
 	_begin_attack()
 
@@ -647,6 +652,12 @@ func _begin_attack() -> void:
 		_enter(St.TELEGRAPH)
 	else:
 		_enter(St.WINDUP, float(stats["windup"]))
+
+
+## Wave 7: the factor on this enemy's think and cooldown times: the fight's own value (stats "tempo"), else the
+## difficulty's (CombatData.pressure_k(): Thường presses harder).
+func _tempo_k() -> float:
+	return float(stats["tempo"]) if stats.has("tempo") else CombatData.pressure_k()
 
 
 ## Tests / scripted beats: attack now ("light", "heavy" or "combo": the archetype's whole light chain), without a token.
