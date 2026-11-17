@@ -29,7 +29,7 @@ const T_TIP: String = "MẸO"
 const T_WAIT: String = "Đang dựng thế giới mở, vài giây thôi..."
 const TIPS_STORY: Array[String] = [
 	"Cột sáng hồng trên trời là nơi cốt truyện tiếp tục. Vạch xanh trên đường và trên radar dẫn bạn tới đó.",
-	"Đường nào đã tự chạy một lần thì lần sau giữ [T] để gọi xe ôm. Miễn phí, chú còn kể chuyện cho nghe.",
+	"Nơi nào bạn đã từng tới thì giữ [T] để gọi xe ôm chở tới cột hồng ở đó. Miễn phí, chú còn kể chuyện cho nghe.",
 	"Cuối ngày phải về BE6 ngủ. Lười chạy thì mở điện thoại [P], thẻ Nhiệm vụ, bấm Gọi xe về BE6.",
 	"Chạy xe thẳng vào cột hồng rồi bấm [E]: xuống xe và nhận nhiệm vụ luôn.",
 	"Đang bị truy nã thì không nhận được nhiệm vụ. Cắt đuôi trước đã.",

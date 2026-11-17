@@ -30,7 +30,7 @@ khoảng nửa giây để bỏ qua.
 | [E] | tương tác: vào nhiệm vụ ở cột sáng, nhặt đồ, mở cửa, đi ngủ (kết thúc ngày) |
 | [M] | bản đồ |
 | [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm (có nút gọi xe ôm, cuối ngày là "Gọi xe về BE6") |
-| Giữ [T] | (cốt truyện) gọi xe ôm chở thẳng tới cột hồng của nhiệm vụ. Miễn phí. Chỉ tới được nơi bạn đã tự chạy tới một lần; không gọi được khi đang bị truy nã hoặc đang làm nhiệm vụ |
+| Giữ [T] | (cốt truyện) gọi xe ôm chở thẳng tới cột hồng của nhiệm vụ. Miễn phí. Chỉ tới được nơi bạn đã từng tới (kể cả tới trong một nhiệm vụ); không gọi được khi đang bị truy nã hoặc đang làm nhiệm vụ |
 | Giữ chuột giữa | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh |
 
 Tìm đường trong cốt truyện: **cột sáng hồng** cao trên trời là nơi câu chuyện tiếp tục; **vạch xanh** trên mặt đường,

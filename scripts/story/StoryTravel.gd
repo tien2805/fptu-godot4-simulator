@@ -11,12 +11,14 @@
 #     while the marker is farther than ARRIVE_M on the bike or FOOT_MIN_M on foot; off during missions, side activities,
 #     cinematics, the call and the trip card. The turn panel of RouteGuide stays off here (set_hud_visible(false)): its
 #     top-left spot belongs to the free-roam HUD layout;
-#   - the ridden zones (TravelZones): be6 (home, always known), campus, canal. A zone becomes known when the player is
+#   - the known zones (TravelZones): be6 (home, always known), campus, canal. A zone is known when the player has been
 #     inside it in story free roam (kept in the story save as flags "rode_<zone>"), or when the story has already taken
-#     the save there (the markers of the beats before the current step: the rule that covers older saves).
+#     the save there (the markers of the beats before the current step). The story reaches each zone first in a stage
+#     or a mission (the Day 0 race, the Day 2 chase), and those rides count: the texts say "nơi đã từng tới", never
+#     "nơi đã tự chạy tới".
 #   - the trip skip, a comic "xe ôm" (T5): free and opt-in. skip_state() holds the rules: story free roam with a story
 #     marker, nothing running (mission, side activity, fight, cinematic, call), no wanted stars, the marker's zone already
-#     ridden to, and the marker farther than MIN_SKIP_M; a refused call says why (flash hint). Called by holding [T] for
+#     known, and the marker farther than MIN_SKIP_M; a refused call says why (flash hint). Called by holding [T] for
 #     HOLD_S (in story mode [T] has no other use: FreeRoam cycles the time of day with it only in free play) or from the
 #     phone's "Nhiệm vụ" tab ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed beat). The trip: a card for CARD_S with one
 #     driver joke (JOKES, in order from a random start), the destination, the road distance and the clock before and
@@ -68,14 +70,16 @@ const T_CARD_TO: String = "Tới: %s"
 const T_CARD_HOME: String = "Về: BE6"
 const T_CARD_FACTS: String = "%s · %s - %s · miễn phí"
 const T_HOLD: String = "Đang gọi xe ôm... giữ [T]"
-const T_TIP: String = "Chú xe ôm quen: giữ [T] là chú tới chở, miễn phí"
+const T_TIP: String = "Chú xe ôm quen: nơi nào đã từng tới, giữ [T] là chú chở, miễn phí"
 const T_BTN: String = "Gọi xe ôm tới: %s"
 const T_BTN_HOME: String = "Gọi xe về BE6"
 const T_BTN_NOTE: String = "Miễn phí. Tới nơi bạn đứng cạnh cột hồng, xe của bạn đỗ kế bên."
 const R_NONE: String = "Chưa có điểm hẹn nào để gọi xe ôm"
 const R_BUSY: String = "Đang dở việc, chú xe ôm không dám vô"
 const R_WANTED: String = "Đang bị truy nã: xe ôm thấy công an là quay đầu"
-const R_NEW: String = "Chú xe ôm chưa biết đường này: tự chạy tới đó một lần đã"
+## A guard: in real play every zone is known by the time a free ride leads to it (see TravelZones), so this line shows
+## only for a state the story cannot reach by itself (an edited save, a future beat order).
+const R_NEW: String = "Chú xe ôm chỉ chở tới nơi bạn đã từng tới. Tới đó một lần đã"
 const R_NEAR: String = "Gần xịt rồi, đi bộ cho khỏe"
 const JOKES: Array[String] = [
 	"Chú xe ôm: \"Sinh viên FPT hả con? Chú chở miễn phí, học phí tụi con đóng vậy đủ khổ rồi.\"",

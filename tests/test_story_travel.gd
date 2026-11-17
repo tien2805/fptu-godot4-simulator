@@ -8,7 +8,8 @@
 #   A2. Riding into the pillar (T4): on the bike inside the ring the marker is active, the hint says to get off, [E] gets
 #      off the bike and starts the beat.
 #   B. A marker in the canal zone (Day 6, the shop): a 2-3 km route from BE6.
-#   C. The xe ôm (T5): the first ride is refused (the zone is not known yet) with its reason; once known the call is
+#   C. The xe ôm (T5): a zone not yet known is refused with its reason (a constructed state: in real play the story has
+#      been to every zone before a free ride leads there, which part A checks on Day 1); once known the call is
 #      allowed, refused while wanted, while the story is busy and close to the marker; [T] must be held (a short press does
 #      nothing); the card shows a joke, the destination and the clock; after it the player stands by the marker off the
 #      bike, the bike is parked beside, the clock moved on; from the phone on a bed beat the button reads "Gọi xe về BE6"
@@ -101,6 +102,12 @@ func _part_a() -> void:
 	_check(beam != null and bh >= 60.0 and bh <= 80.0, "the story marker has a beam %.0f m tall" % bh)
 	_check(beam != null and beam.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and StoryTravel.BEAM_SHADER.contains("fog_disabled"),
 		"the beam casts no shadow and ignores the depth fog")
+	# the known-zone rule on a real beat: Day 1's first free ride goes to the campus, where the story has already been
+	# (the Day 0 race), so the xe ôm can come although the player never rode there in free roam
+	var st1: Dictionary = tv.skip_state()
+	_check(not (sd.get("flags") as Dictionary).has("rode_campus") and TravelZones.story_zones("d1_stakeout").has("campus"),
+		"Day 1 at BE6: no free ride to the campus yet, but the story has been there")
+	_check(bool(st1["ok"]) and String(st1["reason"]) == "" and int(st1["minutes"]) == 15, "so the xe ôm to the Day 1 marker is allowed (a place already reached)")
 	_check(tv.target == "d1_stakeout" and tv.target_dist > 3500.0, "the target is the Day 1 marker, %.0f m away" % tv.target_dist)
 	_check(tv.beam_height() > 200.0 and beam.scale.x > 10.0, "from 5 km the beam is %.0f m tall and %.0f m wide" % [tv.beam_height(), beam.scale.x * 2.0 * StoryTravel.BEAM_R])
 	_check(tv.route != null and tv.route.length > 5000.0 and tv.route.length < 6300.0, "a road route to the marker: %.0f m" % (tv.route.length if tv.route else 0.0))
@@ -221,7 +228,9 @@ func _key(code: Key, down: bool) -> InputEventKey:
 
 func _part_c() -> void:
 	print("-- C. the xe om trip skip")
-	# Day 2 continued at the race beat: the marker is at the Rạch Hầm bridge and the story has not been to the canal yet
+	# A constructed state (real play does not produce it: the Day 2 chase ends at the bridge and marks the canal, so the
+	# race beat is never met at BE6 with the canal unknown): the marker at the Rạch Hầm bridge, the canal not known. It
+	# proves the guard: a zone not yet known is refused.
 	_story_at(2, "d2_drift")
 	await _frames(20)
 	if tv == null or not sr.markers.has("d2_drift"):

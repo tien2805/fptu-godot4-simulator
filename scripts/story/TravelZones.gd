@@ -1,15 +1,19 @@
 # File: res://scripts/story/TravelZones.gd
 # The zones of the story's markers and which of them a save has been to (plan 2026-11-17-w7-travel.md T5): the xe ôm trip
-# skip of StoryTravel only goes to a zone the player has already reached once, so the first ride of each route stays.
+# skip of StoryTravel only goes to a zone the save already knows.
 #   be6     home (the BE6 tower: the bed, Anh Duy's corner): always known;
 #   campus  the FPTU campus and its gates;
 #   canal   the Rạch Hầm bridge, the container yard and the Trà Sữa Lọ shop.
 # known(flags, zone, step) is true for home, for a zone the player has been inside in story free roam
 # (StoryTravel.note_zone keeps flags["rode_<zone>"] in the story save: the existing flags dictionary, no new save field),
 # and for a zone the story itself has already taken this save to: the zones of the markers and return spots of every beat
-# before `step` (story_zones). That last rule is the migration for saves from before the trip skip: a save on Day 3 can
-# call the xe ôm to the campus and the bridge at once, with nothing rewritten in the save file (loading a save and saving
-# it again gives the same data). It holds for new saves too, so there is no version flag.
+# before `step` (story_zones). That last rule also covers saves from before the trip skip, with nothing rewritten in the
+# save file (loading a save and saving it again gives the same data).
+# What the rule means in play (coordinator's decision, fix round of Wave 7): a place the story has taken you to counts,
+# and the story reaches each zone first in a stage or a mission, which are rides too: the Day 0 race ends at the campus,
+# the Day 2 chase at the bridge. So from Day 0's ride home on, every free ride can be skipped, and "not known yet"
+# (StoryTravel.R_NEW) cannot happen in a normal playthrough: it stays as a guard for states the story does not produce (an
+# edited save, a later change of the beat order). The game's texts therefore say "nơi đã từng tới".
 # Static only and light: it knows StoryMissions and nothing else.
 class_name TravelZones
 extends RefCounted
