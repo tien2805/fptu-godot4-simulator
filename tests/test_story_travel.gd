@@ -112,6 +112,13 @@ func _part_a() -> void:
 	_check(not (sd.get("flags") as Dictionary).has("rode_campus") and TravelZones.story_zones("d1_stakeout").has("campus"),
 		"Day 1 at BE6: no free ride to the campus yet, but the story has been there")
 	_check(bool(st1["ok"]) and String(st1["reason"]) == "" and int(st1["minutes"]) == 15, "so the xe ôm to the Day 1 marker is allowed (a place already reached)")
+	# no beam in a cinematic's frame: it hides while the story is busy or a cinematic plays (checked again at A2)
+	sr.busy = true
+	await _frames(3)
+	_check(not beam.visible, "the beam is hidden while the story is busy")
+	sr.busy = false
+	await _frames(3)
+	_check(beam.visible, "and shown again after")
 	_check(tv.target == "d1_stakeout" and tv.target_dist > 3500.0, "the target is the Day 1 marker, %.0f m away" % tv.target_dist)
 	_check(tv.beam_height() > 200.0 and beam.scale.x > 10.0, "from 5 km the beam is %.0f m tall and %.0f m wide" % [tv.beam_height(), beam.scale.x * 2.0 * StoryTravel.BEAM_R])
 	_check(tv.route != null and tv.route.length > 5000.0 and tv.route.length < 6300.0, "a road route to the marker: %.0f m" % (tv.route.length if tv.route else 0.0))
@@ -214,6 +221,9 @@ func _part_a() -> void:
 	await _frames(5)
 	_check(not bool(fr.get("mounted")) and bool(fr.get("bike_parked")), "[E] gets off the bike")
 	_check(sr.busy and (sr.mission_node != null or fr.get("cine_player") != null), "and starts the beat (its intro or the mission)")
+	var beam_now: MeshInstance3D = (sr.markers["d1_stakeout"] as Node).get_node_or_null("Beam") as MeshInstance3D if sr.markers.has("d1_stakeout") else null
+	_check(fr.get("cine_player") != null and beam_now != null and not beam_now.visible,
+		"the intro cinematic plays beside the marker with its beam hidden (cinematic %s, beam %s)" % [str(fr.get("cine_player") != null), str(beam_now)])
 	tv.tick()
 	_check(not tv.guide.active, "the guide is off once the beat runs")
 

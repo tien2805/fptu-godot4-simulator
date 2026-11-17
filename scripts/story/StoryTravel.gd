@@ -3,7 +3,7 @@
 # đường trên map"). A child of StoryRoam; StoryRoam keeps the markers and their [E], this node adds:
 #   - the beam: add_beam(marker) (called by StoryRoam._make_marker for the story marker, not for side markers) puts a
 #     BEAM_H m light shaft over the pink pillar and its labels: alpha fading upward, a bright core, no depth fog (the
-#     night fog ends at 550-650 m), no shadow. While it is the current target the beam grows wider and taller with the player's distance
+#     night fog ends at 550-650 m), no shadow. It hides itself while a cinematic plays or the story is busy (MarkerBeam). While it is the current target the beam grows wider and taller with the player's distance
 #     (BEAM_WIDE_* / BEAM_TALL_*), so it stays a visible line from kilometres away and is the plain 70 m shaft up close;
 #   - the GPS line: a RoadNav route from the player to the marker as a BikeRoute, shown by a RouteGuide (chevrons on the
 #     road, the route on the radar) and on the [M] map (FreeRoam.set_map_guide). Asked for when the target changes and
@@ -204,8 +204,9 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 # ---------------------------------------------------------------------------
 # The beam
 # ---------------------------------------------------------------------------
-## A BEAM_H m light shaft over a marker root (a child "Beam").
-static func add_beam(root: Node3D) -> MeshInstance3D:
+## A BEAM_H m light shaft over a marker root (a child "Beam"). With `travel` given the beam hides itself while a
+## cinematic plays or the story is busy (beam_shown): an intro or a marker cinematic is staged a few metres from its marker.
+static func add_beam(root: Node3D, travel: StoryTravel = null) -> MeshInstance3D:
 	if _beam_mesh == null:
 		_beam_mesh = CylinderMesh.new()
 		_beam_mesh.top_radius = BEAM_R
@@ -222,7 +223,8 @@ static func add_beam(root: Node3D) -> MeshInstance3D:
 		_beam_mat.set_shader_parameter("col", PINK)
 		_beam_mat.set_shader_parameter("height", BEAM_H)
 		_beam_mat.set_meta("vice_done", true)
-	var b := MeshInstance3D.new()
+	var b := MarkerBeam.new()
+	b.travel = travel
 	b.name = "Beam"
 	b.mesh = _beam_mesh
 	b.material_override = _beam_mat
@@ -231,6 +233,30 @@ static func add_beam(root: Node3D) -> MeshInstance3D:
 	b.extra_cull_margin = 400.0
 	root.add_child(b)
 	return b
+
+
+## false while a cinematic plays or the story is busy (an intro, a marker cinematic, the call, the video, a side
+## activity): no 70 m pink shaft in the frame then.
+func beam_shown() -> bool:
+	return not (story.busy or roam.get("cine_player") != null)
+
+
+## The beam node: it checks beam_shown() itself, every frame and also while the tree is paused (cinematics, the call
+## and the video pause it, so StoryTravel's own _process does not run then). One bool a frame, nothing allocated.
+class MarkerBeam extends MeshInstance3D:
+	var travel: StoryTravel = null
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		set_process(travel != null)
+
+	func _process(_d: float) -> void:
+		if not is_instance_valid(travel):
+			set_process(false)
+			return
+		var on: bool = travel.beam_shown()
+		if visible != on:
+			visible = on
 
 
 ## The beam of the current target, its top above the ground now (tests).

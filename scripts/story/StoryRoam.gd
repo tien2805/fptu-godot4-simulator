@@ -316,7 +316,7 @@ func _make_marker(id: String, pos: Vector3, title: String, _kind: String) -> Nod
 	ring.material_override = _glow(0.55)
 	root.add_child(ring)
 	if _kind != "side":
-		StoryTravel.add_beam(root)   # w7-travel: the story marker shows over the rooftops (side markers stay low)
+		StoryTravel.add_beam(root, travel)   # w7-travel: the story marker shows over the rooftops (side markers stay low)
 	for pair: Array in [["Title", title, 44, 5.7, Color(1.0, 0.95, 0.98)], ["Key", "[E]", 64, 6.5, PINK]]:
 		var l := Label3D.new()
 		l.name = String(pair[0])
