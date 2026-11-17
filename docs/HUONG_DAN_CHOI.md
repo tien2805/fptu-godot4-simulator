@@ -29,8 +29,12 @@ khoảng nửa giây để bỏ qua.
 | [F] | lên / xuống xe máy |
 | [E] | tương tác: vào nhiệm vụ ở cột sáng, nhặt đồ, mở cửa, đi ngủ (kết thúc ngày) |
 | [M] | bản đồ |
-| [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm |
+| [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm (có nút gọi xe ôm, cuối ngày là "Gọi xe về BE6") |
+| Giữ [T] | (cốt truyện) gọi xe ôm chở thẳng tới cột hồng của nhiệm vụ. Miễn phí. Chỉ tới được nơi bạn đã tự chạy tới một lần; không gọi được khi đang bị truy nã hoặc đang làm nhiệm vụ |
 | Giữ chuột giữa | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh |
+
+Tìm đường trong cốt truyện: **cột sáng hồng** cao trên trời là nơi câu chuyện tiếp tục; **vạch xanh** trên mặt đường,
+trên radar và trên bản đồ [M] dẫn bạn tới đó. Đang chạy xe vào cột hồng thì bấm **[E]** để xuống xe và nhận nhiệm vụ luôn.
 
 Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 

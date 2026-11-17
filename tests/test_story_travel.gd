@@ -157,6 +157,14 @@ func _part_a() -> void:
 	var stable: int = tv.reroutes
 	await _frames(120)
 	_check(tv.reroutes == stable, "standing on the route asks for no new route")
+	# moved far along the same route (a teleport): no new route, the progress is found again and the chevrons follow
+	var ahead: float = minf(tv.route.length - 150.0, 1500.0)
+	var on_line: Vector2 = tv.route.point(ahead)
+	bike.global_position = Vector3(on_line.x, 0.3, on_line.y)
+	bike.velocity = Vector3.ZERO
+	await _frames(90)
+	_check(tv.reroutes == stable and absf(tv._s - ahead) < 20.0, "moved %.0f m along the line: the same route, progress %.0f m" % [ahead, tv._s])
+	_check(tv.guide.lit >= 5, "the chevrons are lit at the new place (%d)" % tv.guide.lit)
 	# close to the marker the line is off
 	var goal: Vector2 = sr.marker_pos["d1_stakeout"]
 	bike.global_position = Vector3(goal.x + 12.0, 0.3, goal.y)
@@ -307,6 +315,9 @@ func _part_c() -> void:
 		if not _plain(t):
 			_check(false, "plain text: %s" % t)
 		n_texts += 1
+	_check(is_equal_approx(StoryTravel.day7_after(1500.0, 15), 1350.0) and is_equal_approx(StoryTravel.day7_after(260.0, 15), Day7Clock.WARN_S)
+		and is_equal_approx(StoryTravel.day7_after(120.0, 15), 120.0), "Day 7: the countdown pays the trip, never below its warning time")
+	_check(StoryTravel.km_text(5279.0) == "5,3 km" and StoryTravel.km_text(846.0) == "850 m", "distances read 5,3 km and 850 m")
 	_check(StoryTravel.JOKES.size() >= 12 and n_texts >= 26, "%d driver jokes, every text plain (no emoji or symbols)" % StoryTravel.JOKES.size())
 
 

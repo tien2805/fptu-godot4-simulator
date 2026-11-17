@@ -27,7 +27,8 @@
 # Free roam (plan 2026-11-17-w7-travel.md T2, StoryTravel's GPS line to the story marker): setup opt "pos_fn" (a Callable
 # returning the tracked body's position: the player on foot or the bike; without it the bike is tracked as before),
 # "turns": false (no turn list, so no turn panel: find_turns walks the whole path, too much for a 5 km route that is
-# replaced on every re-route), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
+# replaced on every re-route), "chev_scale" (Vector2: the chevrons wider (x) and longer along the road (y) than the
+# CHEV_W x CHEV_L of a chase), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
 # the radar hookup are kept).
 class_name RouteGuide
 extends Node3D
@@ -86,6 +87,9 @@ var floor_fn: Callable
 ## Free roam: the tracked body's position (the player on foot or the bike); not set = the bike.
 var pos_fn: Callable
 var turns_on: bool = true
+## Chevron size factor: x across the road, y along it (free roam; 1, 1 = the chase's chevrons).
+var chev_scale: Vector2 = Vector2.ONE
+var _chev_basis: Basis = Basis.IDENTITY
 var end_s: float = 0.0
 var targets: Array = []
 var boss: Node3D = null
@@ -177,6 +181,8 @@ func setup(opts: Dictionary) -> void:
 	floor_fn = opts.get("floor_fn", Callable())
 	pos_fn = opts.get("pos_fn", Callable())
 	turns_on = bool(opts.get("turns", true))
+	chev_scale = opts.get("chev_scale", Vector2.ONE)
+	_chev_basis = Basis.from_scale(Vector3(chev_scale.x, 1.0, chev_scale.y))
 	targets = opts.get("targets", [])
 	boss = opts.get("boss", null)
 	if opts.has("occlude_rids"):
@@ -465,7 +471,7 @@ func _tick_chevrons() -> void:
 		var pitch: float = 0.0
 		if k > 0 and k + 1 < _hy.size() and not is_nan(_hy[k - 1]) and not is_nan(_hy[k + 1]):
 			pitch = atan2(_hy[k + 1] - _hy[k - 1], 2.0 * CHEV_STEP)
-		var b := Basis(Vector3.UP, atan2(-tg.x, -tg.y)) * Basis(Vector3.RIGHT, pitch)
+		var b := Basis(Vector3.UP, atan2(-tg.x, -tg.y)) * Basis(Vector3.RIGHT, pitch) * _chev_basis
 		mm.set_instance_transform(i, Transform3D(b, Vector3(p.x, _hy[k] + CHEV_Y, p.y)))
 		mm.set_instance_color(i, Color(fmod(cs / 30.0, 1.0), 0.0, 0.0, a))
 		lit += 1

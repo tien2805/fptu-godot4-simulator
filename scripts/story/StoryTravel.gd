@@ -2,8 +2,8 @@
 # Getting to the story marker in story free roam (plan 2026-11-17-w7-travel.md; owner: "phải có chỉ đường dễ nhìn hơn hoặc
 # đường trên map"). A child of StoryRoam; StoryRoam keeps the markers and their [E], this node adds:
 #   - the beam: add_beam(marker) (called by StoryRoam._make_marker for the story marker, not for side markers) puts a
-#     BEAM_H m light shaft over the pink pillar: alpha fading upward, a bright core, no depth fog (the night fog ends at
-#     550-650 m), no shadow. While it is the current target the beam grows wider and taller with the player's distance
+#     BEAM_H m light shaft over the pink pillar and its labels: alpha fading upward, a bright core, no depth fog (the
+#     night fog ends at 550-650 m), no shadow. While it is the current target the beam grows wider and taller with the player's distance
 #     (BEAM_WIDE_* / BEAM_TALL_*), so it stays a visible line from kilometres away and is the plain 70 m shaft up close;
 #   - the GPS line: a RoadNav route from the player to the marker as a BikeRoute, shown by a RouteGuide (chevrons on the
 #     road, the route on the radar) and on the [M] map (FreeRoam.set_map_guide). Asked for when the target changes and
@@ -30,10 +30,13 @@ extends Node
 
 const PINK := Color("#FF4FA3")
 const BEAM_H: float = 70.0
-const BEAM_R: float = 0.9
-const BEAM_WIDE_PER_M: float = 1.0 / 300.0     # width factor = distance x this, from 1 to BEAM_WIDE_MAX
+const BEAM_R: float = 0.7
+const BEAM_BASE_Y: float = 7.4                 # the beam starts above the marker's own labels ("[E]" at 6.5 m)
+const BEAM_WIDE_PER_M: float = 1.0 / 120.0     # width factor = distance x this, from 1 to BEAM_WIDE_MAX
 const BEAM_WIDE_MAX: float = 20.0
-const BEAM_TALL_PER_M: float = 1.0 / 1200.0    # height factor, from 1 to BEAM_TALL_MAX
+const BEAM_TALL_PER_M: float = 1.0 / 250.0     # height factor, from 1 to BEAM_TALL_MAX
+const BEAM_ENERGY_DAY: float = 1.0             # a plain saturated pink against the day sky
+const BEAM_ENERGY_NIGHT: float = 1.7           # brighter than white at night, so the glow picks it up
 const BEAM_TALL_MAX: float = 4.0
 const TICK_S: float = 0.25
 const OFF_ROUTE_M: float = 35.0
@@ -41,6 +44,9 @@ const REROUTE_S: float = 1.5
 const ARRIVE_M: float = 30.0
 const FOOT_MIN_M: float = 120.0
 const ROUTE_HALF_W: float = 6.0
+## The chevrons of the free-roam line are wider and longer than a chase's (x: across the road, y: along it): from the low
+## bike camera a 1.1 m mark 20 m ahead is 2 pixels tall.
+const CHEV_SCALE := Vector2(1.8, 3.2)
 const PROJECT_WINDOW: float = 80.0
 const MIN_ROUTE_M: float = 12.0
 const GameFXScript: Script = preload("res://scripts/GameFX.gd")
@@ -87,22 +93,27 @@ const JOKES: Array[String] = [
 	"Giữa đường trời đổ mưa. Chú rút áo mưa cánh dơi trùm cả hai chú cháu.",
 	"Chú: \"Ôm chặt vô nghe con.\" Ba giây sau bạn hiểu vì sao.",
 ]
+## The shaft: saturated pink (it must read against a pale day sky, where a white core disappears), brighter toward the
+## middle of the cylinder, fading to nothing at the top. No pow(): a varying a hair above 1 gave pow(negative) = NaN at
+## the top ring, which the glow turned into a white ball (seen in the first screenshots).
 const BEAM_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, blend_mix;
 uniform vec4 col : source_color = vec4(1.0, 0.31, 0.64, 1.0);
-uniform float energy = 2.6;
+uniform float energy = 1.0;
 uniform float height = 70.0;
-uniform float alpha = 0.7;
+uniform float alpha = 0.95;
 varying float h;
 void vertex() {
 	h = clamp(VERTEX.y / height + 0.5, 0.0, 1.0);
 }
 void fragment() {
-	float core = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
-	float fade = pow(1.0 - h, 1.5);
-	ALBEDO = mix(col.rgb, vec3(1.0, 0.9, 0.96), core * 0.6) * energy;
-	ALPHA = alpha * fade * (0.3 + 0.7 * core);
+	float c = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float core = c * c;
+	float hh = clamp(h, 0.0, 1.0);
+	float fade = (1.0 - hh * hh * hh) * smoothstep(0.0, 0.05, hh);
+	ALBEDO = col.rgb * energy * (0.75 + 0.5 * core);
+	ALPHA = clamp(alpha * fade * (0.6 + 0.4 * core), 0.0, 1.0);
 }
 """
 
@@ -152,6 +163,7 @@ var _marker: Node = null
 var _beam: MeshInstance3D = null
 var _kw: float = -1.0
 var _kh: float = -1.0
+var _beam_dark: int = -1
 var _s: float = 0.0
 var _tick_t: float = 0.0
 var _reroute_cd: float = 0.0
@@ -177,7 +189,8 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 	guide = RouteGuide.new()
 	guide.name = "TravelGuide"
 	add_child(guide)
-	guide.setup({"path": null, "bike": _bike, "roam": roam, "s_fn": _route_s, "floor_fn": floor_at, "pos_fn": _pos, "turns": false})
+	guide.setup({"path": null, "bike": _bike, "roam": roam, "s_fn": _route_s, "floor_fn": floor_at, "pos_fn": _pos, "turns": false,
+		"chev_scale": CHEV_SCALE})
 	guide.set_hud_visible(false)
 	_build_ui()
 	if story.phone:
@@ -210,7 +223,7 @@ static func add_beam(root: Node3D) -> MeshInstance3D:
 	b.mesh = _beam_mesh
 	b.material_override = _beam_mat
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	b.position = Vector3(0.0, BEAM_H * 0.5, 0.0)
+	b.position = Vector3(0.0, BEAM_BASE_Y + BEAM_H * 0.5, 0.0)
 	b.extra_cull_margin = 400.0
 	root.add_child(b)
 	return b
@@ -233,7 +246,7 @@ func _scale_beam() -> void:
 	_kw = kw
 	_kh = kh
 	_beam.scale = Vector3(kw, kh, kw)
-	_beam.position = Vector3(0.0, BEAM_H * 0.5 * kh, 0.0)
+	_beam.position = Vector3(0.0, BEAM_BASE_Y + BEAM_H * 0.5 * kh, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +300,10 @@ func tick() -> void:
 	var id: String = target_id()
 	if id != target or (id != "" and story.markers.get(id) != _marker):
 		_set_target(id)
+	var dark: int = 1 if RoamTraffic.is_dark_preset(String(roam.get("tod_preset"))) else 0
+	if dark != _beam_dark and _beam_mat != null:
+		_beam_dark = dark
+		_beam_mat.set_shader_parameter("energy", BEAM_ENERGY_NIGHT if dark == 1 else BEAM_ENERGY_DAY)
 	if id == "":
 		_show(false)
 		return
@@ -321,15 +338,21 @@ func _set_target(id: String) -> void:
 
 
 ## true when the player has left the line: the nearest road point to the player (not the player, who may stand off
-## the road) is farther than OFF_ROUTE_M from the route.
+## the road) is farther than OFF_ROUTE_M from the route. A player who is still on the line but far from the last known
+## progress (a rescue from the canal, the end of a cinematic, any teleport) only gets the progress found again.
 func _off_route(pp: Vector2) -> bool:
 	if absf(route.project(pp, _s, PROJECT_WINDOW).y) <= OFF_ROUTE_M:
 		return false
-	var q: Vector2 = nav.nearest(pp)
-	if q.x == INF:
-		return false
-	var pr: Vector2 = route.project(q)
-	return route.point(pr.x).distance_to(q) > OFF_ROUTE_M
+	var pr: Vector2 = route.project(pp)          # the whole route, not only the window around _s
+	if route.point(pr.x).distance_to(pp) > OFF_ROUTE_M:
+		var q: Vector2 = nav.nearest(pp)
+		if q.x == INF:
+			return false
+		pr = route.project(q)
+		if route.point(pr.x).distance_to(q) > OFF_ROUTE_M:
+			return true
+	_s = pr.x
+	return false
 
 
 func _reroute(pp: Vector2) -> void:
@@ -504,10 +527,15 @@ func _arrive() -> void:
 	var minutes: int = int(_trip["minutes"])
 	roam.call("advance_clock", minutes)
 	if Day7Clock.is_day7(director):
-		var rem: float = Day7Clock.remaining(director)   # the 08:00 countdown pays the trip, never below its warning time
-		Day7Clock.set_remaining(director, maxf(minf(rem, Day7Clock.WARN_S), rem - float(minutes) * Day7Clock.SECS_PER_MIN))
+		Day7Clock.set_remaining(director, day7_after(Day7Clock.remaining(director), minutes))
 	trips += 1
 	_tick_t = 0.0
+
+
+## Day 7: the seconds left on the 08:00 countdown after a trip of `minutes`: the trip is paid in the countdown's own
+## scale, but a trip alone never takes the clock below its warning time (and never adds time).
+static func day7_after(rem: float, minutes: int) -> float:
+	return maxf(minf(rem, Day7Clock.WARN_S), rem - float(minutes) * Day7Clock.SECS_PER_MIN)
 
 
 func _end_trip() -> void:

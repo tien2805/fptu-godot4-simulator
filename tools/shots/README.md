@@ -10,7 +10,7 @@ From Git Bash, in the repository (or worktree) root:
 
 ```bash
 bash tools/shots/run.sh                    # every shot of the table (about 145 images, 20-30 minutes)
-bash tools/shots/run.sh world people       # only these groups: world people ui stage story cine compare (scout = scouting views)
+bash tools/shots/run.sh world people       # only these groups: world travel people ui stage story cine compare (scout = scouting views)
 SHOTS=be6_tower_day,menu_main SHOTS_REDO=1 bash tools/shots/run.sh    # retake these ids
 python tools/shots/contact.py <out> --prefix world_ --sheets <folder>   # sanity numbers + contact sheets (Pillow)
 python tools/shots/manifest.py <out>       # <out>/manifest.md from <out>/shots.jsonl (+ optional <out>/notes.json)
