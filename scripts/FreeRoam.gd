@@ -949,6 +949,7 @@ func mount_bike() -> void:
 	var yaw: float = bike.rotation.y if bike_parked else player.facing_yaw()
 	bike.process_mode = Node.PROCESS_MODE_INHERIT
 	bike.visible = true
+	_show_rider(true)
 	# đặt xe đúng độ cao nghỉ (gốc dưới sàn BIKE_FLOOR_OFFSET; xe đỗ đã nằm sẵn ở đó): thả từ cao 0,25 m thì floor snap của xe
 	# có chỗ lún qua sàn ConcavePolygon xuống WaterFloor, rồi không xuống xe được
 	bike.global_position = pos if bike_parked else pos - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
@@ -994,6 +995,7 @@ func dismount_bike() -> bool:
 	bike.current_speed_ms = 0.0
 	bike.velocity = Vector3.ZERO
 	bike.process_mode = Node.PROCESS_MODE_DISABLED
+	_show_rider(false)
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	player.visible = true
 	player.controls_enabled = true
@@ -1003,6 +1005,13 @@ func dismount_bike() -> bool:
 		vice_hud.hide_vehicle()
 	roam_music()
 	return true
+
+
+## W7 (look): the seated rider figure of the bike shows only while the player rides (a helmeted twin of the player stayed
+## on the parked bike after every dismount).
+func _show_rider(on: bool) -> void:
+	if bike and bike.rider_node and is_instance_valid(bike.rider_node):
+		bike.rider_node.visible = on
 
 
 func toggle_bike() -> void:

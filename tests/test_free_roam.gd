@@ -353,6 +353,8 @@ func _process(_delta: float) -> bool:
 					return true
 				if not _check(_cam_inside(bike), "mount_bike(): current camera belongs to the bike"):
 					return true
+				if not _check(bike.rider_node != null and bike.rider_node.visible, "mount_bike(): the seated rider shows"):   # W7 look
+					return true
 				if not _check(not player.visible, "mount_bike(): player hidden"):
 					return true
 				print("  mounted: bike at %s, camera parent %s" % [str(bike.global_position), root.get_camera_3d().get_parent().name])
@@ -361,6 +363,8 @@ func _process(_delta: float) -> bool:
 				phase = 3
 		3:
 			if pf >= mark + 3:
+				if not _check(not bike.rider_node.visible, "dismount_bike(): the seated rider is still on the parked bike"):   # W7 look
+					return true
 				if not _check(not bool(roam.get("mounted")) and player.visible, "dismount_bike(): player visible again"):
 					return true
 				if not _check(_cam_inside(player), "dismount_bike(): current camera belongs to the player"):
