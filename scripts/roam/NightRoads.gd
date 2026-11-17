@@ -27,7 +27,7 @@
 #   - the light around the player: one shadowless OmniLight3D parented to the host's `player` and one to its `bike`
 #     (found through the parent's properties in set_night and on a look change: nothing in the tick, a hidden player
 #     hides its light), on at night, off while a horror look (SELF_OFF_LOOKS) is the active LookPresets preset (NightRoads
-#     listens to the host's look: LookPresets.watch).
+#     listens to the host's look: LookPresets.watch; a mission that needs the dark pushes such a look, "port_hide").
 class_name NightRoads
 extends Node3D
 
@@ -74,7 +74,7 @@ const SELF_RANGE: float = 9.0
 const SELF_ATTEN: float = 1.2
 const SELF_HEIGHT: float = 2.6
 ## Looks of scenes where darkness is the mechanic: no light round the player, real lights on the road lamps only.
-const SELF_OFF_LOOKS: Array[String] = ["campus_horror"]
+const SELF_OFF_LOOKS: Array[String] = ["campus_horror", "port_hide"]
 
 var night: bool = false
 var lamp_base: PackedVector3Array = PackedVector3Array()

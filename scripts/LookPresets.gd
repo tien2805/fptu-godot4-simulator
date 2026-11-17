@@ -22,11 +22,16 @@ class_name LookPresets
 extends RefCounted
 
 const FILL_NAME: String = "LookFill"
+## Day 3 container yard ambient (fix round): the yard has its own floodlights and holds a scare scene, so it sits under
+## the open night's 0.42 and uses the half-lifted LUT "night_mid" (story_10: mean 17 before Wave 7, 45 with the open
+## night's values; the lifted LUT, not the ambient, was most of that). The hide itself pushes "port_hide".
+const PORT_AMB: float = 0.31
 
 ## exposure: tonemap exposure; glow / glow_strength / thr / cap / bloom: glow intensity, strength, HDR threshold, HDR
 ## luminance cap, bloom; fog / fog_begin / fog_end / fog_density: depth fog colour, begin, end (m) and density at the end;
 ## brightness / contrast / sat: adjustments; amb / amb_col: ambient energy and colour; key: {col, energy, shadow}
-## (shadow = shadow opacity); fill: {col, energy, elev, azim} (degrees, no shadows); lut: a ViceStyle.lut() key that
+## (shadow = shadow opacity); fill: {col, energy, elev, azim} (degrees, no shadows); prio: a pushed preset with a higher
+## prio than the ones pushed after it stays the active one (default 0: the last pushed wins); lut: a ViceStyle.lut() key that
 ## replaces the base look's split-tone LUT (only when the base environment has one, that is in the vice style).
 ## Wave 7 (2026-11-17, tuned on real screenshots, tools/shots): the outdoor night presets (night_city, tokyo_drift,
 ## port_night) carry a brighter blue-purple ambient (0.42, was 0.3-0.32) over ViceStyle's lifted night LUT; the horror
@@ -56,10 +61,19 @@ const PRESETS: Dictionary = {
 	# Day 3 container yard: orange sodium floodlight fill, grey-blue sea haze closer in.
 	"port_night": {"exposure": 1.02, "glow": 0.65, "glow_strength": 1.0, "thr": 1.45, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a3046"), "fog_begin": 25.0, "fog_end": 450.0, "fog_density": 0.9,
-		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": 0.42, "amb_col": Color("#5e5490"),
+		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": PORT_AMB, "amb_col": Color("#5e5490"),
 		"key": {"col": Color("#9fb0ff"), "energy": 0.28, "shadow": 0.5},
-		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0},
+		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0}, "lut": "night_mid",
 		"cine": {"amb": 0.3, "amb_col": Color("#56487a"), "lut": "night_deep"}},
+	# Day 3, the mannequin hide (pushed by MissionYardGunfight while the line-up is swept): a scare scene, where darkness is
+	# the mechanic, stays darker than the yard around it: dimmer ambient and moon, so the white mannequins are silhouettes
+	# with red eyes and the guards' torches are the light. NightRoads switches the light round the player off under it.
+	"port_hide": {"exposure": 1.02, "glow": 0.65, "glow_strength": 1.0, "thr": 1.45, "cap": 3.0, "bloom": 0.0,
+		"fog": Color("#3a3046"), "fog_begin": 25.0, "fog_end": 450.0, "fog_density": 0.9,
+		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": 0.22, "amb_col": Color("#5e5490"),
+		"key": {"col": Color("#9fb0ff"), "energy": 0.18, "shadow": 0.5},
+		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0}, "prio": 1,
+		"cine": {"amb": 0.3, "amb_col": Color("#56487a"), "key": {"col": Color("#9fb0ff"), "energy": 0.28, "shadow": 0.5}, "lut": "night_deep"}},
 	# Day 5 basement (no sun of its own): red emergency haze, a faint blue screen-glow fill from the monitor wall side.
 	"server_red": {"exposure": 1.0, "glow": 0.75, "glow_strength": 1.0, "thr": 1.3, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a0a10"), "fog_begin": 4.0, "fog_end": 45.0, "fog_density": 0.4,
@@ -241,7 +255,16 @@ static func active(env_owner: Node) -> String:
 		return ""
 	var st: Array = env_owner.get_meta("look_stack", [])
 	if not st.is_empty():
-		return String(st[st.size() - 1])
+		# the last pushed wins, except that a preset with a higher "prio" stays on top of later pushes (the mannequin hide
+		# keeps its dark look when the yard's LookZone pushes port_night after it)
+		var best: String = String(st[st.size() - 1])
+		var bp: int = int((PRESETS.get(best, {}) as Dictionary).get("prio", 0))
+		for i: int in range(st.size() - 2, -1, -1):
+			var pr: int = int((PRESETS.get(String(st[i]), {}) as Dictionary).get("prio", 0))
+			if pr > bp:
+				best = String(st[i])
+				bp = pr
+		return best
 	return String(env_owner.get_meta("look_base", ""))
 
 

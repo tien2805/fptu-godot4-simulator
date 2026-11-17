@@ -108,6 +108,9 @@ const LOOKS: Dictionary = {
 ## shadows), used by LookPresets presets with "lut": "night_deep" (the horror corridor) so they keep their darkness.
 const LUT_EXTRA: Dictionary = {
 	"night_deep": {"shadow": Color("#140a3a"), "high": Color("#ff9ad6"), "lift": 0.02},
+	# half way between night_deep and the Wave 7 night: for a place that must stay darker than the open night but not black
+	# (the Day 3 container yard, where the mannequin hide is a scare scene)
+	"night_mid": {"shadow": Color("#3a3480"), "high": Color("#ff9ad6"), "lift": 0.028},
 }
 
 ## Preset ánh sáng của các màn (TOD_PRESETS + alias cũ của autoload hiệu ứng) -> look vice. Preset lạ -> "day".
