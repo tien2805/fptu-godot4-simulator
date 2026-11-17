@@ -55,14 +55,15 @@ const ORDERS: Array = [
 # Giá được cân để: 30k có ĐÚNG 1 lời giải (mì + bánh bao + sting + trà), 40k thoải mái hơn,
 # 50k mới đủ tiền Monster (18k) = phần thưởng mang sang màn khác.
 const SHOP_ITEMS: Array = [
-	{"id": "indomie", "name": "Mì trộn Indomie", "icon": "🍜", "price": 10, "energy": 30, "sanity": 0},
-	{"id": "banh_bao", "name": "Bánh bao trứng cút", "icon": "🥟", "price": 8, "energy": 20, "sanity": 0},
-	{"id": "xucxich", "name": "Xúc xích nướng", "icon": "🌭", "price": 5, "energy": 10, "sanity": 0},
-	{"id": "monster", "name": "Monster Energy", "icon": "⚡", "price": 18, "energy": 0, "sanity": 40},
-	{"id": "sting", "name": "Sting dâu", "icon": "🧃", "price": 7, "energy": 0, "sanity": 20},
-	{"id": "tra", "name": "Trà xanh 0 độ", "icon": "🍵", "price": 5, "energy": 0, "sanity": 10},
-	{"id": "coffee", "name": "Cà phê lon", "icon": "☕", "price": 10, "energy": -5, "sanity": 30},
-	{"id": "keo", "name": "Kẹo cao su", "icon": "🍬", "price": 2, "energy": 4, "sanity": 0}
+	# W7: no emoji icons (the UI rule: plain labels)
+	{"id": "indomie", "name": "Mì trộn Indomie", "price": 10, "energy": 30, "sanity": 0},
+	{"id": "banh_bao", "name": "Bánh bao trứng cút", "price": 8, "energy": 20, "sanity": 0},
+	{"id": "xucxich", "name": "Xúc xích nướng", "price": 5, "energy": 10, "sanity": 0},
+	{"id": "monster", "name": "Monster Energy", "price": 18, "energy": 0, "sanity": 40},
+	{"id": "sting", "name": "Sting dâu", "price": 7, "energy": 0, "sanity": 20},
+	{"id": "tra", "name": "Trà xanh 0 độ", "price": 5, "energy": 0, "sanity": 10},
+	{"id": "coffee", "name": "Cà phê lon", "price": 10, "energy": -5, "sanity": 30},
+	{"id": "keo", "name": "Kẹo cao su", "price": 2, "energy": 4, "sanity": 0}
 ]
 const TARGET_ENERGY: int = 50
 const TARGET_SANITY: int = 30
@@ -113,7 +114,7 @@ class ShopCard extends PanelContainer:
 	var stage: Node
 	func _get_drag_data(_at: Vector2) -> Variant:
 		var prev := Label.new()
-		prev.text = "%s %s" % [item["icon"], item["name"]]
+		prev.text = String(item["name"])
 		prev.add_theme_font_size_override("font_size", 20)
 		prev.add_theme_color_override("font_color", Color("#F1C40F"))
 		set_drag_preview(prev)
@@ -867,7 +868,7 @@ func _build_shop_ui() -> void:
 		var vb := VBoxContainer.new()
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(vb)
-		vb.add_child(GameFX.make_label("%s %s" % [item["icon"], item["name"]], 15, Color.WHITE))
+		vb.add_child(GameFX.make_label(String(item["name"]), 15, Color.WHITE))
 		vb.add_child(GameFX.make_label("%dk" % item["price"], 20, Color("#F1C40F")))
 		var stat: PackedStringArray = []
 		if int(item["energy"]) != 0:
@@ -938,7 +939,7 @@ func _refresh_basket() -> void:
 	for i: int in range(basket.size()):
 		var it: Dictionary = basket[i]
 		var b := Button.new()
-		b.text = "%s – %dk ✖" % [it["name"], it["price"]]
+		b.text = "%s – %dk  [bỏ]" % [it["name"], it["price"]]
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(_remove_idx.bind(i))
@@ -948,7 +949,7 @@ func _refresh_basket() -> void:
 	var e: int = _basket_total("energy")
 	var s: int = _basket_total("sanity")
 	var ok: bool = e >= TARGET_ENERGY and s >= TARGET_SANITY and money <= budget
-	totals_label.text = "%dk / %dk\nNăng lượng %d/%d %s\nTinh thần %d/%d %s" % [money, budget, e, TARGET_ENERGY, "✓" if e >= TARGET_ENERGY else "", s, TARGET_SANITY, "✓" if s >= TARGET_SANITY else ""]
+	totals_label.text = "%dk / %dk\nNăng lượng %d/%d %s\nTinh thần %d/%d %s" % [money, budget, e, TARGET_ENERGY, "(đủ)" if e >= TARGET_ENERGY else "", s, TARGET_SANITY, "(đủ)" if s >= TARGET_SANITY else ""]
 	totals_label.add_theme_color_override("font_color", Color("#2ECC71") if ok else Color.WHITE)
 	pay_btn.disabled = not ok
 	pay_btn.text = "THANH TOÁN %dk – ĐỦ COMBO!" % money if ok else "CHƯA ĐỦ CHỈ SỐ / VƯỢT NGÂN SÁCH"
