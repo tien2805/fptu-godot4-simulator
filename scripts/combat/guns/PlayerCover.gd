@@ -1,8 +1,9 @@
 # File: res://scripts/combat/guns/PlayerCover.gd
 # The player's cover in a lair gunfight (spec C-D2; C is the camera orbit, so cover is on Ctrl):
 #   - hold Ctrl within GunData.COVER_ENTER_R of a free CoverMap slot (on the ground, on foot, not knocked down or out of
-#     the fight): the player snaps to the slot and crouches behind the obstacle facing it (GunPose "cover_crouch");
-#     walking is locked (ThirdPersonController.move_lock), the camera still turns;
+#     the fight): the player slides to the slot over GunData.COVER_SLIDE_S (Wave 7: it was a jump of up to 1.5 m in one
+#     frame) and crouches behind the obstacle facing it (GunPose "cover_crouch"); walking is locked
+#     (ThirdPersonController.move_lock), the camera still turns;
 #   - aiming (right mouse, WeaponDirector) pops out: the player stands and is exposed; a shot fired without aiming keeps the
 #     player exposed GunData.EXPOSE_AFTER_FIRE_S;
 #   - releasing Ctrl, a jump, a knock-down, being blocked (bike, cinematic, hidden) or `enabled = false` leaves the cover.
@@ -31,6 +32,9 @@ var slot: int = -1
 var prompt_slot: int = -1
 var pose: GunPose
 var entries: int = 0
+## Wave 7: seconds left of the slide into the slot, and where it started (flat).
+var slide_left: float = 0.0
+var _slide_from: Vector3 = Vector3.ZERO
 var _since_fire: float = 99.0
 var _prompt_t: float = 0.0
 
@@ -92,7 +96,7 @@ func _physics_process(delta: float) -> void:
 		if not hold or not can:
 			leave()
 		else:
-			_hold_spot()
+			_hold_spot(delta)
 	else:
 		_prompt_t -= delta
 		if not can:
@@ -124,8 +128,8 @@ func enter(i: int) -> void:
 	taken[i] = player
 	entries += 1
 	player.move_lock = true
-	var p: Vector3 = map.pos[i]
-	player.global_position = Vector3(p.x, player.global_position.y, p.z)
+	slide_left = GunData.COVER_SLIDE_S       # _hold_spot carries the player to the slot
+	_slide_from = Vector3(player.global_position.x, 0.0, player.global_position.z)
 	player.velocity = Vector3(0.0, minf(player.velocity.y, 0.0), 0.0)
 	_face_obstacle()
 	entered.emit(i)
@@ -135,6 +139,7 @@ func leave() -> void:
 	if not in_cover:
 		return
 	in_cover = false
+	slide_left = 0.0
 	if taken.get(slot) == player:
 		taken.erase(slot)
 	slot = -1
@@ -163,8 +168,14 @@ func target_point() -> Vector3:
 	return player.global_position + Vector3(0.0, GunData.TARGET_STAND_Y, 0.0)
 
 
-func _hold_spot() -> void:
+## Keeps the player on the slot; for the first COVER_SLIDE_S after enter() it eases there from where the player stood.
+func _hold_spot(delta: float) -> void:
 	var p: Vector3 = map.pos[slot]
+	if slide_left > 0.0:
+		slide_left = maxf(0.0, slide_left - delta)
+		var u: float = 1.0 - slide_left / GunData.COVER_SLIDE_S
+		u = 1.0 - (1.0 - u) * (1.0 - u)      # ease out
+		p = Vector3(lerpf(_slide_from.x, p.x, u), p.y, lerpf(_slide_from.z, p.z, u))
 	player.global_position = Vector3(p.x, player.global_position.y, p.z)
 	player.velocity.x = 0.0
 	player.velocity.z = 0.0

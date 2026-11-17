@@ -291,7 +291,7 @@ func _ph_cover(t: int) -> void:
 	elif t == 16:
 		var cc: PlayerCover = fight.cover_ctl
 		_check(cc.in_cover and cc.slot == 3, "Ctrl held near the box: in cover at the front slot (%s, %d)" % [cc.in_cover, cc.slot])
-		_check(absf(player.global_position.x - 0.75) < 0.05 and absf(player.global_position.z + 1.0) < 0.05, "snapped to the slot (%s)" % str(player.global_position))
+		_check(absf(player.global_position.x - 0.75) < 0.2 and absf(player.global_position.z + 1.0) < 0.2, "sliding into the slot (Wave 7: 0.15 s, no one-frame jump) (%s)" % str(player.global_position))
 		var want_y: float = minf(GunData.TARGET_CROUCH_Y, 1.0 - GunData.COVER_TARGET_BELOW)
 		_check(player.move_lock and cc.hidden() and absf(cc.target_point().y - (player.global_position.y + want_y)) < 0.01, "crouched: walking locked, enemy aim point low (%.2f)" % (cc.target_point().y - player.global_position.y))
 		_check(not fight.clear_line(g.muzzle_pos(), fight.player_target()), "the low box blocks the gunman's line to the crouched player")
@@ -300,6 +300,7 @@ func _ph_cover(t: int) -> void:
 		player.input_override = Vector2(1.0, 0.0)
 	elif t == 22:
 		var cc2: PlayerCover = fight.cover_ctl
+		_check(absf(player.global_position.x - 0.75) < 0.05 and absf(player.global_position.z + 1.0) < 0.05 and cc2.slide_left <= 0.0, "the slide ended on the slot (%s)" % str(player.global_position))
 		_check(cc2.exposed() and not cc2.hidden(), "aiming pops out of cover")
 		_check(absf(cc2.target_point().y - (player.global_position.y + GunData.TARGET_STAND_Y)) < 0.01, "popped out: enemy aim point at the chest")
 		_check(fight.clear_line(g.muzzle_pos(), fight.player_target()), "popped out: the gunman's line is clear")

@@ -383,6 +383,22 @@ func _look_input() -> void:
 		cam_rig.look_input()
 
 
+## Wave 7: the mouse-look factor of the aim zoom. The aim view is FOV 50 against 70 on foot, so the same mouse move turned
+## the picture 1.5x faster under the crosshair. tan(aim fov / 2) / tan(foot fov / 2) = 0.67 at full aim, blended in with
+## aim_blend; 1 when not aiming.
+func aim_sens_k() -> float:
+	return lerpf(1.0, tan(deg_to_rad(AIM_FOV) * 0.5) / tan(deg_to_rad(CameraRules.FOOT_FOV) * 0.5), aim_blend)
+
+
+## Scales the look change an input event just made (from yaw0 / pitch0) by aim_sens_k(). It works on whatever the
+## sensitivity lines wrote, so a sensitivity or invert-Y setting passes through it unchanged.
+func _scale_look(yaw0: float, pitch0: float) -> void:
+	var k: float = aim_sens_k()
+	if k < 0.999:
+		yaw = yaw0 + (yaw - yaw0) * k
+		pitch = clampf(pitch0 + (pitch - pitch0) * k, PITCH_MIN, PITCH_MAX)
+
+
 func _pressed(action: String) -> bool:
 	return InputMap.has_action(action) and Input.is_action_pressed(action)
 
@@ -777,6 +793,8 @@ func _update_camera(snap: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var yaw0: float = yaw                    # Wave 7 (stream input): the look before this event, for _scale_look below
+	var pitch0: float = pitch
 	if not controls_enabled:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -784,6 +802,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		yaw -= mm.relative.x * MOUSE_SENS
 		pitch = clampf(pitch - mm.relative.y * MOUSE_SENS, PITCH_MIN, PITCH_MAX)
 		_look_input()
+		_scale_look(yaw0, pitch0)            # Wave 7: slower under the aim zoom (the two MOUSE_SENS lines stay stream system's)
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and capture_on_click and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:

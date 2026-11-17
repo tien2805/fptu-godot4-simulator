@@ -10,6 +10,7 @@ extends RefCounted
 
 # ----- cover -----
 const COVER_ENTER_R: float = 1.5         # hold Ctrl this close to a cover slot to take it
+const COVER_SLIDE_S: float = 0.15        # Wave 7: the player slides into the slot over this long (it was one frame)
 const COVER_MAX_H: float = 1.4           # a box this low (top above its floor) is low cover
 const COVER_MIN_H: float = 0.9           # lower boxes do not stop a bullet aimed at a crouched body
 const SLOT_STEP: float = 1.1             # slots along a box face

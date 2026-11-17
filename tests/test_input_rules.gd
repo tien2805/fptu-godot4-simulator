@@ -14,6 +14,8 @@
 #     as the window opens, with one rising tick, and goes off when the hit resolves; of two attackers the one that lands
 #     first is gold, then the other; a held block also counters a second attacker 0.05 s later (it used to be a free hit);
 #     behind the camera the cue is a gold edge marker.
+#   E gun handling: the mouse look is scaled x0.67 at full aim (FOV 50 against 70) and not at all without aim; taking
+#     cover slides to the slot over 0.15 s (no jump of a metre in one frame).
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_input_rules.gd
 extends SceneTree
@@ -165,6 +167,10 @@ func _on_physics() -> void:
 			_d_edge(t)
 		"d_pressure":
 			_d_pressure(t)
+		"e_aim":
+			_e_aim(t)
+		"e_cover":
+			_e_cover(t)
 
 
 # ---------------------------------------------------------------------------
@@ -603,7 +609,7 @@ func _d_edge(t: int) -> void:
 func _d_pressure(t: int) -> void:
 	if t != 1:
 		if t == 3:
-			_finish()
+			_next("e_aim")
 		return
 	var rows: Array = [[false, {}, 0.45], [true, {}, 0.3], [false, {"boss": true}, 0.3], [false, {"heavy_mix": false}, 0.3]]
 	for row: Array in rows:
@@ -628,11 +634,101 @@ func _d_pressure(t: int) -> void:
 	own.free()
 
 
+# ---------------------------------------------------------------------------
+# E: gun handling
+# ---------------------------------------------------------------------------
+## The mouse look under the aim zoom.
+func _e_aim(t: int) -> void:
+	if t != 1:
+		if t == 5:
+			_next("e_cover")
+		return
+	_reset_player()
+	_place(e, Vector3(0.0, 0.0, -14.0))
+	var want: float = tan(deg_to_rad(ThirdPersonController.AIM_FOV) * 0.5) / tan(deg_to_rad(CameraRules.FOOT_FOV) * 0.5)
+	player.aim_blend = 0.0
+	_check(is_equal_approx(player.aim_sens_k(), 1.0), "not aiming: the mouse look is unscaled")
+	player.aim_blend = 1.0
+	_check(absf(player.aim_sens_k() - want) < 0.001 and absf(want - 0.666) < 0.01, "full aim (FOV 50 against 70): the mouse look x%.3f" % player.aim_sens_k())
+	player.aim_blend = 0.5
+	_check(absf(player.aim_sens_k() - lerpf(1.0, want, 0.5)) < 0.001, "half way into the aim: half way between")
+	player.aim_blend = 1.0
+	player.yaw = 0.3 + 0.1
+	player.pitch = -0.2 + 0.06
+	player._scale_look(0.3, -0.2)
+	_check(absf(player.yaw - (0.3 + 0.1 * want)) < 1e-4 and absf(player.pitch - (-0.2 + 0.06 * want)) < 1e-4, "the look change of one event is scaled (yaw %.4f, pitch %.4f)" % [player.yaw, player.pitch])
+	# the real path: the same mouse motion event with and without the aim, through _unhandled_input
+	var mode0: int = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := InputEventMouseMotion.new()
+		mm.relative = Vector2(120.0, -40.0)
+		player.yaw = 0.0
+		player.pitch = 0.0
+		player.aim_blend = 0.0
+		player._unhandled_input(mm)
+		var d0 := Vector2(player.yaw, player.pitch)
+		player.yaw = 0.0
+		player.pitch = 0.0
+		player.aim_blend = 1.0
+		player._unhandled_input(mm)
+		var d1 := Vector2(player.yaw, player.pitch)
+		_check(d0.length() > 0.05 and absf(d1.x / d0.x - want) < 0.001 and absf(d1.y / d0.y - want) < 0.001, "a mouse motion event turns the view x0.67 while aiming (%s against %s)" % [str(d1), str(d0)])
+	else:
+		print("  (the mouse cannot be captured headless: the event path of the aim scaling is not exercised)")
+	Input.mouse_mode = mode0
+	player.aim_blend = 0.0
+	player.yaw = 0.0
+	player.pitch = 0.0
+
+
+## Taking cover slides to the slot.
+func _e_cover(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		var map := CoverMap.new()
+		map.add_marker(Vector3(1.2, 0.0, 0.0), Vector3(1.0, 0.0, 0.0), 1.0)
+		var pc := PlayerCover.new()
+		pc.name = "TestCover"
+		arena.add_child(pc)
+		pc.setup(player, map, dir, combat, {})
+		mark["pc"] = pc
+		mark["max_step"] = 0.0
+		mark["prev"] = player.global_position
+	if not mark.has("pc"):
+		return
+	var cov: PlayerCover = mark["pc"]
+	if t == 10:
+		_check(not cov.in_cover, "test setup: not in cover yet")
+		cov.hold_override = true
+	if t >= 10 and t <= 60:
+		var p: Vector3 = player.global_position
+		var step: float = Vector2(p.x - (mark["prev"] as Vector3).x, p.z - (mark["prev"] as Vector3).z).length()
+		mark["max_step"] = maxf(float(mark["max_step"]), step)
+		mark["prev"] = p
+		if cov.in_cover and not mark.has("in"):
+			mark["in"] = t
+		if mark.has("in") and not mark.has("there") and Vector2(p.x - 1.2, p.z).length() < 0.01:
+			mark["there"] = t
+	if t == 60:
+		_check(mark.has("in") and mark.has("there"), "Ctrl held 1.2 m from a slot: in cover, on the slot (%s)" % str(mark))
+		if mark.has("in") and mark.has("there"):
+			var n: int = int(mark["there"]) - int(mark["in"])
+			_check(n >= 6 and n <= 11, "the way to the slot takes about 0.15 s (%d frames)" % n)
+		_check(float(mark["max_step"]) < 0.4 and float(mark["max_step"]) > 0.05, "a slide, not a jump: the longest step in one frame is %.2f m of the 1.2 m" % float(mark["max_step"]))
+		_check(player.move_lock and cov.hidden(), "crouched in cover, walking locked")
+		cov.hold_override = false
+	if t == 64:
+		_check(not cov.in_cover and not player.move_lock, "Ctrl released: out of cover")
+		cov.queue_free()
+		_finish()
+
+
 func _finish() -> void:
 	Engine.time_scale = 1.0
 	Difficulty.set_easy(false)
 	if fails.is_empty():
-		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch, the roll with a gun, the counter window and its gold cue)")
+		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch, the roll with a gun, the counter window and its gold cue, aim sensitivity, the cover slide)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())
