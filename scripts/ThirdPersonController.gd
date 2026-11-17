@@ -127,6 +127,9 @@ var combat_speed_cap: float = INF
 var jump_filter: Callable
 ## Phase C: true while PlayerCover holds the player crouched behind cover (movement input reads as zero).
 var move_lock: bool = false
+## Wave 7: the body is held facing something while it moves (PlayerCombat's block faces the lock target): with it, or
+## while aiming, the legs play the strafe / back-pedal clips (RigAnimator param "move_angle").
+var strafe_facing: bool = false
 ## Wave 3 bullet time: asked first on each jump press (-> bool, true = consumed by a dive); the dive's frame counters.
 var dive_filter: Callable
 var dive_frames: int = 0
@@ -374,6 +377,14 @@ func _physics_process(delta: float) -> void:
 		CharacterBuilder.set_param(model, "run", 0.45 if sprint_anim else 0.0)
 		CharacterBuilder.set_param(model, "sprint", 1.0 if sprint_anim else 0.0)
 		CharacterBuilder.set_param(model, "lean", _lean)
+		# Wave 7: the strafe / back clips while the body faces something else than its way (aiming, PlayerCombat's block),
+		# and the Walk clip for a Ctrl-walk (RigAnimator params "move_angle", "walk")
+		var ma: float = 0.0
+		if moving_state and (aiming or strafe_facing) and horizontal_speed > 0.4:
+			var a: float = model.rotation.y
+			ma = atan2(velocity.x * cos(a) - velocity.z * sin(a), -velocity.x * sin(a) - velocity.z * cos(a))
+		CharacterBuilder.set_param(model, "move_angle", ma)
+		CharacterBuilder.set_param(model, "walk", 1.0 if moving_state and want_walk and not is_sprinting and horizontal_speed < WALK_SPEED + 0.7 else 0.0)
 	if cam_rig:
 		cam_rig.physics_step(_real_delta(delta) if move_state == "DIVE" else delta)   # same tick as the player (a dive: real time)
 

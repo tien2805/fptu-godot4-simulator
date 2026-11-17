@@ -2586,8 +2586,12 @@ class RigAnimator extends Node:
 			if _fidget != "neutral":
 				_play_anim("Idle")
 				player.speed_scale = 1.0
-		elif amp < 1.05 and float(params.get("run", 0.0)) < 0.3:
-			_fidget_stop()
+		elif _strafe_anim() != "":
+			_fidget_stop()               # Wave 7: sideways / backwards while the body faces something (aim, block)
+			_play_anim(_strafe_anim())
+			player.speed_scale = clampf(speed / 3.2, 0.45, 1.5)
+		elif (amp < 1.05 or float(params.get("walk", 0.0)) > 0.5) and float(params.get("run", 0.0)) < 0.3:
+			_fidget_stop()               # (Wave 7: param "walk" = a Ctrl-walk at 1.7 m/s plays Walk, not Run slowed down)
 			_play_anim("Walk")
 			player.speed_scale = clampf(speed / 1.25, 0.6, 1.6)
 		else:
@@ -2610,6 +2614,20 @@ class RigAnimator extends Node:
 			_apply_bones(cpose, clip_weight)
 		_look(dt)
 		_blink(dt)
+
+	## Wave 7 (plan 2026-11-17-w7-input.md): the pack's strafe / back-pedal loop for params "move_angle" (rad from the
+	## body's facing to its velocity, + = to its right; the player's controller sets it only while the body faces something
+	## else than its way: aiming, blocking; 0 = the forward clips). "" = none (forward, or the body has no such clip).
+	func _strafe_anim() -> String:
+		var a: float = float(params.get("move_angle", 0.0))
+		var n: String = ""
+		if absf(a) > 2.36:
+			n = "Run_Back"
+		elif a > 0.79:
+			n = "Run_Right"
+		elif a < -0.79:
+			n = "Run_Left"
+		return n if n != "" and player.has_animation(n) else ""
 
 	## Áp tư thế {khớp: Euler trong hệ nhân vật} lên xương, trộn với tư thế animation theo w (phép tính ở _apply_bone_pose)
 	func _apply_bones(cpose: Dictionary, w: float) -> void:

@@ -185,6 +185,7 @@ func _exit_tree() -> void:
 	_end_slowmo()
 	if player and is_instance_valid(player):
 		player.combat_speed_cap = INF
+		player.strafe_facing = false
 		if player.jump_filter == Callable(self, "try_dodge"):
 			player.jump_filter = Callable()
 
@@ -1216,6 +1217,7 @@ func _apply_body() -> void:
 			if blocking:
 				cap = float(CombatData.SPEED_CAP["block"])
 	player.combat_speed_cap = cap
+	player.strafe_facing = blocking and state == St.IDLE and lock != null   # Wave 7: the legs strafe under a held guard
 	if held_prop != null and is_instance_valid(held_prop):
 		var md: float = float(move.get("dur", 0.0))
 		held_prop.swing_u = clampf(state_t / md, 0.0, 1.0) if (state == St.LIGHT or state == St.HEAVY) and md > 0.0 else 0.0

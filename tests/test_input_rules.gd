@@ -16,6 +16,8 @@
 #     behind the camera the cue is a gold edge marker.
 #   E gun handling: the mouse look is scaled x0.67 at full aim (FOV 50 against 70) and not at all without aim; taking
 #     cover slides to the slot over 0.15 s (no jump of a metre in one frame).
+#   F legs: aiming or blocking while moving sideways / backwards plays the strafe / back clips, a Ctrl-walk plays Walk,
+#     plain running stays Run.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_input_rules.gd
 extends SceneTree
@@ -171,6 +173,8 @@ func _on_physics() -> void:
 			_e_aim(t)
 		"e_cover":
 			_e_cover(t)
+		"f_strafe":
+			_f_strafe(t)
 
 
 # ---------------------------------------------------------------------------
@@ -721,6 +725,69 @@ func _e_cover(t: int) -> void:
 	if t == 64:
 		_check(not cov.in_cover and not player.move_lock, "Ctrl released: out of cover")
 		cov.queue_free()
+		_next("f_strafe")
+
+
+# ---------------------------------------------------------------------------
+# F: legs
+# ---------------------------------------------------------------------------
+func _anim() -> String:
+	var an: Node = CharacterBuilder.get_animator(player.model)
+	var ap: AnimationPlayer = an.get("player") as AnimationPlayer if an else null
+	return String(ap.current_animation) if ap else ""
+
+
+func _param(key: String) -> float:
+	var an: Node = CharacterBuilder.get_animator(player.model)
+	return float((an.get("params") as Dictionary).get(key, 0.0)) if an else 0.0
+
+
+## The legs: strafe / back clips while aiming or blocking, Walk for a Ctrl-walk, Run otherwise.
+func _f_strafe(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -14.0))
+		var an: Node = CharacterBuilder.get_animator(player.model)
+		var ap: AnimationPlayer = an.get("player") as AnimationPlayer
+		_check(ap.has_animation("Run_Left") and ap.has_animation("Run_Right") and ap.has_animation("Run_Back"), "the player's body has the three strafe clips")
+		dir.equip(WeaponData.Slot.PISTOL)
+		dir.fire_override = false
+		dir.aim_override = true                  # the body faces the camera (yaw 0: -Z)
+		player.input_override = Vector2(1.0, 0.0)
+	if t == 40:
+		_check(player.aiming and absf(_param("move_angle") - PI * 0.5) < 0.4 and _anim() == "Run_Right", "aiming, moving right: Run_Right (%s, angle %.2f)" % [_anim(), _param("move_angle")])
+		player.input_override = Vector2(-1.0, 0.0)
+	if t == 80:
+		_check(absf(_param("move_angle") + PI * 0.5) < 0.4 and _anim() == "Run_Left", "aiming, moving left: Run_Left (%s, angle %.2f)" % [_anim(), _param("move_angle")])
+		player.input_override = Vector2(0.0, 1.0)
+	if t == 120:
+		_check(absf(absf(_param("move_angle")) - PI) < 0.4 and _anim() == "Run_Back", "aiming, backing up: Run_Back (%s, angle %.2f)" % [_anim(), _param("move_angle")])
+		player.input_override = Vector2(0.0, -1.0)
+	if t == 160:
+		_check(absf(_param("move_angle")) < 0.4 and _anim() == "Run", "aiming, moving forward: the forward clip (%s)" % _anim())
+		dir.aim_override = false
+		dir.equip(WeaponData.Slot.UNARMED)
+		player.input_override = Vector2(1.0, 0.0)
+	if t == 200:
+		_check(not player.aiming and is_zero_approx(_param("move_angle")) and _anim() == "Run", "not aiming, running right: the body turns that way, Run (%s)" % _anim())
+		player.walk_override = true
+	if t == 240:
+		_check(absf(player.horizontal_speed - ThirdPersonController.WALK_SPEED) < 0.2 and _param("walk") > 0.5 and _anim() == "Walk", "a Ctrl-walk at 1.7 m/s plays Walk (%s, %.2f m/s)" % [_anim(), player.horizontal_speed])
+		player.walk_override = false
+		player.input_override = Vector2.ZERO
+	if t == 260:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -2.0))       # a lock target in front
+		combat.block_override = true
+		player.input_override = Vector2(1.0, 0.0)
+	if t == 300:
+		_check(combat.blocking and player.strafe_facing and _anim() == "Run_Right", "blocking toward the lock target, stepping right: Run_Right (%s, angle %.2f)" % [_anim(), _param("move_angle")])
+		combat.block_override = null
+		player.input_override = null
+	if t == 305:
+		_check(not player.strafe_facing, "guard down: the legs follow the way again")
+		dir.fire_override = null
+		dir.aim_override = null
 		_finish()
 
 
@@ -728,7 +795,7 @@ func _finish() -> void:
 	Engine.time_scale = 1.0
 	Difficulty.set_easy(false)
 	if fails.is_empty():
-		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch, the roll with a gun, the counter window and its gold cue, aim sensitivity, the cover slide)")
+		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch, the roll with a gun, the counter window and its gold cue, aim sensitivity, the cover slide, strafe clips)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())
