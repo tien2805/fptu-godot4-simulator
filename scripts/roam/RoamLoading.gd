@@ -2,7 +2,8 @@
 # The loading card of free roam (plan 2026-11-17-w7-travel.md T6; review tech T3): FreeRoam builds its world on the main
 # thread for seconds, 10-15 times per playthrough, and until now the last frame of the previous scene stayed on screen.
 #   RoamLoading.enter(tree, scene_path, story)   shows the card on a top CanvasLayer under the root, lets it draw
-#                                                 (WAIT_FRAMES process frames), then changes scene;
+#                                                 (WAIT_FRAMES process frames, with the tree paused and input
+#                                                 swallowed: see show_then), then changes scene;
 #   RoamLoading.release()                         FreeRoam calls it at the end of _ready: the card stays HOLD_FRAMES
 #                                                 drawn frames of the new scene, fades out in FADE_S and frees itself.
 # One tip per card, taken in order from the pool of the mode (story or free play), starting at a random one. A card that
@@ -91,16 +92,30 @@ static func show_card(tree: SceneTree, story: bool) -> RoamLoading:
 	return card
 
 
-## Shows the card, waits until it has been drawn, then runs `action` (the scene change). A second call while the first
-## is still waiting is ignored.
+## Shows the card, waits until it has been drawn, then runs `action` (the scene change). The wait is WAIT_FRAMES frames
+## in which the request is already made but the scene has not changed; they are made safe:
+##   - a second call during the wait is ignored (one card, one scene change);
+##   - the tree is paused, so the scene being left does nothing more under the card (its pause state is put back right
+##     before the action);
+##   - the card swallows every key, mouse button and pad button (_input), so the player cannot start anything else;
+##   - if the scene was changed by someone else during the wait (code, not the player), the action is dropped and the
+##     card leaves: the other scene change stands, this one does not override it.
 static func show_then(tree: SceneTree, action: Callable, story: bool = false) -> void:
 	if tree == null or _pending:
 		return
 	_pending = true
 	show_card(tree, story)
+	var from_scene: Node = tree.current_scene
+	var was_paused: bool = tree.paused
+	tree.paused = true
 	for i: int in WAIT_FRAMES:
 		await tree.process_frame
 	_pending = false
+	if tree.paused:
+		tree.paused = was_paused
+	if tree.current_scene != from_scene:
+		release()
+		return
 	action.call()
 
 
@@ -217,6 +232,15 @@ func _process(delta: float) -> void:
 	_root.modulate.a = clampf(1.0 - _fade / FADE_S, 0.0, 1.0)
 	if _fade >= FADE_S:
 		queue_free()
+
+
+## While the card covers the screen (until it starts to fade) no key, mouse button or pad button reaches the game: not
+## during the wait before the scene change, and not the presses made during the load, which arrive right after it.
+func _input(event: InputEvent) -> void:
+	if _fade > 0.0:
+		return
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton:
+		get_viewport().set_input_as_handled()
 
 
 func _exit_tree() -> void:

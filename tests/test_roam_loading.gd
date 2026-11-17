@@ -3,6 +3,9 @@
 #   - the tips of both modes are plain text (no emoji or decorative symbols);
 #   - show_then puts the card up at once (top layer, one tip of the mode) and runs the scene change only after the card
 #     has had WAIT_FRAMES frames to draw; a second card takes the next tip;
+#   - the wait before the scene change is safe (review 8): the tree is paused during it and unpaused after, key presses
+#     do not reach the game while the card covers the screen, and a scene change made by someone else during the wait is
+#     not overridden (the action is dropped, the card leaves);
 #   - release frees the card after its hold and fade; release without a card does nothing;
 #   - StageManager.go_to_roam: the card is up before FreeRoam is loaded, FreeRoam becomes the scene, and the card is gone
 #     soon after the world is built.
@@ -25,6 +28,14 @@ static func _plain(t: String) -> bool:
 		if t.unicode_at(i) >= 0x2190 or t.unicode_at(i) == 0x2026:
 			return false
 	return true
+
+
+class Probe extends Node:
+	var keys: int = 0
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event is InputEventKey and (event as InputEventKey).pressed:
+			keys += 1
 
 
 func _initialize() -> void:
@@ -57,11 +68,20 @@ func _run() -> void:
 	_check(card != null and card.get_parent() == root and card.layer >= 120 and card.visible, "the card is up at once, on a top layer under the root")
 	_check(card != null and card.tip in RoamLoading.TIPS_STORY and card._tip_label.text == card.tip, "it shows one story tip")
 	_check(not bool(state["ran"]), "the scene change has not run yet")
+	_check(paused, "the tree is paused while the card waits")
+	var probe := Probe.new()
+	root.add_child(probe)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_ESCAPE
+	key.pressed = true
+	root.push_input(key)
+	_check(probe.keys == 0, "a key pressed under the card does not reach the game")
 	var ignored: Dictionary = {"ran": false}
 	RoamLoading.show_then(self, func() -> void: ignored["ran"] = true, true)
 	await _frames(6)
 	_check(bool(state["ran"]) and int(state["frame"]) >= RoamLoading.WAIT_FRAMES - 1, "it runs %d drawn frames later" % int(state["frame"]))
 	_check(not bool(ignored["ran"]), "a second call while waiting is ignored")
+	_check(not paused, "the pause is lifted before the scene change")
 	_check(RoamLoading.current() == card and not card.releasing, "the card stays until released")
 	var tip1: String = card.tip
 	RoamLoading.show_card(self, true)
@@ -73,6 +93,28 @@ func _run() -> void:
 	_check(RoamLoading.current() == null, "then faded out and freed")
 	RoamLoading.release()
 	_check(RoamLoading.current() == null, "release without a card does nothing")
+	root.push_input(key)
+	_check(probe.keys == 1, "with no card the key reaches the game")
+	probe.queue_free()
+	# another scene change made during the wait is not overridden
+	var s1 := Node.new()
+	s1.name = "SceneOne"
+	root.add_child(s1)
+	current_scene = s1
+	var late: Dictionary = {"ran": false}
+	RoamLoading.show_then(self, func() -> void: late["ran"] = true, true)
+	var s2 := Node.new()
+	s2.name = "SceneTwo"
+	root.add_child(s2)
+	current_scene = s2          # someone else changed the scene while the card waited
+	s1.queue_free()
+	await _frames(6)
+	_check(not bool(late["ran"]) and current_scene == s2 and not paused, "a scene change made during the wait stands: the card's own is dropped")
+	await _frames(60)
+	_check(RoamLoading.current() == null, "and the card leaves")
+	current_scene = null
+	s2.queue_free()
+	await _frames(2)
 	# through StageManager
 	var sm: Node = root.get_node_or_null("StageManager")
 	_check(sm != null, "StageManager autoload")
