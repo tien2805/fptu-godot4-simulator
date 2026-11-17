@@ -63,6 +63,10 @@ var edge_dir := PackedVector2Array()
 var edge_kind := PackedInt32Array()
 var boss_bar: Control
 var boss_shown: bool = false
+## Wave 7: the key line's rows (control_rows) and the height one extra row adds to the HP panel.
+const CTL_ROW_H: float = 14.0
+var _ctl_src: String = "<unset>"
+var _ctl_rows: PackedStringArray = PackedStringArray()
 
 
 func _ready() -> void:
@@ -135,6 +139,30 @@ static func font() -> Font:
 	return _vice_font
 
 
+## The key line as one row, or two when it does not fit the HP panel at 11 px (split at the " · " nearest the middle).
+## Cached: the text changes only when the fight's control set does.
+func control_rows(text: String) -> PackedStringArray:
+	if text == _ctl_src:
+		return _ctl_rows
+	_ctl_src = text
+	_ctl_rows = PackedStringArray([text])
+	var f: Font = ThemeDB.fallback_font
+	if f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > BAR_SIZE.x - 24.0:
+		var parts: PackedStringArray = text.split(" · ")
+		var best: int = -1
+		var best_d: float = INF
+		var acc: int = 0
+		for i: int in range(parts.size() - 1):
+			acc += parts[i].length() + 3
+			var d: float = absf(float(acc) - float(text.length()) * 0.5)
+			if d < best_d:
+				best_d = d
+				best = i
+		if best >= 0:
+			_ctl_rows = PackedStringArray([" · ".join(parts.slice(0, best + 1)), " · ".join(parts.slice(best + 1))])
+	return _ctl_rows
+
+
 ## A short centre popup (default colour: the style accent).
 func popup(text: String, col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	popup_text = text
@@ -176,6 +204,11 @@ func _process(delta: float) -> void:
 	if boss_bar.visible != boss_shown:
 		boss_bar.visible = boss_shown
 	if visible:
+		# the HP panel is one key row taller while a fight shows a two-row key line (HudSlots moves what is under it)
+		var want_h: float = BAR_SIZE.y + (CTL_ROW_H if combat.fight_active and control_rows(combat.controls_text).size() > 1 else 0.0)
+		if bar.custom_minimum_size.y != want_h:
+			bar.custom_minimum_size.y = want_h
+			bar.size.y = want_h
 		bar.queue_redraw()
 		world.queue_redraw()
 		if boss_shown:
@@ -249,7 +282,10 @@ class HPBar extends Control:
 		draw_rect(r, Color(1.0, 1.0, 1.0, 0.5), false, 1.0)
 		_text(f, Vector2(size.x - 52.0, 29.0), "%d" % int(ceil(c.hp)), 18, acc, HORIZONTAL_ALIGNMENT_RIGHT, 44.0)
 		if c.fight_active:
-			_text(ThemeDB.fallback_font, Vector2(12.0, 49.0), c.controls_text, 11, Color(0.85, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, size.x - 24.0)
+			# Wave 7: a key line too long for the panel goes on two rows (the unarmed line was cut off after "ném,")
+			var rows: PackedStringArray = hud.control_rows(c.controls_text)
+			for i: int in rows.size():
+				_text(ThemeDB.fallback_font, Vector2(12.0, 49.0 + CombatHUD.CTL_ROW_H * float(i)), rows[i], 11, Color(0.85, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, size.x - 24.0)
 
 	func _text(f: Font, pos: Vector2, s: String, sz: int, col: Color, align: HorizontalAlignment, w: float) -> void:
 		draw_string_outline(f, pos, s, align, w, sz, 4, CombatHUD.INK)

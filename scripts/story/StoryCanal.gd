@@ -169,8 +169,13 @@ func _build_ui() -> void:
 	objective_label.add_theme_color_override("font_color", Color("#FFE6F3"))
 	objective_label.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.1, 0.95))
 	objective_label.add_theme_constant_override("outline_size", 5)
-	ui.add_child(objective_label)
-	HudSlots.claim(objective_label, HudSlots.TOP_LEFT, 2, {"fit": true})
+	var plate := PanelContainer.new()        # the same dark plate as the free-roam objective: readable on any wall
+	plate.name = "ObjectivePlate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", ViceHUD.plate_style())
+	ui.add_child(plate)
+	plate.add_child(objective_label)
+	HudSlots.claim(plate, HudSlots.TOP_LEFT, 2, {"fit": true})
 	hint_label = Label.new()
 	hint_label.name = "Hint"
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -223,7 +228,11 @@ func _on_step(_id: String) -> void:
 
 func _on_objective(text: String) -> void:
 	if objective_label:
-		objective_label.text = text
+		# Wave 7 (stream hud): inside the lair the beat's "objective_in" line replaces the free-roam objective ("go to
+		# the pink pillar, press [E]"), which was still shown all through the first task of a lair
+		var b: Variant = director.call("beat") if director else {}
+		objective_label.text = String((b as Dictionary).get("objective_in", text)) if b is Dictionary else text
+		(objective_label.get_parent() as Control).visible = objective_label.text != ""
 
 
 func _process(delta: float) -> void:

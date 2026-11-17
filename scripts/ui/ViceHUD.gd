@@ -80,7 +80,9 @@ var distance_label: Label
 ## use_slots: "Tin nhắn mới (N) · [P]" under the day chip (the chip itself stays short).
 var unread_label: Label
 var top_column: VBoxContainer
-var story_column: VBoxContainer
+## The story column: with use_slots the claimed wrapper (top left) around story_plate, else the corner column itself.
+var story_column: Control
+var story_plate: PanelContainer
 var area_column: VBoxContainer
 var area_label: Label
 var vehicle_label: Label
@@ -106,6 +108,18 @@ var _tracking: bool = false
 var _area_pending: bool = false
 
 static var _area_indexes: Dictionary = {}
+
+
+## The soft dark plate behind objective text (the story column here, the lair objective): readable on any background.
+static func plate_style() -> StyleBoxFlat:
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(0.04, 0.02, 0.1, 0.58)
+	plate.set_corner_radius_all(8)
+	plate.content_margin_left = 10
+	plate.content_margin_right = 10
+	plate.content_margin_top = 2
+	plate.content_margin_bottom = 6
+	return plate
 
 
 ## true khi phong cách hiện tại là vice (/root/GameFX.art_style; không có autoload -> mặc định vice).
@@ -205,15 +219,28 @@ func _build() -> void:
 	# the story column: top left on slots (its own claim), inside the corner column otherwise
 	var story: VBoxContainer = col
 	var s_align: int = align
+	story_column = col
 	if use_slots:
+		# the claim is a plain wrapper (the manager owns its `visible`); inside it a soft dark plate, shown only while there
+		# is story text, keeps the lines readable over a white facade or a bright sky
+		var wrap := MarginContainer.new()
+		wrap.name = "StoryColumn"
+		wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(wrap)
+		HudSlots.claim(wrap, HudSlots.TOP_LEFT, 0, {"roam": true, "fit": true})
+		story_column = wrap
+		story_plate = PanelContainer.new()
+		story_plate.name = "Plate"
+		story_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		story_plate.add_theme_stylebox_override("panel", plate_style())
+		story_plate.visible = false
+		wrap.add_child(story_plate)
 		story = VBoxContainer.new()
-		story.name = "StoryColumn"
+		story.name = "Story"
 		story.add_theme_constant_override("separation", -2)
 		story.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(story)
-		HudSlots.claim(story, HudSlots.TOP_LEFT, 0, {"roam": true, "fit": true})
+		story_plate.add_child(story)
 		s_align = HORIZONTAL_ALIGNMENT_LEFT
-	story_column = story
 	day_label = _hud_label("", 22, Color("#FF7AC8"), Color("#2A0E3A"), 6, _italic(0.7, 0.24), s_align)
 	day_label.name = "DayChip"
 	day_label.visible = false
@@ -299,6 +326,15 @@ func set_clock(text: String) -> void:
 func set_objective(text: String) -> void:
 	objective_label.text = text
 	objective_label.visible = text != ""
+	if text == "":
+		distance_label.visible = false
+	_refresh_plate()
+
+
+## The dark plate behind the story column shows only while the column has text.
+func _refresh_plate() -> void:
+	if story_plate:
+		story_plate.visible = day_label.visible or objective_label.visible
 
 
 ## The distance to the story marker ("320 m", "1,2 km"; "" hides it), shown under the objective.
@@ -317,6 +353,7 @@ func set_day(text: String, unread: int = 0) -> void:
 	else:
 		day_label.text = text + (" · Tin nhắn (%d)" % unread if unread > 0 and text != "" else "")
 	day_label.visible = text != ""
+	_refresh_plate()
 
 
 ## Ví "00001250 CV" (8 chữ số); animate: đếm từ số đang hiện tới `amount` trong MONEY_COUNT_S giây.
