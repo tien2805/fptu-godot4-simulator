@@ -28,7 +28,7 @@ func _on_frame() -> void:
 	started = true
 	holder = Node3D.new()
 	root.add_child(holder)
-	for part: Callable in [_part_a, _part_b, _part_c, _part_d, _part_e]:
+	for part: Callable in [_part_a, _part_b, _part_c, _part_d, _part_e, _part_f]:
 		if not part.call():
 			return
 	done = true
@@ -83,9 +83,9 @@ func _part_a() -> bool:
 	var base_thr: float = base.glow_hdr_threshold
 	var sun: DirectionalLight3D = _sun(o)
 	var sun0: Dictionary = {"col": sun.light_color, "energy": sun.light_energy, "shadow": sun.shadow_opacity}
-	if not _check(LookPresets.names().size() == 13, "13 presets expected, got %d" % LookPresets.names().size()):
+	if not _check(LookPresets.names().size() == 14, "14 presets expected, got %d" % LookPresets.names().size()):
 		return false
-	for n: String in ["night_city", "tokyo_drift", "port_night", "server_red", "canal_night", "penthouse", "campus_day", "campus_horror", "server_blackout", "server_sprinkler",
+	for n: String in ["night_city", "tokyo_drift", "port_night", "port_hide", "server_red", "canal_night", "penthouse", "campus_day", "campus_horror", "server_blackout", "server_sprinkler",
 			"penthouse_blackout", "penthouse_blackout_gentle", "rooftop_rain"]:   # Day 7 (w4-day7): the blackout (+ "Giảm hù dọa") and the rooftop rain
 		if not _check(LookPresets.has(n), "missing preset " + n):
 			return false
@@ -173,7 +173,7 @@ func _part_c() -> bool:
 	var sun: DirectionalLight3D = _sun(o)
 	var day_energy: float = float(ViceStyle.params_for("morning")["energy"])
 	LookPresets.set_base(o, LookPresets.for_roam_tod("morning"))
-	if not _check(LookPresets.active(o) == "campus_day" and is_equal_approx(sun.light_energy, float((LookPresets.PRESETS["campus_day"]["key"] as Dictionary)["energy"])), "campus_day key not set"):   # W7: the preset's own value (1.7, was a literal 1.5)
+	if not _check(LookPresets.active(o) == "campus_day" and is_equal_approx(sun.light_energy, 1.7) and not is_equal_approx(sun.light_energy, day_energy), "campus_day key not set (sun %.2f, want the preset's 1.7, not ViceStyle's %.2f)" % [sun.light_energy, day_energy]):   # W7: 1.7 (was 1.5)
 		return false
 	LookPresets.set_base(o, "")
 	if not _check(_env(o) == base2 and is_equal_approx(sun.light_energy, day_energy), "after a rebuild the newest base / key did not come back (energy %.2f, want %.2f)" % [sun.light_energy, day_energy]):
@@ -253,4 +253,68 @@ func _part_e() -> bool:
 	if not _check(ok, "quality 0 did not drop glow levels 3-4"):
 		return false
 	print("  E: owners without an environment, quality 0 glow")
+	return true
+
+
+# ---------------------------------------------------------------------------
+## W7 fix round: F: the cinematic layer (set_cine): every preset whose light changed in Wave 7 renders its cinematics with
+## the ambient energy and colour of bc5c8d8 (literal values: the timelines' factors were tuned on them), the night ones
+## with the old night LUT, and goes back to the gameplay values afterwards; a higher "prio" keeps a pushed preset on top of
+## later pushes; listeners (watch) hear every render.
+const CINE_WAS: Dictionary = {
+	"night_city": [0.32, "#4f3f8f"], "tokyo_drift": [0.3, "#3d3a9a"], "port_night": [0.3, "#56487a"], "port_hide": [0.3, "#56487a"],
+	"server_red": [0.5, "#5a4458"], "penthouse": [0.35, "#6b5a3a"],
+}
+var _heard: Array = []
+
+
+func _hear(look: String, cine: bool) -> void:
+	_heard.append([look, cine])
+
+
+func _part_f() -> bool:
+	var o: Node3D = _make_owner()
+	LookPresets.watch(o, _hear)
+	for n: String in CINE_WAS.keys():
+		var p: Dictionary = LookPresets.PRESETS[n]
+		LookPresets.apply(n, o)
+		var game_amb: float = _env(o).ambient_light_energy
+		if not _check(is_equal_approx(game_amb, float(p["amb"])) and not LookPresets.in_cine(o), "%s: gameplay ambient" % n):
+			return false
+		_heard.clear()
+		LookPresets.set_cine(o, true)
+		var e: Environment = _env(o)
+		if not _check(is_equal_approx(e.ambient_light_energy, float(CINE_WAS[n][0])) and e.ambient_light_color.is_equal_approx(Color(String(CINE_WAS[n][1]))),
+				"%s in a cinematic: ambient %.2f %s, want the pre-W7 %.2f %s" % [n, e.ambient_light_energy, e.ambient_light_color.to_html(false), float(CINE_WAS[n][0]), String(CINE_WAS[n][1])]):
+			return false
+		if n in ["night_city", "tokyo_drift", "port_night", "port_hide"] and not _check(e.adjustment_color_correction == ViceStyle.lut("night_deep"), "%s in a cinematic: the old night LUT" % n):
+			return false
+		if not _check(_heard.size() == 1 and String(_heard[0][0]) == n and bool(_heard[0][1]), "%s: the listener must hear the cinematic start (%s)" % [n, str(_heard)]):
+			return false
+		# a host multiplies the cinematic environment by the timeline's factors, puts its values back, then ends the layer
+		e.ambient_light_energy *= 1.8
+		e.ambient_light_energy = float(CINE_WAS[n][0])
+		LookPresets.set_cine(o, false)
+		if not _check(is_equal_approx(_env(o).ambient_light_energy, game_amb) and _env(o).ambient_light_color.is_equal_approx(p["amb_col"]) and not LookPresets.in_cine(o),
+				"%s after the cinematic: the gameplay ambient must come back" % n):
+			return false
+		LookPresets.restore(o, n)
+	if not _check(is_equal_approx(float(LookPresets.values("penthouse", true)["exposure"]), 0.98) and is_equal_approx(float(LookPresets.values("penthouse", true)["contrast"]), 1.15)
+			and is_equal_approx(float(LookPresets.values("server_red", true)["contrast"]), 1.1), "penthouse / server_red: cinematic exposure and contrast as before W7"):
+		return false
+	# priority: the hide's look stays active when the yard's zone pushes port_night after it, and pops by name
+	LookPresets.apply("port_hide", o)
+	LookPresets.apply("port_night", o)
+	if not _check(LookPresets.active(o) == "port_hide", "port_hide must stay on top of a later port_night (active %s)" % LookPresets.active(o)):
+		return false
+	LookPresets.restore(o, "port_hide")
+	if not _check(LookPresets.active(o) == "port_night", "after the hide: port_night"):
+		return false
+	LookPresets.restore(o, "port_night")
+	LookPresets.unwatch(o, _hear)
+	_heard.clear()
+	LookPresets.apply("night_city", o)
+	if not _check(_heard.is_empty(), "unwatch: the listener is still called"):
+		return false
+	o.queue_free()
 	return true

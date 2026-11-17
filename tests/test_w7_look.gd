@@ -79,10 +79,16 @@ func _part_a() -> bool:
 
 
 func _part_b() -> bool:
-	for n: String in ["night_city", "tokyo_drift", "port_night"]:
+	for n: String in ["night_city", "tokyo_drift"]:
 		var p: Dictionary = LookPresets.PRESETS[n]
 		if not _check(float(p["amb"]) >= 0.4 and float(p["amb"]) <= 0.6 and (p["amb_col"] as Color).b > (p["amb_col"] as Color).r, "%s: ambient %.2f not in the readable blue band" % [n, float(p["amb"])]):
 			return false
+	# the yard sits under the open night, the mannequin hide under the yard (darkness is the mechanic there)
+	var port: float = float(LookPresets.PRESETS["port_night"]["amb"])
+	var hide: float = float(LookPresets.PRESETS["port_hide"]["amb"])
+	if not _check(port >= 0.28 and port < float(LookPresets.PRESETS["night_city"]["amb"]) and hide >= 0.18 and hide < port and int(LookPresets.PRESETS["port_hide"].get("prio", 0)) > 0,
+			"port_night %.2f / port_hide %.2f: the yard under the open night, the hide under the yard, with priority" % [port, hide]):
+		return false
 	for n2: String in ["server_blackout", "penthouse_blackout"]:
 		if not _check(float(LookPresets.PRESETS[n2]["amb"]) <= 0.08, "%s: a blackout look must stay dark" % n2):
 			return false
@@ -160,9 +166,8 @@ func _part_c() -> bool:
 	if not _check(host.player.find_children("*", "Light3D", true, false).size() == 1, "one light on the player"):
 		return false
 	# the horror look: no light round the player, real lights on road lamps only
+	# (NightRoads listens to the host's look: nothing is polled, the push itself switches the lights)
 	LookPresets.apply("campus_horror", host)
-	nr._sync_self_lights()
-	nr._update_lights()
 	if not _check(nr.dark_look and not pl.visible and not bl.visible, "campus_horror: the light round the player must go off"):
 		return false
 	for l2: OmniLight3D in nr.lights:
@@ -175,8 +180,23 @@ func _part_c() -> bool:
 			if not _check(on_road, "campus_horror: a real light sits on a spot lamp or a globe"):
 				return false
 	LookPresets.restore(host, "campus_horror")
-	nr._sync_self_lights()
 	if not _check(not nr.dark_look and pl.visible, "after the horror look: the light round the player comes back"):
+		return false
+	# the mannequin hide's look does the same; a cinematic keeps the player light's state but takes the real lights off the
+	# spot lamps (the cinematics were staged without them)
+	LookPresets.apply("port_hide", host)
+	if not _check(nr.dark_look and not pl.visible, "port_hide: the light round the player must go off"):
+		return false
+	LookPresets.restore(host, "port_hide")
+	LookPresets.set_cine(host, true)
+	var spot_lit: bool = false
+	for l3: OmniLight3D in nr.lights:
+		if l3.visible and l3.global_position.distance_to(nr.spot_head[0] + Vector3(0.0, -0.35, 0.0)) < 0.01:
+			spot_lit = true
+	if not _check(nr.in_cine and not spot_lit, "in a cinematic: a real light still sits on the spot lamp next to the viewer"):
+		return false
+	LookPresets.set_cine(host, false)
+	if not _check(not nr.in_cine and pl.visible, "after the cinematic: back to the night lights"):
 		return false
 	print("  C: %d spot lamps in %d rings (clear of stages, buildings, road lamps); player / bike lights at night, off under campus_horror" % [nr.spot_count(), rings.size()])
 	host.queue_free()
@@ -209,24 +229,34 @@ func _part_d() -> bool:
 
 func _part_e() -> bool:
 	var m: Dictionary = FPTUCampusBuilder.make_materials()
-	var paving: StandardMaterial3D = m.get("paving") as StandardMaterial3D
-	var patch: StandardMaterial3D = m.get("paving_patch") as StandardMaterial3D
-	if not _check(paving != null and paving.uv1_triplanar and paving.uv1_scale.x <= 0.5, "courtyard paving must tile in world space"):
+	var old: StandardMaterial3D = m.get("paving") as StandardMaterial3D
+	var tile: StandardMaterial3D = m.get("paving_tile") as StandardMaterial3D
+	var patch: ShaderMaterial = m.get("paving_patch") as ShaderMaterial
+	# "paving" is shared with the Night Building's courtyard: it must stay the plan texture on the box's own UVs
+	if not _check(old != null and not old.uv1_triplanar and old.albedo_texture != null and is_equal_approx(old.uv1_scale.x, 1.6), "the shared paving material changed (the Night Building uses it)"):
 		return false
-	if not _check(patch != null and patch.albedo_texture != null and patch.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, "courtyard patches: alpha-scissor layer missing"):
+	if not _check(tile != null and tile.uv1_triplanar and is_equal_approx(tile.uv1_scale.x, 1.0 / FPTUCampusBuilder.PAVING_TILE_M) and tile.albedo_texture != null
+			and tile.albedo_texture.get_width() == FPTUCampusBuilder.PAVING_TILE_PX, "the courtyard slab must tile %.0f m tiles in world space" % FPTUCampusBuilder.PAVING_TILE_M):
 		return false
-	var img: Image = patch.albedo_texture.get_image()
-	var clear: int = 0
-	var solid: int = 0
-	for y: int in range(0, img.get_height(), 4):
-		for x: int in range(0, img.get_width(), 4):
-			if img.get_pixel(x, y).a < 0.5:
-				clear += 1
-			else:
-				solid += 1
-	if not _check(clear > solid and solid > 100, "courtyard patches: %d clear / %d solid samples (grey paving must be clear, the shapes solid)" % [clear, solid]):
+	var img: Image = tile.albedo_texture.get_image()
+	var mid: Color = img.get_pixel(64, 64)
+	var joint: Color = img.get_pixel(0, 64)
+	if not _check(absf(mid.r - mid.b) < 0.05 and mid.r > 0.55 and joint.r < mid.r - 0.15 and img.get_pixel(3, 64).is_equal_approx(mid), "the tile: grey with a thin darker joint (%s / %s)" % [str(mid), str(joint)]):
 		return false
-	print("  E: paving triplanar %.2f, patches %d solid / %d clear samples" % [paving.uv1_scale.x, solid, clear])
+	if not _check(patch != null and patch.shader != null and patch.get_shader_parameter("plan") is Texture2D and (patch.get_shader_parameter("plan") as Texture2D).get_width() == old.albedo_texture.get_width(), "the terracotta layer: a shader over the plan texture"):
+		return false
+	# the cut-out rule of the shader (red over green, on linear colour): terracotta and its joints in, grey and cream out
+	var ins: Array = [Color8(190, 84, 60), Color8(65, 29, 20)]
+	var outs: Array = [Color8(155, 157, 159), Color8(34, 34, 35), Color8(221, 199, 142)]
+	for c: Color in ins:
+		var k: float = c.srgb_to_linear().r / maxf(c.srgb_to_linear().g, 0.004)
+		if not _check(smoothstep(2.2, 3.4, k) > 0.95, "terracotta %s is cut out of its own layer (k %.2f)" % [c.to_html(false), k]):
+			return false
+	for c2: Color in outs:
+		var k2: float = c2.srgb_to_linear().r / maxf(c2.srgb_to_linear().g, 0.004)
+		if not _check(smoothstep(2.2, 3.4, k2) < 0.01, "%s must not be painted terracotta (k %.2f)" % [c2.to_html(false), k2]):
+			return false
+	print("  E: courtyard: %.0f m grey tiles in world space, the terracotta layer cut from the plan; the shared paving material untouched" % FPTUCampusBuilder.PAVING_TILE_M)
 	return true
 
 
@@ -297,7 +327,39 @@ func _subs_text(tl: CineTimeline) -> String:
 	return out
 
 
+## The story's own state decides (end_d._bribed -> StoryDirector.ending_state): set in memory on the autoload, put back.
+func _end_d_from_story() -> bool:
+	var sd: Node = root.get_node_or_null("StoryDirector")
+	if not _check(sd != null and sd.has_method("ending_state"), "no StoryDirector autoload"):
+		return false
+	var ev0: Array = (sd.get("evidence") as Array).duplicate()
+	var ch0: Dictionary = (sd.get("choices") as Dictionary).duplicate(true)
+	var all7: Array[String] = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
+	var ok: bool = true
+	for case: Array in [[all7, "take", true], [all7, "refuse", false], [all7.slice(0, 5), "take", false]]:
+		var ev: Array[String] = []
+		ev.assign(case[0])
+		sd.set("evidence", ev)
+		var ch: Dictionary = ch0.duplicate(true)
+		ch["bribe"] = String(case[1])
+		sd.set("choices", ch)
+		var tl: CineTimeline = CineTimeline.load_slot("end_d")
+		var text: String = _subs_text(tl)
+		var bribe_lines: bool = text.contains("vali") and not text.contains("Bằng chứng chưa đủ")
+		if bribe_lines != bool(case[2]):
+			ok = false
+			_check(false, "end_d with %d pieces and bribe '%s': bribe lines %s, want %s" % [(case[0] as Array).size(), String(case[1]), str(bribe_lines), str(case[2])])
+			break
+	var back: Array[String] = []
+	back.assign(ev0)
+	sd.set("evidence", back)
+	sd.set("choices", ch0)
+	return ok
+
+
 func _part_h() -> bool:
+	if not _end_d_from_story():
+		return false
 	var gd: GDScript = load("res://scripts/cine/timelines/end_d.gd") as GDScript
 	var all7: Array = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
 	if not _check(gd.call("bribe_path", {"evidence": all7, "choices": {"bribe": "take"}}) and not gd.call("bribe_path", {"evidence": all7.slice(0, 5), "choices": {"bribe": "take"}})

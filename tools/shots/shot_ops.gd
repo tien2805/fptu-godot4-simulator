@@ -917,6 +917,26 @@ func op_cine(s: Dictionary, slot: String, at_id: String = "", time: Variant = 1.
 	return await op_cine_to(s, time)
 
 
+## Starts timeline `slot` in the loaded lair scene itself (StoryBasement / StoryCanal / StoryTower.play_cinematic: the
+## host's own exposure / ambient handling, its look preset) and steps it to `time`.
+func op_cine_host(s: Dictionary, slot: String, time: Variant = 1.0) -> bool:
+	var h: Node = _cine_host()
+	if h == null or not h.has_method("play_cinematic"):
+		print("  no cinematic host for %s" % slot)
+		return false
+	await op_cine_finish(s)
+	var tl: CineTimeline = CineTimeline.load_slot(slot)
+	if tl == null:
+		print("  no timeline %s" % slot)
+		return false
+	var cp: Variant = h.call("play_cinematic", tl, {"manual": true, "music": false, "fade": false})
+	if cp == null:
+		print("  cinematic %s did not start" % slot)
+		return false
+	await t.frames(2)
+	return await op_cine_to(s, time)
+
+
 ## Lists the timeline events of a slot (scouting: where the hits are).
 func op_cine_events(_s: Dictionary, slot: String) -> void:
 	var tl: CineTimeline = CineTimeline.load_slot(slot)
