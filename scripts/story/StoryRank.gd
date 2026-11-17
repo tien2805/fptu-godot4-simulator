@@ -44,6 +44,8 @@ const OPT_LABELS: Dictionary = {"seen": "Không bị để ý", "shortcut": "Đi
 	"crane": "Dùng cần cẩu hạ địch", "noticed": "Không để bảo vệ nghi ngờ",
 	"staggers": "Rọi đèn chói mắt Lọ"}   # Day 7 (w4-day7)
 const T_YES: String = "Đạt"
+const T_NEXT: String = "Lên hạng %s: %s"
+const T_TOP: String = "Hạng cao nhất của nhiệm vụ này"
 const T_NO: String = "Chưa"
 
 ## Per ranked beat: "time" [par S, par C] s, "dmg" [S, C] HP, "fails" [S, C], "ko" [C, S], "opt" {key, want | max | min}.
@@ -145,7 +147,73 @@ static func evaluate(beat_id: String, stats: Dictionary, info: Dictionary = {}) 
 		wsum += float(l["weight"])
 		acc += float(l["weight"]) * float(l["k"])
 	var score: float = 100.0 * acc / wsum if wsum > 0.0 else 0.0
-	return {"letter": letter_of(score), "score": score, "lines": lines}
+	return {"letter": letter_of(score), "score": score, "lines": lines, "beat": beat_id}
+
+
+## Wave 7 (stream hud): what the NEXT letter needs, as one plain line for the results card ("" for an unranked beat or an
+## empty evaluation; T_TOP at S). With every other criterion unchanged, the value of the criterion with the most to gain
+## that lifts the score to the next letter ("Lên hạng A: Thời gian dưới 2:47"); when one criterion is not enough, the two
+## with the most to gain are named ("Lên hạng B: cải thiện Máu mất và Thời gian").
+static func next_hint(ev: Dictionary) -> String:
+	var beat_id: String = String(ev.get("beat", ""))
+	var lines: Array = ev.get("lines", [])
+	if not MISSIONS.has(beat_id) or lines.is_empty():
+		return ""
+	var i: int = LETTERS.find(String(ev.get("letter", "")))
+	if i < 0:
+		return ""
+	if i == 0:
+		return T_TOP
+	var next: String = LETTERS[i - 1]
+	var need: float = S_AT if next == "S" else (A_AT if next == "A" else B_AT)
+	var wsum: float = 0.0
+	var acc: float = 0.0
+	var first: Dictionary = {}
+	var second: Dictionary = {}
+	for l: Dictionary in lines:
+		var w: float = float(l["weight"])
+		var k: float = float(l["k"])
+		wsum += w
+		acc += w * k
+		var gain: float = w * (1.0 - k)
+		if gain <= 1e-6:
+			continue
+		if first.is_empty() or gain > float(first["weight"]) * (1.0 - float(first["k"])):
+			second = first
+			first = l
+		elif second.is_empty() or gain > float(second["weight"]) * (1.0 - float(second["k"])):
+			second = l
+	if first.is_empty():
+		return ""
+	var missing: float = need * wsum / 100.0 - acc          # weighted k still needed
+	var fw: float = float(first["weight"])
+	if fw * (1.0 - float(first["k"])) >= missing - 1e-6:
+		return T_NEXT % [next, _goal_text(MISSIONS[beat_id], first, clampf(float(first["k"]) + missing / fw + 0.005, 0.0, 1.0))]
+	var names: String = String(first["label"])
+	if not second.is_empty():
+		names += " và " + String(second["label"])
+	return T_NEXT % [next, "cải thiện " + names]
+
+
+## "Thời gian dưới 2:47": the value of criterion `line` that scores k (0..1) on beat data m.
+static func _goal_text(m: Dictionary, line: Dictionary, k: float) -> String:
+	var label: String = String(line["label"])
+	match String(line["key"]):
+		"time":
+			var r: Array = m["time"]
+			return "%s dưới %s" % [label, _clock(floorf(float(r[1]) - k * (float(r[1]) - float(r[0]))))]
+		"dmg":
+			var d: Array = m["dmg"]
+			var v: int = int(floorf(float(d[1]) - k * (float(d[1]) - float(d[0]))))
+			return "không mất máu" if v <= 0 else "%s dưới %d" % [label, v]
+		"fails":
+			var f: Array = m.get("fails", FAILS_DEFAULT)
+			var n: int = int(floorf(float(f[1]) - k * (float(f[1]) - float(f[0]))))
+			return "không phải thử lại" if n <= 0 else "%s tối đa %d lần" % [label, n]
+		"ko":
+			var ko: Array = m["ko"]
+			return "%s từ %d" % [label, int(ceilf(float(ko[0]) + k * (float(ko[1]) - float(ko[0]))))]
+	return "làm được \"%s\"" % label
 
 
 ## A value where less is better: [good, bad] -> 1 at or under good, 0 at or over bad.

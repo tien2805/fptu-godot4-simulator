@@ -7,6 +7,10 @@
 # It holds HOLD_S real seconds (Time ticks: a leftover slow motion never stretches it), skippable with [E], [Enter] or a
 # click on its release (a key held from before never skips it; see _input); it processes while the tree is paused.
 # closed fires once.
+# Wave 7 (stream hud): the card waits for the player (HOLD_S 8 s, it was 2.5 s and closed before it could be read); it is
+# a framed panel on a backdrop dark enough to hide the HUD behind it; it leads with "QUA MÔN!" whatever the letter, shows
+# the letter beside the criteria, then one line with what the next letter needs (StoryRank.next_hint); the cue of C is
+# one plain note (no sagging pair: the mission is passed).
 # skip_all (static): no card at all. It defaults to true on a headless run so the existing story tests keep their flow;
 # test_story_rank sets it false to check the card. A mission running `manual` / `manual_replay` (tests) shows the card but
 # does not hold `done` for it.
@@ -15,12 +19,19 @@ extends CanvasLayer
 
 signal closed
 
-const HOLD_S: float = 2.5
+const GameFXScript: Script = preload("res://scripts/GameFX.gd")
+## Wave 7: the card waits for the player ([E], [Enter], a click) and closes by itself only after HOLD_S (it used to close
+## after 2.5 s, before it could be read).
+const HOLD_S: float = 8.0
+const DIM_ALPHA: float = 0.93
+const PANEL_W: float = 580.0
 const LETTER_COLS: Dictionary = {"S": Color("#FFD23F"), "A": Color("#7CFF6B"), "B": Color("#5CC8FF"), "C": Color("#B8B4C8")}
+const T_PASS: String = "QUA MÔN!"
+const T_RANK: String = "HẠNG"
 const T_TITLE: String = "KẾT QUẢ"
 const T_BEST: String = "Kỷ lục: %s"
 const T_NEW_BEST: String = "Kỷ lục mới"
-const T_SKIP: String = "[E] / [Enter] bỏ qua"
+const T_SKIP: String = "[E] / [Enter] tiếp tục"
 const CUE_DB: float = -6.0
 const MOUSE_ID: int = -1000              # the left button's id in _armed (keycodes are positive)
 
@@ -31,6 +42,9 @@ var letter: String = ""
 var title_text: String = ""
 var best_text: String = ""
 var line_texts: Array[String] = []
+## Wave 7: what the next letter needs (StoryRank.next_hint), "" when the evaluation has no beat.
+var next_text: String = ""
+var panel: PanelContainer
 var hold_left: float = HOLD_S
 var is_open: bool = false
 var manual: bool = false
@@ -49,6 +63,7 @@ static func make(ev: Dictionary, title: String, best_before: String) -> StoryRan
 	for l: Variant in ev.get("lines", []):
 		var d: Dictionary = l
 		c.line_texts.append("%s: %s" % [String(d["label"]), String(d["value"])])
+	c.next_text = StoryRank.next_hint(ev)
 	if best_before != "":
 		c.best_text = T_NEW_BEST if StoryRank.better(c.letter, best_before) else T_BEST % best_before
 	return c
@@ -56,7 +71,8 @@ static func make(ev: Dictionary, title: String, best_before: String) -> StoryRan
 
 ## Every string the card can show (tests: plain text).
 func texts() -> Array[String]:
-	var out: Array[String] = [T_TITLE, letter, title_text, best_text, T_SKIP, T_NEW_BEST, T_BEST % "A"]
+	var out: Array[String] = [T_PASS, T_RANK, T_TITLE, letter, title_text, best_text, next_text, T_SKIP, T_NEW_BEST, T_BEST % "A",
+		StoryRank.T_TOP]
 	out.append_array(line_texts)
 	return out
 
@@ -64,29 +80,76 @@ func texts() -> Array[String]:
 func _ready() -> void:
 	layer = 20
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Wave 7: a backdrop dark enough that the HUD behind it is gone (it used to show through at 62 %), and a framed panel
+	# like the fail card's (the text used to float on the world)
 	var dim := ColorRect.new()
 	dim.name = "Dim"
-	dim.color = Color(0.02, 0.01, 0.06, 0.62)
+	dim.color = Color(0.03, 0.01, 0.07, DIM_ALPHA)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
+	var col: Color = LETTER_COLS.get(letter, Color.WHITE)
+	var centre := CenterContainer.new()
+	centre.name = "Centre"
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(centre)
+	panel = PanelContainer.new()
+	panel.name = "Panel"
+	panel.custom_minimum_size = Vector2(PANEL_W, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.03, 0.14, 0.97)
+	sb.border_color = col
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 16
+	panel.add_theme_stylebox_override("panel", sb)
+	centre.add_child(panel)
 	var box := VBoxContainer.new()
 	box.name = "Box"
-	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	box.offset_left = -260.0
-	box.offset_right = 260.0
-	box.offset_top = -230.0
-	box.offset_bottom = 230.0
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(box)
-	_add(box, T_TITLE, 22, Color("#F4F1FF"))
-	_add(box, title_text, 18, Color(0.85, 0.85, 0.92))
-	var big: Label = _add(box, letter, 150, LETTER_COLS.get(letter, Color.WHITE))
+	panel.add_child(box)
+	var head: Label = _add(box, T_PASS, 44, Color("#FFD23F"))     # the positive line first, whatever the letter
+	head.name = "Headline"
+	head.add_theme_font_override("font", GameFXScript.vice_font(0.9, 0.26))
+	_add(box, title_text, 20, Color(0.92, 0.9, 0.98))
+	var rule := ColorRect.new()
+	rule.color = Color(col, 0.7)
+	rule.custom_minimum_size = Vector2(0.0, 2.0)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(rule)
+	var row := HBoxContainer.new()
+	row.name = "Row"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 34)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(row)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", -14)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(left)
+	_add(left, T_RANK, 16, Color(0.8, 0.8, 0.9))
+	var big: Label = _add(left, letter, 120, col)
 	big.name = "Letter"
 	big.add_theme_font_override("font", CombatHUD.font())
+	var lines := VBoxContainer.new()
+	lines.name = "Lines"
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	lines.add_theme_constant_override("separation", 0)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(lines)
 	for s: String in line_texts:
-		_add(box, s, 20, Color.WHITE)
+		_add(lines, s, 20, Color.WHITE).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if next_text != "":
+		var nx: Label = _add(box, next_text, 18, Color("#8FF6FF") if letter != "S" else Color("#FFD23F"))
+		nx.name = "Next"
+		nx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nx.custom_minimum_size = Vector2(PANEL_W - 52.0, 0.0)
 	if best_text != "":
 		_add(box, best_text, 18, Color("#FFD23F") if best_text == T_NEW_BEST else Color(0.8, 0.8, 0.88))
 	_add(box, T_SKIP, 14, Color(0.7, 0.7, 0.78))
@@ -176,11 +239,12 @@ func skip() -> void:
 static func card_cue(l: String) -> AudioStream:
 	if _cue_streams.has(l):
 		return _cue_streams[l]
-	var notes: Array = {"S": [523.0, 659.0, 784.0, 1047.0], "A": [523.0, 784.0], "B": [587.0], "C": [392.0, 330.0]}.get(l, [440.0])
+	# Wave 7: no sad cue on C (the mission is passed): one plain note, no sagging pair, no downward bend
+	var notes: Array = {"S": [523.0, 659.0, 784.0, 1047.0], "A": [523.0, 784.0], "B": [587.0], "C": [523.0]}.get(l, [440.0])
 	var buf := PackedFloat32Array()
 	for f: Variant in notes:
 		var hz: float = float(f)
-		var bend: float = hz * (0.94 if l == "C" else 1.0)
+		var bend: float = hz
 		buf.append_array(CineAudio._mix([CineAudio._tone(0.13, hz, bend, 0.32, 5.0), CineAudio._tone(0.13, hz * 2.0, bend * 2.0, 0.08, 7.0)]))
 	var st: AudioStream = CineAudio._to_wav(buf)
 	_cue_streams[l] = st

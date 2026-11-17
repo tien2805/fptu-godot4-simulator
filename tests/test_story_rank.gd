@@ -9,7 +9,7 @@
 #      letter.
 #   C  The results card (StoryRankCard): off by default on a headless run; a manual run shows it without holding `done`
 #      (info gains "rank"); a real run holds `done` until the card closes ([E] released after a press it saw: a key held
-#      from before does not skip it; or the 2.5 s hold on real time); the card's
+#      from before does not skip it; or the 8 s hold on real time, Wave 7: it was 2.5 s); the card's
 #      letter, criteria lines and "Kỷ lục" text are plain (no emoji, no star glyphs); skip_all = no card, no hold.
 #   D  Save and rewind (temp files only): StoryDirector.record_rank keeps the better letter, the save carries "ranks", an
 #      old save loads with none, an edited save cannot add junk, the chapter unlock file mirrors the best ranks and only
@@ -269,7 +269,10 @@ func _part_c() -> void:
 	_check(got3.is_empty(), "C: still held after 1.2 s")
 	while Time.get_ticks_msec() - w0 < 2800:
 		await process_frame
-	_check(got3.size() == 1, "C: done follows the 2.5 s hold on its own")
+	_check(got3.is_empty(), "C: Wave 7: the card no longer closes itself after 2.5 s (it waits for the player)")
+	while Time.get_ticks_msec() - w0 < int(StoryRankCard.HOLD_S * 1000.0) + 300:
+		await process_frame
+	_check(got3.size() == 1, "C: done follows the %.0f s hold on its own" % StoryRankCard.HOLD_S)
 	(r3[0] as Node).queue_free()
 	# best text
 	var c4: StoryRankCard = StoryRankCard.make({"letter": "B", "lines": []}, "x", "A")
