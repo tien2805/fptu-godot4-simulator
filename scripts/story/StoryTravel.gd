@@ -50,9 +50,14 @@ const REROUTE_S: float = 1.5
 const ARRIVE_M: float = 30.0
 const FOOT_MIN_M: float = 120.0
 const ROUTE_HALF_W: float = 6.0
-## The chevrons of the free-roam line are wider and longer than a chase's (x: across the road, y: along it): from the low
-## bike camera a 1.1 m mark 20 m ahead is 2 pixels tall.
-const CHEV_SCALE := Vector2(1.8, 3.2)
+## The chevrons of the free-roam line are wider and longer than a chase's (x: across the road, y: along it). The bike
+## camera sits low behind the rider, so on a straight road every mark on the line lies behind the rider's body, and a
+## 1.1 m mark 20 m ahead is 2 pixels tall: at 5.1 m wide the arms show on both sides of the rider, at 3.5 m long they are
+## a dozen pixels tall. The line starts CHEV_NEAR_M ahead and is brighter than a chase's, so it reads at night too.
+const CHEV_SCALE := Vector2(3.0, 3.2)
+const CHEV_NEAR_M: float = 3.0
+const CHEV_FULL_M: float = 7.0
+const CHEV_ENERGY: float = 3.4
 const PROJECT_WINDOW: float = 80.0
 const MIN_ROUTE_M: float = 12.0
 const GameFXScript: Script = preload("res://scripts/GameFX.gd")
@@ -202,7 +207,7 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 	guide.name = "TravelGuide"
 	add_child(guide)
 	guide.setup({"path": null, "bike": _bike, "roam": roam, "s_fn": _route_s, "floor_fn": floor_at, "pos_fn": _pos, "turns": false,
-		"chev_scale": CHEV_SCALE})
+		"chev_scale": CHEV_SCALE, "chev_near": CHEV_NEAR_M, "chev_full": CHEV_FULL_M, "chev_energy": CHEV_ENERGY})
 	guide.set_hud_visible(false)
 	_build_ui()
 	if story.phone:

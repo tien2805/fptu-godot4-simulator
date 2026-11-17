@@ -173,7 +173,7 @@ func _part_a() -> void:
 	fr.call("mount_bike")
 	await _frames(60)
 	_check(bool(fr.get("mounted")) and tv.guide.active, "on the bike the guide stays on")
-	_check(tv.guide.lit >= 5 and tv.guide.lit_near >= RouteGuide.CHEV_NEAR - 0.1 and tv.guide.lit_far <= RouteGuide.CHEV_FAR + 0.1,
+	_check(tv.guide.lit >= 5 and tv.guide.lit_near >= StoryTravel.CHEV_NEAR_M - 0.1 and tv.guide.lit_near <= 9.5 and tv.guide.lit_far <= RouteGuide.CHEV_FAR + 0.1,
 		"chevrons lit ahead of the bike (%d, from %.0f to %.0f m)" % [tv.guide.lit, tv.guide.lit_near, tv.guide.lit_far])
 	# a mission, a cinematic or the trip card turn the guide off
 	sr.busy = true

@@ -28,7 +28,8 @@
 # returning the tracked body's position: the player on foot or the bike; without it the bike is tracked as before),
 # "turns": false (no turn list, so no turn panel: find_turns walks the whole path, too much for a 5 km route that is
 # replaced on every re-route), "chev_scale" (Vector2: the chevrons wider (x) and longer along the road (y) than the
-# CHEV_W x CHEV_L of a chase), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
+# CHEV_W x CHEV_L of a chase), "chev_near" / "chev_full" (where the line starts ahead of the body and is fully lit,
+# instead of CHEV_NEAR / CHEV_FULL), "chev_energy" (instead of CHEV_ENERGY), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
 # the radar hookup are kept).
 class_name RouteGuide
 extends Node3D
@@ -90,6 +91,9 @@ var turns_on: bool = true
 ## Chevron size factor: x across the road, y along it (free roam; 1, 1 = the chase's chevrons).
 var chev_scale: Vector2 = Vector2.ONE
 var _chev_basis: Basis = Basis.IDENTITY
+## Where the line starts ahead of the tracked body and from where it is fully lit (free roam starts it closer).
+var chev_near: float = CHEV_NEAR
+var chev_full: float = CHEV_FULL
 var end_s: float = 0.0
 var targets: Array = []
 var boss: Node3D = null
@@ -185,6 +189,8 @@ func setup(opts: Dictionary) -> void:
 	turns_on = bool(opts.get("turns", true))
 	chev_scale = opts.get("chev_scale", Vector2.ONE)
 	_chev_basis = Basis.from_scale(Vector3(chev_scale.x, 1.0, chev_scale.y))
+	chev_near = float(opts.get("chev_near", CHEV_NEAR))
+	chev_full = maxf(chev_near + 0.5, float(opts.get("chev_full", CHEV_FULL)))
 	targets = opts.get("targets", [])
 	boss = opts.get("boss", null)
 	if opts.has("occlude_rids"):
@@ -195,6 +201,8 @@ func setup(opts: Dictionary) -> void:
 			ex.append(r)
 		_occl_q.exclude = ex
 	_build_chevrons()
+	if opts.has("chev_energy"):
+		_mat.set_shader_parameter("energy", float(opts["chev_energy"]))
 	_build_hud()
 	for i: int in MAX_BLIPS:
 		_blips.append({"pos": Vector2.ZERO, "color": RED, "r": 6.0, "on": false})
@@ -449,7 +457,7 @@ func _ref_pos() -> Vector3:
 
 func _tick_chevrons() -> void:
 	var fy: float = _ref_pos().y + 0.13
-	var k0: int = int(ceil((_s + CHEV_NEAR) / CHEV_STEP))
+	var k0: int = int(ceil((_s + chev_near) / CHEV_STEP))
 	var rays: int = 0
 	lit = 0
 	lit_near = INF
@@ -464,7 +472,7 @@ func _tick_chevrons() -> void:
 				rays += 1
 				_cast(k, cs, fy)
 			if not is_nan(_hy[k]):
-				a = CHEV_ALPHA * smoothstep(CHEV_NEAR, CHEV_FULL, dist) * (1.0 - smoothstep(CHEV_FADE, CHEV_FAR, dist))
+				a = CHEV_ALPHA * smoothstep(chev_near, chev_full, dist) * (1.0 - smoothstep(CHEV_FADE, CHEV_FAR, dist))
 		if a <= 0.01:
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 			continue
