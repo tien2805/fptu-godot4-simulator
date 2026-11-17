@@ -37,6 +37,12 @@ const DODGE_S: float = 0.5
 const DODGE_SPEED: float = 6.5
 const DODGE_IFRAMES: float = 0.35
 const DODGE_COOLDOWN: float = 0.15       # after the roll ends
+## Wave 7 input rules (plan 2026-11-17-w7-input.md): a press the state cannot take yet is kept this long and comes out on
+## the first frame that can take it (an attack: after a roll, a flinch, a finisher or a throw; a roll: also after the
+## cooldown and on landing). The roll waits longer because its wait includes the cooldown and the whole flinch (HITSTUN_S
+## plus a frame or two: a dodge pressed on the frame of the hit still rolls out of the flinch).
+const INPUT_BUFFER_S: float = 0.2
+const DODGE_BUFFER_S: float = 0.4
 const LOCK_RANGE: float = 7.0
 const LOCK_HALF_DEG: float = 75.0
 const LOCK_CLOSE: float = 2.5            # fallback: anyone this close, any direction

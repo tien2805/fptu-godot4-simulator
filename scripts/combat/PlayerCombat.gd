@@ -7,8 +7,10 @@
 #   - hold Q: block (speed capped). Pressed at most 0.2 s before an enemy hit lands = perfect block: automatic
 #     counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.35 s: no mashing). Telegraphed heavies go through
 #     any block;
-#   - Space with a hostile within 6 m: dodge-roll (0.35 s invulnerable) through ThirdPersonController.jump_filter; Space
-#     jumps otherwise;
+#   - Space in a fight (an encounter runs, or a hostile is within 6 m): dodge-roll (0.35 s invulnerable) through
+#     ThirdPersonController.jump_filter. Wave 7 input rules: a press the state cannot take yet (the cooldown, a flinch, a
+#     roll or a finisher running, in the air) is kept DODGE_BUFFER_S and rolls on the first frame that can; it never
+#     becomes a jump. Outside a fight Space jumps;
 #   - E on a dazed enemy within 2.2 m: takedown finisher (throw or sweep, alternating) with 0.3 real seconds of slow motion;
 #     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too;
 #   - soft lock-on: the nearest hostile in front (input direction, else the body's facing) within 7 m, 2.5 m any direction
@@ -97,6 +99,9 @@ var e_consumed: int = 0
 var _mouse_block: bool = true
 var _was_captured: bool = false
 var _dodge_cd: float = 0.0
+## Wave 7 input rules: the game time of a Space press that could not roll yet (-99 = none); the rolls that came out of it.
+var _buf_dodge_t: float = -99.0
+var buffered_dodges: int = 0
 var _chase_left: float = 0.0
 var _dt: float = 1.0 / 60.0
 var _slow_left: float = 0.0
@@ -337,6 +342,7 @@ func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
 	combo_i = -1
 	invuln_left = 0.0
 	since_damage = 99.0
+	_buf_dodge_t = -99.0
 	if _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -371,6 +377,15 @@ func _physics_process(delta: float) -> void:
 	var fin: bool = _finisher_edge(can)
 	var blk: bool = _block_held(can)
 	lock = lock_target() if can else null
+	# Wave 7 input rules: the timed states end first, so a kept press comes out on the first free frame (not one later)
+	if state == St.HITSTUN:
+		if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
+			_to_idle()
+	elif state == St.DODGE:
+		if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
+			_dodge_cd = CombatData.DODGE_COOLDOWN
+			_to_idle()
+	_buffered_dodge(can)
 	match state:
 		St.IDLE:
 			_idle(light, heavy, fin, blk)
@@ -380,13 +395,6 @@ func _physics_process(delta: float) -> void:
 			_finishing()
 		St.THROW:
 			_throwing()
-		St.HITSTUN:
-			if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
-				_to_idle()
-		St.DODGE:
-			if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
-				_dodge_cd = CombatData.DODGE_COOLDOWN
-				_to_idle()
 	_apply_body()
 	if hud:
 		var shown: bool = fight_active or hp < max_hp - 0.01 or state == St.DOWN
@@ -784,34 +792,72 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 		player.velocity.z += a.z * 2.5
 
 
-## ThirdPersonController.jump_filter: a jump press near a hostile (within dodge_m: DODGE_HOSTILE_M unarmed) becomes a
-## dodge-roll along the input direction (no input: away from the nearest hostile). Returns true when the press was used.
+## ThirdPersonController.jump_filter (Wave 7 input rules). In a fight (in_fight(): a fight runs, or a hostile is within
+## dodge_m) a Space press always belongs to the roll: it rolls now along the input direction (no input: away from the
+## nearest hostile), or, when the state cannot roll yet (the cooldown, a flinch, a roll or a finisher still running, in the
+## air), it is kept DODGE_BUFFER_S and rolls on the first frame that can (_physics_process). Such a press never turns into
+## a jump. Returns false (the controller jumps) only outside a fight, or while the combat is not in control (disabled,
+## blocked, the wheel open, a weapon in the hand).
 func try_dodge() -> bool:
 	if state == St.DOWN:
 		return enabled                       # down in a fight: no jumping around either
-	if player == null or not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())) or _dodge_cd > 0.0:
+	if player == null or not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return false
-	if state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:
+	if not in_fight():
 		return false
-	if player.move_state != "GROUND" and player.move_state != "LAND_SOFT":
+	if _dodge_ready():
+		_start_dodge()
+	else:
+		_buf_dodge_t = _t                    # rolls when the state allows
+	return true
+
+
+## A fight is on for the Space key: an encounter runs (MeleeFight / GunFight set fight_active) or a hostile is within dodge_m.
+func in_fight() -> bool:
+	return fight_active or _nearest_hostile(dodge_m) != null
+
+
+## A Space press try_dodge kept: it rolls on the first frame that can, and is forgotten after DODGE_BUFFER_S, when the
+## combat loses control or when the fight is over.
+func _buffered_dodge(can: bool) -> void:
+	if _buf_dodge_t < -90.0:
+		return
+	if not can or state == St.DOWN or _t - _buf_dodge_t > CombatData.DODGE_BUFFER_S + 1e-4 or not in_fight():
+		_buf_dodge_t = -99.0
+	elif _dodge_ready():
+		buffered_dodges += 1
+		_start_dodge()
+
+
+## The state can start a roll on this frame.
+func _dodge_ready() -> bool:
+	if _dodge_cd > 0.0 or state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:
 		return false
-	var near: Node3D = _nearest_hostile(dodge_m)
-	if near == null:
-		return false
+	return player.move_state == "GROUND" or player.move_state == "LAND_SOFT"
+
+
+## The roll: along the input direction, else away from the nearest hostile, else back from where the camera looks.
+func _start_dodge() -> void:
+	_buf_dodge_t = -99.0
 	var dir: Vector3 = _input_dir()
 	if dir.length_squared() < 0.01:
-		dir = WeaponMath.flat_dir(player.global_position - near.global_position)
+		var near: Node3D = _nearest_hostile(dodge_m)
+		if near != null:
+			dir = WeaponMath.flat_dir(player.global_position - near.global_position)
+	if dir.length_squared() < 0.01:
+		dir = Vector3(sin(player.yaw), 0.0, cos(player.yaw))
+	_release_throw()                         # a roll out of a grab lets the enemy go
 	player.dodge_roll(dir, CombatData.DODGE_S, CombatData.DODGE_SPEED * dodge_speed_k)
 	CombatData.play_clip(player.model, "roll", CombatData.DODGE_S)
 	state = St.DODGE
 	state_t = 0.0
 	queued = ""
+	move = {}
 	blocking = false
 	invuln_left = CombatData.DODGE_IFRAMES
 	if pose:
 		pose.clear()
 	_cue("whoosh_down", player.global_position + Vector3(0.0, 0.8, 0.0), -6.0)
-	return true
 
 
 # ---------------------------------------------------------------------------
