@@ -190,6 +190,51 @@ static func _tex_mat(file_name: String, fallback: Color, triplanar: bool, scale:
 	return m
 
 static var _materials_cache: Dictionary = {}
+static var _paving_patch_tex: ImageTexture = null
+
+
+## W7: the coloured shapes of the courtyard plan (fptu_courtyard_paving.png: everything that is not grey paving) as flat
+## terracotta / cream on a 256 px alpha-scissor texture, laid once over the paved half of the courtyard. Built once.
+static func _paving_patch_material() -> StandardMaterial3D:
+	if _paving_patch_tex == null:
+		var t: Texture2D = _tex("fptu_courtyard_paving.png")
+		var img: Image = t.get_image() if t else null
+		if img and not img.is_empty():
+			img = img.duplicate()
+			if img.is_compressed():
+				img.decompress()
+			img.convert(Image.FORMAT_RGBA8)
+			img.clear_mipmaps()                        # get_data() below must be the one 256 x 256 level
+			img.resize(256, 256, Image.INTERPOLATE_BILINEAR)
+			var px: PackedByteArray = img.get_data()
+			for i: int in range(0, px.size(), 4):
+				var r: int = px[i]
+				var g: int = px[i + 1]
+				var b: int = px[i + 2]
+				if maxi(r, maxi(g, b)) - mini(r, mini(g, b)) < 28:
+					px[i + 3] = 0                      # grey paving: the tiled slab shows
+				elif g > 140:
+					px[i] = 222                        # cream
+					px[i + 1] = 200
+					px[i + 2] = 144
+					px[i + 3] = 255
+				else:
+					px[i] = 190                        # terracotta
+					px[i + 1] = 84
+					px[i + 2] = 60
+					px[i + 3] = 255
+			_paving_patch_tex = ImageTexture.create_from_image(Image.create_from_data(256, 256, false, Image.FORMAT_RGBA8, px))
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.9
+	if _paving_patch_tex:
+		m.albedo_texture = _paving_patch_tex
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.5
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	else:
+		m.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
 
 ## Bộ vật liệu campus dùng chung. Được CACHE: màn gọi lại (ngoài lần trong build_authentic_campus) không nạp lại texture.
 static func make_materials() -> Dictionary:
@@ -211,7 +256,14 @@ static func make_materials() -> Dictionary:
 	m["palm_trunk"] = _mat(Color("#8D8D8D"), 0.9)
 	m["grass"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(24.0, 15.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
 	m["lawn_small"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(6.0, 4.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
-	m["paving"] = _tex_mat("fptu_courtyard_paving.png", Color("#A9ABAD"), false, Vector3(1.6, 1.0, 1.0), 0.85, "fptu_courtyard_paving_n.png", 0.35)
+	# W7: the courtyard slab carried fptu_courtyard_paving.png (a plan of the whole courtyard: a 24 x 24 tile grid with
+	# terracotta and cream shapes) through a box's UVs, so a quarter of it was stretched over 50 m: 4 m "tiles" with fat
+	# blurred joints (world_25). Now the slab tiles small pavers in world metres and the coloured shapes are their own flat
+	# layer (paving_patch, see _paving_patch_material).
+	var paving: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#A9ABAD"), true, Vector3(0.25, 0.25, 0.25), 0.85, "sidewalk_tiles_n.png", 0.35)
+	paving.albedo_color = Color(0.74, 0.77, 0.82)
+	m["paving"] = paving
+	m["paving_patch"] = _paving_patch_material()
 	m["sidewalk"] = _tex_mat("sidewalk_tiles.png", Color("#C3AF8C"), false, Vector3(48.0, 1.5, 1.0), 0.9, "sidewalk_tiles_n.png", 0.7)
 	m["asphalt"] = _tex_mat("asphalt_road_hd.png", Color("#2F3640"), true, Vector3(0.12, 0.12, 0.12), 0.9, "asphalt_road_n.png", 0.6)
 	m["red_plaza"] = _mat(Color("#8E3B2E"), 0.95)
@@ -1424,6 +1476,16 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	var cv: float = (v0 + v1) * 0.5
 	var dv: float = v1 - v0
 	_box(root, Vector3((u0 + mid_u) * 0.5, 0.03, cv), Vector3(mid_u - u0, 0.06, dv), m["paving"])
+	# W7: the terracotta and cream shapes of the courtyard plan, one flat layer just above the pavers
+	var patch := MeshInstance3D.new()
+	patch.name = "PavingPatches"
+	var patch_mesh := PlaneMesh.new()
+	patch_mesh.size = Vector2(mid_u - u0, dv)
+	patch.mesh = patch_mesh
+	patch.material_override = m["paving_patch"]
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	patch.position = Vector3((u0 + mid_u) * 0.5, 0.066, cv)
+	root.add_child(patch)
 	_box(root, Vector3((mid_u + u1) * 0.5, 0.03, cv), Vector3(u1 - mid_u, 0.06, dv), m["grass"])
 	# HỒ SEN hình thận (2 vòng tròn giao nhau) – nằm trong nửa cỏ, tránh trục lối đi sau
 	var pond_c := Vector3(mid_u + 11.0, 0.08, cv + 3.0)
