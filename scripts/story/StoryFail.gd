@@ -3,6 +3,9 @@
 # canteen), a one-line reason and two buttons: "THỬ LẠI" (retry from the beat's checkpoint; also [Enter] / [R]) and
 # "VỀ THẾ GIỚI MỞ" (leave the mission, its marker comes back). The game keeps running underneath (the mission is frozen in
 # its "failed" state); the mouse is freed while it shows and captured again on retry. Plain text only.
+# Wave 7 (stream hud): the card always helps. show_fail(title, reason, mission) adds one tip for that mission (TIPS by
+# beat id, TIP_DEFAULT otherwise) and, from the EASY_AT-th fail of the same mission run, a third button "CHUYỂN SANG CHẾ ĐỘ
+# DỄ VÀ THỬ LẠI" (GameFX.set_easy_mode(true), then the retry). On Dễ already, a line says so instead of the button.
 class_name StoryFail
 extends CanvasLayer
 
@@ -11,10 +14,56 @@ const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 signal retry_pressed
 signal leave_pressed
 
+const EASY_AT: int = 3
+const T_TIP: String = "Mẹo: %s"
+const T_EASY: String = "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI"
+const T_EASY_ON: String = "Đang chơi Chế độ Dễ. Đổi lại trong Tạm dừng, mục Cài đặt."
+const TIP_DEFAULT: String = "Đọc dòng phím trên màn hình rồi thử một cách khác. Hạng không chặn truyện."
+const TIP_FIGHT: String = "Giữ [Q] để đỡ đòn thường. Thấy vòng đỏ thì lăn né [Space]: đòn đó không đỡ được."
+const TIP_SWORD: String = "Giữ [Q] để đỡ và gạt kiếm, đòn nặng thì lăn né [Space]. Hắn choáng thì bấm [E] kết liễu."
+const TIP_GUNS: String = "Núp [Ctrl] sau vật chắn, ló ra bắn rồi núp lại. Đừng đứng giữa chỗ trống."
+const TIP_FORKLIFT: String = "Lên xe nâng bằng [F]. Chỉ húc vào hông xe Alexander lúc hắn sơ hở hoặc giơ càng."
+## One tip per mission (beat id), written from the prompts of each mission.
+const TIPS: Dictionary = {
+	"d1_stakeout": "Thấy chữ báo hắn sắp quay lại thì núp [Ctrl] ngay. Hắn quay đi rồi mới giơ điện thoại chụp tiếp.",
+	"d1_chase": "Giữ [Shift] để bám sát. Tới gần hắn ở đoạn cuối thì bấm [Space] để vồ.",
+	"d1_brawl": TIP_FIGHT,
+	"d1_corridor": "Cứ đi đều về phía cuối hành lang, đừng đứng lại quá lâu.",
+	"d2_chase": "Áp sát rồi đạp [Q] bên trái hoặc [E] bên phải. Xe địch lao vào thì cúi [Ctrl].",
+	"d2_drift": "Vào cua giữ [Space] để drift, ra cua bấm [Shift] xả nitro. Nhìn bảng rẽ ở góc trên bên trái.",
+	"d2_bridge": "Đi về phía gầm cầu theo mũi tên, đừng vòng ra đường lớn.",
+	"d2_duel": "Sói Xám ra đòn nặng có vòng đỏ: lăn né [Space] rồi phản công. Hắn choáng thì bấm [E].",
+	"d3_sneak": "Tránh vùng sáng của đèn pha, núp sau container. Đi khom [Ctrl] khi tới gần bảo vệ.",
+	"d3_gunfight": "Đèn pin quét tới thì giữ [X] đứng im giữa đám ma-nơ-canh. Lúc đấu súng, núp [Ctrl] rồi mới bắn.",
+	"d3_crates": "Đập thùng gần nhất trước, đừng chạy vòng. Hết giờ là Alexander quay lại.",
+	"d3_boss": TIP_FORKLIFT,
+	"d4_canteen": "Nhìn kỹ rồi mới bấm [E] tố cáo. Nghe tiếng hộp nhạc là Cừu Dolly đang ở gần.",
+	"d4_brawl": "Đừng đứng giữa vòng vây. Lăn né [Space] ra ngoài rồi đánh từng tên một.",
+	"d5_stealth": "Đi khom [Ctrl], đợi bảo vệ quay lưng rồi mới qua. Mất điện thì tránh vệt đèn pin của họ.",
+	"d5_gunfight": "Núp [Ctrl] sau tủ server, ló ra bắn rồi núp lại. Bắn đổ tủ để đè bảo vệ.",
+	"d5_hack": "Gõ xong từng dòng lệnh trước khi bảo vệ xông vào. Xử lý xong thì bấm [E] quay lại máy.",
+	"d5_duel": TIP_SWORD,
+	"d6_shop": "Đọc kỹ đơn: cỡ ly, vị, topping. Bấm đúng số [1] tới [4] của ly khách gọi.",
+	"d6_backroom": "Bật hộp nhạc để dụ bảo vệ đi chỗ khác, tắt bóng đèn rồi mới lẻn qua.",
+	"d6_boat": "Tới cầu thấp thì cúi [Ctrl]. Bám sát cano của Thị Lọ, đừng để khoảng cách kéo dài.",
+	"d7_parking": "Áp sát rồi đạp [Q] / [E]. Theo bảng rẽ ở góc trên bên trái để không lạc trong hầm.",
+	"d7_warehouse": TIP_FORKLIFT,
+	"d7_servers": TIP_SWORD,
+	"d7_mannequins": "Đi khom [Ctrl] sau lưng bảo vệ, đừng chạy. Bị thấy thì đánh nhanh trước khi chúng gọi thêm.",
+	"d7_lasers": "Tia nháy là sắp bật. Đợi tia tắt rồi qua từng đoạn, đừng chạy thẳng một lèo.",
+	"d7_boss1": "Nấp sau bệ bình cổ. Thấy tia đỏ của Lọ thì chạy khỏi đó ngay, bình vỡ thì đổi chỗ nấp.",
+	"d7_boss2": "Bật đèn pin [F] rọi vào mặt Lọ cho hắn chói mắt, rồi giữ [E] bật từng cầu dao.",
+	"d7_boss3": TIP_SWORD,
+	"d7_typing": "Gõ lần lượt từng dòng, đừng dừng tay: Lọ Thần gửi đề ra ngoài theo thời gian.",
+}
+
 var title_label: Label
 var reason_label: Label
 var retry_button: Button
 var leave_button: Button
+var tip_label: Label
+var easy_button: Button
+var easy_note: Label
 var shown: int = 0
 var _mouse_was: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 
@@ -67,6 +116,14 @@ func _ready() -> void:
 	reason_label.add_theme_font_size_override("font_size", 18)
 	reason_label.add_theme_color_override("font_color", Color("#F4F1FF"))
 	vb.add_child(reason_label)
+	tip_label = Label.new()
+	tip_label.name = "FailTip"
+	tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip_label.custom_minimum_size = Vector2(600.0, 0.0)
+	tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_label.add_theme_font_size_override("font_size", 16)
+	tip_label.add_theme_color_override("font_color", Color("#8FF6FF"))
+	vb.add_child(tip_label)
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 12)
@@ -77,6 +134,21 @@ func _ready() -> void:
 	leave_button = _button("Fail_leave", "VỀ THẾ GIỚI MỞ")
 	leave_button.pressed.connect(func() -> void: _close(false))
 	hb.add_child(leave_button)
+	easy_button = _button("Fail_easy", T_EASY)
+	easy_button.custom_minimum_size = Vector2(512.0, 44.0)
+	easy_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	easy_button.add_theme_stylebox_override("normal", GameFXScript.make_panel_style(Color("#7CFF6B"), Color(0.06, 0.16, 0.1, 0.95), 10))
+	easy_button.pressed.connect(press_easy)
+	easy_button.visible = false
+	vb.add_child(easy_button)
+	easy_note = Label.new()
+	easy_note.name = "FailEasyNote"
+	easy_note.text = T_EASY_ON
+	easy_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	easy_note.add_theme_font_size_override("font_size", 14)
+	easy_note.add_theme_color_override("font_color", Color(0.75, 0.75, 0.84))
+	easy_note.visible = false
+	vb.add_child(easy_note)
 
 
 func _button(n: String, text: String) -> Button:
@@ -90,9 +162,23 @@ func _button(n: String, text: String) -> Button:
 	return b
 
 
-func show_fail(title: String, reason: String) -> void:
+## The tip of a mission (its beat id), TIP_DEFAULT for an unknown one.
+static func tip_for(beat_id: String) -> String:
+	return String(TIPS.get(beat_id, TIP_DEFAULT))
+
+
+## `mission`: the failed StoryMission (its beat id picks the tip, its fails count offers Chế độ Dễ); null = the default tip.
+func show_fail(title: String, reason: String, mission: Node = null) -> void:
 	title_label.text = title
 	reason_label.text = reason
+	var beat_id: String = ""
+	var fails: int = 0
+	if mission != null and is_instance_valid(mission):
+		beat_id = String((mission.get("beat") as Dictionary).get("id", "")) if mission.get("beat") is Dictionary else ""
+		fails = int(mission.get("fails")) if "fails" in mission else 0
+	tip_label.text = T_TIP % tip_for(beat_id)
+	easy_button.visible = fails >= EASY_AT and not Difficulty.easy
+	easy_note.visible = fails >= EASY_AT and Difficulty.easy
 	visible = true
 	shown += 1
 	_mouse_was = Input.mouse_mode
@@ -114,6 +200,18 @@ func _close(retry: bool) -> void:
 
 
 func press_retry() -> void:
+	_close(true)
+
+
+## "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI": Dễ from now on (saved like the settings toggle), then the retry.
+func press_easy() -> void:
+	if not visible:
+		return
+	var fx: Node = get_node_or_null("/root/GameFX")
+	if fx != null and fx.has_method("set_easy_mode"):
+		fx.call("set_easy_mode", true)
+	else:
+		Difficulty.set_easy(true)
 	_close(true)
 
 
