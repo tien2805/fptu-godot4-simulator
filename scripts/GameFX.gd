@@ -532,6 +532,8 @@ static func _trails() -> bool:
 	return true
 
 var music: MusicDirector
+## The F3 frame-time overlay and the hitch log (scripts/settings/PerfOverlay.gd, loaded by path).
+var perf: Control = null
 
 ## Nhạc nền = file của chủ game user://music/<slot>.ogg|.mp3 (không có file thì im lặng; không tổng hợp nhạc bằng code).
 ## Slot: MusicDirector.SLOTS (menu, roam_day, roam_night, stage1_race... stage_extra_exam, mission_*); crossfade 1.2 s.
@@ -592,6 +594,9 @@ func _ready() -> void:
 	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash_rect.color = Color(1, 1, 1, 0)
 	_layer.add_child(_flash_rect)
+
+	perf = (load("res://scripts/settings/PerfOverlay.gd") as Script).new()
+	_layer.add_child(perf)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

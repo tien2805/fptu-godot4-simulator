@@ -60,7 +60,7 @@ var stage_info: Dictionary = {
 const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 ## Bảng phím dùng chung cho menu chính và menu tạm dừng
 const CONTROLS_GUIDE: Array = [
-	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · Vật phẩm mua ở 7-Eleven (Màn 5) dùng được ở Màn 2, 3"],
+	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở 7-Eleven (Màn 5) dùng được ở Màn 2, 3"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
 	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Monster"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
@@ -188,6 +188,7 @@ func go_to_main_menu(scene: String = MAIN_MENU_SCENE) -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	PerfOverlay.mark("scene change: " + scene.get_file())   # the hitch log names what was loading
 	get_tree().change_scene_to_file(scene)
 
 ## Pause menu "CHỌN CẢNH" in story mode: leave the story like VỀ MENU CHÍNH (autosave of the player's spot), then the
@@ -230,6 +231,7 @@ func go_to_roam() -> void:
 	if transition_active:
 		_finish_transition_silent()
 	current_stage = StageID.FREE_ROAM
+	PerfOverlay.mark("scene change: free roam (world build)")
 	get_tree().change_scene_to_file(stage_scenes[StageID.FREE_ROAM])
 
 func _finish_transition_silent() -> void:
@@ -687,6 +689,7 @@ func change_stage(stage_id: int, from_roam: bool = false) -> void:
 	# Headless (bot test) hoặc chưa có cảnh: chuyển thẳng
 	if DisplayServer.get_name() == "headless" or transition_layer == null:
 		current_stage = stage_id
+		PerfOverlay.mark("scene change: " + String(stage_scenes[stage_id]).get_file())
 		get_tree().change_scene_to_file(stage_scenes[stage_id])
 		return
 	_begin_transition(stage_id)
@@ -763,6 +766,7 @@ func _finish_transition() -> void:
 	transition_active = false
 	if _transition_tween and _transition_tween.is_valid():
 		_transition_tween.kill()
+	PerfOverlay.mark("scene change: " + String(stage_scenes[_transition_target]).get_file())
 	get_tree().change_scene_to_file(stage_scenes[_transition_target])
 	var dim: ColorRect = transition_layer.get_node("Dim")
 	var tw := create_tween()
