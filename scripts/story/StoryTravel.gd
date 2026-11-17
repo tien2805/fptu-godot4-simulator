@@ -70,6 +70,8 @@ const TIP_MIN_M: float = 400.0
 const TIP_CHECK_S: float = 1.0
 const UI_LAYER: int = 60
 const CLOCK_FLAG: String = "xe_om_clock"       # story flag: [day, time-of-day preset, minutes the trips added]
+const TIP_FLAG: String = "xe_om_tips"          # story flag: how many times the tip toast has shown in this save
+const TIP_MAX: int = 2
 const T_CARD_TITLE: String = "XE ÔM TỚI RỒI"
 const T_CARD_TO: String = "Tới: %s"
 const T_CARD_HOME: String = "Về: BE6"
@@ -353,11 +355,25 @@ func tick() -> void:
 	_show(want and route != null)
 	if guide.active:
 		_keep_radar()
-	if _tipped != id and _tip_cd <= 0.0 and target_dist > TIP_MIN_M:
+	if _tipped != id and _tip_cd <= 0.0 and target_dist > TIP_MIN_M and tips_shown() < TIP_MAX and not _screen_covered():
 		_tip_cd = TIP_CHECK_S
 		if bool(skip_state()["ok"]):
-			_tipped = id   # once per marker: the player learns the xe ôm exists when it can be used
+			# the player learns the xe ôm exists when it can be used: TIP_MAX times per save (counted in the story
+			# flags), once per marker, never under the open phone or map
+			_tipped = id
+			(director.get("flags") as Dictionary)[TIP_FLAG] = tips_shown() + 1
 			story.toast(T_TIP, "")
+
+
+## How many times this save has shown the tip toast.
+func tips_shown() -> int:
+	return int((director.get("flags") as Dictionary).get(TIP_FLAG, 0)) if director else TIP_MAX
+
+
+## true while the phone or the [M] map is open.
+func _screen_covered() -> bool:
+	var map: Control = roam.get("map_overlay")
+	return (story.phone != null and story.phone.is_open()) or (map != null and map.visible)
 
 
 func _set_target(id: String) -> void:

@@ -16,6 +16,8 @@
 #      and the parked bike comes along; the anchor zones match the map; the texts are plain.
 #   E. Two guides (review 3): with the GPS line on, a day delivery starts and shows its own route on the radar; our line
 #      going off leaves that route alone; when the delivery ends ours is back.
+#   F. The tip toast (review 7): not under the open phone, then once; a second time after the world is rebuilt; never a
+#      third time in the same save; the count is in the story flags.
 #   D. The save migration: an older save knows the zones of the beats before its step without being rewritten; a Day 0
 #      save knows none; a zone ridden to is kept by the save.
 # Run:  godot --headless --path . --script tests/test_story_travel.gd
@@ -102,6 +104,8 @@ func _run() -> void:
 	await _part_c()
 	await _close()
 	await _part_e()
+	await _close()
+	await _part_f()
 	await _close()
 	_part_d()
 	_end()
@@ -493,6 +497,34 @@ func _part_e() -> void:
 	other.queue_free()
 	await _frames(3)
 	_check(vh.radar.guide_route.size() > 100, "and so does freeing it")
+
+
+# ---------------------------------------------------------------------------
+# F. the tip toast
+# ---------------------------------------------------------------------------
+func _tips() -> int:
+	return int((sd.get("flags") as Dictionary).get(StoryTravel.TIP_FLAG, 0))
+
+
+func _part_f() -> void:
+	print("-- F. the tip toast")
+	_story_at(4, "d4_canteen")
+	sr.phone.open()
+	await _frames(100)
+	_check(_tips() == 0 and bool(tv.skip_state()["ok"]), "the xe ôm can come, but no tip under the open phone")
+	sr.phone.close()
+	await _frames(100)
+	_check(_tips() == 1 and (sr.toast_label.text == StoryTravel.T_TIP or sr._toasts.any(func(q: Array) -> bool: return String(q[0]) == StoryTravel.T_TIP)),
+		"the phone closed: the tip shows once (%d)" % _tips())
+	await _frames(150)
+	_check(_tips() == 1, "and not again for the same marker")
+	await _reopen()
+	await _frames(100)
+	_check(_tips() == 2, "the world rebuilt: a second time (%d)" % _tips())
+	await _reopen()
+	await _frames(100)
+	_check(_tips() == StoryTravel.TIP_MAX, "rebuilt again: never a third time in this save (%d)" % _tips())
+	_check((str_to_var(var_to_str(sd.call("to_dict"))) as Dictionary)["flags"].get(StoryTravel.TIP_FLAG) == 2, "the count survives a save round trip")
 
 
 # ---------------------------------------------------------------------------
