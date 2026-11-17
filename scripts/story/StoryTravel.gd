@@ -38,9 +38,11 @@ const PINK := Color("#FF4FA3")
 const BEAM_H: float = 70.0
 const BEAM_R: float = 0.7
 const BEAM_BASE_Y: float = 7.4                 # the beam starts above the marker's own labels ("[E]" at 6.5 m)
-const BEAM_WIDE_PER_M: float = 1.0 / 120.0     # width factor = distance x this, from 1 to BEAM_WIDE_MAX
-const BEAM_WIDE_MAX: float = 20.0
-const BEAM_TALL_PER_M: float = 1.0 / 250.0     # height factor, from 1 to BEAM_TALL_MAX
+## Width factor = distance x this, from 1 to BEAM_WIDE_MAX: from 100 m on the beam is 1.4 % of the distance wide, a
+## constant 9 pixels or so at 1600 x 900 from the game cameras, at every distance (it was a hairline at 100-200 m).
+const BEAM_WIDE_PER_M: float = 1.0 / 100.0
+const BEAM_WIDE_MAX: float = 40.0
+const BEAM_TALL_PER_M: float = 1.0 / 150.0     # height factor, from 1 to BEAM_TALL_MAX (it clears the roofs in between)
 const BEAM_ENERGY_DAY: float = 1.0             # a plain saturated pink against the day sky
 const BEAM_ENERGY_NIGHT: float = 1.7           # brighter than white at night, so the glow picks it up
 const BEAM_TALL_MAX: float = 4.0
@@ -110,8 +112,8 @@ const JOKES: Array[String] = [
 	"Giữa đường trời đổ mưa. Chú rút áo mưa cánh dơi trùm cả hai chú cháu.",
 	"Chú: \"Ôm chặt vô nghe con.\" Ba giây sau bạn hiểu vì sao.",
 ]
-## The shaft: saturated pink (it must read against a pale day sky, where a white core disappears), brighter toward the
-## middle of the cylinder, fading to nothing at the top. No pow(): a varying a hair above 1 gave pow(negative) = NaN at
+## The shaft: saturated pink (it must read against a pale day sky, where a white core disappears), nearly opaque over its
+## whole width (a soft edge made it a hairline by day), a little brighter toward the middle, fading to nothing at the top. No pow(): a varying a hair above 1 gave pow(negative) = NaN at
 ## the top ring, which the glow turned into a white ball (seen in the first screenshots).
 const BEAM_SHADER: String = """
 shader_type spatial;
@@ -130,7 +132,7 @@ void fragment() {
 	float hh = clamp(h, 0.0, 1.0);
 	float fade = (1.0 - hh * hh * hh) * smoothstep(0.0, 0.05, hh);
 	ALBEDO = col.rgb * energy * (0.75 + 0.5 * core);
-	ALPHA = clamp(alpha * fade * (0.6 + 0.4 * core), 0.0, 1.0);
+	ALPHA = clamp(alpha * fade * (0.85 + 0.15 * core), 0.0, 1.0);
 }
 """
 
