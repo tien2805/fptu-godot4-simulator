@@ -251,6 +251,10 @@ func _apply_render(s: Dictionary) -> void:
 	fx.call("_apply_global_quality")
 	if String(fx.get("art_style")) != style:
 		fx.call("set_art_style", style, false)
+	# SHOTS_ASPECT=expand | keep: the stretch aspect for this run (default: the game's default), in memory only
+	var aspect: String = OS.get_environment("SHOTS_ASPECT")
+	if aspect != "" and fx.has_method("set_option"):
+		fx.call("set_option", "aspect_expand", aspect == "expand", false)
 
 
 func _close_session() -> void:

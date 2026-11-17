@@ -3,12 +3,12 @@
 #   Nền 3D: chính khuôn viên ĐH FPT thật (cùng FPTUCampusBuilder với 7 màn) + HUTECH + đường D1, camera bay chậm
 #   qua 5 góc (toàn cảnh từ phía HUTECH, dolly dọc D1, sân trong + hồ sen, sân trước + cầu thang ngoài trời, flycam),
 #   xe máy sinh viên chạy qua lại trên D1, nắng sớm vàng.
-#   Nút (story Phase A2, spec A2-D6): ▶ TIẾP TỤC – NGÀY N (chỉ khi có bản lưu cốt truyện hợp lệ: StoryDirector.continue_story)
-#        · ✚ CỐT TRUYỆN MỚI: TOOL ĐEN (có bản lưu thì hỏi "Ghi đè bản lưu Ngày N?"; rồi màn tạo nhân vật) · 🌏 KHÁM PHÁ CAMPUS
-#        (thế giới mở FreeRoam chơi tự do, không cốt truyện: spawn ở BE6 Vinhomes Grand Park) · 🎮 HƯỚNG DẪN ĐIỀU KHIỂN
+#   Nút (story Phase A2, spec A2-D6): TIẾP TỤC – NGÀY N (chỉ khi có bản lưu cốt truyện hợp lệ: StoryDirector.continue_story)
+#        · CỐT TRUYỆN (có bản lưu thì hỏi "Ghi đè bản lưu Ngày N?"; rồi màn tạo nhân vật) · CHỌN CẢNH · KHÁM PHÁ CAMPUS
+#        (thế giới mở FreeRoam chơi tự do, không cốt truyện: spawn ở BE6 Vinhomes Grand Park) · HƯỚNG DẪN ĐIỀU KHIỂN
 #        (bảng phím + khối "Nguồn dữ liệu bản đồ": OpenStreetMap ODbL, footprint nhà Microsoft CDLA-Permissive-2.0)
-#        · ⚙ CÀI ĐẶT ĐỒ HOẠ (3 mức chất lượng + toàn màn hình + phong cách Vice City / Cổ điển + vệt sáng + "Giảm hù dọa",
-#        lưu user://settings.cfg) · ✖ THOÁT. Điều hướng: chuột hoặc ↑↓ + Enter.
+#        · CÀI ĐẶT (Wave 7: bảng bốn thẻ SettingsPanel dùng chung với menu tạm dừng: Hiển thị, Âm thanh, Điều khiển,
+#        Lối chơi; lưu user://settings.cfg) · THOÁT GAME. Điều hướng: chuột hoặc phím mũi tên + Enter.
 #   Đã bỏ (A2-D6): "Bắt đầu ngày mới", "Chọn màn", bảng "Nhật ký hành trình", phím [M] mở hub ở menu.
 class_name MainMenu
 extends Node3D
@@ -47,8 +47,8 @@ var btn_quit: Button
 var modal_dim: ColorRect
 var guide_panel: PanelContainer
 var settings_panel: PanelContainer
-var quality_buttons: Array[Button] = []
-var fullscreen_check: CheckButton
+## The shared four-tab settings panel inside settings_panel.
+var settings_view: SettingsPanel
 var confirm_panel: PanelContainer
 var confirm_label: Label
 
@@ -234,7 +234,7 @@ func _build_ui() -> void:
 	btn_guide = _menu_button("HƯỚNG DẪN ĐIỀU KHIỂN", Color("#3498DB"))
 	btn_guide.pressed.connect(_show_guide)
 	col.add_child(btn_guide)
-	btn_settings = _menu_button("CÀI ĐẶT ĐỒ HOẠ", Color("#2ECC71"))
+	btn_settings = _menu_button("CÀI ĐẶT", Color("#2ECC71"))
 	btn_settings.pressed.connect(_show_settings)
 	col.add_child(btn_settings)
 	btn_quit = _menu_button("THOÁT GAME", Color("#E74C3C"))
@@ -340,74 +340,35 @@ func _build_map_credits() -> HBoxContainer:
 	return row
 
 func _build_settings_panel() -> PanelContainer:
-	var panel: PanelContainer = _center_modal(Vector2(760, 0), Color("#2ECC71"))
+	var panel: PanelContainer = _center_modal(Vector2(0, 0), Color("#2ECC71"))
+	panel.name = "SettingsModal"
 	var m := MarginContainer.new()
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		m.add_theme_constant_override(side, 24)
+		m.add_theme_constant_override(side, 22)
 	panel.add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	m.add_child(v)
-	v.add_child(GameFX.make_label("CÀI ĐẶT ĐỒ HOẠ", 24, Color("#2ECC71")))
-	var desc: Label = GameFX.make_label("Phong cách Vice City (mặc định) dùng ánh sáng phẳng kiểu PS2, nhẹ máy; mức đồ hoạ đổi bóng đổ và khử răng cưa. Phong cách Cổ điển ở mức CAO bật SDFGI, SSIL, phản xạ màn hình, sương thể tích. Áp dụng ngay và lưu cho lần sau.", 13, Color("#BDC3C7"))
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(desc)
-	var qrow := HBoxContainer.new()
-	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	qrow.add_theme_constant_override("separation", 10)
-	v.add_child(qrow)
-	quality_buttons.clear()
-	for q: int in range(3):
-		var b := _menu_button(_quality_text(q), Color("#2ECC71"))
-		b.name = "QualityButton%d" % q
-		b.custom_minimum_size = Vector2(225, 64)
-		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.add_theme_font_size_override("font_size", 14)
-		b.pressed.connect(_set_quality.bind(q))
-		qrow.add_child(b)
-		quality_buttons.append(b)
-	fullscreen_check = CheckButton.new()
-	fullscreen_check.text = "Toàn màn hình (Fullscreen)"
-	fullscreen_check.add_theme_font_size_override("font_size", 15)
-	fullscreen_check.button_pressed = GameFX.fullscreen
-	fullscreen_check.toggled.connect(func(on: bool) -> void:
-		GameFX.set_fullscreen(on)
-		GameFX.play_sfx("pop", -6.0))
-	var frow := HBoxContainer.new()
-	frow.alignment = BoxContainer.ALIGNMENT_CENTER
-	frow.add_child(fullscreen_check)
-	v.add_child(frow)
-	# Phong cách đồ hoạ (Vice City / Cổ điển) + vệt sáng: GameFX.set_art_style() áp lại nền 3D của menu ngay
-	GameFX.build_style_settings(v)
-	GameFX.build_story_settings(v)
-	v.add_child(GameFX.make_label("ÂM LƯỢNG", 18, Color("#2ECC71")))
-	GameFX.build_audio_settings(v)
+	v.add_child(GameFX.make_label("CÀI ĐẶT", 24, Color("#2ECC71")))
+	# The four tabs (Hiển thị, Âm thanh, Điều khiển, Lối chơi): the same panel as the pause menu, one fixed size
+	settings_view = SettingsPanel.new()
+	settings_view.name = "SettingsView"
+	settings_view.build(StageManager.CONTROLS_GUIDE)
+	settings_view.quality_changed.connect(_on_quality_changed)
+	v.add_child(settings_view)
 	var close := _menu_button("LƯU & ĐÓNG  [ESC]", Color("#2ECC71"))
-	close.custom_minimum_size = Vector2(320, 46)
+	close.custom_minimum_size = Vector2(320, 44)
 	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	close.pressed.connect(_hide_modals)
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_child(close)
 	v.add_child(hb)
-	_refresh_quality_buttons()
 	return panel
 
-## Chữ trên nút mức đồ hoạ q theo phong cách hiện tại (GameFX.quality_caption): "THẤP\nbóng cơ bản"...
-func _quality_text(q: int) -> String:
-	var cap: PackedStringArray = GameFX.quality_caption(q)
-	return "%s%s\n%s" % [cap[0], " (mặc định)" if q == 2 else "", cap[1]]
-
 func _on_art_style_changed(_style: String) -> void:
-	_refresh_quality_buttons()
-
-func _refresh_quality_buttons() -> void:
-	for q: int in range(quality_buttons.size()):
-		var b: Button = quality_buttons[q]
-		b.text = _quality_text(q)
-		var active: bool = q == GameFX.visual_quality
-		b.add_theme_color_override("font_color", GameFX.FPT_YELLOW if active else Color("#F4F5F6"))
-		b.add_theme_stylebox_override("normal", GameFX.make_panel_style(GameFX.FPT_YELLOW if active else Color(0.18, 0.8, 0.44, 0.45), Color(0.12, 0.1, 0.03, 0.96) if active else Color(0.05, 0.07, 0.12, 0.86), 10))
+	if settings_view:
+		settings_view.refresh_quality()
 
 ## "Ghi đè bản lưu Ngày N?" before a new story replaces the save.
 func _build_confirm_panel() -> PanelContainer:
@@ -477,9 +438,7 @@ func _show_guide() -> void:
 
 func _show_settings() -> void:
 	GameFX.play_sfx("pop", -6.0)
-	_refresh_quality_buttons()
-	fullscreen_check.button_pressed = GameFX.fullscreen
-	GameFX.sync_style_settings(settings_panel)
+	settings_view.sync()
 	modal_dim.visible = true
 	settings_panel.visible = true
 	guide_panel.visible = false
@@ -492,12 +451,12 @@ func _hide_modals() -> void:
 		confirm_panel.visible = false
 	_first_button().grab_focus()
 
+## The quality tier through the shared panel (it re-applies the menu's "dawn" lighting and refreshes its buttons).
 func _set_quality(q: int) -> void:
-	GameFX.set_visual_quality(q)
-	_refresh_quality_buttons()
-	GameFX.upgrade_scene_visuals(self, "dawn")
-	GameFX.play_sfx("pop", -4.0)
-	GameFX.popup("Đã áp dụng mức đồ hoạ: %s" % " · ".join(GameFX.quality_caption(q)), GameFX.FPT_GREEN, 22, 1.0)
+	settings_view.set_quality(q)
+
+func _on_quality_changed(q: int) -> void:
+	GameFX.popup("Đã áp dụng mức đồ hoạ: %s" % ", ".join(GameFX.quality_caption(q)), GameFX.FPT_GREEN, 22, 1.0)
 
 func _on_continue_pressed() -> void:
 	var sd: Node = _director()

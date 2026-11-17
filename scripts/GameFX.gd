@@ -45,7 +45,7 @@ void fragment() {
 
 # ---------------------------------------------------------------------------
 # CÀI ĐẶT (lưu user://settings.cfg): mức đồ hoạ 0 thấp / 1 trung bình / 2 cao, toàn màn hình,
-# phong cách đồ hoạ "vice" (Vice City, mặc định – ViceStyle.gd) / "classic" (đường render SDFGI cũ), vệt sáng (trails)
+# phong cách đồ hoạ "vice" (Vice City, mặc định – ViceStyle.gd) / "classic" (đường render SDFGI cũ); Wave 7: OPTIONS
 # ---------------------------------------------------------------------------
 const SETTINGS_PATH: String = "user://settings.cfg"
 const ART_STYLES: Array[String] = ["vice", "classic"]
@@ -64,7 +64,8 @@ var visual_quality: int = 2
 var fullscreen: bool = false
 ## Phong cách đồ hoạ (video/art_style). Đổi qua set_art_style() để áp lại cảnh hiện tại.
 var art_style: String = "vice"
-## Vệt sáng kiểu PS2 lúc hoàng hôn / ban đêm (video/trails). Hiện chỉ lưu cờ; hiệu ứng ở Task VC-7.
+## "Vệt sáng" (video/trails): an old flag with no effect and, since Wave 7, no toggle. Still loaded and saved so an old
+## settings.cfg round-trips, and still passed to ViceStyle.apply (which only records it in a meta).
 var trails_enabled: bool = true
 ## Q3 "Viền sáng nhân vật" (video/rim_light, default on): the fresnel rim on enemies and pickups (Readability).
 var rim_light: bool = true
@@ -320,82 +321,19 @@ func play_ui(name_or_path: String, volume_db: float = -8.0, pitch: float = 1.0) 
 	p.pitch_scale = pitch
 	p.play()
 
-## Hàng thanh trượt âm lượng cho bảng cài đặt (menu chính & tạm dừng)
-func build_audio_settings(parent: Control) -> void:
-	var names: Dictionary = {"Master": "Tổng", "Music": "Nhạc", "SFX": "Hiệu ứng", "UI": "Giao diện"}
-	for b: String in AUDIO_BUSES:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		parent.add_child(row)
-		var lbl: Label = make_label(String(names[b]), 15, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-		lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		lbl.custom_minimum_size = Vector2(130, 0)
-		row.add_child(lbl)
-		var slider := HSlider.new()
-		slider.min_value = 0.0
-		slider.max_value = 1.0
-		slider.step = 0.05
-		slider.value = get_volume(b)
-		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slider.custom_minimum_size = Vector2(260, 24)
-		slider.focus_mode = Control.FOCUS_ALL
-		row.add_child(slider)
-		var pct: Label = make_label("%d%%" % int(round(get_volume(b) * 100.0)), 14, FPT_YELLOW, HORIZONTAL_ALIGNMENT_RIGHT)
-		pct.autowrap_mode = TextServer.AUTOWRAP_OFF
-		pct.custom_minimum_size = Vector2(52, 0)
-		row.add_child(pct)
-		slider.value_changed.connect(func(v: float) -> void:
-			set_volume(b, v)
-			pct.text = "%d%%" % int(round(v * 100.0))
-			play_ui("tick", -12.0, 1.0 + v * 0.5))
+# ----- Settings rows. The panel itself is scripts/settings/SettingsPanel.gd (four tabs, used by the main menu and the
+# pause menu); these three build the rows that existed before Wave 7 under any parent and stay for callers and tests.
+const SETTINGS_PANEL_SCRIPT: String = "res://scripts/settings/SettingsPanel.gd"
+## Textures drawn once by code for the settings panel (the switch icons). A member, freed with the autoload.
+var ui_tex_cache: Dictionary = {}
 
-## Hàng "Phong cách đồ hoạ" (OptionButton Vice City / Cổ điển) + "Vệt sáng (trails)" (CheckButton) + dòng gợi ý cho
-## bảng cài đặt (menu chính & tạm dừng). Node tên ArtStyleOption / TrailsCheck để sync_style_settings() tìm lại.
+## The four volume sliders (Tổng, Nhạc, Hiệu ứng, Giao diện).
+func build_audio_settings(parent: Control) -> void:
+	load(SETTINGS_PANEL_SCRIPT).call("build_audio_rows", self, parent)
+
+## "Phong cách đồ hoạ" (ArtStyleOption, in ArtStyleRow, with ArtStyleHint) and "Viền sáng nhân vật" (RimLightCheck).
 func build_style_settings(parent: Control) -> void:
-	var row := HBoxContainer.new()
-	row.name = "ArtStyleRow"
-	row.add_theme_constant_override("separation", 12)
-	parent.add_child(row)
-	var lbl: Label = make_label("Phong cách đồ hoạ", 15, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-	lbl.custom_minimum_size = Vector2(130, 0)
-	row.add_child(lbl)
-	var opt := OptionButton.new()
-	opt.name = "ArtStyleOption"
-	for i: int in range(ART_STYLES.size()):
-		opt.add_item(String(ART_STYLE_NAMES[ART_STYLES[i]]), i)
-		opt.set_item_metadata(i, ART_STYLES[i])
-	opt.custom_minimum_size = Vector2(150, 30)
-	opt.add_theme_font_size_override("font_size", 15)
-	opt.focus_mode = Control.FOCUS_ALL
-	row.add_child(opt)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	var trails := CheckButton.new()
-	trails.name = "TrailsCheck"
-	trails.text = "Vệt sáng (trails)"
-	trails.add_theme_font_size_override("font_size", 15)
-	row.add_child(trails)
-	var rim := CheckButton.new()
-	rim.name = "RimLightCheck"
-	rim.text = "Viền sáng nhân vật"
-	rim.tooltip_text = "Viền sáng mờ quanh kẻ địch (đỏ cam) và vật nhặt được (vàng) để dễ nhìn thấy"
-	rim.add_theme_font_size_override("font_size", 15)
-	row.add_child(rim)
-	var hint: Label = make_label(ART_STYLE_HINT, 12, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
-	hint.name = "ArtStyleHint"
-	parent.add_child(hint)
-	sync_style_settings(row)
-	opt.item_selected.connect(func(idx: int) -> void:
-		set_art_style(String(opt.get_item_metadata(idx)))
-		play_ui("pop", -6.0))
-	trails.toggled.connect(func(on: bool) -> void:
-		set_trails(on)
-		play_ui("tick", -10.0, 1.3))
-	rim.toggled.connect(func(on: bool) -> void:
-		set_rim_light(on)
-		play_ui("tick", -10.0, 1.3))
+	load(SETTINGS_PANEL_SCRIPT).call("build_style_rows", self, parent)
 
 ## Đồng bộ các hàng do build_style_settings() dựng (dưới `root`) với cài đặt hiện tại, không phát tín hiệu.
 func sync_style_settings(root: Node) -> void:
@@ -404,9 +342,6 @@ func sync_style_settings(root: Node) -> void:
 	var opt: OptionButton = root.find_child("ArtStyleOption", true, false) as OptionButton
 	if opt:
 		opt.select(maxi(0, ART_STYLES.find(art_style)))
-	var trails: CheckButton = root.find_child("TrailsCheck", true, false) as CheckButton
-	if trails:
-		trails.set_pressed_no_signal(trails_enabled)
 	var rim: CheckButton = root.find_child("RimLightCheck", true, false) as CheckButton
 	if rim:
 		rim.set_pressed_no_signal(rim_light)
@@ -419,53 +354,16 @@ func sync_style_settings(root: Node) -> void:
 	var easy: CheckButton = root.find_child("EasyModeCheck", true, false) as CheckButton
 	if easy:
 		easy.set_pressed_no_signal(Difficulty.easy)
+	for b: String in AUDIO_BUSES:
+		var vol: HSlider = root.find_child("Volume" + b, true, false) as HSlider
+		if vol:
+			vol.set_value_no_signal(get_volume(b))
 
 
-## Story settings (main-menu settings and the pause settings): CheckButtons "Giảm hù dọa" (ReduceScaresCheck), "Hù dọa
-## ngẫu nhiên" (RandomScaresCheck, random free-roam scares in both modes) and "Chế độ Dễ" (EasyModeCheck, Q6 Difficulty). compact: the checks join the ArtStyleRow built by
-## build_style_settings (the pause card must stay inside 720 px), no hint label.
-func build_story_settings(parent: Control, compact: bool = false) -> void:
-	var row: HBoxContainer = parent.find_child("ArtStyleRow", false, false) as HBoxContainer if compact else null
-	if row == null:
-		compact = false
-		row = HBoxContainer.new()
-		row.name = "StorySettingsRow"
-		row.add_theme_constant_override("separation", 12)
-		parent.add_child(row)
-	var scares := CheckButton.new()
-	scares.name = "ReduceScaresCheck"
-	scares.text = "Giảm hù dọa"
-	scares.tooltip_text = "Cốt truyện TOOL ĐEN: bỏ tiếng rít và đèn chớp, cuộc gọi 3 giờ sáng không rung / loé, âm thanh kinh dị nhỏ hơn"
-	scares.add_theme_font_size_override("font_size", 15)
-	scares.set_pressed_no_signal(reduce_scares)
-	row.add_child(scares)
-	var rnd := CheckButton.new()
-	rnd.name = "RandomScaresCheck"
-	rnd.text = "Hù dọa ngẫu nhiên"
-	rnd.tooltip_text = "Thế giới mở (cốt truyện và khám phá campus): thỉnh thoảng có cảnh hù bất ngờ"
-	rnd.add_theme_font_size_override("font_size", 15)
-	rnd.set_pressed_no_signal(random_scares)
-	row.add_child(rnd)
-	rnd.toggled.connect(func(on: bool) -> void:
-		set_random_scares(on)
-		play_ui("tick", -10.0, 1.3))
-	var easy := CheckButton.new()
-	easy.name = "EasyModeCheck"
-	easy.text = "Chế độ Dễ"
-	easy.tooltip_text = "Đánh nhau, đua xe và đấu súng nhẹ tay hơn (mặc định: Thường, khó)"
-	easy.add_theme_font_size_override("font_size", 15)
-	easy.set_pressed_no_signal(Difficulty.easy)
-	row.add_child(easy)
-	easy.toggled.connect(func(on: bool) -> void:
-		set_easy_mode(on)
-		play_ui("tick", -10.0, 1.3))
-	if not compact:
-		var hint: Label = make_label("(cốt truyện: bớt cảnh hù, âm thanh kinh dị nhỏ hơn)", 12, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
-		hint.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.add_child(hint)
-	scares.toggled.connect(func(on: bool) -> void:
-		set_reduce_scares(on)
-		play_ui("tick", -10.0, 1.3))
+## "Chế độ Dễ" (EasyModeCheck), "Giảm hù dọa" (ReduceScaresCheck) and "Hù dọa ngẫu nhiên" (RandomScaresCheck), one row
+## each with its own hint.
+func build_story_settings(parent: Control) -> void:
+	load(SETTINGS_PANEL_SCRIPT).call("build_story_rows", self, parent)
 
 
 ## Q3 rim light on enemies / pickups: Readability adds or removes it on everything alive at once.
@@ -521,16 +419,6 @@ func quality_caption(q: int, style: String = "") -> PackedStringArray:
 	var qi: int = clampi(q, 0, QUALITY_NAMES.size() - 1)
 	var desc: Array = QUALITY_DESC.get(st, QUALITY_DESC["vice"])
 	return PackedStringArray([QUALITY_NAMES[qi], String(desc[qi])])
-
-## Vệt sáng: hiện chỉ lưu cờ (hiệu ứng ở Task VC-7); ở phong cách vice áp lại cảnh để meta "vice_trails" đúng ngay.
-func set_trails(on: bool, persist: bool = true) -> void:
-	trails_enabled = on
-	if persist:
-		save_settings()
-	var tree: SceneTree = get_tree()
-	var cs: Node = tree.current_scene if tree else null
-	if art_style == "vice" and cs and cs.has_meta("visual_preset"):
-		upgrade_scene_visuals(cs, String(cs.get_meta("visual_preset")))
 
 ## Kiểu nhân vật theo phong cách: cổ điển = toon + viền, đầu 1.3; Vice City = người PS2 (CharacterBuilder.ps2: thân
 ## Quaternius + đầu PS2 tỉ lệ thật, không viền) theo spec 2026-10-22-vice-people-and-movement-design.md.

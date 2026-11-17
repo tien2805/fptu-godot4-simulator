@@ -87,12 +87,14 @@ var transition_active: bool = false
 var _transition_target: int = -1
 var _transition_tween: Tween
 const TRANSITION_SECONDS: float = 3.0
-var pause_settings_box: VBoxContainer
-## Bảng phím trong menu tạm dừng: VBox nằm trong pause_controls_scroll (cao tối đa PAUSE_CONTROLS_MAX_H) để nút
-## "VỀ MENU CHÍNH" không bị đẩy khỏi màn 720 px khi bảng phím mở.
-var pause_controls_box: VBoxContainer
+## The shared four-tab settings panel (scripts/settings/SettingsPanel.gd), always shown at the right of the pause card.
+var pause_settings_box: SettingsPanel
+## The scroll of the panel's "Điều khiển" tab: the key guide lives there (open_pause_tab("controls") shows it).
 var pause_controls_scroll: ScrollContainer
-const PAUSE_CONTROLS_MAX_H: float = 260.0
+## Height of every settings page (they scroll inside it): the pause card has one size whatever is open, so it always
+## fits the 720 px screen.
+const PAUSE_CONTROLS_MAX_H: float = SettingsPanel.PAGE_H
+var pause_card: PanelContainer
 var pause_resume_btn: Button
 var pause_quality_buttons: Array[Button] = []
 const PROGRESS_PATH: String = "user://progress.cfg"
@@ -361,13 +363,11 @@ func pause_game() -> void:
 	if pause_layer == null or pause_layer.visible:
 		return
 	pause_layer.visible = true
-	pause_settings_box.visible = false
-	pause_controls_scroll.visible = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 0.8)
-	_refresh_pause_quality()
-	GameFX.sync_style_settings(pause_settings_box)
+	pause_settings_box.show_tab("display")
+	pause_settings_box.sync()
 	if pause_hub_btn:
 		var sd: Node = get_node_or_null("/root/StoryDirector")
 		pause_hub_btn.visible = sd == null or not bool(sd.get("active"))   # no stage picking in the middle of the story
@@ -382,6 +382,14 @@ func resume_game() -> void:
 	get_tree().paused = false
 	GameFX.play_ui("pop", -6.0, 1.1)
 
+## Shows a tab of the settings panel in the pause card: "display", "audio", "controls" (with the key guide), "gameplay".
+func open_pause_tab(id: String) -> void:
+	if pause_settings_box:
+		pause_settings_box.show_tab(id)
+
+## The pause card: two columns of one fixed size. Left: the title and the buttons. Right: the settings panel (its pages
+## scroll inside a fixed height). Nothing opens downward any more, so the card never grows past the screen (before, the
+## settings block and the key list unfolded under their buttons and pushed the card off a 720 px screen).
 func _create_pause_ui() -> void:
 	pause_layer = CanvasLayer.new()
 	pause_layer.layer = 118
@@ -396,95 +404,45 @@ func _create_pause_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(620, 0)
+	card.name = "PauseCard"
 	card.add_theme_stylebox_override("panel", GameFX.make_panel_style(GameFX.UI_DEFAULT, Color(0.05, 0.07, 0.12, 0.97), 12))
 	center.add_child(card)
+	pause_card = card
 	var margin := MarginContainer.new()
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 24)
+		margin.add_theme_constant_override(side, 20)
 	card.add_child(margin)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 20)
+	margin.add_child(cols)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
-	margin.add_child(vb)
+	vb.name = "Buttons"
+	vb.custom_minimum_size = Vector2(300, 0)
+	vb.add_theme_constant_override("separation", 9)
+	cols.add_child(vb)
 	pause_title = GameFX.make_label("TẠM DỪNG", 26, GameFX.ui_accent())
 	vb.add_child(pause_title)
-	var sub: Label = GameFX.make_label("Thời gian trong game đã dừng. Giảng viên vẫn chưa điểm danh... tranh thủ đi.", 13, Color("#BDC3C7"))
+	var sub: Label = GameFX.make_label("Thời gian trong game đã dừng.", 13, Color("#BDC3C7"))
 	vb.add_child(sub)
 
 	pause_resume_btn = _pause_button("TIẾP TỤC  [ESC]")
 	pause_resume_btn.pressed.connect(resume_game)
 	vb.add_child(pause_resume_btn)
-	var settings_btn: Button = _pause_button("CÀI ĐẶT (đồ hoạ · âm lượng)")
-	settings_btn.pressed.connect(func() -> void:
-		pause_settings_box.visible = not pause_settings_box.visible
-		pause_controls_scroll.visible = false)
+	var settings_btn: Button = _pause_button("CÀI ĐẶT")
+	settings_btn.name = "PauseSettings"
+	settings_btn.pressed.connect(open_pause_tab.bind("display"))
 	vb.add_child(settings_btn)
-	pause_settings_box = VBoxContainer.new()
-	pause_settings_box.add_theme_constant_override("separation", 8)
-	pause_settings_box.visible = false
-	vb.add_child(pause_settings_box)
-	var qrow := HBoxContainer.new()
-	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	qrow.add_theme_constant_override("separation", 8)
-	pause_settings_box.add_child(qrow)
-	pause_quality_buttons.clear()
-	for q: int in range(3):
-		var qb: Button = _pause_button(_pause_quality_text(q))
-		qb.name = "PauseQuality%d" % q
-		qb.custom_minimum_size = Vector2(170, 48)
-		qb.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		qb.add_theme_font_size_override("font_size", 13)
-		qb.pressed.connect(func() -> void:
-			GameFX.set_visual_quality(q)
-			var cs: Node = get_tree().current_scene
-			if cs:
-				GameFX.upgrade_scene_visuals(cs, String(cs.get_meta("visual_preset", "morning")))
-			_refresh_pause_quality()
-			GameFX.play_ui("pop", -6.0))
-		qrow.add_child(qb)
-		pause_quality_buttons.append(qb)
-	# Phong cách đồ hoạ (Vice City / Cổ điển) + vệt sáng: đổi là áp lại preset ánh sáng của màn đang chơi, không nạp lại;
-	# chú thích nút mức đồ hoạ theo phong cách mới
-	GameFX.build_style_settings(pause_settings_box)
-	GameFX.art_style_changed.connect(_on_art_style_changed)
-	GameFX.build_audio_settings(pause_settings_box)
-	GameFX.build_story_settings(pause_settings_box, true)   # "Giảm hù dọa" (A2-D14) in the style row: card stays < 720 px
-
 	var controls_btn: Button = _pause_button("ĐIỀU KHIỂN")
-	controls_btn.pressed.connect(func() -> void:
-		pause_controls_scroll.visible = not pause_controls_scroll.visible
-		pause_settings_box.visible = false)
+	controls_btn.name = "PauseControls"
+	controls_btn.pressed.connect(open_pause_tab.bind("controls"))
 	vb.add_child(controls_btn)
-	# Bảng phím (9 dòng) cuộn trong khung cao tối đa PAUSE_CONTROLS_MAX_H như danh sách Campaign Hub
-	pause_controls_scroll = ScrollContainer.new()
-	pause_controls_scroll.name = "ControlsScroll"
-	pause_controls_scroll.custom_minimum_size = Vector2(0, PAUSE_CONTROLS_MAX_H)
-	pause_controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pause_controls_scroll.visible = false
-	vb.add_child(pause_controls_scroll)
-	pause_controls_box = VBoxContainer.new()
-	pause_controls_box.add_theme_constant_override("separation", 4)
-	pause_controls_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pause_controls_scroll.add_child(pause_controls_box)
-	for ln: Array in CONTROLS_GUIDE:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		pause_controls_box.add_child(row)
-		var k: Label = GameFX.make_label(String(ln[0]), 12, Color("#F1C40F"), HORIZONTAL_ALIGNMENT_LEFT)
-		k.custom_minimum_size = Vector2(150, 0)
-		k.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.add_child(k)
-		var d: Label = GameFX.make_label(String(ln[1]), 11, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(d)
-
-	var hub_btn: Button = _pause_button("CHỌN MÀN KHÁC (Campaign Hub)")
+	var hub_btn: Button = _pause_button("CHỌN MÀN KHÁC")
 	hub_btn.pressed.connect(func() -> void:
 		resume_game()
 		open_stage_select())
 	vb.add_child(hub_btn)
 	pause_hub_btn = hub_btn
-	pause_chapters_btn = _pause_button("CHỌN CẢNH (tua lại · xem lại phim)")
+	pause_chapters_btn = _pause_button("CHỌN CẢNH")
 	pause_chapters_btn.name = "PauseChapters"
 	pause_chapters_btn.visible = false
 	pause_chapters_btn.pressed.connect(func() -> void:
@@ -497,8 +455,20 @@ func _create_pause_ui() -> void:
 		go_to_main_menu())
 	vb.add_child(menu_btn)
 	var quit_btn: Button = _pause_button("THOÁT GAME")
+	quit_btn.name = "PauseQuit"
 	quit_btn.pressed.connect(func() -> void: get_tree().quit())
 	vb.add_child(quit_btn)
+
+	cols.add_child(VSeparator.new())
+	# The settings panel: quality tier, display, audio, controls (with the key guide), gameplay. Changing the quality
+	# tier or the art style re-applies the lighting preset of the scene being played, without reloading it.
+	pause_settings_box = SettingsPanel.new()
+	pause_settings_box.name = "PauseSettingsPanel"
+	pause_settings_box.build(CONTROLS_GUIDE)
+	cols.add_child(pause_settings_box)
+	pause_controls_scroll = pause_settings_box.guide_scroll
+	pause_quality_buttons = pause_settings_box.quality_buttons
+	GameFX.art_style_changed.connect(_on_art_style_changed)
 
 func _pause_button(text: String) -> Button:
 	var b := Button.new()
@@ -515,11 +485,6 @@ func _pause_button(text: String) -> Button:
 	b.mouse_entered.connect(func() -> void: GameFX.play_ui("tick", -12.0, 1.4))
 	return b
 
-## Chữ trên nút mức đồ hoạ q của menu tạm dừng theo phong cách hiện tại: "Thấp\nbóng cơ bản"...
-func _pause_quality_text(q: int) -> String:
-	var cap: PackedStringArray = GameFX.quality_caption(q)
-	return "%s\n%s" % [["Thấp", "Trung bình", "Cao"][q], cap[1]]
-
 func _on_art_style_changed(_style: String) -> void:
 	_restyle_ui()
 
@@ -535,7 +500,8 @@ func _restyle_ui() -> void:
 	if hub_title:
 		hub_title.add_theme_color_override("font_color", GameFX.ui_accent())
 	_style_transition()
-	_refresh_pause_quality()
+	if pause_settings_box:
+		pause_settings_box.sync()
 
 ## Thẻ chuyển cảnh: vice = đồng hồ chữ nghiêng vàng pastel, dải gradient pastel, tên màn hồng, nền tím than; classic =
 ## như cũ (đồng hồ vàng, tên màn cam, nền xanh đen).
@@ -557,13 +523,6 @@ func _style_transition() -> void:
 	if dim:
 		var base: Color = Color(0.04, 0.02, 0.09) if vice else Color(0.02, 0.03, 0.06)
 		dim.color = Color(base.r, base.g, base.b, dim.color.a)
-
-func _refresh_pause_quality() -> void:
-	for q: int in range(pause_quality_buttons.size()):
-		var b: Button = pause_quality_buttons[q]
-		b.text = _pause_quality_text(q)
-		var active: bool = q == GameFX.visual_quality
-		b.add_theme_color_override("font_color", Color("#F1C40F") if active else Color("#F4F5F6"))
 
 # ---------------------------------------------------------------------------
 # CHUYỂN MÀN
