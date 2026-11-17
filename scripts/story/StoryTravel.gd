@@ -11,8 +11,18 @@
 #     while the marker is farther than ARRIVE_M on the bike or FOOT_MIN_M on foot; off during missions, side activities,
 #     cinematics, the call and the trip card. The turn panel of RouteGuide stays off here (set_hud_visible(false)): its
 #     top-left spot belongs to the free-roam HUD layout;
-#   - the ridden zones (ZONES): be6 (home, always known), campus, canal. A zone becomes known when the player is inside it
-#     in story free roam; kept in the story save as flags "rode_<zone>" (migrate_flags marks them for older saves).
+#   - the ridden zones (TravelZones): be6 (home, always known), campus, canal. A zone becomes known when the player is
+#     inside it in story free roam (kept in the story save as flags "rode_<zone>"), or when the story has already taken
+#     the save there (the markers of the beats before the current step: the rule that covers older saves).
+#   - the trip skip, a comic "xe ôm" (T5): free and opt-in. skip_state() holds the rules: story free roam with a story
+#     marker, nothing running (mission, side activity, fight, cinematic, call), no wanted stars, the marker's zone already
+#     ridden to, and the marker farther than MIN_SKIP_M; a refused call says why (flash hint). Called by holding [T] for
+#     HOLD_S (in story mode [T] has no other use: FreeRoam cycles the time of day with it only in free play) or from the
+#     phone's "Nhiệm vụ" tab ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed beat). The trip: a card for CARD_S with one
+#     driver joke (JOKES, in order from a random start), the destination, the road distance and the clock before and
+#     after; under the card FreeRoam.travel_to puts the player on the marker's return spot with the bike parked beside,
+#     and FreeRoam.advance_clock moves the HUD clock by the trip's minutes (the story keeps the time-of-day preset; on
+#     Day 7 the 08:00 countdown pays the same minutes, never below its warning time).
 # Cost: _process sets the beam scale (one distance, no allocation); the checks run every TICK_S; RouteGuide's own
 # per-frame work is its chevron pool (20 instances) and one BikeRoute.project over a PROJECT_WINDOW m window.
 class_name StoryTravel
@@ -33,12 +43,50 @@ const FOOT_MIN_M: float = 120.0
 const ROUTE_HALF_W: float = 6.0
 const PROJECT_WINDOW: float = 80.0
 const MIN_ROUTE_M: float = 12.0
-## Zone centre (map plane) and radius: where the story's markers are.
-const ZONES: Dictionary = {"be6": [Vector2(3900.0, -415.0), 300.0], "campus": [Vector2(0.0, 30.0), 330.0],
-	"canal": [Vector2(2150.0, 160.0), 260.0]}
-const HOME_ZONE: String = "be6"
-const CAMPUS_ANCHORS: Array[String] = ["room311", "campus_gate", "chase_start", "west_gate", "corridor", "locker", "bench",
-	"canteen", "lobby"]
+const GameFXScript: Script = preload("res://scripts/GameFX.gd")
+# ----- trip skip -----
+const HOLD_S: float = 0.8
+const MIN_SKIP_M: float = 250.0
+const CARD_S: float = 2.6
+const CARD_IN_S: float = 0.25
+const CARD_OUT_S: float = 0.35
+const CARD_CUE_S: float = 1.3                  # the rimshot after the joke has been read
+const CARD_CUE: String = "ba_dum_tss"          # warmed by StoryRoam (WARM)
+const TRIP_M_PER_MIN: float = 400.0            # a xe ôm in town: about 24 km/h door to door
+const ROAD_FACTOR: float = 1.35                # road metres per straight metre when no route is known
+const TIP_MIN_M: float = 400.0
+const TIP_CHECK_S: float = 1.0
+const UI_LAYER: int = 60
+const T_CARD_TITLE: String = "XE ÔM TỚI RỒI"
+const T_CARD_TO: String = "Tới: %s"
+const T_CARD_HOME: String = "Về: BE6"
+const T_CARD_FACTS: String = "%s · %s - %s · miễn phí"
+const T_HOLD: String = "Đang gọi xe ôm... giữ [T]"
+const T_TIP: String = "Chú xe ôm quen: giữ [T] là chú tới chở, miễn phí"
+const T_BTN: String = "Gọi xe ôm tới: %s"
+const T_BTN_HOME: String = "Gọi xe về BE6"
+const T_BTN_NOTE: String = "Miễn phí. Tới nơi bạn đứng cạnh cột hồng, xe của bạn đỗ kế bên."
+const R_NONE: String = "Chưa có điểm hẹn nào để gọi xe ôm"
+const R_BUSY: String = "Đang dở việc, chú xe ôm không dám vô"
+const R_WANTED: String = "Đang bị truy nã: xe ôm thấy công an là quay đầu"
+const R_NEW: String = "Chú xe ôm chưa biết đường này: tự chạy tới đó một lần đã"
+const R_NEAR: String = "Gần xịt rồi, đi bộ cho khỏe"
+const JOKES: Array[String] = [
+	"Chú xe ôm: \"Sinh viên FPT hả con? Chú chở miễn phí, học phí tụi con đóng vậy đủ khổ rồi.\"",
+	"Chú chạy 80 trong hẻm, vừa chạy vừa kể chuyện thằng con thi lại Triết lần thứ tư.",
+	"Chú hỏi đường bạn. Bạn hỏi lại chú. Hai chú cháu cùng mở bản đồ.",
+	"Cái mũ bảo hiểm chú đưa có mùi của ba trăm hành khách trước. Bạn nín thở suốt chuyến.",
+	"Chú vượt đèn vàng với câu thần chú: \"Vàng là còn đi được.\"",
+	"Chú bảo đi đường tắt. Đường tắt dài gấp đôi, nhưng không có công an.",
+	"Suốt chuyến chú mở bolero hết cỡ. Tới nơi bạn thuộc luôn điệp khúc.",
+	"Chú: \"Học FPT ra làm IT lương nghìn đô hả con?\" Bạn im lặng nhìn xa xăm.",
+	"Chú một tay lái, một tay cầm ly cà phê muối, không đổ giọt nào. Cao thủ.",
+	"Tới nơi chú không lấy tiền, chỉ xin năm sao trong lòng.",
+	"Chú kể hồi trẻ chú cũng rớt môn. Giờ chú có ba căn nhà. Bạn hoang mang.",
+	"Chú né ổ gà như bạn né deadline: sát nút, nhưng lần nào cũng thoát.",
+	"Giữa đường trời đổ mưa. Chú rút áo mưa cánh dơi trùm cả hai chú cháu.",
+	"Chú: \"Ôm chặt vô nghe con.\" Ba giây sau bạn hiểu vì sao.",
+]
 const BEAM_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, blend_mix;
@@ -74,6 +122,29 @@ var target_dist: float = 0.0
 var reroutes: int = 0
 ## true while the xe ôm card is up (the guide and the markers wait).
 var traveling: bool = false
+## Trips taken in this free roam, the last refusal shown, the card's joke (tests).
+var trips: int = 0
+var last_refusal: String = ""
+var card_joke: String = ""
+## false (tests): the hold does not read the real keyboard, only the key events given to _unhandled_input.
+var poll_keys: bool = true
+var ui: CanvasLayer
+var card: Control
+var hold_panel: PanelContainer
+var hold_bar: ProgressBar
+var _card_title: Label
+var _card_joke: Label
+var _card_to: Label
+var _card_facts: Label
+var _trip: Dictionary = {}
+var _trip_t: float = 0.0
+var _arrived: bool = false
+var _cued: bool = false
+var _t_down: bool = false
+var _hold_t: float = 0.0
+var _joke_i: int = -1
+var _tipped: String = ""
+var _tip_cd: float = 0.0
 var _player: ThirdPersonController
 var _bike: PlayerBike
 var _goal: Vector2 = Vector2.ZERO
@@ -108,6 +179,9 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 	add_child(guide)
 	guide.setup({"path": null, "bike": _bike, "roam": roam, "s_fn": _route_s, "floor_fn": floor_at, "pos_fn": _pos, "turns": false})
 	guide.set_hud_visible(false)
+	_build_ui()
+	if story.phone:
+		story.phone.travel = self
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +267,11 @@ func _process(delta: float) -> void:
 		return
 	if _reroute_cd > 0.0:
 		_reroute_cd -= delta
+	if traveling:
+		advance_trip(delta)
+	elif _t_down:
+		_advance_hold(delta)
+	_tip_cd -= delta
 	_tick_t -= delta
 	if _tick_t <= 0.0:
 		_tick_t = TICK_S
@@ -218,6 +297,11 @@ func tick() -> void:
 	_show(want and route != null)
 	if guide.active:
 		_keep_radar()
+	if _tipped != id and _tip_cd <= 0.0 and target_dist > TIP_MIN_M:
+		_tip_cd = TIP_CHECK_S
+		if bool(skip_state()["ok"]):
+			_tipped = id   # once per marker: the player learns the xe ôm exists when it can be used
+			story.toast(T_TIP, "")
 
 
 func _set_target(id: String) -> void:
@@ -304,52 +388,298 @@ func floor_at(p: Vector3) -> Variant:
 
 
 # ---------------------------------------------------------------------------
-# Ridden zones
+# Ridden zones (the rules and the save migration are in TravelZones)
 # ---------------------------------------------------------------------------
-## The zone holding the map point p ("" = none).
-static func zone_at(p: Vector2) -> String:
-	for z: String in ZONES.keys():
-		if p.distance_to(ZONES[z][0]) <= float(ZONES[z][1]):
-			return z
-	return ""
-
-
-## The zone of a StoryRoam anchor id ("" = unknown anchor).
-static func anchor_zone(id: String) -> String:
-	if id.begins_with("be6_") or id == "duy_corner":
-		return "be6"
-	if id.begins_with("bridge_") or id.begins_with("yard_") or id == "lo_shop":
-		return "canal"
-	if id in CAMPUS_ANCHORS:
-		return "campus"
-	return ""
-
-
-## true when the player has been to `zone` in this save (home is always known).
-static func zone_known(flags: Dictionary, zone: String) -> bool:
-	return zone == HOME_ZONE or (zone != "" and bool(flags.get("rode_" + zone, false)))
-
-
-## Saves from before the trip skip (and any loaded save): the zones of the markers of every beat before `step` are
-## known, because the story took the player there (a save on Day 3 has been to the campus and to the bridge).
-static func migrate_flags(flags: Dictionary, step: String) -> void:
-	for id: String in StoryMissions.BEATS.keys():
-		if id == step:
-			return
-		var b: Dictionary = StoryMissions.BEATS[id]
-		for key: String in ["anchor", "return"]:
-			var z: String = anchor_zone(String(b.get(key, "")))
-			if z != "" and z != HOME_ZONE:
-				flags["rode_" + z] = true
-
-
 ## The player is at pp now: its zone becomes known (kept in the story flags, saved with the next autosave).
 func note_zone(pp: Vector2) -> void:
 	if director == null:
 		return
-	var z: String = zone_at(pp)
-	if z == "" or z == HOME_ZONE:
+	var z: String = TravelZones.zone_at(pp)
+	if z == "" or z == TravelZones.HOME:
 		return
 	var fl: Dictionary = director.get("flags")
-	if not bool(fl.get("rode_" + z, false)):
-		fl["rode_" + z] = true
+	if not bool(fl.get(TravelZones.FLAG_PREFIX + z, false)):
+		fl[TravelZones.FLAG_PREFIX + z] = true
+
+
+# ---------------------------------------------------------------------------
+# Trip skip: the xe ôm
+# ---------------------------------------------------------------------------
+## Whether the xe ôm can be called now: {"ok", "reason" (why not, shown to the player), "id" (the beat), "title", "bed",
+## "dist" (straight metres), "road" (road metres), "minutes" (the trip on the clock)}.
+func skip_state() -> Dictionary:
+	var out: Dictionary = {"ok": false, "reason": R_NONE, "id": "", "title": "", "bed": false, "dist": 0.0, "road": 0.0, "minutes": 0}
+	var id: String = target_id()
+	if id == "":
+		if traveling or story.busy or story.mission_node != null:
+			out["reason"] = R_BUSY
+		return out
+	var b: Dictionary = StoryMissions.beat(id)
+	out["id"] = id
+	out["title"] = String(b.get("title", ""))
+	out["bed"] = String(b.get("kind", "")) == "bed"
+	var p: Vector3 = _pos()
+	var goal: Vector2 = story.marker_pos[id]
+	var dist: float = Vector2(p.x, p.z).distance_to(goal)
+	var road: float = route_left() if route != null and target == id else dist * ROAD_FACTOR
+	out["dist"] = dist
+	out["road"] = road
+	out["minutes"] = clampi(ceili(road / TRIP_M_PER_MIN / 5.0) * 5, 5, 30)
+	var combat: Variant = roam.get("combat")
+	if not guidance_allowed() or (combat != null and bool((combat as Object).get("fight_active"))):
+		out["reason"] = R_BUSY
+	elif story.wanted_blocked():
+		out["reason"] = R_WANTED
+	elif not TravelZones.known(director.get("flags"), TravelZones.zone_at(goal), String(director.get("step"))):
+		out["reason"] = R_NEW
+	elif dist < MIN_SKIP_M:
+		out["reason"] = R_NEAR
+	else:
+		out["ok"] = true
+		out["reason"] = ""
+	return out
+
+
+## The phone button's text for a skip_state.
+static func button_text(st: Dictionary) -> String:
+	return T_BTN_HOME if bool(st.get("bed", false)) else T_BTN % String(st.get("title", ""))
+
+
+## Calls the xe ôm ([T] held, the phone button). false with a flash hint when the rules refuse.
+func call_ride() -> bool:
+	var st: Dictionary = skip_state()
+	if not bool(st["ok"]):
+		last_refusal = String(st["reason"])
+		roam.call("flash_hint", last_refusal)
+		return false
+	_begin_trip(st)
+	return true
+
+
+func _begin_trip(st: Dictionary) -> void:
+	traveling = true
+	_trip = st
+	_trip_t = 0.0
+	_arrived = false
+	_cued = false
+	_t_down = false
+	hold_panel.visible = false
+	if story.phone and story.phone.is_open():
+		story.phone.close()
+	_show(false)
+	_player.controls_enabled = false
+	_joke_i = (randi() % JOKES.size()) if _joke_i < 0 else (_joke_i + 1) % JOKES.size()
+	card_joke = JOKES[_joke_i]
+	_card_joke.text = card_joke
+	_card_to.text = T_CARD_HOME if bool(st["bed"]) else T_CARD_TO % String(st["title"])
+	_card_facts.text = T_CARD_FACTS % [km_text(float(st["road"])), String(roam.call("clock_text")),
+		String(roam.call("clock_text", int(st["minutes"])))]
+	card.modulate.a = 0.0
+	card.visible = true
+
+
+## The card's timeline (tests step it): fade in, the arrival under the opaque card, hold, fade out.
+func advance_trip(delta: float) -> void:
+	if not traveling:
+		return
+	_trip_t += delta
+	if not _arrived and _trip_t >= CARD_IN_S:
+		_arrive()
+	if not _cued and _trip_t >= CARD_CUE_S:
+		_cued = true
+		_cue(CARD_CUE)
+	card.modulate.a = clampf(minf(_trip_t / CARD_IN_S, (CARD_S - _trip_t) / CARD_OUT_S), 0.0, 1.0)
+	if _trip_t >= CARD_S:
+		_end_trip()
+
+
+func _arrive() -> void:
+	_arrived = true
+	var b: Dictionary = StoryMissions.beat(String(_trip["id"]))
+	var xf: Variant = story.anchor_return(String(b.get("anchor", "")))
+	if not (xf is Transform3D):
+		xf = Transform3D(Basis.IDENTITY, Vector3(_goal.x + StoryRoam.RETURN_M, 0.0, _goal.y))
+	roam.call("travel_to", xf)
+	_player.controls_enabled = false   # travel_to gave the controls back: not under the card
+	var minutes: int = int(_trip["minutes"])
+	roam.call("advance_clock", minutes)
+	if Day7Clock.is_day7(director):
+		var rem: float = Day7Clock.remaining(director)   # the 08:00 countdown pays the trip, never below its warning time
+		Day7Clock.set_remaining(director, maxf(minf(rem, Day7Clock.WARN_S), rem - float(minutes) * Day7Clock.SECS_PER_MIN))
+	trips += 1
+	_tick_t = 0.0
+
+
+func _end_trip() -> void:
+	traveling = false
+	card.visible = false
+	_player.controls_enabled = not bool(roam.get("mounted"))
+	_tick_t = 0.0
+
+
+## One synthesized cue on the SFX bus (as StoryRoam.toast plays its cue).
+func _cue(cue: String) -> void:
+	if not is_inside_tree() or not StoryAudio.is_cue(cue) or not StoryAudio.ready_for([cue]):
+		return
+	var sp := AudioStreamPlayer.new()
+	sp.bus = CinePlayer._bus("SFX")
+	sp.stream = CineAudio.sfx(cue)
+	add_child(sp)
+	sp.play()
+	sp.finished.connect(sp.queue_free)
+
+
+## "5,3 km" (the Vietnamese decimal comma) or "850 m".
+static func km_text(metres: float) -> String:
+	if metres < 1000.0:
+		return "%d m" % (int(roundf(metres / 10.0)) * 10)
+	return ("%.1f km" % (metres / 1000.0)).replace(".", ",")
+
+
+## Every text of the trip skip (tests: plain, no emoji or decorative symbols).
+static func texts() -> Array[String]:
+	var out: Array[String] = [T_CARD_TITLE, T_CARD_TO % "x", T_CARD_HOME, T_CARD_FACTS % ["5,3 km", "23:00", "23:15"], T_HOLD, T_TIP,
+		T_BTN % "x", T_BTN_HOME, T_BTN_NOTE, R_NONE, R_BUSY, R_WANTED, R_NEW, R_NEAR]
+	out.append_array(JOKES)
+	return out
+
+
+func _advance_hold(delta: float) -> void:
+	if poll_keys and not Input.is_physical_key_pressed(KEY_T):
+		_t_down = false
+	if not _t_down:
+		hold_panel.visible = false
+		return
+	_hold_t += delta
+	hold_bar.value = _hold_t / HOLD_S
+	if _hold_t >= HOLD_S:
+		_t_down = false
+		hold_panel.visible = false
+		call_ride()
+
+
+## [T]: a press starts the hold when the xe ôm can come (else the reason shows); the release cancels it.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var k: InputEventKey = event
+	if k.physical_keycode != KEY_T or k.echo:
+		return
+	if not k.pressed:
+		_t_down = false
+		hold_panel.visible = false
+		return
+	var map: Control = roam.get("map_overlay")
+	if traveling or (map != null and map.visible):
+		return
+	get_viewport().set_input_as_handled()
+	var st: Dictionary = skip_state()
+	if not bool(st["ok"]):
+		last_refusal = String(st["reason"])
+		roam.call("flash_hint", last_refusal)
+		return
+	_t_down = true
+	_hold_t = 0.0
+	hold_bar.value = 0.0
+	hold_panel.visible = true
+
+
+## While the card is up no key or click reaches the game ([Esc] still pauses).
+func _input(event: InputEvent) -> void:
+	if not traveling:
+		return
+	if event is InputEventKey and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+		return
+	if event is InputEventKey or event is InputEventMouseButton:
+		get_viewport().set_input_as_handled()
+
+
+func _build_ui() -> void:
+	ui = CanvasLayer.new()
+	ui.name = "TravelUI"
+	ui.layer = UI_LAYER
+	add_child(ui)
+	# the hold pill, above the bottom hint
+	hold_panel = PanelContainer.new()
+	hold_panel.name = "Hold"
+	hold_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	hold_panel.offset_left = -170.0
+	hold_panel.offset_right = 170.0
+	hold_panel.offset_top = -238.0
+	hold_panel.offset_bottom = -186.0
+	hold_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hold_panel.add_theme_stylebox_override("panel", _box(PINK, Color(0.08, 0.02, 0.12, 0.9), 10, 12))
+	hold_panel.visible = false
+	ui.add_child(hold_panel)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 4)
+	hold_panel.add_child(hv)
+	hv.add_child(_label(T_HOLD, 16, Color("#FFE6F3")))
+	hold_bar = ProgressBar.new()
+	hold_bar.max_value = 1.0
+	hold_bar.show_percentage = false
+	hold_bar.custom_minimum_size = Vector2(0.0, 8.0)
+	hold_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hold_bar.add_theme_stylebox_override("background", _box(Color(0, 0, 0, 0), Color(0.2, 0.1, 0.3, 0.9), 4, 0))
+	hold_bar.add_theme_stylebox_override("fill", _box(Color(0, 0, 0, 0), PINK, 4, 0))
+	hv.add_child(hold_bar)
+	# the trip card
+	card = Control.new()
+	card.name = "Card"
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.visible = false
+	ui.add_child(card)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.02, 0.09, 1.0)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(860.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _box(PINK, Color(0.1, 0.04, 0.17, 0.97), 16, 30))
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 16)
+	panel.add_child(col)
+	_card_title = _label(T_CARD_TITLE, 44, PINK)
+	_card_title.add_theme_font_override("font", GameFXScript.vice_font(0.9, 0.26))
+	_card_title.add_theme_constant_override("outline_size", 10)
+	col.add_child(_card_title)
+	_card_joke = _label("", 24, Color("#F4F1FF"))
+	_card_joke.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_joke.custom_minimum_size = Vector2(780.0, 0.0)
+	col.add_child(_card_joke)
+	_card_to = _label("", 22, Color("#3FF2FF"))
+	col.add_child(_card_to)
+	_card_facts = _label("", 16, Color("#B8A9D9"))
+	col.add_child(_card_facts)
+
+
+func _box(border: Color, bg: Color, radius: int, margin: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(2 if border.a > 0.0 else 0)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = margin
+	sb.content_margin_right = margin
+	sb.content_margin_top = margin * 0.6
+	sb.content_margin_bottom = margin * 0.6
+	return sb
+
+
+func _label(text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.1, 0.95))
+	l.add_theme_constant_override("outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l

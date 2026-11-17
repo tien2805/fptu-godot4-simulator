@@ -113,6 +113,9 @@ var story_roam: StoryRoam = null
 var random_scares: RandomScares = null
 var mounted: bool = false
 var bike_parked: bool = false
+## w7-travel: minutes the xe ôm trips moved the HUD clock on, on top of the preset's own time (the story still owns the
+## time-of-day preset); back to 0 when the preset changes.
+var clock_offset_min: int = 0
 ## Phase C bike chase (BikeChase): the riding hint while set (instead of HINT_RIDING), and [F] refused off the bike with
 ## this hint while set ("" = normal).
 var riding_hint: String = ""
@@ -1024,6 +1027,72 @@ func toggle_bike() -> void:
 		mount_bike()
 
 
+## w7-travel trip skip (StoryTravel): the player stands at `xf` (the nearest free spot), off the bike. The bike, when
+## it is out (ridden or parked), is parked on a free spot behind or beside the player; with no room it goes back to the
+## state "never taken out", where [F] brings it to the player.
+func travel_to(xf: Transform3D) -> bool:
+	if player == null or bike == null:
+		return false
+	var had_bike: bool = mounted or bike_parked
+	if mounted and not dismount_bike():
+		# no free spot beside the bike where it stands now: get off anyway, the player is moved right after
+		mounted = false
+		bike.current_speed_ms = 0.0
+		bike.velocity = Vector3.ZERO
+		bike.process_mode = Node.PROCESS_MODE_DISABLED
+		player.process_mode = Node.PROCESS_MODE_INHERIT
+		player.visible = true
+		player.controls_enabled = true
+		player.camera.make_current()
+		if vice_hud:
+			vice_hud.hide_vehicle()
+	var yaw: float = xf.basis.get_euler().y
+	var spot: Variant = find_free_spot(xf.origin, xf.origin.y, SPAWN_SEARCH_M)
+	var pos: Vector3 = spot if spot is Vector3 else xf.origin
+	player.teleport(pos, yaw)
+	_has_dry = false
+	_wet_t = 0.0
+	if had_bike:
+		var back: Vector3 = xf.basis.z   # a return spot faces its marker: +Z points away from it
+		var side: Vector3 = xf.basis.x
+		var park: Variant = null
+		for off: Vector3 in [back * 3.0, back * 3.0 + side * 2.5, back * 3.0 - side * 2.5, side * 3.5, -side * 3.5, back * 5.5,
+				back * 5.5 + side * 3.0, back * 5.5 - side * 3.0]:
+			park = free_spot_at(pos + off, pos.y, [bike.get_rid()])
+			if park != null:
+				break
+		if park is Vector3:
+			bike.global_position = (park as Vector3) - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
+			bike.rotation = Vector3(0.0, yaw, 0.0)
+			bike.visible = true
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike_parked = true
+		else:
+			bike_parked = false
+			bike.visible = false
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike.global_position = Vector3(0.0, -50.0, 0.0)
+	roam_music()
+	return true
+
+
+## w7-travel: the HUD clock: the preset's own "HH:MM" plus the minutes the trips added (plus extra_min, for a preview).
+func clock_text(extra_min: int = 0) -> String:
+	var tod_name: String = String(TOD_NAMES.get(tod_preset, ""))
+	if tod_name.length() < 5:
+		return ""
+	var base: String = tod_name.right(5)   # "Buổi sáng 07:30" -> "07:30"
+	var m: int = (int(base.left(2)) * 60 + int(base.right(2)) + clock_offset_min + extra_min) % 1440
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+## w7-travel: a trip took `minutes`: the HUD clock moves on (the light does not: the story owns the preset).
+func advance_clock(minutes: int) -> void:
+	clock_offset_min += maxi(0, minutes)
+	if vice_hud:
+		vice_hud.set_clock(clock_text())
+
+
 ## Phase W, after community service (spec section 5): put the player on a free spot beside the parked bike (if parked).
 func place_beside_bike() -> bool:
 	if mounted or not bike_parked:
@@ -1109,6 +1178,7 @@ func set_time_of_day(preset: String) -> void:
 	if key == tod_preset:
 		return
 	tod_preset = key
+	clock_offset_min = 0
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and _base_env:
 		we.environment = _base_env
@@ -1122,9 +1192,7 @@ func set_time_of_day(preset: String) -> void:
 	if tod_label:
 		tod_label.text = "%s · [T] đổi giờ" % String(TOD_NAMES.get(key, key))
 	if vice_hud:
-		# giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
-		var tod_name: String = String(TOD_NAMES.get(key, ""))
-		vice_hud.set_clock(tod_name.right(5) if tod_name.length() >= 5 else "")
+		vice_hud.set_clock(clock_text())   # giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
 	# đang phát nhạc thế giới mở thì đổi theo giờ (roam_day <-> roam_night); nhạc nhiệm vụ / cinematic thì để yên
 	var md: Node = _music_director()
 	if md and float(md.get("target_gain")) > 0.0 and String(md.get("slot")).begins_with("roam_"):

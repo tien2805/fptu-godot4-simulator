@@ -8,6 +8,13 @@
 #   A2. Riding into the pillar (T4): on the bike inside the ring the marker is active, the hint says to get off, [E] gets
 #      off the bike and starts the beat.
 #   B. A marker in the canal zone (Day 6, the shop): a 2-3 km route from BE6.
+#   C. The xe ôm (T5): the first ride is refused (the zone is not known yet) with its reason; once known the call is
+#      allowed, refused while wanted, while the story is busy and close to the marker; [T] must be held (a short press does
+#      nothing); the card shows a joke, the destination and the clock; after it the player stands by the marker off the
+#      bike, the bike is parked beside, the clock moved on; from the phone on a bed beat the button reads "Gọi xe về BE6"
+#      and the parked bike comes along; the anchor zones match the map; the texts are plain.
+#   D. The save migration: an older save knows the zones of the beats before its step without being rewritten; a Day 0
+#      save knows none; a zone ridden to is kept by the save.
 # Run:  godot --headless --path . --script tests/test_story_travel.gd
 extends SceneTree
 
@@ -72,6 +79,9 @@ func _run() -> void:
 	await _close()
 	await _part_b()
 	await _close()
+	await _part_c()
+	await _close()
+	_part_d()
 	_end()
 
 
@@ -182,6 +192,173 @@ func _part_b() -> void:
 	_check(sr.markers.has("d6_shop") and tv.target == "d6_shop", "the Day 6 marker is the target")
 	_check(tv.route != null and tv.route.length > 2000.0 and tv.route.length < 3000.0, "BE6 -> the shop: %.0f m of road" % (tv.route.length if tv.route else 0.0))
 	_check(not tv.nav.last_open, "a one-way-legal route")
+
+
+# ---------------------------------------------------------------------------
+# C. the xe ôm
+# ---------------------------------------------------------------------------
+static func _plain(t: String) -> bool:
+	for i: int in t.length():
+		if t.unicode_at(i) >= 0x2190 or t.unicode_at(i) == 0x2026:   # arrows, symbols, dingbats, emoji, the ellipsis sign
+			return false
+	return true
+
+
+func _key(code: Key, down: bool) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.physical_keycode = code
+	k.pressed = down
+	return k
+
+
+func _part_c() -> void:
+	print("-- C. the xe om trip skip")
+	# Day 2 continued at the race beat: the marker is at the Rạch Hầm bridge and the story has not been to the canal yet
+	_story_at(2, "d2_drift")
+	await _frames(20)
+	if tv == null or not sr.markers.has("d2_drift"):
+		_check(false, "story free roam at d2_drift with its marker")
+		return
+	tv.poll_keys = false
+	var flags: Dictionary = sd.get("flags")
+	var pl: ThirdPersonController = fr.get("player")
+	var bike: PlayerBike = fr.get("bike")
+	var goal: Vector2 = sr.marker_pos["d2_drift"]
+	# the anchor zones match the map
+	var wrong: Array[String] = []
+	for aid: String in sr.anchors.keys():
+		var ap: Vector3 = sr.anchors[aid]["pos"]
+		if TravelZones.anchor_zone(aid) == "" or TravelZones.anchor_zone(aid) != TravelZones.zone_at(Vector2(ap.x, ap.z)):
+			wrong.append("%s (%s / %s)" % [aid, TravelZones.anchor_zone(aid), TravelZones.zone_at(Vector2(ap.x, ap.z))])
+	_check(wrong.is_empty() and sr.anchors.size() >= 20, "every story anchor lies in its zone (%d anchors) %s" % [sr.anchors.size(), str(wrong)])
+	# the first ride stays
+	var st: Dictionary = tv.skip_state()
+	_check(not bool(st["ok"]) and String(st["reason"]) == StoryTravel.R_NEW and String(st["id"]) == "d2_drift", "a zone never ridden to: refused (%s)" % String(st["reason"]))
+	_check(not tv.call_ride() and not tv.traveling and String(fr.get("_hint_flash")) == StoryTravel.R_NEW, "the refusal shows its reason as a hint")
+	tv._unhandled_input(_key(KEY_T, true))
+	await _frames(70)
+	_check(not tv.traveling and not tv.hold_panel.visible, "holding [T] does nothing while refused")
+	tv._unhandled_input(_key(KEY_T, false))
+	# known zone: allowed, with the rules
+	flags["rode_canal"] = true
+	st = tv.skip_state()
+	_check(bool(st["ok"]) and int(st["minutes"]) == 10 and float(st["road"]) > 2000.0 and float(st["road"]) < 2900.0 and not bool(st["bed"]),
+		"the canal ridden once: allowed (%.0f m of road, %d minutes)" % [float(st["road"]), int(st["minutes"])])
+	_check(StoryTravel.button_text(st) == "Gọi xe ôm tới: Đua với Sói Xám", "the phone button names the marker")
+	var w := WantedDirector.new()
+	w.stars = 1
+	fr.set("wanted", w)
+	_check(String(tv.skip_state()["reason"]) == StoryTravel.R_WANTED and not tv.call_ride(), "refused with a wanted star")
+	fr.set("wanted", null)
+	w.free()
+	sr.busy = true
+	_check(String(tv.skip_state()["reason"]) == StoryTravel.R_BUSY and not tv.call_ride(), "refused while the story is busy")
+	sr.busy = false
+	# [T] must be held; the trip from the bike
+	fr.call("mount_bike")
+	await _frames(20)
+	tv._unhandled_input(_key(KEY_T, true))
+	await _frames(20)
+	_check(tv.hold_panel.visible and not tv.traveling, "[T] down: the hold shows, no trip yet")
+	tv._unhandled_input(_key(KEY_T, false))
+	await _frames(40)
+	_check(not tv.hold_panel.visible and not tv.traveling, "a short press does nothing")
+	tv._unhandled_input(_key(KEY_T, true))
+	await _frames(70)
+	_check(tv.traveling and tv.card.visible, "[T] held %.1f s: the card is up" % StoryTravel.HOLD_S)
+	_check(tv.card_joke in StoryTravel.JOKES and tv._card_to.text == "Tới: Đua với Sói Xám" and tv._card_facts.text.contains("23:00 - 23:10")
+		and tv._card_facts.text.contains("km"), "the card: a joke, the destination, the facts (%s)" % tv._card_facts.text)
+	_check(not tv.guide.active, "the GPS line is off under the card")
+	await _frames(190)
+	var pp := Vector2(pl.global_position.x, pl.global_position.z)
+	_check(not tv.traveling and not tv.card.visible and tv.trips == 1, "the card is gone after %.1f s" % StoryTravel.CARD_S)
+	_check(pp.distance_to(goal) < 8.0 and pp.distance_to(goal) > StoryRoam.MARKER_RADIUS, "the player stands %.1f m from the marker, outside its ring" % pp.distance_to(goal))
+	_check(not bool(fr.get("mounted")) and pl.visible and pl.controls_enabled, "off the bike, in control")
+	var bd: float = Vector2(bike.global_position.x, bike.global_position.z).distance_to(pp)
+	_check(bool(fr.get("bike_parked")) and bike.visible and bd > 2.0 and bd < 9.0, "the bike is parked %.1f m from the player" % bd)
+	_check(Vector2(bike.global_position.x, bike.global_position.z).distance_to(goal) > StoryRoam.MARKER_RADIUS, "and not inside the marker ring")
+	var vh: ViceHUD = fr.get("vice_hud")
+	_check(String(fr.call("clock_text")) == "23:10" and vh.clock_label.text == "23:10" and String(fr.get("tod_preset")) == "night",
+		"the clock moved on to %s, the time-of-day preset is unchanged" % String(fr.call("clock_text")))
+	_check(String(tv.skip_state()["reason"]) == StoryTravel.R_NEAR, "next to the marker the call is refused: too close")
+	# a bed beat, from the phone, with the bike parked far away
+	sd.call("_enter", "d2_bed")
+	await _frames(30)
+	_check(sr.markers.has("d2_bed") and tv.target == "d2_bed", "the bed beat's marker is the target")
+	st = tv.skip_state()
+	_check(bool(st["ok"]) and bool(st["bed"]) and StoryTravel.button_text(st) == "Gọi xe về BE6", "home is always known: the button reads %s" % StoryTravel.button_text(st))
+	sr.phone.open()
+	sr.phone.set_tab(2)
+	var btn: Button = sr.phone.list.get_node_or_null("RideButton") as Button
+	_check(btn != null and btn.text == "Gọi xe về BE6" and not btn.disabled, "the phone's Nhiệm vụ tab has the button")
+	if btn:
+		btn.pressed.emit()
+	await _frames(5)
+	_check(not sr.phone.is_open() and tv.traveling, "the button closes the phone and starts the trip")
+	await _frames(190)
+	pp = Vector2(pl.global_position.x, pl.global_position.z)
+	var bed: Vector2 = sr.marker_pos["d2_bed"]
+	bd = Vector2(bike.global_position.x, bike.global_position.z).distance_to(pp)
+	_check(not tv.traveling and pp.distance_to(bed) < 8.0, "the player stands %.1f m from the bed marker" % pp.distance_to(bed))
+	_check(bool(fr.get("bike_parked")) and bd < 9.0, "the parked bike came along (%.1f m away)" % bd)
+	_check(int(fr.get("clock_offset_min")) == 20 and tv.trips == 2, "the clock adds up over two trips (%s)" % String(fr.call("clock_text")))
+	var n_texts: int = 0
+	for t: String in StoryTravel.texts():
+		if not _plain(t):
+			_check(false, "plain text: %s" % t)
+		n_texts += 1
+	_check(StoryTravel.JOKES.size() >= 12 and n_texts >= 26, "%d driver jokes, every text plain (no emoji or symbols)" % StoryTravel.JOKES.size())
+
+
+# ---------------------------------------------------------------------------
+# D. the save migration
+# ---------------------------------------------------------------------------
+func _zones_at(step: String) -> String:
+	var keys: Array = TravelZones.story_zones(step).keys()
+	keys.sort()
+	return ",".join(PackedStringArray(keys))
+
+
+func _part_d() -> void:
+	print("-- D. the save migration")
+	_check(TravelZones.known({}, "be6") and not TravelZones.known({}, "campus") and not TravelZones.known({}, ""), "home is known, the rest is not")
+	_check(TravelZones.known({"rode_canal": true}, "canal") and not TravelZones.known({"rode_canal": true}, "campus"), "a ridden zone is known by its flag")
+	_check(_zones_at("d0_wake") == "" and _zones_at("d0_race") == "", "Day 0 before the race: the story has been nowhere")
+	_check(_zones_at("d0_exam") == "campus", "after the Day 0 race: the campus")
+	_check(_zones_at("d1_stakeout") == "campus" and _zones_at("d2_chase") == "campus", "Day 1 and the start of Day 2: the campus only")
+	_check(_zones_at("d2_bridge") == "campus,canal" and _zones_at("d3_sneak") == "campus,canal", "from the Day 2 race on: the canal too")
+	_check(_zones_at("no_such_beat") == "", "an unknown step gives no zone")
+	var missing: Array[String] = []
+	for id: String in StoryMissions.BEATS.keys():
+		for key: String in ["anchor", "return"]:
+			var a: String = String((StoryMissions.BEATS[id] as Dictionary).get(key, ""))
+			if a != "" and TravelZones.anchor_zone(a) == "":
+				missing.append(a)
+	_check(missing.is_empty(), "every marker anchor of the story has a zone %s" % str(missing))
+	# through the director: an old save (no zone flags) is known by its step, and loading does not rewrite it
+	sd.call("new_story", {"female": false, "name": "Tèo", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
+	sd.set("day", 3)
+	sd.call("_enter", "d3_sneak")
+	_check(bool(sd.call("save_game", TMP)), "an old save written (Day 3, no zone flags)")
+	var before: String = var_to_str(sd.call("to_dict"))
+	sd.call("reset_state")
+	_check(bool(sd.call("load_game", TMP)), "loaded")
+	var fl: Dictionary = sd.get("flags")
+	var step: String = String(sd.get("step"))
+	_check(step == "d3_sneak" and TravelZones.known(fl, "campus", step) and TravelZones.known(fl, "canal", step), "the Day 3 save knows the campus and the canal")
+	_check(var_to_str(sd.call("to_dict")) == before and not fl.has("rode_campus"), "loading changes nothing in the save data")
+	sd.call("new_story", {"female": false, "name": "Tèo", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
+	sd.call("save_game", TMP)
+	sd.call("reset_state")
+	sd.call("load_game", TMP)
+	fl = sd.get("flags")
+	step = String(sd.get("step"))
+	_check(not TravelZones.known(fl, "campus", step) and not TravelZones.known(fl, "canal", step), "a fresh Day 0 save knows no zone")
+	(fl as Dictionary)["rode_campus"] = true
+	sd.call("save_game", TMP)
+	sd.call("reset_state")
+	sd.call("load_game", TMP)
+	_check(TravelZones.known(sd.get("flags"), "campus", String(sd.get("step"))), "a zone ridden to is kept by the save")
 
 
 func _end() -> void:
