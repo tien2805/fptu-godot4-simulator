@@ -4,6 +4,9 @@
 #   A Space in a fight: a press during the dodge cooldown, at the end of a roll and in a flinch never hops; it is kept and
 #     rolls when the state allows; a press too early in a roll is forgotten (still no hop); outside a fight Space jumps,
 #     in a running fight with nobody close it rolls.
+#   B clicks: a left click late in a roll starts the jab on the first frame after it; a click too early in the roll is
+#     forgotten; a click in a flinch attacks as the flinch ends (and lands); a right click is kept the same way; the latest
+#     press wins between a kept click and a kept roll.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_input_rules.gd
 extends SceneTree
@@ -122,6 +125,12 @@ func _on_physics() -> void:
 			_a_flinch(t)
 		"a_free":
 			_a_free(t)
+		"b_roll":
+			_b_roll(t)
+		"b_flinch":
+			_b_flinch(t)
+		"b_latest":
+			_b_latest(t)
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +245,101 @@ func _a_free(t: int) -> void:
 		_check(v.length() > 3.0 and v.normalized().dot(back) > 0.9, "with no key and nobody close the roll goes back from the camera's view")
 	if t == 140:
 		combat.fight_active = false
+		_next("b_roll")
+
+
+# ---------------------------------------------------------------------------
+# B: clicks during a roll and a flinch
+# ---------------------------------------------------------------------------
+## A left click 0.08 s before a roll ends is the jab on the first idle frame; a click 0.42 s before the end is forgotten.
+func _b_roll(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -2.0))
+		mark["n"] = combat.buffered_attacks
+	if t == 20:
+		player.jump_override = true
+	if t == 25:
+		combat.light_override = true             # 0.08 s into the roll: 0.42 s to wait, more than the 0.2 s buffer
+	if t == 26:
+		_check(combat.state == PlayerCombat.St.DODGE and combat._buf_attack == "light", "a click during the roll is kept, the roll goes on")
+	if t > 26 and not mark.has("end1") and combat.state != PlayerCombat.St.DODGE:
+		mark["end1"] = t
+		_check(combat.state == PlayerCombat.St.IDLE and combat.buffered_attacks == int(mark["n"]), "a click older than 0.2 s when the roll ends is forgotten (state %d)" % combat.state)
+	if t == 100:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -2.0))
+		player.jump_override = true
+	if t == 100 + 25:
+		_check(combat.state == PlayerCombat.St.DODGE, "test setup: still rolling at 0.42 s")
+		combat.light_override = true             # 0.08 s before the roll ends
+	if t > 126 and not mark.has("end2") and combat.state != PlayerCombat.St.DODGE:
+		mark["end2"] = t
+		_check(combat.state == PlayerCombat.St.LIGHT and combat.combo_i == 0, "a click late in the roll: the jab starts on the first frame after it (state %d)" % combat.state)
+		_check(combat.buffered_attacks == int(mark["n"]) + 1, "it came out of the buffer")
+	if t == 200:
+		_check(mark.has("end1") and mark.has("end2"), "both rolls ended")
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -2.0))
+		player.jump_override = true
+	if t == 200 + 26:
+		combat.heavy_override = true             # the right button late in a roll
+	if t > 227 and not mark.has("end3") and combat.state != PlayerCombat.St.DODGE:
+		mark["end3"] = t
+		_check(combat.state == PlayerCombat.St.HEAVY, "a right click late in the roll: the kick starts after it (state %d)" % combat.state)
+	if t == 300:
+		_check(mark.has("end3"), "the third roll ended")
+		_next("b_flinch")
+
+
+## A click 0.2 s into the 0.35 s flinch: the jab starts as the flinch ends and lands on the enemy in reach.
+func _b_flinch(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -1.3))
+		mark["n"] = combat.buffered_attacks
+		mark["s"] = combat.strikes.size()
+	if t == 20:
+		_check(combat.receive_attack(e, {"damage": 5.0}) == "hit", "test setup: a light hit flinches the player")
+		_place(e, Vector3(0.0, 0.0, -1.3))
+	if t == 32:
+		_check(combat.state == PlayerCombat.St.HITSTUN, "test setup: still flinching at 0.2 s")
+		combat.light_override = true
+	if t > 32 and not mark.has("out") and combat.state != PlayerCombat.St.HITSTUN:
+		mark["out"] = t
+		_check(combat.state == PlayerCombat.St.LIGHT and t - 20 <= 23, "a click in the flinch: the jab starts as the flinch ends (state %d, %d frames)" % [combat.state, t - 20])
+	if t == 80:
+		var res: Array[String] = combat.results_of("jab")
+		_check(mark.has("out") and combat.buffered_attacks == int(mark["n"]) + 1 and not res.is_empty() and res.back() == "hit", "the kept jab lands (%s)" % str(res))
+		_next("b_latest")
+
+
+## The latest press wins: Space then a click in one flinch attacks (no roll); a click then Space rolls (no attack).
+func _b_latest(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -1.3))
+		mark["a"] = combat.buffered_attacks
+		mark["d"] = combat.buffered_dodges
+	if t == 20:
+		combat.receive_attack(e, {"damage": 5.0})
+	if t == 28:
+		player.jump_override = true
+	if t == 34:
+		combat.light_override = true
+	if t == 70:
+		_check(combat.buffered_attacks == int(mark["a"]) + 1 and combat.buffered_dodges == int(mark["d"]), "Space, then a click: the click wins (attacks %d, rolls %d)" % [combat.buffered_attacks - int(mark["a"]), combat.buffered_dodges - int(mark["d"])])
+	if t == 100:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -1.3))
+		combat.receive_attack(e, {"damage": 5.0})
+	if t == 110:
+		combat.light_override = true
+	if t == 114:
+		player.jump_override = true
+	if t == 150:
+		_check(combat.buffered_attacks == int(mark["a"]) + 1 and combat.buffered_dodges == int(mark["d"]) + 1, "a click, then Space: the roll wins (attacks %d, rolls %d)" % [combat.buffered_attacks - int(mark["a"]), combat.buffered_dodges - int(mark["d"])])
+		_check(not jumped and max_y < 0.05, "no hop anywhere in it (max y %.3f)" % max_y)
 		_finish()
 
 
@@ -243,7 +347,7 @@ func _finish() -> void:
 	Engine.time_scale = 1.0
 	Difficulty.set_easy(false)
 	if fails.is_empty():
-		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll)")
+		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())

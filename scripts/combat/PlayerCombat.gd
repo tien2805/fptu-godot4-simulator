@@ -2,7 +2,8 @@
 # The player's unarmed Vovinam combat (story Phase B, spec B-D1). Lives next to the player (FreeRoam builds one in
 # _build_mayhem; MeleeFight builds its own when the scene has none). While Tay không is equipped (or with no WeaponDirector):
 #   - left mouse: light combo jab -> cross -> elbow (each press after the previous impact chains; 0.5 s after a move ends the
-#     combo is forgotten; after the elbow it starts again);
+#     combo is forgotten; after the elbow it starts again). Wave 7 input rules: a left or right click made during a roll, a
+#     flinch, a finisher or a throw is kept INPUT_BUFFER_S and starts its move on the first idle frame;
 #   - right mouse: heavy kick (đá tạt): every enemy in its 70° arc, breaks blocks, knocks a staggered enemy down;
 #   - hold Q: block (speed capped). Pressed at most 0.2 s before an enemy hit lands = perfect block: automatic
 #     counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.35 s: no mashing). Telegraphed heavies go through
@@ -102,6 +103,10 @@ var _dodge_cd: float = 0.0
 ## Wave 7 input rules: the game time of a Space press that could not roll yet (-99 = none); the rolls that came out of it.
 var _buf_dodge_t: float = -99.0
 var buffered_dodges: int = 0
+## ... and a light / heavy press that could not start its move yet ("" = none), its game time, the moves that came out of it.
+var _buf_attack: String = ""
+var _buf_attack_t: float = -99.0
+var buffered_attacks: int = 0
 var _chase_left: float = 0.0
 var _dt: float = 1.0 / 60.0
 var _slow_left: float = 0.0
@@ -343,6 +348,7 @@ func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
 	invuln_left = 0.0
 	since_damage = 99.0
 	_buf_dodge_t = -99.0
+	_buf_attack = ""
 	if _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -378,23 +384,38 @@ func _physics_process(delta: float) -> void:
 	var blk: bool = _block_held(can)
 	lock = lock_target() if can else null
 	# Wave 7 input rules: the timed states end first, so a kept press comes out on the first free frame (not one later)
-	if state == St.HITSTUN:
-		if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
-			_to_idle()
-	elif state == St.DODGE:
-		if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
-			_dodge_cd = CombatData.DODGE_COOLDOWN
-			_to_idle()
-	_buffered_dodge(can)
 	match state:
-		St.IDLE:
-			_idle(light, heavy, fin, blk)
-		St.LIGHT, St.HEAVY, St.COUNTER:
-			_attacking(light, heavy, fin, blk)
+		St.HITSTUN:
+			if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
+				_to_idle()
+		St.DODGE:
+			if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
+				_dodge_cd = CombatData.DODGE_COOLDOWN
+				_to_idle()
 		St.FINISHER:
 			_finishing()
 		St.THROW:
 			_throwing()
+	_buffered_dodge(can)
+	if state == St.IDLE:
+		var kept: bool = false               # a click kept from a roll, a flinch, a finisher or a throw comes out now
+		if _buf_attack != "":
+			if can and not light and not heavy and _t - _buf_attack_t <= CombatData.INPUT_BUFFER_S + 1e-4:
+				light = _buf_attack == "light"
+				heavy = _buf_attack == "heavy"
+				kept = true
+			_buf_attack = ""
+		_idle(light, heavy, fin, blk)
+		if kept and (state == St.LIGHT or state == St.HEAVY):
+			buffered_attacks += 1
+	elif state == St.LIGHT or state == St.HEAVY or state == St.COUNTER:
+		_attacking(light, heavy, fin, blk)   # (its own queue chains the presses made during a move)
+	elif state == St.DOWN:
+		_buf_attack = ""
+	elif heavy:
+		_keep_attack("heavy")
+	elif light:
+		_keep_attack("light")
 	_apply_body()
 	if hud:
 		var shown: bool = fight_active or hp < max_hp - 0.01 or state == St.DOWN
@@ -809,12 +830,21 @@ func try_dodge() -> bool:
 		_start_dodge()
 	else:
 		_buf_dodge_t = _t                    # rolls when the state allows
+		_buf_attack = ""                     # the latest press wins
 	return true
 
 
 ## A fight is on for the Space key: an encounter runs (MeleeFight / GunFight set fight_active) or a hostile is within dodge_m.
 func in_fight() -> bool:
 	return fight_active or _nearest_hostile(dodge_m) != null
+
+
+## Wave 7 input rules: a light / heavy press made while rolling, flinching, finishing or throwing is kept INPUT_BUFFER_S
+## and starts its move on the first idle frame (_physics_process). The latest press wins: it drops a kept roll.
+func _keep_attack(kind: String) -> void:
+	_buf_attack = kind
+	_buf_attack_t = _t
+	_buf_dodge_t = -99.0
 
 
 ## A Space press try_dodge kept: it rolls on the first frame that can, and is forgotten after DODGE_BUFFER_S, when the
