@@ -301,6 +301,10 @@ const LABEL_PX_TALL: float = 0.022
 const LABEL_PX: float = 0.014
 const LABEL_NEAR_M: float = 70.0
 const LABEL_FADE_M: float = 15.0
+## POI signs (font size 36): 0.43 m letters, a name wraps at about 5 m, the sign shows up to POI_FAR_M.
+const POI_PX: float = 0.012
+const POI_WRAP_PX: float = 420.0
+const POI_FAR_M: float = 80.0
 
 
 ## One building: walls (facade tile UVs, see header), flat roof (city_roof_flat.png), parapet, optional rooftop
@@ -728,6 +732,12 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 	root.add_child(holder)
 	var poles := Batch.new()
 	var plates := Batch.new()
+	# Wave 7 (stream hud): the POI signs are street furniture read from close by. The two "Trường Đại Học FPT Thành phố
+	# Hồ Chí Minh" signs stood INSIDE the campus plot, 3.3 m up in the courtyard: with 0.72 m letters and a 40-letter
+	# name that was a 16 m banner across every campus view, the largest text on screen, right behind the HUD. A POI inside
+	# the campus plot is not built (the campus has its own gate sign), the letters are 0.43 m, a long name wraps at about
+	# 5 m, and a sign fades out beyond POI_FAR_M. WorldLabels hides the group in cinematics, missions and under the map.
+	var plot: PackedVector2Array = MapData.poly(md.landmark("campus_plot")) if md.landmark("campus_plot") is Array else PackedVector2Array()
 	for p: Dictionary in md.pois(region):
 		var text: String = str(p.get("display", ""))
 		if text == "":
@@ -735,19 +745,26 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 		if text == "":
 			continue
 		var pos := Vector3(float(p.get("x", 0.0)), 0.0, float(p.get("z", 0.0)))
+		if plot.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(pos.x, pos.z), plot):
+			continue
 		_emit_box(poles, pos + Vector3(0.0, 1.4, 0.0), Vector3(0.08, 2.8, 0.08))
 		if str(p.get("kind", "")) == "bus_stop":
 			_emit_box(plates, pos + Vector3(0.0, 2.55, 0.0), Vector3(0.7, 0.45, 0.06))
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = 36
-		l.pixel_size = 0.02
+		l.pixel_size = POI_PX
 		l.outline_size = 8
 		l.modulate = Color(0.12, 0.10, 0.22)
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.width = POI_WRAP_PX
 		l.position = pos + Vector3(0.0, 3.3, 0.0)
-		l.add_to_group(LABEL_GROUP)   # Wave 7: hidden with the building names in cinematics and missions
+		l.visibility_range_end = POI_FAR_M
+		l.visibility_range_end_margin = LABEL_FADE_M
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		l.add_to_group(LABEL_GROUP)
 		holder.add_child(l)
 	var pmi: MeshInstance3D = _commit(poles, m["pole"], "POISigns")
 	if pmi:
