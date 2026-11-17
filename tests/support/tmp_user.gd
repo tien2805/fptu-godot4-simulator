@@ -1,15 +1,15 @@
 # File: res://tests/support/tmp_user.gd
 # Throwaway files for tests, OUTSIDE user:// (the owner's game folder when a test is run without tools/gdtest.sh).
 #   const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
-#   var path: String = TmpUser.file("settings.cfg")     # <cache dir>/fptu_tests/<pid>/settings.cfg (the folder is made)
-#   var dir: String = TmpUser.dir("sfx")                # <cache dir>/fptu_tests/<pid>/sfx/ (made, with the trailing slash)
+#   var path: String = TmpUser.file("settings.cfg")     # <system temp>/fptu_tests/<pid>/settings.cfg (the folder is made)
+#   var dir: String = TmpUser.dir("sfx")                # <system temp>/fptu_tests/<pid>/sfx/ (made, with the trailing slash)
 #   TmpUser.cleanup()                                   # removes this process's whole folder; call it on every exit path
 # The paths are absolute OS paths: ConfigFile, FileAccess and DirAccess take them like user:// paths.
 extends RefCounted
 
 
 static func root_dir() -> String:
-	return OS.get_cache_dir().path_join("fptu_tests").path_join(str(OS.get_process_id()))
+	return OS.get_temp_dir().path_join("fptu_tests").path_join(str(OS.get_process_id()))
 
 
 static func file(name: String) -> String:
