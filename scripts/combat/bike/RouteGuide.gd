@@ -159,6 +159,8 @@ var _draw: Control
 var _blips: Array[Dictionary] = []
 var _blip_t: float = 0.0
 var _radar: Object = null
+## The route this guide put on the radar (empty = none): _radar_route(false) takes only that one off.
+var _radar_pts := PackedVector2Array()
 
 const SHADER: String = """
 shader_type spatial;
@@ -618,11 +620,17 @@ func _radar_route(on: bool) -> void:
 			s += 10.0
 		pts.append(path.call("point", end_s))
 		r.set("guide_route", pts)
+		_radar_pts = pts
 	else:
-		r.set("guide_route", PackedVector2Array())
+		# Only what this guide put up comes down: with two guides alive (the free-roam line of StoryTravel and a side
+		# activity's), the one switching off must not wipe the route the other has just set.
+		if not _radar_pts.is_empty() and r.get("guide_route") == _radar_pts:
+			r.set("guide_route", PackedVector2Array())
+		_radar_pts = PackedVector2Array()
 		for b: Dictionary in _blips:
 			b["on"] = false
-		r.set("extra_blips", _blips)
+		if r.get("extra_blips") == _blips:
+			r.set("extra_blips", _blips)
 
 
 func _radar_blips() -> void:

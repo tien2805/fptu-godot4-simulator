@@ -382,7 +382,8 @@ func _show(on: bool) -> void:
 		guide.set_active(on)
 
 
-## Another guide (a mission's, a side activity's) clears the radar route when it is freed: put ours back.
+## Another guide (a mission's, a side activity's) takes its radar route off when it is freed: put ours back. (Ours
+## going off never touches theirs: RouteGuide takes down only the route it set.)
 func _keep_radar() -> void:
 	var vh: ViceHUD = roam.get("vice_hud")
 	if vh != null and vh.radar != null and vh.radar.guide_route.is_empty() and route != null:

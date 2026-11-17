@@ -14,6 +14,8 @@
 #      nothing); the card shows a joke, the destination and the clock; after it the player stands by the marker off the
 #      bike, the bike is parked beside, the clock moved on; from the phone on a bed beat the button reads "Gọi xe về BE6"
 #      and the parked bike comes along; the anchor zones match the map; the texts are plain.
+#   E. Two guides (review 3): with the GPS line on, a day delivery starts and shows its own route on the radar; our line
+#      going off leaves that route alone; when the delivery ends ours is back.
 #   D. The save migration: an older save knows the zones of the beats before its step without being rewritten; a Day 0
 #      save knows none; a zone ridden to is kept by the save.
 # Run:  godot --headless --path . --script tests/test_story_travel.gd
@@ -81,6 +83,8 @@ func _run() -> void:
 	await _part_b()
 	await _close()
 	await _part_c()
+	await _close()
+	await _part_e()
 	await _close()
 	_part_d()
 	_end()
@@ -362,6 +366,42 @@ func _part_c() -> void:
 		and is_equal_approx(StoryTravel.day7_after(120.0, 15), 120.0), "Day 7: the countdown pays the trip, never below its warning time")
 	_check(StoryTravel.km_text(5279.0) == "5,3 km" and StoryTravel.km_text(846.0) == "850 m", "distances read 5,3 km and 850 m")
 	_check(StoryTravel.JOKES.size() >= 12 and n_texts >= 26, "%d driver jokes, every text plain (no emoji or symbols)" % StoryTravel.JOKES.size())
+
+
+# ---------------------------------------------------------------------------
+# E. two guides on one radar
+# ---------------------------------------------------------------------------
+func _part_e() -> void:
+	print("-- E. the GPS line and a side activity's guide")
+	_story_at(4, "d4_canteen")
+	await _frames(30)
+	var vh: ViceHUD = fr.get("vice_hud")
+	var sa: StorySideActivities = sr.side_activities
+	_check(tv.guide.active and vh.radar.guide_route.size() > 100, "Day 4 noon at BE6: the GPS line is on the radar (%d points)" % vh.radar.guide_route.size())
+	var ours: PackedVector2Array = vh.radar.guide_route
+	_check(sa.start("giao_com") and sa.current is SideDelivery, "a day delivery starts")
+	if not (sa.current is SideDelivery):
+		return
+	var dv: SideDelivery = sa.current
+	dv.auto_tick = false
+	var theirs: PackedVector2Array = vh.radar.guide_route
+	_check(dv.guide != null and dv.guide.active and theirs.size() >= 2 and theirs != ours, "the delivery's own route is on the radar (%d points)" % theirs.size())
+	tv.tick()
+	await _frames(20)
+	_check(not tv.guide.active, "the GPS line is off during the delivery")
+	_check(vh.radar.guide_route == theirs, "and the delivery's radar route is still there (%d points)" % vh.radar.guide_route.size())
+	sa.call("_end_current")
+	await _frames(40)
+	_check(sa.current == null and tv.guide.active and vh.radar.guide_route.size() > 100 and vh.radar.guide_route != theirs,
+		"the delivery over: the GPS line is back on the radar (%d points)" % vh.radar.guide_route.size())
+	# a guide that never put a route up takes nothing down (a new guide's setup switches itself off first)
+	var other := RouteGuide.new()
+	fr.add_child(other)
+	other.setup({"path": tv.route, "bike": fr.get("bike"), "roam": fr, "turns": false})
+	_check(vh.radar.guide_route.size() > 100, "a second guide being set up leaves the radar route alone")
+	other.queue_free()
+	await _frames(3)
+	_check(vh.radar.guide_route.size() > 100, "and so does freeing it")
 
 
 # ---------------------------------------------------------------------------
