@@ -267,12 +267,28 @@ func _hide_roam_return() -> void:
 	if roam_return_layer:
 		roam_return_layer.visible = false
 
-## `path` khác PROGRESS_PATH: test headless dùng file tạm. File không có / hỏng -> kỷ lục rỗng, ví 0.
+## What went wrong with progress.cfg, in Vietnamese, for the main menu to show once ("" = nothing).
+var progress_notice: String = ""
+
+func take_progress_notice() -> String:
+	var t: String = progress_notice
+	progress_notice = ""
+	return t
+
+## `path` khác PROGRESS_PATH: test headless dùng file tạm. File không có -> kỷ lục rỗng, ví 0. File hỏng: đọc bản sao lưu
+## (.bak) nếu có, file hỏng được giữ lại bên cạnh (SaveFile.read), progress_notice báo cho người chơi.
 func load_progress(path: String = PROGRESS_PATH) -> void:
 	best_stats.clear()
 	wallet = 0
-	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
+	var repair: bool = not (DisplayServer.get_name() == "headless" and path == PROGRESS_PATH)
+	var r: Dictionary = SaveFile.read(path, Callable(), repair)
+	var kept: String = String(r["kept"]).get_file()
+	if String(r["state"]) == "recovered" and kept != "":
+		progress_notice = "File kỷ lục và ví Cóc Vàng bị lỗi. Game đã khôi phục bản sao lưu gần nhất.\nFile lỗi được giữ lại: %s" % kept
+	elif String(r["state"]) == "corrupt" and kept != "":
+		progress_notice = "File kỷ lục và ví Cóc Vàng bị lỗi và không đọc được, kỷ lục bắt đầu lại từ đầu.\nFile được giữ lại: %s" % kept
+	var cfg: ConfigFile = r["cfg"]
+	if cfg == null:
 		return
 	for sid: int in stage_scenes.keys():
 		var sec: String = "stage_%d" % sid
@@ -295,7 +311,7 @@ func save_progress(path: String = PROGRESS_PATH) -> void:
 		cfg.set_value(sec, "wins", int(b.get("wins", 0)))
 		cfg.set_value(sec, "plays", int(b.get("plays", 0)))
 	cfg.set_value("roam", "wallet", wallet)
-	cfg.save(path)
+	SaveFile.write(cfg, path)   # temp file, then rename; the previous good file stays as .bak
 
 ## Nhận `amount` Cóc Vàng (<= 0: bỏ qua). `reason` chỉ để ghi log / mở rộng sau. Lưu đĩa ngay.
 func earn(amount: int, reason: String = "") -> void:

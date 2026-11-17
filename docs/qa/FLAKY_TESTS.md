@@ -22,6 +22,7 @@ General rules:
 |---|---|---|
 | Exit code 139 after the log printed `SUCCESS` | The known crash on exit of Godot 4.7.2 (also seen on the first `--import` of a fresh project). The test already passed. | Count it as a pass. Exit 139 without `SUCCESS` in the log is a real crash: re-run once alone; if it crashes again, it is real. |
 | `ERROR: File 'user://test_story_video_<pid>/ai_intro_f.ogv' has no video stream.` (from `video_stream_theora.cpp`) | `tests/test_story_cines.gd` (`_video`, the fake file at line 322) and `tests/test_story_endings.gd` (line 271) write a text file named `.ogv` to check that StoryVideo only picks a file that exists. Theora then fails to open it. | Expected. Do not count these lines when grepping for `ERROR:`. Any other `ERROR:` line in those logs still counts. |
+| `ERROR: ConfigFile parse error at ...` followed by `at: _parse (core/io/config_file.cpp)` | `tests/test_save_safety.gd` and `tests/test_settings.gd` feed deliberately broken save and settings files to `SaveFile.read` to check that they are recovered from the backup and kept aside. The engine prints one such line per broken file. | Expected in those two logs only. In any other log it means a real damaged file. |
 
 ## Flaky tests
 

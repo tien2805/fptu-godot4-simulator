@@ -51,6 +51,9 @@ var settings_panel: PanelContainer
 var settings_view: SettingsPanel
 var confirm_panel: PanelContainer
 var confirm_label: Label
+## "Bản lưu bị lỗi..." (Wave 7): what happened to a damaged or other-version save, shown once when the menu opens.
+var notice_panel: PanelContainer
+var notice_label: Label
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -267,6 +270,7 @@ func _build_ui() -> void:
 	guide_panel = _build_guide_panel()
 	settings_panel = _build_settings_panel()
 	confirm_panel = _build_confirm_panel()
+	notice_panel = _build_notice_panel()
 
 func _center_modal(min_size: Vector2, border: Color) -> PanelContainer:
 	var center := CenterContainer.new()
@@ -405,6 +409,56 @@ func _build_confirm_panel() -> PanelContainer:
 	hb.add_child(no)
 	return panel
 
+## The save-problem notice: a title, the message (which file was kept, what was recovered) and one button.
+func _build_notice_panel() -> PanelContainer:
+	var panel: PanelContainer = _center_modal(Vector2(620, 0), Color("#F1C40F"))
+	panel.name = "NoticePanel"
+	var m := MarginContainer.new()
+	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		m.add_theme_constant_override(side, 24)
+	panel.add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	m.add_child(v)
+	v.add_child(GameFX.make_label("BẢN LƯU CÓ VẤN ĐỀ", 22, Color("#F1C40F")))
+	notice_label = GameFX.make_label("", 14, Color("#DFE6E9"))
+	notice_label.name = "NoticeLabel"
+	notice_label.custom_minimum_size = Vector2(560, 0)
+	v.add_child(notice_label)
+	var ok := _menu_button("ĐÃ HIỂU", Color("#F1C40F"))
+	ok.name = "NoticeOk"
+	ok.custom_minimum_size = Vector2(220, 46)
+	ok.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ok.pressed.connect(_hide_modals)
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_child(ok)
+	v.add_child(hb)
+	return panel
+
+## Shows what StoryDirector.read_save / StageManager.load_progress had to report about a damaged file, once.
+func _show_save_notice() -> void:
+	var parts: PackedStringArray = PackedStringArray()
+	var sd: Node = _director()
+	var story_note: String = String(sd.call("take_save_notice")) if sd else ""
+	if story_note != "":
+		parts.append(story_note)
+		if not btn_continue.visible and btn_chapters.visible:
+			parts.append("Mở CHỌN CẢNH để chơi lại từ cảnh gần nhất đã mở.")
+	var progress_note: String = StageManager.take_progress_notice()
+	if progress_note != "":
+		parts.append(progress_note)
+	if parts.is_empty() or notice_panel == null:
+		return
+	notice_label.text = "\n\n".join(parts)
+	modal_dim.visible = true
+	notice_panel.visible = true
+	guide_panel.visible = false
+	settings_panel.visible = false
+	var ok: Button = notice_panel.find_child("NoticeOk", true, false) as Button
+	if ok:
+		ok.call_deferred("grab_focus")
+
 func _director() -> Node:
 	return get_node_or_null("/root/StoryDirector")
 
@@ -423,6 +477,7 @@ func _refresh_story_buttons() -> void:
 		btn_continue.text = "TIẾP TỤC – NGÀY %d" % int(info.get("day", 0))
 	StoryChapters.ensure_seeded(info)   # a save from before the chapter select unlocks what it has played
 	btn_chapters.visible = StoryChapters.has_unlocks()
+	_show_save_notice()
 
 func _first_button() -> Button:
 	return btn_continue if btn_continue.visible else btn_story
@@ -449,6 +504,8 @@ func _hide_modals() -> void:
 	settings_panel.visible = false
 	if confirm_panel:
 		confirm_panel.visible = false
+	if notice_panel:
+		notice_panel.visible = false
 	_first_button().grab_focus()
 
 ## The quality tier through the shared panel (it re-applies the menu's "dawn" lighting and refreshes its buttons).

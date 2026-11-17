@@ -334,19 +334,34 @@ func save_game(path: String = "") -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("story", "version", SAVE_VERSION)
 	cfg.set_value("story", "data", var_to_str(to_dict()))
-	var ok: bool = cfg.save(p) == OK
+	var ok: bool = SaveFile.write(cfg, p) == OK   # temp file, then rename; the previous good save stays as .bak
 	if ok:
 		saves += 1
 	return ok
 
 
-## The saved state, or {} when the file is missing, unreadable, has no step or a version other than SAVE_VERSION.
-static func read_save(path: String = SAVE_PATH) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {}
-	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
-		return {}
+## What went wrong with a save file, in Vietnamese, for the main menu to show once ("" = nothing). Set by read_save when
+## it had to recover a damaged save from its backup, or could not read one (the file is kept aside, never deleted).
+static var save_notice: String = ""
+
+
+## The save_notice text, cleared (the main menu shows it once).
+static func take_save_notice() -> String:
+	var t: String = save_notice
+	save_notice = ""
+	return t
+
+
+## SaveFile judge of a parsed story save: "ok", "version:<n>" (another save version: intact, not readable by this
+## build) or "corrupt" (no data, no step, an unknown step).
+static func _judge_save(cfg: ConfigFile) -> String:
+	var ver: int = int(cfg.get_value("story", "version", 0))
+	if ver != SAVE_VERSION and ver != 0:
+		return "version:%d" % ver
+	return "ok" if not _save_data(cfg).is_empty() else "corrupt"
+
+
+static func _save_data(cfg: ConfigFile) -> Dictionary:
 	if int(cfg.get_value("story", "version", 0)) != SAVE_VERSION:
 		return {}
 	var v: Variant = str_to_var(String(cfg.get_value("story", "data", "")))
@@ -355,6 +370,24 @@ static func read_save(path: String = SAVE_PATH) -> Dictionary:
 	if StoryMissions.beat(StoryMissions.migrate(String(v["step"]))).is_empty():
 		return {}   # an old placeholder step (d2_wait, d5_locked...) is valid: from_dict migrates it
 	return v
+
+
+## The saved state, or {} when there is no usable save. A damaged file is replaced by its backup when there is one; a
+## damaged or other-version file is kept aside (SaveFile.read) and save_notice says what happened. Headless, the owner's
+## real save is only read, never repaired or moved.
+static func read_save(path: String = SAVE_PATH) -> Dictionary:
+	var repair: bool = not (DisplayServer.get_name() == "headless" and path == SAVE_PATH)
+	var r: Dictionary = SaveFile.read(path, _judge_save, repair)
+	var state: String = String(r["state"])
+	var kept: String = String(r["kept"]).get_file()
+	var data: Dictionary = _save_data(r["cfg"]) if r["cfg"] != null else {}
+	if state == "recovered" and kept != "":
+		save_notice = "Bản lưu cốt truyện bị lỗi. Game đã khôi phục bản sao lưu gần nhất (Ngày %d).\nFile lỗi được giữ lại: %s" % [int(data.get("day", 0)), kept]
+	elif state == "corrupt" and kept != "":
+		save_notice = "Bản lưu cốt truyện bị lỗi và không đọc được.\nFile được giữ lại: %s" % kept
+	elif state.begins_with("version") and kept != "":
+		save_notice = "Bản lưu cốt truyện thuộc một phiên bản game khác (bản lưu v%s), bản game này không mở được.\nFile được giữ lại: %s" % [state.get_slice(":", 1), kept]
+	return data
 
 
 func has_save() -> bool:

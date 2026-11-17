@@ -216,8 +216,9 @@ func _settings_guarded() -> bool:
 	return DisplayServer.get_name() == "headless" and settings_path == SETTINGS_PATH
 
 func load_settings() -> void:
-	var cfg := ConfigFile.new()
-	if not _settings_guarded() and cfg.load(settings_path) == OK:
+	# a damaged settings.cfg is read from its backup (.bak) and kept aside; with neither, the defaults stand
+	var cfg: ConfigFile = SaveFile.read(settings_path)["cfg"] if not _settings_guarded() else null
+	if cfg != null:
 		visual_quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 2)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
 		var st: String = String(cfg.get_value("video", "art_style", "vice"))
@@ -256,7 +257,7 @@ func save_settings() -> void:
 	for name: String in OPTIONS.keys():
 		var o: Array = OPTIONS[name]
 		cfg.set_value(String(o[0]), String(o[1]), get_option(name))
-	cfg.save(settings_path)
+	SaveFile.write(cfg, settings_path)   # temp file, then rename; the previous good file stays as .bak
 
 # --- Bus âm thanh: Master (limiter) <- Music / SFX / UI. Tạo lúc chạy vì dự án không có bus layout riêng.
 func _setup_audio_buses() -> void:
