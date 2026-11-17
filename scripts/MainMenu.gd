@@ -442,17 +442,23 @@ func _build_notice_panel() -> PanelContainer:
 	v.add_child(hb)
 	return panel
 
-## Shows what StoryDirector.read_save / StageManager.load_progress had to report about a damaged file, once.
+## Notices already shown in this run of the game. Reading a save never changes the file, so the same problem is found
+## again each time the menu looks at the save: the player is told once.
+static var _notices_shown: Dictionary = {}
+
+## Shows what StoryDirector.read_save / StageManager.load_progress had to report about a file, once per run.
 func _show_save_notice() -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	var sd: Node = _director()
 	var story_note: String = String(sd.call("take_save_notice")) if sd else ""
-	if story_note != "":
+	if story_note != "" and not _notices_shown.has(story_note):
+		_notices_shown[story_note] = true
 		parts.append(story_note)
 		if not btn_continue.visible and btn_chapters.visible:
 			parts.append("Mở CHỌN CẢNH để chơi lại từ cảnh gần nhất đã mở.")
 	var progress_note: String = StageManager.take_progress_notice()
-	if progress_note != "":
+	if progress_note != "" and not _notices_shown.has(progress_note):
+		_notices_shown[progress_note] = true
 		parts.append(progress_note)
 	if parts.is_empty() or notice_panel == null:
 		return

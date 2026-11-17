@@ -334,14 +334,26 @@ func save_game(path: String = "") -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("story", "version", SAVE_VERSION)
 	cfg.set_value("story", "data", var_to_str(to_dict()))
-	var ok: bool = SaveFile.write(cfg, p) == OK   # temp file, then rename; the previous good save stays as .bak
+	# temp file, then rename; the previous good save stays as .bak; a damaged save, or one of another game version, is
+	# set aside under its own name at this moment (never at read time, never deleted)
+	var ok: bool = SaveFile.write(cfg, p, _judge_save) == OK
 	if ok:
 		saves += 1
 	return ok
 
 
-## What went wrong with a save file, in Vietnamese, for the main menu to show once ("" = nothing). Set by read_save when
-## it had to recover a damaged save from its backup, or could not read one (the file is kept aside, never deleted).
+## Puts the save file at `src` (a rewind backup) in place of the save, with the same care as save_game: whatever is at
+## the save path now becomes the .bak or is set aside. false when `src` is not a usable save.
+func replace_save_from(src: String) -> bool:
+	var r: Dictionary = SaveFile.read(src, _judge_save)
+	if r["cfg"] == null:
+		return false
+	return SaveFile.write(r["cfg"], save_path, _judge_save) == OK
+
+
+## What is wrong with the save file, in Vietnamese, for the main menu ("" = nothing). Set by read_save when the save is
+## damaged (and the backup is read instead, or nothing could be read) or comes from another game version. read_save
+## never touches the file itself.
 static var save_notice: String = ""
 
 
@@ -352,13 +364,22 @@ static func take_save_notice() -> String:
 	return t
 
 
-## SaveFile judge of a parsed story save: "ok", "version:<n>" (another save version: intact, not readable by this
-## build) or "corrupt" (no data, no step, an unknown step).
+## SaveFile judge of a parsed story save:
+##   "ok"            this build can load it;
+##   "version:<n>"   another save version;
+##   "unknown_step"  the right version, but its beat does not exist in this build (a save of a newer or older build);
+##   "corrupt"       it parses but holds no story (no version, no data, no step).
+## The two middle answers are intact saves of another build: SaveFile leaves them exactly where they are.
 static func _judge_save(cfg: ConfigFile) -> String:
 	var ver: int = int(cfg.get_value("story", "version", 0))
 	if ver != SAVE_VERSION and ver != 0:
 		return "version:%d" % ver
-	return "ok" if not _save_data(cfg).is_empty() else "corrupt"
+	if ver == 0:
+		return "corrupt"
+	var v: Variant = str_to_var(String(cfg.get_value("story", "data", "")))
+	if not (v is Dictionary) or not (v as Dictionary).has("step"):
+		return "corrupt"
+	return "ok" if not _save_data(cfg).is_empty() else "unknown_step"
 
 
 static func _save_data(cfg: ConfigFile) -> Dictionary:
@@ -372,21 +393,24 @@ static func _save_data(cfg: ConfigFile) -> Dictionary:
 	return v
 
 
-## The saved state, or {} when there is no usable save. A damaged file is replaced by its backup when there is one; a
-## damaged or other-version file is kept aside (SaveFile.read) and save_notice says what happened. Headless, the owner's
-## real save is only read, never repaired or moved.
-static func read_save(path: String = SAVE_PATH) -> Dictionary:
-	var repair: bool = not (DisplayServer.get_name() == "headless" and path == SAVE_PATH)
-	var r: Dictionary = SaveFile.read(path, _judge_save, repair)
+## The saved state, or {} when there is no usable save. Reading changes nothing on disk (SaveFile.read): a damaged save
+## is read from its backup when there is one, and a save of another game version (another save version, or a beat this
+## build does not know) is refused and left exactly where it is. save_notice says what happened (notify = false for
+## the rewind backup and the dated copies, which are not "the save").
+static func read_save(path: String = SAVE_PATH, notify: bool = true) -> Dictionary:
+	var r: Dictionary = SaveFile.read(path, _judge_save)
 	var state: String = String(r["state"])
-	var kept: String = String(r["kept"]).get_file()
 	var data: Dictionary = _save_data(r["cfg"]) if r["cfg"] != null else {}
-	if state == "recovered" and kept != "":
-		save_notice = "Bản lưu cốt truyện bị lỗi. Game đã khôi phục bản sao lưu gần nhất (Ngày %d).\nFile lỗi được giữ lại: %s" % [int(data.get("day", 0)), kept]
-	elif state == "corrupt" and kept != "":
-		save_notice = "Bản lưu cốt truyện bị lỗi và không đọc được.\nFile được giữ lại: %s" % kept
-	elif state.begins_with("version") and kept != "":
-		save_notice = "Bản lưu cốt truyện thuộc một phiên bản game khác (bản lưu v%s), bản game này không mở được.\nFile được giữ lại: %s" % [state.get_slice(":", 1), kept]
+	if not notify:
+		return data
+	var file: String = path.get_file()
+	if state == "recovered" and bool(r["damaged"]):
+		save_notice = "Bản lưu cốt truyện bị lỗi. Game đang dùng bản sao lưu gần nhất (Ngày %d).\nFile lỗi (%s) không bị xoá: lần lưu tới, game cất nó sang một bên rồi mới ghi bản mới." % [int(data.get("day", 0)), file]
+	elif state == "corrupt":
+		save_notice = "Bản lưu cốt truyện bị lỗi và không đọc được.\nFile (%s) vẫn nằm nguyên chỗ cũ. Nếu bạn bắt đầu CỐT TRUYỆN mới, game cất nó sang một bên, không xoá." % file
+	elif state.begins_with("version") or state == "unknown_step":
+		var why: String = "bản lưu v%s" % state.get_slice(":", 1) if state.begins_with("version") else "có cảnh mà bản game này chưa có"
+		save_notice = "Bản lưu cốt truyện đến từ một phiên bản game khác (%s), bản game này không mở được.\nFile (%s) được giữ nguyên tại chỗ: mở bằng đúng phiên bản đó để chơi tiếp. Nếu bạn bắt đầu CỐT TRUYỆN mới ở đây, game cất nó sang một bên, không xoá." % [why, file]
 	return data
 
 

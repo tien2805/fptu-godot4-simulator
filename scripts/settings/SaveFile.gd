@@ -3,32 +3,34 @@
 # settings.cfg and the chapter files. What is IN the files is the caller's business; this only makes sure a crash, a
 # power cut or a damaged file never costs the player their progress without a word.
 #
-#   SaveFile.write(cfg, path)
+# The rule that matters most: READING NEVER CHANGES ANYTHING ON DISK. read() does not move, rename, repair or rewrite a
+# file, whatever is in it. A file is only ever set aside by write(), at the moment the write is about to replace it, and
+# then it is renamed (never deleted): path + ".corrupt_<date>" for a file that does not parse, path + ".other_<date>" for
+# a file that parses but that the judge does not accept (a save of another game version, a save with a beat this build
+# does not know). So a save written by a newer build and opened by an older one stays exactly where it is.
+#
+#   SaveFile.write(cfg, path, judge)
 #       0. the text is the ConfigFile's own text between two comment lines: "; fptu-save 1" first and
 #          "; end md5=<checksum of everything above>" last. ConfigFile ignores comments, so older builds read the file
-#          as before and the content is unchanged; this build uses the pair to tell a complete file from a damaged one
-#          (ConfigFile.load alone accepts a file cut in half, and even some garbage, without an error);
+#          as before and the content is unchanged; this build uses the last line to tell a complete file from one that
+#          was cut (ConfigFile.load alone accepts a file cut in half without an error);
 #       1. writes path + ".tmp" and reads it back (a truncated write, a full disk);
-#       2. copies the current file to path + ".bak", but only when the current file is itself readable (a damaged file
-#          never replaces a good backup);
-#       3. renames the temp file over path.
-#       At every moment there is a complete file on disk: the old one, the new temp, or both.
+#       2. the file now at path: usable ("ok") -> it becomes path + ".bak"; damaged or not accepted by the judge -> it is
+#          set aside (see above) and the older good .bak is left alone;
+#       3. the temp file becomes path.
 #
-#   SaveFile.read(path, judge, repair) -> {"cfg": ConfigFile or null, "state": String, "kept": String, "from": String}
-#       judge(cfg) -> "ok", "corrupt", or any other word for a file that is intact but not usable (the story save answers
-#       "version:<n>" for another save version). An empty Callable accepts every complete file.
-#       A file is complete when its checksum line matches; a file without the first comment line was written before
-#       Wave 7 (or by ConfigFile.save) and is accepted when it parses and is not empty.
+#   SaveFile.read(path, judge) -> {"cfg": ConfigFile or null, "state": String, "from": String, "damaged": bool}
+#       judge(cfg) -> "ok", "corrupt" (it parses but holds nothing usable), or any other word for a file that is intact
+#       but not for this build (the story save answers "version:<n>" and "unknown_step"). No judge: every file that
+#       parses is "ok".
 #       state "ok"         the file was read;
-#             "missing"    no file (a missing file is never brought back from the backup: deleting a save deletes it);
-#             "recovered"  the file was damaged, or only the temp file of an interrupted write was there: the temp file,
-#                          else the backup, was read and (repair) put back as the file;
-#             "corrupt"    damaged, and neither the temp file nor the backup could replace it: cfg is null;
-#             other        the judge's word (for example "version:2"): cfg is null.
-#       A damaged or unusable file is never deleted: with repair it is moved aside as path + ".corrupt_<date>" (or
-#       ".<word>_<date>"), and "kept" is that path, for the message the player gets. repair = false (headless on the
-#       owner's real files) touches nothing.
-# Headless, backups and repairs are off unless SaveFile.headless_full is set (see it below).
+#             "missing"    no file;
+#             "recovered"  the file is damaged ("damaged" true), or an interrupted write left no file: the temp file of
+#                          that write, else the backup, was read instead ("from" says which). Nothing was changed;
+#             "corrupt"    damaged, and neither the temp file nor the backup is usable: cfg is null;
+#             other        the judge's word: cfg is null and the backup is NOT read instead (an older autosave must
+#                          never stand in for a save of another version).
+# Headless, no .bak is kept and nothing is set aside unless SaveFile.headless_full is set (see it below).
 # A damaged file makes ConfigFile print one engine error line ("ConfigFile parse error"); that line is the diagnosis and
 # is expected in the logs of tests/test_save_safety.gd and tests/test_settings.gd.
 class_name SaveFile
@@ -36,19 +38,19 @@ extends RefCounted
 
 const TMP_EXT: String = ".tmp"
 const BAK_EXT: String = ".bak"
-
-## Headless (tests, bots) every save is a throwaway temp file: no .bak is left beside it and nothing is moved aside, so
-## the many tests that save to temp files leave nothing behind. Tests of this file set it true to get the real behaviour.
-static var headless_full: bool = false
-
-
-## true when backups are kept and damaged files are repaired: always in the game, headless only on request.
-static func full() -> bool:
-	return headless_full or DisplayServer.get_name() != "headless"
-
-
 const HEAD: String = "; fptu-save 1"
 const FOOT: String = "; end md5="
+
+## Headless (tests, bots) every save is a throwaway temp file: no .bak is left beside it and nothing is set aside, so
+## the many tests that save to temp files leave nothing behind. Tests of this file set it true to get the real behaviour.
+static var headless_full: bool = false
+## Where the last write() set the previous file aside ("" = it did not have to).
+static var last_set_aside: String = ""
+
+
+## true when backups are kept and replaced files are set aside: always in the game, headless only on request.
+static func full() -> bool:
+	return headless_full or DisplayServer.get_name() != "headless"
 
 
 static func _abs(path: String) -> String:
@@ -83,29 +85,6 @@ static func load_cfg(path: String) -> ConfigFile:
 	return decode(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 
 
-## Writes cfg to path through a temp file (see the header). OK, or the error that stopped it (the old file is intact).
-static func write(cfg: ConfigFile, path: String) -> Error:
-	var tmp: String = path + TMP_EXT
-	var text: String = encode(cfg)
-	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(text)
-	f.close()
-	if FileAccess.get_file_as_string(tmp) != text:
-		DirAccess.remove_absolute(_abs(tmp))
-		return ERR_FILE_CORRUPT
-	if full() and load_cfg(path) != null:
-		copy(path, path + BAK_EXT)
-	var err: Error = DirAccess.rename_absolute(_abs(tmp), _abs(path))
-	if err != OK:
-		# the target could not be replaced by a rename (held open by something): write it in place instead
-		if not copy(tmp, path):
-			return err
-		DirAccess.remove_absolute(_abs(tmp))
-	return OK
-
-
 ## The file at path loaded and judged: [cfg or null, state].
 static func _try(path: String, judge: Callable) -> Array:
 	if not FileAccess.file_exists(path):
@@ -117,45 +96,64 @@ static func _try(path: String, judge: Callable) -> Array:
 	return [c if word == "ok" else null, word]
 
 
-static func read(path: String, judge: Callable = Callable(), repair: bool = true) -> Dictionary:
-	var out: Dictionary = {"cfg": null, "state": "missing", "kept": "", "from": path}
-	repair = repair and full()
+## Reads path (see the header). Nothing on disk is changed.
+static func read(path: String, judge: Callable = Callable()) -> Dictionary:
+	var out: Dictionary = {"cfg": null, "state": "missing", "from": path, "damaged": false}
 	var main: Array = _try(path, judge)
 	var state: String = String(main[1])
+	out["state"] = state
 	if state == "ok":
 		out["cfg"] = main[0]
-		out["state"] = "ok"
 		return out
-	var tmp: String = path + TMP_EXT
-	if state == "missing":
-		# only an interrupted write leaves a temp file without the file itself: finish it
-		var t: Array = _try(tmp, judge)
+	if state != "missing" and state != "corrupt":
+		return out   # intact, for another build: left alone, and no older backup in its place
+	out["damaged"] = state == "corrupt"
+	var sources: Array[String] = [path + TMP_EXT]   # the temp file of an interrupted write is the newest data
+	if state == "corrupt":
+		sources.append(path + BAK_EXT)
+	for src: String in sources:
+		var t: Array = _try(src, judge)
 		if String(t[1]) == "ok":
-			if repair:
-				DirAccess.rename_absolute(_abs(tmp), _abs(path))
 			out["cfg"] = t[0]
-			out["state"] = "recovered"
-			out["from"] = tmp
-		return out
-	if state != "corrupt":
-		# intact but not usable here (another version): kept aside, never replaced by a backup
-		out["state"] = state
-		if repair:
-			out["kept"] = keep_aside(path, state.get_slice(":", 0) + state.get_slice(":", 1))
-		return out
-	if repair:
-		out["kept"] = keep_aside(path, "corrupt")
-	for src: String in [tmp, path + BAK_EXT]:
-		var t2: Array = _try(src, judge)
-		if String(t2[1]) == "ok":
-			if repair:
-				copy(src, path)
-			out["cfg"] = t2[0]
 			out["state"] = "recovered"
 			out["from"] = src
 			return out
-	out["state"] = "corrupt"
 	return out
+
+
+## Writes cfg to path through a temp file (see the header). OK, or the error that stopped it (the old file is intact).
+## judge: the same judge as read(); it decides whether the file being replaced is a usable previous version (it becomes
+## the backup) or something to set aside.
+static func write(cfg: ConfigFile, path: String, judge: Callable = Callable()) -> Error:
+	last_set_aside = ""
+	var tmp: String = path + TMP_EXT
+	var text: String = encode(cfg)
+	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(text)
+	f.close()
+	if FileAccess.get_file_as_string(tmp) != text:
+		DirAccess.remove_absolute(_abs(tmp))
+		return ERR_FILE_CORRUPT
+	var state: String = String(_try(path, judge)[1])
+	if state == "ok":
+		if full():
+			copy(path, path + BAK_EXT)
+	elif state != "missing" and full():
+		# damaged, or not this build's: out of the way under its own name, never deleted; the good backup stays
+		last_set_aside = keep_aside(path, "corrupt" if state == "corrupt" else "other")
+		if last_set_aside == "":
+			DirAccess.remove_absolute(_abs(tmp))
+			return ERR_FILE_CANT_WRITE
+		print("SaveFile: %s was %s; kept as %s before the new save replaced it" % [path.get_file(), state, last_set_aside.get_file()])
+	var err: Error = DirAccess.rename_absolute(_abs(tmp), _abs(path))
+	if err != OK:
+		# the target could not be replaced by a rename (held open by something): write it in place instead
+		if not copy(tmp, path):
+			return err
+		DirAccess.remove_absolute(_abs(tmp))
+	return OK
 
 
 ## Moves the file at path aside as path + ".<tag>_<date>" (never over an existing copy). The new path, "" on failure.

@@ -1,17 +1,20 @@
 # File: res://tests/test_save_safety.gd
-# Headless test of how saves are written and read (plan 2026-11-17-w7-system.md, task 6), with deliberately broken files:
-#   - SaveFile.write: temp file then rename, the previous good file kept as .bak, no temp file left; a damaged current
-#     file never replaces a good backup;
-#   - SaveFile.read: a garbage file and a file cut in half are read from the backup, put back, and the damaged file is
-#     kept aside (never deleted); a damaged file with no backup gives "corrupt" and is kept; the temp file of an
-#     interrupted write is finished; a deleted file is not brought back from its backup; a file of another version is
-#     kept aside and not replaced; repair = false touches nothing; headless without headless_full keeps no .bak;
-#   - the story save: a damaged save comes back from its backup with a Vietnamese notice naming the kept file; with no
-#     backup, and with a save of another version, there is no save but there is a notice and a kept file;
-#   - progress.cfg (records and the wallet) and settings.cfg recover the same way;
+# Headless test of how saves are written and read (plan 2026-11-17-w7-system.md, task 6 and the review fix round), with
+# deliberately broken files. The rule under test: READING NEVER CHANGES A FILE. A file is only set aside by a write that
+# is about to replace it, and then it is renamed, never deleted.
+#   - SaveFile.write: temp file then rename, the previous good file kept as .bak, no temp file left; a damaged file
+#     being replaced goes to ".corrupt_<date>" byte for byte and never replaces a good backup; a file the judge does not
+#     accept goes to ".other_<date>";
+#   - SaveFile.read: garbage and a file cut in half are read from the backup and left untouched; a damaged file with no
+#     backup gives "corrupt" and is left untouched; the temp file of an interrupted write is read, not renamed; a file
+#     of another version gives the judge's word, is left untouched and the older backup is NOT read in its place;
+#   - the story save: a damaged save is read from its backup with a Vietnamese notice; a save written by another build
+#     (a beat this build does not know, another save version) is refused, reported, and stays exactly where it is with
+#     its backup, however often the menu looks at it; a new story or a restore sets it aside, never overwrites it;
+#   - progress.cfg (records and the wallet), settings.cfg and the chapter files behave the same way;
 #   - rewinds: every rewind and restore drops a dated copy; a second rewind does not overwrite the backup of the real
 #     progress; a restore brings the real progress back;
-#   - the main menu shows the notice once, with TIẾP TỤC for a recovered save and without it for a lost one.
+#   - the main menu shows each notice once per run, with TIẾP TỤC for a recovered save and without it otherwise.
 # Every file is a temp file outside user://. The "ConfigFile parse error" lines in the log are the broken files (expected).
 # Run:  bash tools/gdtest.sh tests/test_save_safety.gd
 extends SceneTree
@@ -23,6 +26,8 @@ var fails: Array[String] = []
 var sd: Node
 var sm: Node
 var fx: Node
+var dir: String = ""
+var save: String = ""
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -62,14 +67,26 @@ func _cfg(n: int) -> ConfigFile:
 	return c
 
 
-## Files in dir whose name starts with prefix.
-func _files(dir: String, prefix: String) -> PackedStringArray:
+func _n(r: Dictionary) -> int:
+	return int((r["cfg"] as ConfigFile).get_value("a", "n", -1)) if r["cfg"] != null else -1
+
+
+## Files in d whose name starts with prefix.
+func _files(d: String, prefix: String) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
-	var d: DirAccess = DirAccess.open(dir)
-	if d:
-		for f: String in d.get_files():
+	var da: DirAccess = DirAccess.open(d)
+	if da:
+		for f: String in da.get_files():
 			if f.begins_with(prefix):
 				out.append(f)
+	return out
+
+
+## Name -> text of every file in d whose name starts with prefix (to prove that nothing changed).
+func _snapshot(d: String, prefix: String) -> Dictionary:
+	var out: Dictionary = {}
+	for f: String in _files(d, prefix):
+		out[f] = _text(d + "/" + f)
 	return out
 
 
@@ -84,6 +101,14 @@ func _walk_to(id: String) -> void:
 		n += 1
 
 
+## A story save file as another build would write it: `data` as the story state, save version `ver`.
+func _foreign_save(path: String, data: Dictionary, ver: int = 1) -> void:
+	var c := ConfigFile.new()
+	c.set_value("story", "version", ver)
+	c.set_value("story", "data", var_to_str(data))
+	_write(path, SaveFile.encode(c))
+
+
 func _run() -> void:
 	sd = root.get_node_or_null("StoryDirector")
 	sm = root.get_node_or_null("StageManager")
@@ -91,103 +116,117 @@ func _run() -> void:
 	if not _check(sd != null and sm != null and fx != null, "autoloads"):
 		quit(1)
 		return
-	var dir: String = TmpUser.dir("save_safety").trim_suffix("/")
+	dir = TmpUser.dir("save_safety").trim_suffix("/")
+	save = dir + "/story_save.cfg"
 
-	# ------------------------------------------------------------------ headless default: no backup files beside temp saves
+	# headless default: no backup files beside temp saves
 	var plain: String = dir + "/plain.cfg"
-	_check(not SaveFile.full(), "headless: backups and repairs are off by default")
+	_check(not SaveFile.full(), "headless: backups are off by default")
 	SaveFile.write(_cfg(1), plain)
 	SaveFile.write(_cfg(2), plain)
-	_check(int(SaveFile.read(plain)["cfg"].get_value("a", "n")) == 2 and not FileAccess.file_exists(plain + ".bak") and not FileAccess.file_exists(plain + ".tmp"),
+	_check(_n(SaveFile.read(plain)) == 2 and not FileAccess.file_exists(plain + ".bak") and not FileAccess.file_exists(plain + ".tmp"),
 		"headless default: the file is written through a temp file and no .bak or .tmp stays")
 	SaveFile.headless_full = true
 
-	# ------------------------------------------------------------------ SaveFile.write
+	_files_basic()
+	_story_save()
+	_rewinds()
+	_progress_and_settings()
+	await _menu()
+
+	# restore
+	SaveFile.headless_full = false
+	sd.call("reset_state")
+	sd.call("take_save_notice")
+	sd.set("save_path", String(sd.get("SAVE_PATH")))
+	sd.set("nav_enabled", true)
+	StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
+	StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
+	StoryChapters.backup_path = StoryChapters.BACKUP_PATH
+	StoryChapters.backups_dir = ""
+	TmpUser.cleanup()
+	if fails.is_empty():
+		print("SUCCESS test_save_safety")
+		quit(0)
+	else:
+		print("FAILED test_save_safety: %d" % fails.size())
+		quit(1)
+
+
+# ---------------------------------------------------------------------------
+# SaveFile on plain files
+# ---------------------------------------------------------------------------
+func _files_basic() -> void:
 	var path: String = dir + "/file.cfg"
 	_check(SaveFile.write(_cfg(1), path) == OK and FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".bak"), "first write: the file, no backup yet")
 	_check(SaveFile.write(_cfg(2), path) == OK and not FileAccess.file_exists(path + ".tmp"), "second write: no temp file left")
 	var r: Dictionary = SaveFile.read(path)
-	_check(String(r["state"]) == "ok" and int(r["cfg"].get_value("a", "n")) == 2, "read: the newest write")
-	var bak := ConfigFile.new()
-	_check(bak.load(path + ".bak") == OK and int(bak.get_value("a", "n")) == 1, "the previous file is the backup")
+	_check(String(r["state"]) == "ok" and _n(r) == 2, "read: the newest write")
+	_check(_n(SaveFile.read(path + ".bak")) == 1, "the previous file is the backup")
 
-	# ------------------------------------------------------------------ garbage in the file: read from the backup, file put back, damaged copy kept
+	# garbage in the file: the backup is read, the file is not touched
 	_write(path, "\u0000\u0001 this is not a config file [[[ = = \n\"unterminated")
 	var garbage: String = _text(path)
+	var before: Dictionary = _snapshot(dir, "file.cfg")
 	r = SaveFile.read(path)
-	_check(String(r["state"]) == "recovered" and r["cfg"] != null and int(r["cfg"].get_value("a", "n")) == 1, "garbage: recovered from the backup (state %s)" % String(r["state"]))
-	var kept: String = String(r["kept"])
-	_check(kept != "" and kept.get_file().begins_with("file.cfg.corrupt_") and _text(kept) == garbage, "garbage: the damaged file is kept aside, byte for byte (%s)" % kept.get_file())
-	var again := ConfigFile.new()
-	_check(again.load(path) == OK and int(again.get_value("a", "n")) == 1, "garbage: the file itself is good again")
-	_check(String(SaveFile.read(path)["state"]) == "ok", "garbage: the next read is clean")
+	_check(String(r["state"]) == "recovered" and _n(r) == 1 and bool(r["damaged"]) and String(r["from"]) == path + ".bak", "garbage: the backup is read (state %s)" % String(r["state"]))
+	SaveFile.read(path)
+	_check(_snapshot(dir, "file.cfg") == before, "garbage: reading twice changed no file (no move, no repair, no copy)")
+	# the write that replaces it sets it aside, byte for byte, and leaves the good backup alone
+	_check(SaveFile.write(_cfg(3), path) == OK, "a write over the damaged file works")
+	var kept: PackedStringArray = _files(dir, "file.cfg.corrupt_")
+	_check(kept.size() == 1 and _text(dir + "/" + kept[0]) == garbage, "the damaged file is set aside by that write, byte for byte (%s)" % str(kept))
+	_check(_n(SaveFile.read(path)) == 3 and _n(SaveFile.read(path + ".bak")) == 1, "the new write is the file; the damaged file did not replace the good backup")
 
-	# ------------------------------------------------------------------ a file cut in half (an interrupted write)
-	SaveFile.write(_cfg(3), path)
+	# a file cut in half
 	SaveFile.write(_cfg(4), path)   # backup = 3
-	var big := ConfigFile.new()
-	big.set_value("story", "data", "\"" + "x".repeat(400) + "\"")
-	big.set_value("story", "more", ["a", "b", "c", "d"])
-	SaveFile.write(big, path)   # backup = 4
 	_truncate(path)
+	before = _snapshot(dir, "file.cfg")
 	r = SaveFile.read(path)
-	_check(String(r["state"]) == "recovered" and int(r["cfg"].get_value("a", "n")) == 4 and String(r["kept"]) != "", "cut in half: recovered from the backup (state %s)" % String(r["state"]))
-	# the checksum catches what ConfigFile.load lets through: a cut that still parses, one changed character
+	_check(String(r["state"]) == "recovered" and _n(r) == 3 and _snapshot(dir, "file.cfg") == before, "cut in half: the backup is read, nothing changed on disk")
 	var whole: String = SaveFile.encode(_cfg(9))
 	_check(SaveFile.decode(whole) != null and whole.begins_with(SaveFile.HEAD) and int(SaveFile.decode(whole).get_value("a", "n")) == 9, "a complete file decodes")
 	_check(SaveFile.decode(whole.substr(0, whole.find("text="))) == null, "a file cut at a line end (it still parses as a config) is damaged")
-	_check(SaveFile.decode(whole.replace("n=9", "n=8")) == null, "one changed character is damaged")
 	_check(SaveFile.decode("") == null and SaveFile.decode("\n\n") == null and SaveFile.decode("broken ][") == null, "an empty file and garbage are damaged")
 	var old := ConfigFile.new()
 	_check(old.parse(whole) == OK and int(old.get_value("a", "n")) == 9 and old.get_sections().size() == 1, "an older build reads the new file unchanged (the two extra lines are comments)")
 	_check(SaveFile.decode(_cfg(3).encode_to_text()) != null, "a file from before Wave 7 (no checksum) is accepted")
 
-	# ------------------------------------------------------------------ a damaged file never replaces a good backup
-	_write(path, "][ broken")
-	SaveFile.write(_cfg(5), path)
-	_check(bak.load(path + ".bak") == OK and int(bak.get_value("a", "n")) == 4, "writing over a damaged file keeps the older good backup")
-	_check(int(SaveFile.read(path)["cfg"].get_value("a", "n")) == 5, "and the new write is the file")
-
-	# ------------------------------------------------------------------ damaged, no backup: "corrupt", kept, nothing invented
+	# damaged, no backup
 	var lone: String = dir + "/lone.cfg"
 	_write(lone, "[half\nkey=")
 	r = SaveFile.read(lone)
-	_check(String(r["state"]) == "corrupt" and r["cfg"] == null and String(r["kept"]) != "" and FileAccess.file_exists(String(r["kept"])) and not FileAccess.file_exists(lone),
-		"damaged without a backup: reported, moved aside, not deleted")
-	_check(String(SaveFile.read(lone)["state"]) == "missing", "after that the file counts as missing")
+	_check(String(r["state"]) == "corrupt" and r["cfg"] == null and _text(lone) == "[half\nkey=" and _files(dir, "lone.cfg").size() == 1, "damaged without a backup: reported, left untouched")
 
-	# ------------------------------------------------------------------ an interrupted write: only the temp file is there
+	# an interrupted write: only the temp file is there
 	var cut: String = dir + "/cut.cfg"
-	_cfg(7).save(cut + ".tmp")
+	_write(cut + ".tmp", SaveFile.encode(_cfg(7)))
 	r = SaveFile.read(cut)
-	_check(String(r["state"]) == "recovered" and int(r["cfg"].get_value("a", "n")) == 7 and FileAccess.file_exists(cut) and not FileAccess.file_exists(cut + ".tmp"),
-		"only a temp file: the interrupted write is finished")
+	_check(String(r["state"]) == "recovered" and _n(r) == 7 and not bool(r["damaged"]) and not FileAccess.file_exists(cut) and FileAccess.file_exists(cut + ".tmp"),
+		"only a temp file: it is read, and reading renames nothing")
+	_check(SaveFile.write(_cfg(8), cut) == OK and _n(SaveFile.read(cut)) == 8 and not FileAccess.file_exists(cut + ".tmp"), "the next write completes normally")
 
-	# ------------------------------------------------------------------ a deleted file stays deleted
-	_rm(path)
-	_check(String(SaveFile.read(path)["state"]) == "missing" and SaveFile.read(path)["cfg"] == null and FileAccess.file_exists(path + ".bak"), "a deleted file is not brought back from its backup")
-
-	# ------------------------------------------------------------------ another version: kept, never replaced by the backup
+	# a file the judge does not accept (another version): its own answer, untouched, no backup in its place
 	var ver: String = dir + "/ver.cfg"
 	var judge: Callable = func(c: ConfigFile) -> String: return "ok" if int(c.get_value("a", "n", 0)) < 100 else "version:2"
-	SaveFile.write(_cfg(1), ver)
-	SaveFile.write(_cfg(2), ver)
-	_cfg(200).save(ver)
+	SaveFile.write(_cfg(1), ver, judge)
+	SaveFile.write(_cfg(2), ver, judge)   # backup = 1
+	_write(ver, SaveFile.encode(_cfg(200)))
+	before = _snapshot(dir, "ver.cfg")
 	r = SaveFile.read(ver, judge)
-	_check(String(r["state"]) == "version:2" and r["cfg"] == null and String(r["kept"]).get_file().begins_with("ver.cfg.version2_"), "another version: reported and kept aside (%s, %s)" % [String(r["state"]), String(r["kept"]).get_file()])
-	var keptc := ConfigFile.new()
-	_check(keptc.load(String(r["kept"])) == OK and int(keptc.get_value("a", "n")) == 200, "another version: the kept file is intact")
+	_check(String(r["state"]) == "version:2" and r["cfg"] == null and not bool(r["damaged"]), "another version: its own answer, not 'corrupt' (%s)" % String(r["state"]))
+	_check(_snapshot(dir, "ver.cfg") == before and _files(dir, "ver.cfg").size() == 2, "another version: the file and its backup are exactly as they were, nothing set aside")
+	# only a write replaces it, and then it is set aside, not lost
+	_check(SaveFile.write(_cfg(3), ver, judge) == OK, "a write over the other-version file works")
+	var other: PackedStringArray = _files(dir, "ver.cfg.other_")
+	_check(other.size() == 1 and _text(dir + "/" + other[0]) == String(before["ver.cfg"]), "the other-version file is set aside by that write, byte for byte (%s)" % str(other))
+	_check(_n(SaveFile.read(ver, judge)) == 3 and _n(SaveFile.read(ver + ".bak", judge)) == 1, "the good backup was not replaced by the other-version file")
 
-	# ------------------------------------------------------------------ repair = false touches nothing
-	var ro: String = dir + "/ro.cfg"
-	SaveFile.write(_cfg(1), ro)
-	SaveFile.write(_cfg(2), ro)
-	_write(ro, "broken ][")
-	r = SaveFile.read(ro, Callable(), false)
-	_check(String(r["state"]) == "recovered" and String(r["kept"]) == "" and _text(ro) == "broken ][" and _files(dir, "ro.cfg.corrupt").is_empty(), "repair = false: the backup is read, no file is moved or rewritten")
 
-	# ------------------------------------------------------------------ the story save
-	var save: String = dir + "/story_save.cfg"
+# ---------------------------------------------------------------------------
+# The story save
+# ---------------------------------------------------------------------------
+func _story_save() -> void:
 	sd.set("save_path", save)
 	sd.set("nav_enabled", false)
 	StoryChapters.unlocks_path = dir + "/story_unlocks.cfg"
@@ -201,43 +240,103 @@ func _run() -> void:
 	_check(String(good.get("step", "")) == step_now and String(sd.call("take_save_notice")) == "", "story: a good save reads back with no notice")
 	_check(FileAccess.file_exists(save + ".bak") and not FileAccess.file_exists(save + ".tmp"), "story: the save has a backup and no temp file")
 	var bak_step: String = String((sd.call("read_save", save + ".bak") as Dictionary).get("step", ""))
+
+	# a save cut in half: the backup is read, the file is not touched
 	_truncate(save)
+	var before: Dictionary = _snapshot(dir, "story_save")
 	var back: Dictionary = sd.call("read_save", save)
-	_check(not back.is_empty() and String(back.get("step", "")) == bak_step and int(back.get("day", -1)) == 1, "story: a save cut in half comes back from the backup (%s, Day %d)" % [String(back.get("step", "")), int(back.get("day", -1))])
+	_check(not back.is_empty() and String(back.get("step", "")) == bak_step and int(back.get("day", -1)) == 1, "story: a save cut in half is read from the backup (%s, Day %d)" % [String(back.get("step", "")), int(back.get("day", -1))])
 	var note: String = String(sd.get("save_notice"))
-	_check(note.contains("Bản lưu cốt truyện bị lỗi") and note.contains("khôi phục") and note.contains("Ngày 1") and note.contains("story_save.cfg.corrupt_"), "story: the notice says what happened, in Vietnamese, and names the kept file: %s" % note.replace("\n", " | "))
+	_check(note.contains("Bản lưu cốt truyện bị lỗi") and note.contains("bản sao lưu") and note.contains("Ngày 1") and note.contains("story_save.cfg") and note.contains("không bị xoá"),
+		"story: the notice says what happened, in Vietnamese: %s" % note.replace("\n", " | "))
 	_check(not note.contains("…") and String(sd.call("take_save_notice")) == note and String(sd.get("save_notice")) == "", "story: the notice is taken once")
-	_check(bool(sd.call("has_save")) and bool(sd.call("load_game")) and String(sd.get("step")) == bak_step, "story: TIẾP TỤC works on the recovered save")
+	_check(bool(sd.call("has_save")) and _snapshot(dir, "story_save") == before, "story: reading the damaged save changed no file")
+	_check(bool(sd.call("load_game")) and String(sd.get("step")) == bak_step, "story: TIẾP TỤC works on the backup")
 	sd.call("take_save_notice")
-	# both the save and its backup are broken
+	# playing on saves again: the damaged file is set aside at that moment
+	_check(bool(sd.call("save_game")), "story: the game saves again")
+	_check(_files(dir, "story_save.cfg.corrupt_").size() == 1 and _text(dir + "/" + _files(dir, "story_save.cfg.corrupt_")[0]) == String(before["story_save.cfg"]),
+		"story: the damaged save is set aside by that save, byte for byte")
+	_check(String((sd.call("read_save", save) as Dictionary).get("step", "")) == bak_step and String(sd.call("take_save_notice")) == "", "story: and the save is good again, no notice")
+
+	# both the save and its backup are broken: nothing invented, nothing touched
 	_write(save, "not a save at all")
 	_write(save + ".bak", "nor this")
-	_rm(save + ".tmp")
+	before = _snapshot(dir, "story_save")
 	var none: Dictionary = sd.call("read_save", save)
 	note = String(sd.call("take_save_notice"))
-	_check(none.is_empty() and note.contains("không đọc được") and note.contains("File được giữ lại: story_save.cfg.corrupt_"), "story: no backup either: no save, a notice, the file kept (%s)" % note.replace("\n", " | "))
-	_check(_files(dir, "story_save.cfg.corrupt_").size() == 2 and not FileAccess.file_exists(save), "story: both damaged saves are still on disk under their kept names")
-	_check(not bool(sd.call("has_save")) and String(sd.call("take_save_notice")) == "", "story: afterwards there is simply no save, and no second notice")
-	# a save of another version
-	var newer := ConfigFile.new()
-	newer.set_value("story", "version", 2)
-	newer.set_value("story", "data", var_to_str({"step": "d0_wake", "from_the_future": true}))
-	newer.save(save)
+	_check(none.is_empty() and note.contains("không đọc được") and note.contains("story_save.cfg") and note.contains("không xoá"), "story: no backup either: no save, a notice (%s)" % note.replace("\n", " | "))
+	_check(not bool(sd.call("has_save")) and _snapshot(dir, "story_save") == before, "story: both damaged files are exactly where they were")
+	sd.call("take_save_notice")
+
+	# ---- the must-fix scenario: a save written by a NEWER build (a beat this build does not have), opened here ----
+	sd.call("new_story", P)
+	_walk_to("d1_corridor")   # this build's own save, and an older autosave as its .bak
+	var older_autosave: String = _text(save + ".bak")
+	var future: Dictionary = (sd.call("to_dict") as Dictionary).duplicate(true)
+	future["step"] = "d1_free"            # a Wave 8 beat
+	future["day"] = 1
+	future["wave8_field"] = {"allies": ["Linh"]}
+	_foreign_save(save, future)
+	var newer_text: String = _text(save)
+	before = _snapshot(dir, "story_save")
+	for i: int in 3:                     # the menu looks at the save again and again
+		none = sd.call("read_save", save)
+		_check(none.is_empty(), "newer build's save: this build does not load it (read %d)" % (i + 1))
+	note = String(sd.call("take_save_notice"))
+	_check(note.contains("phiên bản game khác") and note.contains("giữ nguyên") and not note.contains("bị lỗi"), "newer build's save: the notice says another version, not 'damaged': %s" % note.replace("\n", " | "))
+	_check(_text(save) == newer_text, "newer build's save: the file is byte for byte where it was (the newer build can open it again)")
+	_check(_text(save + ".bak") == older_autosave and _snapshot(dir, "story_save") == before, "newer build's save: the older autosave did not take its place, and no file was moved, renamed or added")
+	_check(not bool(sd.call("has_save")) and not bool(sd.call("load_game")) and not bool(sd.call("continue_story")), "newer build's save: no TIẾP TỤC here (an older autosave is never continued in its place)")
+	_check(_text(save) == newer_text, "newer build's save: still untouched after TIẾP TỤC was refused")
+	sd.call("take_save_notice")
+
+	# another save version: the same
+	_foreign_save(save, {"step": "d0_wake", "from_the_future": true}, 2)
+	var v2_text: String = _text(save)
+	before = _snapshot(dir, "story_save")
 	none = sd.call("read_save", save)
 	note = String(sd.call("take_save_notice"))
-	_check(none.is_empty() and note.contains("phiên bản game khác") and note.contains("v2") and note.contains("story_save.cfg.version2_"), "story: another save version: refused, said so, kept (%s)" % note.replace("\n", " | "))
-	_check(_files(dir, "story_save.cfg.version2_").size() == 1, "story: the other-version save is kept under its own name")
-	# a save with an unknown step is damaged content too
+	_check(none.is_empty() and note.contains("phiên bản game khác") and note.contains("v2") and _snapshot(dir, "story_save") == before, "another save version: refused, said so, untouched (%s)" % note.replace("\n", " | "))
+
+	# a new story here replaces it: only then is it set aside, never lost
+	sd.call("new_story", P)
+	var aside: PackedStringArray = _files(dir, "story_save.cfg.other_")
+	_check(aside.size() == 1 and _text(dir + "/" + aside[0]) == v2_text, "a new story sets the other-version save aside, byte for byte (%s)" % str(aside))
+	_check(String((sd.call("read_save", save) as Dictionary).get("step", "")) == String(sd.get("step")) and _text(save + ".bak") == older_autosave, "the new story is the save; the old backup was not overwritten by the other-version file")
+
+	# a file that parses but holds no story is damaged content: the backup is read, the file left alone
 	var odd := ConfigFile.new()
 	odd.set_value("story", "version", 1)
-	odd.set_value("story", "data", var_to_str({"step": "no_such_beat"}))
+	odd.set_value("story", "data", "Vector3(1, 2")
 	odd.save(save)
-	_rm(save + ".bak")
-	_check((sd.call("read_save", save) as Dictionary).is_empty() and String(sd.call("take_save_notice")).contains("không đọc được"), "story: an unknown step is a damaged save")
+	before = _snapshot(dir, "story_save")
+	back = sd.call("read_save", save)
+	_check(not back.is_empty() and String(sd.call("take_save_notice")).contains("bản sao lưu") and _snapshot(dir, "story_save") == before, "story: a save with no readable story inside is read from the backup, untouched")
 
-	# ------------------------------------------------------------------ rewinds keep every state
+	# a restore of the rewind backup over a save this build cannot read: set aside, not overwritten
 	for f: String in _files(dir, "story_"):
 		_rm(dir + "/" + f)
+	sd.call("new_story", P)
+	_walk_to("d1_corridor")
+	SaveFile.copy(save, StoryChapters.backup_path)
+	_foreign_save(save, future)
+	newer_text = _text(save)
+	_check(StoryChapters.restore_backup(sd), "restore over a newer build's save works")
+	aside = _files(dir, "story_save.cfg.other_")
+	_check(aside.size() == 1 and _text(dir + "/" + aside[0]) == newer_text, "restore: the newer build's save is set aside, byte for byte, not overwritten")
+	_check(String((sd.call("read_save", save) as Dictionary).get("step", "")) == "d1_corridor", "restore: the backup is the save")
+	sd.call("take_save_notice")
+
+
+# ---------------------------------------------------------------------------
+# Rewinds keep every state
+# ---------------------------------------------------------------------------
+func _rewinds() -> void:
+	for f: String in _files(dir, "story_"):
+		_rm(dir + "/" + f)
+	for f0: String in _files(dir + "/story_backups", "story_save_"):
+		_rm(dir + "/story_backups/" + f0)
 	sd.call("new_story", P)
 	_walk_to("d2_morning")
 	var real_step: String = String(sd.get("step"))
@@ -255,57 +354,74 @@ func _run() -> void:
 	_check(_files(bdir, "story_save_").size() == 3, "restore: the rewound state was kept as a dated copy too")
 	for f2: String in _files(bdir, "story_save_"):
 		_check(not (sd.call("read_save", bdir + "/" + f2) as Dictionary).is_empty(), "the dated copy %s is a readable save" % f2)
-	# a rewind from further along does replace the single backup
 	_check(StoryChapters.rewind(sd, "d1_corridor"), "rewind 3")
 	_walk_to("d1_choice")
 	StoryChapters.rewind(sd, "d0_exam")
 	_check(String((sd.call("read_save", StoryChapters.backup_path) as Dictionary).get("step", "")) == real_step, "rewind from an earlier point: the further backup stays")
 	_check(StoryChapters.progress_of({"day": 2, "step": "d2_morning"}) > StoryChapters.progress_of({"day": 1, "step": "d1_corridor"}) and StoryChapters.progress_of({"day": 5, "step": "x", "ending": "C"}) > StoryChapters.progress_of({"day": 7, "step": "d7_ending"}) and StoryChapters.progress_of({}) < 0,
 		"progress_of orders saves by day and beat, a finished story last")
-	# the chapter files recover too
+	# the chapter files: a damaged one is read from its backup and left alone until the next write
 	_check(FileAccess.file_exists(StoryChapters.unlocks_path + ".bak"), "the unlock file has a backup")
 	var beats0: int = StoryChapters.unlocked_beats().size()
 	_truncate(StoryChapters.unlocks_path)
-	_check(StoryChapters.unlocked_beats().size() > 0 and StoryChapters.unlocked_beats().size() >= beats0 - 1 and _files(dir, "story_unlocks.cfg.corrupt_").size() == 1,
-		"a damaged unlock file is read from its backup and kept aside (%d beats, was %d)" % [StoryChapters.unlocked_beats().size(), beats0])
+	var cut_text: String = _text(StoryChapters.unlocks_path)
+	_check(StoryChapters.unlocked_beats().size() > 0 and StoryChapters.unlocked_beats().size() >= beats0 - 1 and _text(StoryChapters.unlocks_path) == cut_text and _files(dir, "story_unlocks.cfg.corrupt_").is_empty(),
+		"a damaged unlock file is read from its backup and not touched (%d beats, was %d)" % [StoryChapters.unlocked_beats().size(), beats0])
+	StoryChapters.mark_cine("cine_d0_wake_test_slot")
+	_check(_files(dir, "story_unlocks.cfg.corrupt_").size() == 1 and StoryChapters.is_cine_unlocked("cine_d0_wake_test_slot") and StoryChapters.unlocked_beats().size() >= beats0 - 1,
+		"the next write of the unlock file sets the damaged one aside and keeps the beats")
+	sd.call("take_save_notice")
 
-	# ------------------------------------------------------------------ progress.cfg (records and the wallet)
+
+# ---------------------------------------------------------------------------
+# progress.cfg and settings.cfg
+# ---------------------------------------------------------------------------
+func _progress_and_settings() -> void:
 	var prog: String = dir + "/progress.cfg"
 	sm.set("wallet", 120)
 	sm.call("save_progress", prog)
 	sm.set("wallet", 150)
 	sm.call("save_progress", prog)
 	_truncate(prog)
+	var before: Dictionary = _snapshot(dir, "progress.cfg")
 	sm.call("load_progress", prog)
-	note = String(sm.call("take_progress_notice"))
-	_check(int(sm.get("wallet")) == 120 and note.contains("khôi phục") and note.contains("progress.cfg.corrupt_"), "progress: a damaged file is read from its backup (wallet %d): %s" % [int(sm.get("wallet")), note.replace("\n", " | ")])
+	var note: String = String(sm.call("take_progress_notice"))
+	_check(int(sm.get("wallet")) == 120 and note.contains("bản sao lưu") and note.contains("progress.cfg") and _snapshot(dir, "progress.cfg") == before,
+		"progress: a damaged file is read from its backup, untouched (wallet %d): %s" % [int(sm.get("wallet")), note.replace("\n", " | ")])
+	sm.call("save_progress", prog)
+	_check(_files(dir, "progress.cfg.corrupt_").size() == 1, "progress: the next save sets the damaged file aside")
 	_write(prog, "junk")
 	_write(prog + ".bak", "junk")
 	sm.call("load_progress", prog)
 	note = String(sm.call("take_progress_notice"))
-	_check(int(sm.get("wallet")) == 0 and note.contains("không đọc được") and _files(dir, "progress.cfg.corrupt_").size() == 2, "progress: nothing readable: records restart, the files are kept, the player is told")
+	_check(int(sm.get("wallet")) == 0 and note.contains("không đọc được") and _text(prog) == "junk", "progress: nothing readable: records restart, the file is left alone, the player is told")
 	sm.call("load_progress", String(sm.get("PROGRESS_PATH")))
 	sm.call("take_progress_notice")
 
-	# ------------------------------------------------------------------ settings.cfg
 	var settings: String = dir + "/settings.cfg"
 	var real_settings: String = String(fx.get("settings_path"))
 	fx.set("settings_path", settings)
 	fx.call("set_option", "frame_cap", 120)
 	fx.call("set_option", "mouse_sens", 1.4)      # backup = cap 120, sensitivity 1.0
 	_truncate(settings)
+	before = _snapshot(dir, "settings.cfg")
 	fx.call("set_option", "frame_cap", 60, false)
 	fx.call("load_settings")
-	_check(int(fx.get("frame_cap")) == 120 and _files(dir, "settings.cfg.corrupt_").size() == 1, "settings: a damaged file is read from its backup (cap %d) and kept aside" % int(fx.get("frame_cap")))
+	_check(int(fx.get("frame_cap")) == 120 and _snapshot(dir, "settings.cfg") == before, "settings: a damaged file is read from its backup (cap %d), untouched" % int(fx.get("frame_cap")))
 	fx.set("settings_path", real_settings)
 	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
 		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)
 
-	# ------------------------------------------------------------------ the main menu tells the player
+
+# ---------------------------------------------------------------------------
+# The main menu tells the player
+# ---------------------------------------------------------------------------
+func _menu() -> void:
 	for f3: String in _files(dir, "story_save"):
 		_rm(dir + "/" + f3)
 	sd.call("new_story", P)
 	_walk_to("d1_corridor")
+	var state: Dictionary = (sd.call("to_dict") as Dictionary).duplicate(true)
 	sd.call("reset_state")
 	_truncate(save)
 	var menu: Node = (load("res://scenes/MainMenu.tscn") as PackedScene).instantiate()
@@ -315,11 +431,21 @@ func _run() -> void:
 		await process_frame
 	var panel: Control = menu.get("notice_panel")
 	var label: Label = menu.get("notice_label")
-	_check(panel.visible and label.text.contains("khôi phục") and (menu.get("btn_continue") as Button).visible, "menu: a recovered save shows the notice and TIẾP TỤC: %s" % label.text.replace("\n", " | "))
+	_check(panel.visible and label.text.contains("bản sao lưu") and (menu.get("btn_continue") as Button).visible, "menu: a damaged save shows the notice and TIẾP TỤC (the backup): %s" % label.text.replace("\n", " | "))
 	_check(root.get_visible_rect().grow(1.0).encloses(panel.get_global_rect()), "menu: the notice fits the screen (%s)" % str(panel.get_global_rect()))
 	menu.call("_hide_modals")
 	menu.call("_refresh_story_buttons")
-	_check(not panel.visible, "menu: the notice shows once")
+	_check(not panel.visible and (menu.get("btn_continue") as Button).visible, "menu: the same notice shows once per run")
+	# a save of a newer build: no TIẾP TỤC, the notice says another version, the file stays
+	state["step"] = "d1_free"
+	_foreign_save(save, state)
+	var newer_text: String = _text(save)
+	menu.call("_refresh_story_buttons")
+	_check(panel.visible and label.text.contains("phiên bản game khác") and not (menu.get("btn_continue") as Button).visible, "menu: a newer build's save: no TIẾP TỤC, the notice says so: %s" % label.text.replace("\n", " | "))
+	menu.call("_hide_modals")
+	menu.call("_refresh_story_buttons")
+	menu.call("_refresh_story_buttons")
+	_check(_text(save) == newer_text and _files(dir, "story_save.cfg.other_").is_empty() and _files(dir, "story_save.cfg.corrupt_").is_empty(), "menu: looking at it again and again leaves the newer build's save untouched")
 	_write(save, "junk")
 	_write(save + ".bak", "junk")
 	menu.call("_refresh_story_buttons")
@@ -327,20 +453,3 @@ func _run() -> void:
 		"menu: a lost save: no TIẾP TỤC, the notice points to CHỌN CẢNH: %s" % label.text.replace("\n", " | "))
 	menu.call("_hide_modals")
 	menu.queue_free()
-
-	# restore
-	SaveFile.headless_full = false
-	sd.call("reset_state")
-	sd.set("save_path", String(sd.get("SAVE_PATH")))
-	sd.set("nav_enabled", true)
-	StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
-	StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
-	StoryChapters.backup_path = StoryChapters.BACKUP_PATH
-	StoryChapters.backups_dir = ""
-	TmpUser.cleanup()
-	if fails.is_empty():
-		print("SUCCESS test_save_safety")
-		quit(0)
-	else:
-		print("FAILED test_save_safety: %d" % fails.size())
-		quit(1)

@@ -106,7 +106,8 @@ static func _guarded(path: String) -> bool:
 	return DisplayServer.get_name() == "headless" and path in [UNLOCKS_PATH, CHAPTERS_PATH, BACKUP_PATH, REAL_SAVE_PATH]
 
 
-## The file at path (an empty ConfigFile when there is none). A damaged file is read from its backup and kept aside.
+## The file at path (an empty ConfigFile when there is none). A damaged file is read from its backup; it stays where it
+## is until the next write sets it aside (SaveFile).
 static func _load(path: String) -> ConfigFile:
 	if _guarded(path) or not (FileAccess.file_exists(path) or FileAccess.file_exists(path + SaveFile.TMP_EXT)):
 		return ConfigFile.new()
@@ -324,7 +325,7 @@ static func on_enter(sd: Node, id: String) -> void:
 # Rewind
 # ---------------------------------------------------------------------------
 static func has_backup(sd: Node) -> bool:
-	return sd != null and not _guarded(backup_path) and not (sd.call("read_save", backup_path) as Dictionary).is_empty()
+	return sd != null and not _guarded(backup_path) and not (sd.call("read_save", backup_path, false) as Dictionary).is_empty()
 
 
 static func _copy(from: String, to: String) -> bool:
@@ -385,7 +386,7 @@ static func rewind(sd: Node, id: String) -> bool:
 	if not cur.is_empty():
 		keep_dated_copy(save, cur, "rewind")
 		# rewinding again from an already rewound story must not replace the backup of the real progress
-		var held: Dictionary = sd.call("read_save", backup_path) if FileAccess.file_exists(backup_path) else {}
+		var held: Dictionary = sd.call("read_save", backup_path, false) if FileAccess.file_exists(backup_path) else {}
 		if progress_of(cur) >= progress_of(held):
 			_copy(save, backup_path)
 	sd.call("from_dict", snap)
@@ -403,8 +404,10 @@ static func restore_backup(sd: Node) -> bool:
 	var save: String = String(sd.get("save_path"))
 	if _guarded(save):
 		return false
-	keep_dated_copy(save, sd.call("read_save", save), "restore")   # the progress played since the rewind is not lost either
-	if not _copy(backup_path, save):
+	keep_dated_copy(save, sd.call("read_save", save, false), "restore")   # the progress played since the rewind is not lost either
+	# through SaveFile.write: a save at the path that this build cannot read (damaged, another version) is set aside
+	# under its own name before the backup takes its place, never overwritten
+	if not bool(sd.call("replace_save_from", backup_path)):
 		return false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
 	last_restore_finished = String((sd.call("read_save", save) as Dictionary).get("ending", "")) != ""

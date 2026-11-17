@@ -279,17 +279,16 @@ func take_progress_notice() -> String:
 	return t
 
 ## `path` khác PROGRESS_PATH: test headless dùng file tạm. File không có -> kỷ lục rỗng, ví 0. File hỏng: đọc bản sao lưu
-## (.bak) nếu có, file hỏng được giữ lại bên cạnh (SaveFile.read), progress_notice báo cho người chơi.
+## (.bak) nếu có; đọc không đổi gì trên đĩa (SaveFile.read), file hỏng được cất sang một bên ở lần ghi tới.
+## progress_notice báo cho người chơi.
 func load_progress(path: String = PROGRESS_PATH) -> void:
 	best_stats.clear()
 	wallet = 0
-	var repair: bool = not (DisplayServer.get_name() == "headless" and path == PROGRESS_PATH)
-	var r: Dictionary = SaveFile.read(path, Callable(), repair)
-	var kept: String = String(r["kept"]).get_file()
-	if String(r["state"]) == "recovered" and kept != "":
-		progress_notice = "File kỷ lục và ví Cóc Vàng bị lỗi. Game đã khôi phục bản sao lưu gần nhất.\nFile lỗi được giữ lại: %s" % kept
-	elif String(r["state"]) == "corrupt" and kept != "":
-		progress_notice = "File kỷ lục và ví Cóc Vàng bị lỗi và không đọc được, kỷ lục bắt đầu lại từ đầu.\nFile được giữ lại: %s" % kept
+	var r: Dictionary = SaveFile.read(path)
+	if String(r["state"]) == "recovered" and bool(r["damaged"]):
+		progress_notice = "File kỷ lục và ví Cóc Vàng (%s) bị lỗi. Game đang dùng bản sao lưu gần nhất.\nFile lỗi không bị xoá: lần lưu tới, game cất nó sang một bên." % path.get_file()
+	elif String(r["state"]) == "corrupt":
+		progress_notice = "File kỷ lục và ví Cóc Vàng (%s) bị lỗi và không đọc được, kỷ lục bắt đầu lại từ đầu.\nFile lỗi không bị xoá: lần lưu tới, game cất nó sang một bên." % path.get_file()
 	var cfg: ConfigFile = r["cfg"]
 	if cfg == null:
 		return
