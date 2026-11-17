@@ -267,6 +267,41 @@ static func _plain(t: String) -> bool:
 	return true
 
 
+## true when the floor under p is dry ground (not the water floor, above the water level).
+func _dry(p: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 2.0, p.z), Vector3(p.x, p.y - 3.0, p.z))
+	q.collide_with_areas = false
+	q.exclude = [(fr.get("player") as CollisionObject3D).get_rid(), (fr.get("bike") as CollisionObject3D).get_rid()]
+	var hit: Dictionary = fr.get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and hit.get("collider") != fr.get("water_floor") and (hit["position"] as Vector3).y > MapBuilder.WATER_Y + 0.12
+
+
+## A point inside a water body at least 16 m from its bank (null when the map has none).
+func _lake_point() -> Variant:
+	for poly: PackedVector2Array in MapBuilder._water_polygons(fr.get("md")):
+		if poly.size() < 3:
+			continue
+		var bb := Rect2(poly[0], Vector2.ZERO)
+		for v: Vector2 in poly:
+			bb = bb.expand(v)
+		if bb.size.x < 40.0 or bb.size.y < 40.0:
+			continue
+		var x: float = bb.position.x + 20.0
+		while x < bb.end.x - 20.0:
+			var y: float = bb.position.y + 20.0
+			while y < bb.end.y - 20.0:
+				var c := Vector2(x, y)
+				if Geometry2D.is_point_in_polygon(c, poly):
+					var near: float = INF
+					for i: int in poly.size():
+						near = minf(near, Geometry2D.get_closest_point_to_segment(c, poly[i], poly[(i + 1) % poly.size()]).distance_to(c))
+					if near >= 16.0:
+						return c
+				y += 10.0
+			x += 10.0
+	return null
+
+
 func _key(code: Key, down: bool) -> InputEventKey:
 	var k := InputEventKey.new()
 	k.physical_keycode = code
@@ -319,6 +354,21 @@ func _part_c() -> void:
 	sr.busy = true
 	_check(String(tv.skip_state()["reason"]) == StoryTravel.R_BUSY and not tv.call_ride(), "refused while the story is busy")
 	sr.busy = false
+	# a blocked arrival refuses before any card: no floor within reach of the return spot, then the middle of a lake
+	var ret0: Transform3D = sr.anchors["bridge_road"]["return"]
+	sr.anchors["bridge_road"]["return"] = Transform3D(ret0.basis, ret0.origin + Vector3(0.0, 500.0, 0.0))
+	_check(not bool(tv.ride_check()["ok"]) and not tv.call_ride() and not tv.traveling and not tv.card.visible and tv.last_refusal == StoryTravel.R_NOSPOT,
+		"an arrival spot with no floor in reach: refused before the card (%s)" % tv.last_refusal)
+	var lake: Variant = _lake_point()
+	if lake is Vector2:
+		sr.anchors["bridge_road"]["return"] = Transform3D(ret0.basis, Vector3((lake as Vector2).x, 0.0, (lake as Vector2).y))
+		_check(not bool(fr.call("travel_spot", sr.anchors["bridge_road"]["return"])["ok"]) and not tv.call_ride() and tv.last_refusal == StoryTravel.R_NOSPOT,
+			"an arrival spot in the middle of the water at %s: refused" % str(lake))
+	else:
+		print("  (no water body wide enough for the lake check)")
+	sr.anchors["bridge_road"]["return"] = ret0
+	var plan0: Dictionary = tv.ride_check()["plan"]
+	_check(bool(plan0["ok"]) and (plan0["pos"] as Vector3).distance_to(ret0.origin) < 8.0, "the real return spot has a free place (%.1f m from it)" % (plan0["pos"] as Vector3).distance_to(ret0.origin))
 	# [T] must be held; the trip from the bike
 	fr.call("mount_bike")
 	await _frames(20)
@@ -342,6 +392,8 @@ func _part_c() -> void:
 	var bd: float = Vector2(bike.global_position.x, bike.global_position.z).distance_to(pp)
 	_check(bool(fr.get("bike_parked")) and bike.visible and bd > 2.0 and bd < 9.0, "the bike is parked %.1f m from the player" % bd)
 	_check(Vector2(bike.global_position.x, bike.global_position.z).distance_to(goal) > StoryRoam.MARKER_RADIUS, "and not inside the marker ring")
+	_check(_dry(pl.global_position) and _dry(bike.global_position), "the player and the bike stand on dry floor")
+	_check((bike.global_position - pl.global_position).dot(ret0.basis.z) > 1.5, "the bike is behind the player (away from the marker)")
 	var vh: ViceHUD = fr.get("vice_hud")
 	_check(String(fr.call("clock_text")) == "23:10" and vh.clock_label.text == "23:10" and String(fr.get("tod_preset")) == "night",
 		"the clock moved on to %s, the time-of-day preset is unchanged" % String(fr.call("clock_text")))

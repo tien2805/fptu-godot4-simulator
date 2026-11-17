@@ -67,6 +67,7 @@ const RETURN_SPAWN_M: float = 3.5
 const ATRIUM_PUSH_M: float = 2.0
 const DISMOUNT_OFFSETS: Array[float] = [1.3, 2.0]
 const BIKE_FLOOR_OFFSET: float = 0.13    # gốc PlayerBike nằm dưới mặt sàn 0,13 m (capsule nằm r 0,42 tâm y 0,55)
+const BIKE_PROBE_R: float = 1.1          # w7-travel: the parked bike fits in a ball of this radius in any heading (2.2 m long)
 const HINT_FLASH_S: float = 2.5
 const HUD_REFRESH: float = 0.2
 const MAP_TOP: float = 66.0              # bản đồ [M] bắt đầu dưới bảng giờ / FPS (cao ~56 px)
@@ -151,6 +152,7 @@ var _base_env: Environment = null
 var _hint_flash: String = ""
 var _hint_flash_t: float = 0.0
 var _probe_capsule: CapsuleShape3D
+var _bike_probe: CapsuleShape3D
 ## Lưới an toàn dưới kênh: chỗ khô cuối cùng (chân người / bánh xe đang chạm sàn khô), thời gian đã ở dưới nước.
 var _last_dry: Vector3 = Vector3.ZERO
 var _has_dry: bool = false
@@ -987,10 +989,11 @@ func _dismount_spot() -> Variant:
 
 
 ## Xuống xe vào chỗ trống cạnh xe; không có chỗ (vd. sát bờ kênh cả hai bên) thì ở lại trên xe + báo gợi ý.
-func dismount_bike() -> bool:
+## w7-travel: `at` (a Vector3 already checked free, travel_spot) = get off straight onto that spot instead.
+func dismount_bike(at: Variant = null) -> bool:
 	if not mounted:
 		return false
-	var spot: Variant = _dismount_spot()
+	var spot: Variant = at if at is Vector3 else _dismount_spot()
 	if spot == null:
 		flash_hint(HINT_NO_DISMOUNT)
 		return false
@@ -1029,42 +1032,56 @@ func toggle_bike() -> void:
 		mount_bike()
 
 
-## w7-travel trip skip (StoryTravel): the player stands at `xf` (the nearest free spot), off the bike. The bike, when
-## it is out (ridden or parked), is parked on a free spot behind or beside the player; with no room it goes back to the
-## state "never taken out", where [F] brings it to the player.
-func travel_to(xf: Transform3D) -> bool:
+## w7-travel trip skip (StoryTravel), step 1, asked BEFORE the trip card shows: where a trip to `xf` would put the
+## player and the bike: {"ok", "pos" (Vector3), "yaw", "bike" (Vector3 or null)}. ok = false when no free, dry spot for
+## the player's capsule exists within SPAWN_SEARCH_M of xf (free_spot_at refuses water and anything in the way): the
+## trip is then refused, nobody is dropped at a raw point. The bike, when it is out (ridden or parked), gets a spot
+## behind or beside the player, probed with a capsule the size of the bike in any heading (BIKE_PROBE_R); with no such
+## spot "bike" is null and the bike goes back to the state "never taken out", where [F] brings it to the player.
+func travel_spot(xf: Transform3D) -> Dictionary:
+	var out: Dictionary = {"ok": false, "pos": xf.origin, "yaw": xf.basis.get_euler().y, "bike": null}
 	if player == null or bike == null:
+		return out
+	var excl: Array[RID] = [bike.get_rid()]
+	var spot: Variant = find_free_spot(xf.origin, xf.origin.y, SPAWN_SEARCH_M, excl)
+	if not (spot is Vector3):
+		return out
+	var pos: Vector3 = spot
+	out["ok"] = true
+	out["pos"] = pos
+	if mounted or bike_parked:
+		if _bike_probe == null:
+			_bike_probe = CapsuleShape3D.new()
+			_bike_probe.radius = BIKE_PROBE_R
+			_bike_probe.height = BIKE_PROBE_R * 2.0
+		var back: Vector3 = xf.basis.z   # a return spot faces its marker: +Z points away from it
+		var side: Vector3 = xf.basis.x
+		for off: Vector3 in [back * 3.0, back * 3.0 + side * 2.5, back * 3.0 - side * 2.5, back * 5.5, back * 5.5 + side * 3.0,
+				back * 5.5 - side * 3.0, side * 3.5, -side * 3.5]:
+			var park: Variant = free_spot_at(pos + off, pos.y, excl, _bike_probe)
+			if park is Vector3:
+				out["bike"] = park
+				break
+	return out
+
+
+## w7-travel trip skip, step 2, under the opaque card: carries out a plan of travel_spot. The player gets off the bike
+## through dismount_bike itself (one place for everything a dismount does), stands at the planned spot, and the bike is
+## parked at its planned spot.
+func travel_to(plan: Dictionary) -> bool:
+	if player == null or bike == null or not bool(plan.get("ok", false)):
 		return false
+	var pos: Vector3 = plan["pos"]
+	var yaw: float = float(plan["yaw"])
 	var had_bike: bool = mounted or bike_parked
-	if mounted and not dismount_bike():
-		# no free spot beside the bike where it stands now: get off anyway, the player is moved right after
-		mounted = false
-		bike.current_speed_ms = 0.0
-		bike.velocity = Vector3.ZERO
-		bike.process_mode = Node.PROCESS_MODE_DISABLED
-		player.process_mode = Node.PROCESS_MODE_INHERIT
-		player.visible = true
-		player.controls_enabled = true
-		player.camera.make_current()
-		if vice_hud:
-			vice_hud.hide_vehicle()
-	var yaw: float = xf.basis.get_euler().y
-	var spot: Variant = find_free_spot(xf.origin, xf.origin.y, SPAWN_SEARCH_M)
-	var pos: Vector3 = spot if spot is Vector3 else xf.origin
+	if mounted:
+		dismount_bike(pos)
 	player.teleport(pos, yaw)
 	_has_dry = false
 	_wet_t = 0.0
 	if had_bike:
-		var back: Vector3 = xf.basis.z   # a return spot faces its marker: +Z points away from it
-		var side: Vector3 = xf.basis.x
-		var park: Variant = null
-		for off: Vector3 in [back * 3.0, back * 3.0 + side * 2.5, back * 3.0 - side * 2.5, side * 3.5, -side * 3.5, back * 5.5,
-				back * 5.5 + side * 3.0, back * 5.5 - side * 3.0]:
-			park = free_spot_at(pos + off, pos.y, [bike.get_rid()])
-			if park != null:
-				break
-		if park is Vector3:
-			bike.global_position = (park as Vector3) - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
+		if plan.get("bike") is Vector3:
+			bike.global_position = (plan["bike"] as Vector3) - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
 			bike.rotation = Vector3(0.0, yaw, 0.0)
 			bike.visible = true
 			bike.process_mode = Node.PROCESS_MODE_DISABLED

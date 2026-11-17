@@ -22,7 +22,9 @@
 #     HOLD_S (in story mode [T] has no other use: FreeRoam cycles the time of day with it only in free play) or from the
 #     phone's "Nhiệm vụ" tab ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed beat). The trip: a card for CARD_S with one
 #     driver joke (JOKES, in order from a random start), the destination, the road distance and the clock before and
-#     after; under the card FreeRoam.travel_to puts the player on the marker's return spot with the bike parked beside,
+#     after. The arrival spots are found before the card (FreeRoam.travel_spot: a free, dry spot for the player near
+#     the marker's return spot, one for the bike behind; none for the player = the trip is refused); under the card
+#     FreeRoam.travel_to puts the player there with the bike parked behind,
 #     and FreeRoam.advance_clock moves the HUD clock by the trip's minutes (the story keeps the time-of-day preset; on
 #     Day 7 the 08:00 countdown pays the same minutes, never below its warning time).
 # Cost: _process sets the beam scale (one distance, no allocation); the checks run every TICK_S; RouteGuide's own
@@ -81,6 +83,7 @@ const R_WANTED: String = "Đang bị truy nã: xe ôm thấy công an là quay �
 ## only for a state the story cannot reach by itself (an edited save, a future beat order).
 const R_NEW: String = "Chú xe ôm chỉ chở tới nơi bạn đã từng tới. Tới đó một lần đã"
 const R_NEAR: String = "Gần xịt rồi, đi bộ cho khỏe"
+const R_NOSPOT: String = "Chỗ đó chật quá, chú xe ôm không có chỗ thả khách"
 const JOKES: Array[String] = [
 	"Chú xe ôm: \"Sinh viên FPT hả con? Chú chở miễn phí, học phí tụi con đóng vậy đủ khổ rồi.\"",
 	"Chú chạy 80 trong hẻm, vừa chạy vừa kể chuyện thằng con thi lại Triết lần thứ tư.",
@@ -502,9 +505,32 @@ static func button_text(st: Dictionary) -> String:
 	return T_BTN_HOME if bool(st.get("bed", false)) else T_BTN % String(st.get("title", ""))
 
 
+## skip_state() plus the arrival: "plan" (FreeRoam.travel_spot: where the player and the bike will stand), found before
+## the card shows. No free, dry spot within reach of the marker's return spot = refused with R_NOSPOT.
+func ride_check() -> Dictionary:
+	var st: Dictionary = skip_state()
+	if not bool(st["ok"]):
+		return st
+	var plan: Dictionary = roam.call("travel_spot", arrival_xf(String(st["id"])))
+	st["plan"] = plan
+	if not bool(plan["ok"]):
+		st["ok"] = false
+		st["reason"] = R_NOSPOT
+	return st
+
+
+## The marker's return spot (RETURN_M from it, facing it): where a trip ends.
+func arrival_xf(id: String) -> Transform3D:
+	var xf: Variant = story.anchor_return(String(StoryMissions.beat(id).get("anchor", "")))
+	if xf is Transform3D:
+		return xf
+	var g: Vector2 = story.marker_pos.get(id, _goal)
+	return Transform3D(Basis.IDENTITY, Vector3(g.x + StoryRoam.RETURN_M, 0.0, g.y))
+
+
 ## Calls the xe ôm ([T] held, the phone button). false with a flash hint when the rules refuse.
 func call_ride() -> bool:
-	var st: Dictionary = skip_state()
+	var st: Dictionary = ride_check()
 	if not bool(st["ok"]):
 		last_refusal = String(st["reason"])
 		roam.call("flash_hint", last_refusal)
@@ -552,11 +578,7 @@ func advance_trip(delta: float) -> void:
 
 func _arrive() -> void:
 	_arrived = true
-	var b: Dictionary = StoryMissions.beat(String(_trip["id"]))
-	var xf: Variant = story.anchor_return(String(b.get("anchor", "")))
-	if not (xf is Transform3D):
-		xf = Transform3D(Basis.IDENTITY, Vector3(_goal.x + StoryRoam.RETURN_M, 0.0, _goal.y))
-	roam.call("travel_to", xf)
+	roam.call("travel_to", _trip["plan"])   # the spots were found (and the trip refused without them) before the card
 	_player.controls_enabled = false   # travel_to gave the controls back: not under the card
 	var minutes: int = int(_trip["minutes"])
 	roam.call("advance_clock", minutes)
@@ -601,7 +623,7 @@ static func km_text(metres: float) -> String:
 ## Every text of the trip skip (tests: plain, no emoji or decorative symbols).
 static func texts() -> Array[String]:
 	var out: Array[String] = [T_CARD_TITLE, T_CARD_TO % "x", T_CARD_HOME, T_CARD_FACTS % ["5,3 km", "23:00", "23:15"], T_HOLD, T_TIP,
-		T_BTN % "x", T_BTN_HOME, T_BTN_NOTE, R_NONE, R_BUSY, R_WANTED, R_NEW, R_NEAR]
+		T_BTN % "x", T_BTN_HOME, T_BTN_NOTE, R_NONE, R_BUSY, R_WANTED, R_NEW, R_NEAR, R_NOSPOT]
 	out.append_array(JOKES)
 	return out
 
@@ -635,7 +657,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if traveling or (map != null and map.visible):
 		return
 	get_viewport().set_input_as_handled()
-	var st: Dictionary = skip_state()
+	var st: Dictionary = ride_check()
 	if not bool(st["ok"]):
 		last_refusal = String(st["reason"])
 		roam.call("flash_hint", last_refusal)
