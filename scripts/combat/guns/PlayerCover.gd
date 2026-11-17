@@ -164,6 +164,9 @@ func hidden() -> bool:
 func target_point() -> Vector3:
 	if hidden():
 		var y: float = minf(GunData.TARGET_CROUCH_Y, map.height[slot] - GunData.COVER_TARGET_BELOW)
+		if slide_left > 0.0:                 # Wave 7: for enemy fire the slide counts as arrived (the gunfights' balance
+			var sp: Vector3 = map.pos[slot]  # was tuned on the old one-frame snap: sim_gunfight 1.38 -> 2.0 without this)
+			return Vector3(sp.x, player.global_position.y + y, sp.z)
 		return player.global_position + Vector3(0.0, y, 0.0)
 	return player.global_position + Vector3(0.0, GunData.TARGET_STAND_Y, 0.0)
 

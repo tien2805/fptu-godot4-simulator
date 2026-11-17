@@ -7,7 +7,8 @@
 #   - over each enemy's head (world-anchored, within 30 m, in front of the camera): its label, an HP bar and a thinner
 #     stagger bar; a small lock marker over the soft-lock target; a pulsing red ring during a telegraph (0.5 s before an
 #     unblockable heavy); "[E] Hạ gục" over the dazed enemy the finisher would take; Wave 7: a thin amber ring on every
-#     light attack on its way, and on combat.cue_enemy (the one a [Q] press would counter now) a thick gold ring with "[Q]";
+#     light attack on its way, and on combat.cue_enemy (the one a [Q] press would counter now) a thick gold ring with "[Q]"
+#     under it;
 #   - an edge-of-screen marker (pointing out) for every attack on its way from an enemy behind the camera or off screen:
 #     amber for a light wind-up / swing, red for a telegraphed heavy, gold with "[Q]" for the cue enemy (kind 3);
 #   - centre popups (popup(text, colour)): "PHẢN ĐÒN", "HẠ GỤC", "PHÁ THẾ THỦ", a fight's start line, the force-unarmed line;
@@ -344,9 +345,9 @@ class WorldLayer extends Control:
 				var rg: float = 24.0 + 3.0 * sin(t * 36.0)
 				draw_arc(ring_at, rg + 2.5, 0.0, TAU, 32, CombatHUD.INK, 8.0, true)
 				draw_arc(ring_at, rg, 0.0, TAU, 32, CombatHUD.GOLD, 5.0, true)
-				var kp := Vector2(ring_at.x - 40.0, ring_at.y - rg - 10.0)
-				draw_string_outline(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, 6, CombatHUD.INK)
-				draw_string(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, CombatHUD.GOLD)
+				var kp := Vector2(ring_at.x - 40.0, ring_at.y + rg + 26.0)   # under the ring: the name and the bars sit above the head
+				draw_string_outline(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 24, 7, CombatHUD.INK)
+				draw_string(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 24, CombatHUD.GOLD)
 			elif hostile and int(e.call("incoming")) == 1:   # any other light attack on its way: a thin amber ring
 				draw_arc(ring_at, 17.5, 0.0, TAU, 24, CombatHUD.INK, 4.0, true)
 				draw_arc(ring_at, 16.0, 0.0, TAU, 24, CombatHUD.LIGHT_WARN, 2.0, true)

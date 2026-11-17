@@ -712,10 +712,14 @@ func _e_cover(t: int) -> void:
 		mark["prev"] = p
 		if cov.in_cover and not mark.has("in"):
 			mark["in"] = t
+		if cov.in_cover and cov.slide_left > 0.0 and not mark.has("aim_ok"):
+			var tp: Vector3 = cov.target_point()
+			mark["aim_ok"] = true
+			_check(Vector2(tp.x - 1.2, tp.z).length() < 0.01 and Vector2(p.x - 1.2, p.z).length() > 0.2, "during the slide enemy fire already aims at the slot (the old snap's balance is kept)")
 		if mark.has("in") and not mark.has("there") and Vector2(p.x - 1.2, p.z).length() < 0.01:
 			mark["there"] = t
 	if t == 60:
-		_check(mark.has("in") and mark.has("there"), "Ctrl held 1.2 m from a slot: in cover, on the slot (%s)" % str(mark))
+		_check(mark.has("in") and mark.has("there") and mark.has("aim_ok"), "Ctrl held 1.2 m from a slot: in cover, on the slot (%s)" % str(mark))
 		if mark.has("in") and mark.has("there"):
 			var n: int = int(mark["there"]) - int(mark["in"])
 			_check(n >= 6 and n <= 11, "the way to the slot takes about 0.15 s (%d frames)" % n)

@@ -920,6 +920,11 @@ func _buffered_dodge(can: bool) -> void:
 		_start_dodge()
 
 
+## Space would roll now or be kept for a roll (a fight is on and the combat is in control): the gun HUD's roll prompt.
+func can_roll() -> bool:
+	return player != null and state != St.DOWN and in_fight() and _can_dodge(blocked_fn.is_valid() and bool(blocked_fn.call()))
+
+
 ## The state can start a roll on this frame.
 func _dodge_ready() -> bool:
 	if _dodge_cd > 0.0 or state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:

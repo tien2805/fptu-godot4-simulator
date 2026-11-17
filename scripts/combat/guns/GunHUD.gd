@@ -342,7 +342,7 @@ func _read_fight() -> void:
 			pt = BulletTime.T_PROMPT
 	if pt == "" and w and not w.aiming:      # Wave 7: in the open and not aiming, Space is the combat roll
 		var pc: PlayerCombat = fight.get("combat")
-		if pc != null and is_instance_valid(pc) and pc.fight_active and not pc.is_down() and String(fight.get("state")) == "running":
+		if pc != null and is_instance_valid(pc) and pc.can_roll() and String(fight.get("state")) == "running":   # (not on a forklift, in a cinematic...)
 			pt = GunData.T_ROLL_PROMPT
 	if pt != prompt_text:
 		prompt_text = pt
