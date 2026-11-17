@@ -70,10 +70,12 @@ const PRESETS: Dictionary = {
 		"fill": {"col": Color("#2a2a40"), "energy": 0.1, "elev": 25.0, "azim": 200.0}},
 	# Campus / free roam by day (Days 1 and 4): warm sun, softer shadows (a cool sky fill lifts them); the "slight bloom" is glow 0.5 on emissives only.
 	# Threshold 2.4 and no bloom like ViceStyle's day / noon look (lower or bloom puts halos on sunlit lane paint and mats).
-	"campus_day": {"exposure": 1.16, "glow": 0.5, "glow_strength": 1.0, "thr": 2.4, "cap": 12.0, "bloom": 0.0,
+	# W7 (real screenshots): the day was flat and its whites clipped (white walls and light skin read as plaster): less
+	# exposure and ambient, a warmer and stronger sun with deeper, bluer shadows, so sunlit and shaded faces differ.
+	"campus_day": {"exposure": 1.06, "glow": 0.5, "glow_strength": 1.0, "thr": 2.4, "cap": 12.0, "bloom": 0.0,
 		"fog": Color("#e2eef0"), "fog_begin": 140.0, "fog_end": 1800.0, "fog_density": 0.9,
-		"brightness": 1.02, "contrast": 1.0, "sat": 1.18, "amb": 1.1, "amb_col": Color("#d2e2e6"),
-		"key": {"col": Color("#fff0d4"), "energy": 1.5, "shadow": 0.62},
+		"brightness": 1.0, "contrast": 1.03, "sat": 1.18, "amb": 0.85, "amb_col": Color("#c6d8ec"),
+		"key": {"col": Color("#ffe9c8"), "energy": 1.7, "shadow": 0.72},
 		"fill": {"col": Color("#bcd8ff"), "energy": 0.15, "elev": 35.0, "azim": -30.0}},
 	# Wave 2 (plan 2026-10-29-w2-early.md Task 7): the Day 1 corridor walk and the Day 4 night building. Cold fluorescent
 	# grade, desaturated, harder contrast, close dark fog (the far end of a corridor dissolves), glow only on the tubes and
@@ -296,6 +298,9 @@ static func _write_fill(owner: Node, f: Dictionary) -> void:
 		owner.add_child(fill)
 	fill.visible = true
 	fill.shadow_enabled = false            # every render: never a second sun (ViceStyle skips it, see ViceStyle._find_first)
+	# W7: the procedural sky draws a sun disc for every directional light; the dim fill showed as a grey-brown blob in the
+	# morning sky (world_01, world_19). Light only: it lights the scene and stays out of the sky.
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	fill.light_indirect_energy = 0.0
 	fill.light_color = f["col"]
 	fill.light_energy = float(f["energy"])

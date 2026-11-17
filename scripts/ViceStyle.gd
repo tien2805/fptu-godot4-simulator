@@ -69,6 +69,8 @@ const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_em
 ## grass under a 0.28 ambient clipped to 0. Night now: shadow colour #5c56b0 (blue lifts, red / green barely move: a
 ## moonlit blue-purple floor instead of black), lift 0.035; the ambient stays 0.28 here (the lab at 23:59; free roam writes its
 ## own through LookPresets night_city). The old night LUT stays as LUT_EXTRA "night_deep" for the horror looks.
+## Day: high_w 0.1 (was the default 0.22): the split-tone pushed every near-white pixel to 255, so white walls and light
+## skin clipped in every day scene (the same finding as "indoor" above).
 const LOOKS: Dictionary = {
 	"dawn": {"top": Color("#5b6bc0"), "horizon": Color("#ffa59c"), "ground_h": Color("#ffc6a2"), "ground_b": Color("#463452"),
 		"sun": Color("#ffc489"), "energy": 1.45, "elev": 14.0, "azim": 85.0,
@@ -81,7 +83,7 @@ const LOOKS: Dictionary = {
 		"fog_on": true, "fog": Color("#d6f0f4"), "fog_begin": 140.0, "fog_end": 1800.0, "fog_max": 1.0, "sky_fog": 0.25, "scatter": 0.1,
 		"exposure": 1.18, "glow": 0.45, "bloom": 0.03, "thr": 2.4, "sat": 1.22, "contrast": 0.96, "sky_energy": 1.0,
 		"amb": 1.15, "amb_col": Color("#c6e4ee"), "shadow": Color("#2b5c74"), "high": Color("#fff1dc"), "lift": 0.03,
-		"cap": 12.0, "shadow_opacity": 0.72, "windows": 0.0, "neon": false, "soft_emitters": false, "trails": 0.0},
+		"high_w": 0.1, "cap": 12.0, "shadow_opacity": 0.72, "windows": 0.0, "neon": false, "soft_emitters": false, "trails": 0.0},
 	"sunset": {"top": Color("#2c1d5e"), "horizon": Color("#ff7f8f"), "ground_h": Color("#ffb08a"), "ground_b": Color("#3a2747"),
 		"sun": Color("#ffb46e"), "energy": 1.55, "elev": 9.0, "azim": -95.0,
 		"fog_on": true, "fog": Color("#f3b0a6"), "fog_begin": 150.0, "fog_end": 2200.0, "fog_max": 1.0, "sky_fog": 0.25, "scatter": 0.35,
@@ -216,15 +218,10 @@ static func lut(look: String) -> ImageTexture3D:
 				var r: float = rx * inv
 				var g: float = gy * inv
 				var b: float = bz * inv
-				var lum: float = 0.299 * r + 0.587 * g + 0.114 * b
-				var ws: float = pow(1.0 - lum, 2.0) * shadow_w
-				var wh: float = pow(lum, 2.0) * high_w
-				var o_r: float = (r + (sh.r - 0.5) * ws + (hi.r - 0.5) * wh) * (1.0 - lift) + lift
-				var o_g: float = (g + (sh.g - 0.5) * ws + (hi.g - 0.5) * wh) * (1.0 - lift) + lift
-				var o_b: float = (b + (sh.b - 0.5) * ws + (hi.b - 0.5) * wh) * (1.0 - lift) + lift
-				data[i] = int(clampf(o_r, 0.0, 1.0) * 255.0 + 0.5)
-				data[i + 1] = int(clampf(o_g, 0.0, 1.0) * 255.0 + 0.5)
-				data[i + 2] = int(clampf(o_b, 0.0, 1.0) * 255.0 + 0.5)
+				var o: Vector3 = _tone(r, g, b, sh, hi, lift, shadow_w, high_w)
+				data[i] = int(o.x * 255.0 + 0.5)
+				data[i + 1] = int(o.y * 255.0 + 0.5)
+				data[i + 2] = int(o.z * 255.0 + 0.5)
 				i += 3
 		slices.append(Image.create_from_data(n, n, false, Image.FORMAT_RGB8, data))
 	var tex := ImageTexture3D.new()
@@ -233,6 +230,25 @@ static func lut(look: String) -> ImageTexture3D:
 		push_error("ViceStyle: LUT create failed (%d)" % err)
 	_lut_cache[key] = tex
 	return tex
+
+
+## The split-tone of one colour (display space, 0..1): shadows lean to `sh`, highlights to `hi`, blacks lifted by `lift`.
+## A shadow colour darker than mid grey SUBTRACTS from dark pixels (that is what crushed the night before Wave 7).
+static func _tone(r: float, g: float, b: float, sh: Color, hi: Color, lift: float, shadow_w: float, high_w: float) -> Vector3:
+	var lum: float = 0.299 * r + 0.587 * g + 0.114 * b
+	var ws: float = pow(1.0 - lum, 2.0) * shadow_w
+	var wh: float = pow(lum, 2.0) * high_w
+	return Vector3(clampf((r + (sh.r - 0.5) * ws + (hi.r - 0.5) * wh) * (1.0 - lift) + lift, 0.0, 1.0),
+		clampf((g + (sh.g - 0.5) * ws + (hi.g - 0.5) * wh) * (1.0 - lift) + lift, 0.0, 1.0),
+		clampf((b + (sh.b - 0.5) * ws + (hi.b - 0.5) * wh) * (1.0 - lift) + lift, 0.0, 1.0))
+
+
+## What lut(look) does to one colour (tests: the headless renderer keeps no texture data).
+static func lut_sample(look: String, c: Color) -> Color:
+	var key: String = look if (LOOKS.has(look) or LUT_EXTRA.has(look)) else "day"
+	var p: Dictionary = LUT_EXTRA[key] if LUT_EXTRA.has(key) else LOOKS[key]
+	var o: Vector3 = _tone(c.r, c.g, c.b, p["shadow"], p["high"], float(p["lift"]), float(p.get("shadow_w", 0.32)), float(p.get("high_w", 0.22)))
+	return Color(o.x, o.y, o.z)
 
 
 ## Pass vật liệu kiểu PS2 cho mọi GeometryInstance3D dưới root. Trả về số vật liệu vừa đổi (đã xử lý -> bỏ qua).

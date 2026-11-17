@@ -114,6 +114,9 @@ func _part_a() -> bool:
 		var fill: DirectionalLight3D = LookPresets.fill_light(o)
 		if not _check(fill != null and fill.visible == p.has("fill") and not fill.shadow_enabled, "%s: fill light wrong" % n):
 			return false
+		# W7: the fill must not be drawn as a second sun disc by the procedural sky (the grey-brown blob of the morning sky)
+		if p.has("fill") and not _check(fill.sky_mode == DirectionalLight3D.SKY_MODE_LIGHT_ONLY, "%s: the fill light shows in the sky (sky_mode %d)" % [n, fill.sky_mode]):
+			return false
 		if p.has("fill") and not _check(fill.light_color.is_equal_approx((p["fill"] as Dictionary)["col"]), "%s: fill colour" % n):
 			return false
 		LookPresets.restore(o, n)
@@ -170,7 +173,7 @@ func _part_c() -> bool:
 	var sun: DirectionalLight3D = _sun(o)
 	var day_energy: float = float(ViceStyle.params_for("morning")["energy"])
 	LookPresets.set_base(o, LookPresets.for_roam_tod("morning"))
-	if not _check(LookPresets.active(o) == "campus_day" and is_equal_approx(sun.light_energy, 1.5), "campus_day key not set"):
+	if not _check(LookPresets.active(o) == "campus_day" and is_equal_approx(sun.light_energy, float((LookPresets.PRESETS["campus_day"]["key"] as Dictionary)["energy"])), "campus_day key not set"):   # W7: the preset's own value (1.7, was a literal 1.5)
 		return false
 	LookPresets.set_base(o, "")
 	if not _check(_env(o) == base2 and is_equal_approx(sun.light_energy, day_energy), "after a rebuild the newest base / key did not come back (energy %.2f, want %.2f)" % [sun.light_energy, day_energy]):
