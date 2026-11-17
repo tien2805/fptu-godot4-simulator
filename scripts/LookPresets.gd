@@ -22,6 +22,8 @@ class_name LookPresets
 extends RefCounted
 
 const FILL_NAME: String = "LookFill"
+## Open-night ambient in the classic art style (no LUT there to lift the blacks): see _render.
+const AMB_CLASSIC: float = 0.7
 ## Day 3 container yard ambient (fix round): the yard has its own floodlights and holds a scare scene, so it sits under
 ## the open night's 0.42 and uses the half-lifted LUT "night_mid" (story_10: mean 17 before Wave 7, 45 with the open
 ## night's values; the lifted LUT, not the ambient, was most of that). The hide itself pushes "port_hide".
@@ -32,7 +34,8 @@ const PORT_AMB: float = 0.31
 ## brightness / contrast / sat: adjustments; amb / amb_col: ambient energy and colour; key: {col, energy, shadow}
 ## (shadow = shadow opacity); fill: {col, energy, elev, azim} (degrees, no shadows); prio: a pushed preset with a higher
 ## prio than the ones pushed after it stays the active one (default 0: the last pushed wins); lut: a ViceStyle.lut() key that
-## replaces the base look's split-tone LUT (only when the base environment has one, that is in the vice style).
+## replaces the base look's split-tone LUT (only when the base environment has one, that is in the vice style);
+## amb_classic: the ambient energy in the classic art style (outside cinematics).
 ## Wave 7 (2026-11-17, tuned on real screenshots, tools/shots): the outdoor night presets (night_city, tokyo_drift,
 ## port_night) carry a brighter blue-purple ambient (0.42, was 0.3-0.32) over ViceStyle's lifted night LUT; the horror
 ## and blackout presets keep their own darkness (campus_horror also keeps the old night LUT through "lut").
@@ -47,14 +50,14 @@ const PRESETS: Dictionary = {
 	# glow (threshold 1.4 < their emission, > lit asphalt and lane paint).
 	"night_city": {"exposure": 1.05, "glow": 0.7, "glow_strength": 1.0, "thr": 1.4, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#33204f"), "fog_begin": 35.0, "fog_end": 650.0, "fog_density": 0.85,
-		"brightness": 1.0, "contrast": 1.05, "sat": 1.12, "amb": 0.42, "amb_col": Color("#5a5ec8"),
+		"brightness": 1.0, "contrast": 1.05, "sat": 1.12, "amb": 0.42, "amb_classic": AMB_CLASSIC, "amb_col": Color("#5a5ec8"),
 		"key": {"col": Color("#9db4ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0},
 		"cine": {"amb": 0.32, "amb_col": Color("#4f3f8f"), "key": {"col": Color("#8ea6ff"), "energy": 0.32, "shadow": 0.5}, "lut": "night_deep"}},
 	# Day 2 chase and duel: cyan key, magenta back fill, stronger glow on headlights and LED eyes (threshold 1.25).
 	"tokyo_drift": {"exposure": 1.08, "glow": 0.85, "glow_strength": 1.05, "thr": 1.25, "cap": 4.0, "bloom": 0.0,
 		"fog": Color("#2a1450"), "fog_begin": 30.0, "fog_end": 550.0, "fog_density": 0.85,
-		"brightness": 1.0, "contrast": 1.08, "sat": 1.22, "amb": 0.42, "amb_col": Color("#4a48b4"),
+		"brightness": 1.0, "contrast": 1.08, "sat": 1.22, "amb": 0.42, "amb_classic": AMB_CLASSIC, "amb_col": Color("#4a48b4"),
 		"key": {"col": Color("#7fd4ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ff4fd0"), "energy": 0.12, "elev": 15.0, "azim": 20.0},
 		"cine": {"amb": 0.3, "amb_col": Color("#3d3a9a"), "lut": "night_deep"}},
@@ -295,6 +298,10 @@ static func _render(owner: Node) -> void:
 		else:
 			var e: Environment = base.duplicate(false) as Environment
 			_write_env(e, p, _quality())
+			# the classic style has no split-tone LUT, so the night floor that the vice LUT gives must come from the
+			# ambient there (never in a cinematic: those keep the light they were staged in)
+			if not cine and p.has("amb_classic") and _classic():
+				e.ambient_light_energy = float(p["amb_classic"])
 			we.environment = e
 			owner.set_meta("look_env", e)
 			owner.set_meta("look_base_env", base)
@@ -439,6 +446,15 @@ static func _drop_meta(owner: Node, keys: Array) -> void:
 	for k: String in keys:
 		if owner.has_meta(k):
 			owner.remove_meta(k)
+
+
+static func _classic() -> bool:
+	var ml: SceneTree = Engine.get_main_loop() as SceneTree
+	if ml and ml.root:
+		var g: Node = ml.root.get_node_or_null("GameFX")
+		if g:
+			return String(g.get("art_style")) == "classic"
+	return false
 
 
 static func _quality() -> int:
