@@ -16,6 +16,8 @@
 # owner is freed). Claims made with {"roam": true} are hidden by the manager while a hold exists (the manager owns the
 # `visible` of such a control: its layer shows / hides children or a parent instead); other free-roam code asks
 # HudSlots.quiet().
+# Modal cards: HudSlots.curtain(card, true) clears the screen for a card (rank card, fail card): every CanvasLayer below
+# it is moved off screen until curtain(card, false).
 # opts: "roam" (bool, above), "fit" (bool: the control is resized to its minimum size at every layout, for labels and
 # panels that grow with their text).
 # A claimed control must be a direct child of a CanvasLayer or of a full-rect Control (not of a Container); its anchors
@@ -32,6 +34,7 @@ const TOP: float = 18.0
 const BOTTOM: float = 24.0
 const GAP: float = 6.0
 const MIN_PX: float = 2.0
+const CURTAIN_SHIFT := Vector2(0.0, 100000.0)
 
 class Claim:
 	var c: Control
@@ -56,6 +59,7 @@ var _dirty: bool = true
 var _quiet: bool = false
 var _vp: Vector2 = Vector2.ZERO
 var _placed: Array[Rect2] = []
+var _curtains: Dictionary = {}   # card instance id -> [[layer instance id, offset before], ...]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -169,6 +173,37 @@ static func problems() -> PackedStringArray:
 	return out
 
 
+## A modal card (the rank card, the fail card) has the screen to itself: curtain(card, true) moves every CanvasLayer drawn
+## below it off screen (its `offset`, which no HUD layer uses; `visible` is not touched, so no layer's own show / hide logic
+## is disturbed and nothing is left hidden by mistake), curtain(card, false) puts them back. Layers of the autoloads
+## (GameFX fades, the pause menu) stay. A card freed without closing its curtain is caught by the manager.
+static func curtain(card: CanvasLayer, on: bool) -> void:
+	var m: HudSlots = instance()
+	if m == null or card == null:
+		return
+	var id: int = card.get_instance_id()
+	if not on:
+		m._open_curtain(id)
+		return
+	if m._curtains.has(id) or not card.is_inside_tree():
+		return
+	var moved: Array = []
+	for n: Node in card.get_tree().root.find_children("*", "CanvasLayer", true, false):
+		var cl: CanvasLayer = n
+		if cl == card or cl.layer >= card.layer or cl.is_ancestor_of(card) or _in_autoload(cl):
+			continue
+		moved.append([cl.get_instance_id(), cl.offset])
+		cl.offset += CURTAIN_SHIFT
+	m._curtains[id] = moved
+
+
+static func _in_autoload(n: Node) -> bool:
+	var p: Node = n
+	while p != null and p.get_parent() != null and p.get_parent().get_parent() != null:
+		p = p.get_parent()
+	return p != null and String(p.name) in ["GameFX", "StageManager", "StoryDirector", "HudSlots"]
+
+
 ## Tests: forgets every claim and hold.
 static func reset() -> void:
 	if _inst == null or not is_instance_valid(_inst):
@@ -254,7 +289,21 @@ func _size_of(k: Claim) -> Vector2:
 	return Vector2(maxf(s.x, m.x), maxf(s.y, m.y))
 
 
+func _open_curtain(card_id: int) -> void:
+	if not _curtains.has(card_id):
+		return
+	for pair: Array in _curtains[card_id]:
+		var cl: Object = instance_from_id(int(pair[0])) if is_instance_id_valid(int(pair[0])) else null
+		if cl is CanvasLayer:
+			(cl as CanvasLayer).offset = pair[1]
+	_curtains.erase(card_id)
+
+
 func _process(_delta: float) -> void:
+	if not _curtains.is_empty():
+		for id: int in _curtains.keys():
+			if not is_instance_id_valid(id):
+				_open_curtain(id)        # the card was freed without closing its curtain
 	_sync_quiet()
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp != _vp:

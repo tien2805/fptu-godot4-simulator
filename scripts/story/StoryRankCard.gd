@@ -8,7 +8,7 @@
 # click on its release (a key held from before never skips it; see _input); it processes while the tree is paused.
 # closed fires once.
 # Wave 7 (stream hud): the card waits for the player (HOLD_S 8 s, it was 2.5 s and closed before it could be read); it is
-# a framed panel on a backdrop dark enough to hide the HUD behind it; it leads with "QUA MÔN!" whatever the letter, shows
+# a framed panel over the dimmed world with the HUD layers moved away (HudSlots.curtain); it leads with "QUA MÔN!" whatever the letter, shows
 # the letter beside the criteria, then one line with what the next letter needs (StoryRank.next_hint); the cue of C is
 # one plain note (no sagging pair: the mission is passed).
 # skip_all (static): no card at all. It defaults to true on a headless run so the existing story tests keep their flow;
@@ -23,7 +23,7 @@ const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 ## Wave 7: the card waits for the player ([E], [Enter], a click) and closes by itself only after HOLD_S (it used to close
 ## after 2.5 s, before it could be read).
 const HOLD_S: float = 8.0
-const DIM_ALPHA: float = 0.93
+const DIM_ALPHA: float = 0.72
 const PANEL_W: float = 580.0
 const LETTER_COLS: Dictionary = {"S": Color("#FFD23F"), "A": Color("#7CFF6B"), "B": Color("#5CC8FF"), "C": Color("#B8B4C8")}
 const T_PASS: String = "QUA MÔN!"
@@ -80,8 +80,9 @@ func texts() -> Array[String]:
 func _ready() -> void:
 	layer = 20
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# Wave 7: a backdrop dark enough that the HUD behind it is gone (it used to show through at 62 %), and a framed panel
-	# like the fail card's (the text used to float on the world)
+	# Wave 7: the HUD behind the card is gone (HudSlots.curtain moves the HUD layers off screen until the card closes; it
+	# used to show through the dim), the world stays visible under a darker dim, and the text sits in a framed panel like
+	# the fail card's (it used to float on the world)
 	var dim := ColorRect.new()
 	dim.name = "Dim"
 	dim.color = Color(0.03, 0.01, 0.07, DIM_ALPHA)
@@ -163,6 +164,11 @@ func _ready() -> void:
 	is_open = true
 	hold_left = HOLD_S
 	_t0_ms = Time.get_ticks_msec()
+	HudSlots.curtain(self, true)
+
+
+func _exit_tree() -> void:
+	HudSlots.curtain(self, false)
 
 
 func _add(parent: Control, text: String, size: int, col: Color) -> Label:
@@ -231,6 +237,7 @@ func skip() -> void:
 		return
 	is_open = false
 	visible = false
+	HudSlots.curtain(self, false)
 	closed.emit()
 	queue_free()
 

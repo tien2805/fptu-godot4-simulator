@@ -72,6 +72,7 @@ func _ready() -> void:
 	layer = 116
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
+	visibility_changed.connect(_on_visibility_changed)
 	var dim := ColorRect.new()
 	dim.color = Color(0.05, 0.0, 0.05, 0.45)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -151,6 +152,16 @@ func _ready() -> void:
 	vb.add_child(easy_note)
 
 
+## Hidden by a button, a key or the host (StoryRoam sets visible = false): the HUD comes back.
+func _on_visibility_changed() -> void:
+	if not visible:
+		HudSlots.curtain(self, false)
+
+
+func _exit_tree() -> void:
+	HudSlots.curtain(self, false)
+
+
 func _button(n: String, text: String) -> Button:
 	var b := Button.new()
 	b.name = n
@@ -177,6 +188,7 @@ func show_fail(title: String, reason: String, mission: Node = null) -> void:
 		beat_id = String((mission.get("beat") as Dictionary).get("id", "")) if mission.get("beat") is Dictionary else ""
 		fails = int(mission.get("fails")) if "fails" in mission else 0
 	tip_label.text = T_TIP % tip_for(beat_id)
+	HudSlots.curtain(self, true)      # the card has the screen: no HUD panel peeks out from under it
 	easy_button.visible = fails >= EASY_AT and not Difficulty.easy
 	easy_note.visible = fails >= EASY_AT and Difficulty.easy
 	visible = true
