@@ -6,15 +6,16 @@
 #     fight;
 #   - over each enemy's head (world-anchored, within 30 m, in front of the camera): its label, an HP bar and a thinner
 #     stagger bar; a small lock marker over the soft-lock target; a pulsing red ring during a telegraph (0.5 s before an
-#     unblockable heavy); "[E] Hạ gục" over the dazed enemy the finisher would take;
+#     unblockable heavy); "[E] Hạ gục" over the dazed enemy the finisher would take; Wave 7: a thin amber ring on every
+#     light attack on its way, and on combat.cue_enemy (the one a [Q] press would counter now) a thick gold ring with "[Q]";
 #   - an edge-of-screen marker (pointing out) for every attack on its way from an enemy behind the camera or off screen:
-#     amber for a light wind-up / swing, red for a telegraphed heavy;
+#     amber for a light wind-up / swing, red for a telegraphed heavy, gold with "[Q]" for the cue enemy (kind 3);
 #   - centre popups (popup(text, colour)): "PHẢN ĐÒN", "HẠ GỤC", "PHÁ THẾ THỦ", a fight's start line, the force-unarmed line;
 #   - top centre under the HP bar, while a fight runs, the boss bar (Phase C) for combat.boss: its label, a wide HP bar
 #     and a tick at each of its boss_marks() (phase / howl thresholds); the boss gets no bar over its head (the bottom belongs to the hint line,
 #     the stamina bar, the zone name and the story objective).
 # State for tests (computed in _process, not in _draw): finisher_shown, telegraph_shown, edge_markers, popup_text,
-# popup_left, boss_shown. The style (GameFX lookup) and the font are read once per frame.
+# popup_left, boss_shown, cue_shown / cue_node, light_rings. The style (GameFX lookup) and the font are read once per frame.
 class_name CombatHUD
 extends CanvasLayer
 
@@ -56,6 +57,10 @@ var throw_shown: bool = false
 var prop_node: ImprovisedWeapon = null
 var prop_shown: bool = false
 var telegraph_shown: int = 0
+## Wave 7: the gold counter cue is shown (on cue_node), and how many other light attacks carry the amber ring.
+var cue_shown: bool = false
+var cue_node: Node3D = null
+var light_rings: int = 0
 var popups: int = 0
 var edge_markers: int = 0
 var edge_pos := PackedVector2Array()
@@ -171,9 +176,16 @@ func _process(delta: float) -> void:
 	prop_node = combat.prop_target() if free and not throw_shown else null
 	prop_shown = prop_node != null
 	telegraph_shown = 0
+	cue_node = combat.cue_enemy if visible and combat.cue_enemy != null and is_instance_valid(combat.cue_enemy) else null
+	cue_shown = cue_node != null
+	light_rings = 0
 	for e: Variant in combat.enemies:
-		if is_instance_valid(e) and bool((e as Object).get("flash_on")):
+		if not is_instance_valid(e):
+			continue
+		if bool((e as Object).get("flash_on")):
 			telegraph_shown += 1
+		elif visible and e != cue_node and int((e as Object).call("incoming")) == 1:
+			light_rings += 1
 	_edge_markers()
 	var bs: Node3D = combat.boss
 	boss_shown = visible and combat.fight_active and bs != null and is_instance_valid(bs) and bs.is_inside_tree() and bs.visible
@@ -226,7 +238,7 @@ func _edge_markers() -> void:
 		var t: float = minf(half.x / maxf(absf(d.x), 1e-4), half.y / maxf(absf(d.y), 1e-4))
 		edge_pos.append(c + d * t)
 		edge_dir.append(d)
-		edge_kind.append(k)
+		edge_kind.append(3 if v == cue_node else k)   # 3 = the counter cue: gold, with "[Q]"
 	edge_markers = edge_pos.size()
 
 
@@ -323,11 +335,21 @@ class WorldLayer extends Control:
 				continue
 			var sp: Vector2 = cam.unproject_position(head)
 			var hostile: bool = bool(e.call("is_hostile"))
+			var ring_at: Vector2 = cam.unproject_position(e.global_position + Vector3(0.0, 1.55, 0.0))
 			if bool(e.get("flash_on")):
 				var r: float = 22.0 + 6.0 * sin(t * 30.0)
-				var ring_at: Vector2 = cam.unproject_position(e.global_position + Vector3(0.0, 1.55, 0.0))
 				draw_arc(ring_at, r + 2.0, 0.0, TAU, 32, CombatHUD.INK, 6.0, true)
 				draw_arc(ring_at, r, 0.0, TAU, 32, CombatHUD.TELEGRAPH, 4.0, true)
+			elif e == hud.cue_node and hud.cue_shown:      # Wave 7: gold = a [Q] press now is the counter
+				var rg: float = 24.0 + 3.0 * sin(t * 36.0)
+				draw_arc(ring_at, rg + 2.5, 0.0, TAU, 32, CombatHUD.INK, 8.0, true)
+				draw_arc(ring_at, rg, 0.0, TAU, 32, CombatHUD.GOLD, 5.0, true)
+				var kp := Vector2(ring_at.x - 40.0, ring_at.y - rg - 10.0)
+				draw_string_outline(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, 6, CombatHUD.INK)
+				draw_string(f, kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, CombatHUD.GOLD)
+			elif hostile and int(e.call("incoming")) == 1:   # any other light attack on its way: a thin amber ring
+				draw_arc(ring_at, 17.5, 0.0, TAU, 24, CombatHUD.INK, 4.0, true)
+				draw_arc(ring_at, 16.0, 0.0, TAU, 24, CombatHUD.LIGHT_WARN, 2.0, true)
 			if hostile:
 				var w: float = CombatHUD.ENEMY_BAR_W
 				var x0: float = sp.x - w * 0.5
@@ -357,14 +379,18 @@ class WorldLayer extends Control:
 				draw_string_outline(f, p2, CombatData.T_THROW_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, 5, CombatHUD.INK)
 				draw_string(f, p2, CombatData.T_THROW_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, CombatHUD.GOLD)
 
-	## Edge markers: an outward arrow head and a pulsing arc, amber (light) or red (heavy).
+	## Edge markers: an outward arrow head and a pulsing arc, amber (light), red (heavy) or gold with "[Q]" (the counter cue).
 	func _draw_edges() -> void:
 		var pulse: float = 0.75 + 0.25 * sin(float(Time.get_ticks_msec()) / 1000.0 * 18.0)
 		for i: int in hud.edge_pos.size():
 			var p: Vector2 = hud.edge_pos[i]
 			var d: Vector2 = hud.edge_dir[i]
 			var n := Vector2(-d.y, d.x)
-			var col: Color = CombatHUD.TELEGRAPH if hud.edge_kind[i] == 2 else CombatHUD.LIGHT_WARN
+			var col: Color = CombatHUD.TELEGRAPH if hud.edge_kind[i] == 2 else (CombatHUD.GOLD if hud.edge_kind[i] == 3 else CombatHUD.LIGHT_WARN)
+			if hud.edge_kind[i] == 3:
+				var kp: Vector2 = p - d * 44.0 + Vector2(-40.0, 8.0)
+				draw_string_outline(CombatHUD.font(), kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, 6, CombatHUD.INK)
+				draw_string(CombatHUD.font(), kp, CombatData.T_COUNTER_KEY, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, CombatHUD.GOLD)
 			var tri := PackedVector2Array([p + d * 18.0, p - d * 6.0 + n * 14.0, p - d * 6.0 - n * 14.0])
 			draw_colored_polygon(tri, CombatHUD.INK)
 			var tri2 := PackedVector2Array([p + d * 14.0, p - d * 3.0 + n * 10.0, p - d * 3.0 - n * 10.0])

@@ -5,9 +5,11 @@
 #     combo is forgotten; after the elbow it starts again). Wave 7 input rules: a left or right click made during a roll, a
 #     flinch, a finisher or a throw is kept INPUT_BUFFER_S and starts its move on the first idle frame;
 #   - right mouse: heavy kick (đá tạt): every enemy in its 70° arc, breaks blocks, knocks a staggered enemy down;
-#   - hold Q: block (speed capped). Pressed at most 0.2 s before an enemy hit lands = perfect block: automatic
-#     counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.35 s: no mashing). Telegraphed heavies go through
-#     any block;
+#   - hold Q: block (speed capped). Pressed at most CombatData.perfect_block_s() (0.3 s Thường, 0.4 s Dễ) before an enemy
+#     hit lands = perfect block: automatic counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.25 s: no
+#     mashing). Telegraphed heavies go through any block. Wave 7 counter cue (cue_enemy): the attacker whose light hit lands
+#     first inside that window glows gold, the HUD rings it with "[Q]" and a rising tick plays: gold = block now, red = roll.
+#     A block still held keeps guarding through the start of its own counter-strike;
 #   - Space in a fight (an encounter runs, or a hostile is within 6 m): dodge-roll (0.35 s invulnerable) through
 #     ThirdPersonController.jump_filter. Wave 7 input rules: a press the state cannot take yet (the cooldown, a flinch, a
 #     roll or a finisher running, in the air) is kept DODGE_BUFFER_S and rolls on the first frame that can; it never
@@ -147,6 +149,10 @@ var prop_breaks: int = 0
 ## The tiers of the landed strikes (last 32, tests).
 var tiers: Array[String] = []
 var _throw_target: Node3D = null
+## Wave 7 counter cue: the attacker whose light hit the next [Q] press would counter (null = none), and how many times the
+## cue landed on an attacker (one tick each; tests).
+var cue_enemy: Node3D = null
+var cue_ticks: int = 0
 
 
 func _ready() -> void:
@@ -242,6 +248,8 @@ func add_enemy(e: Node3D) -> void:
 
 func remove_enemy(e: Node3D) -> void:
 	enemies.erase(e)
+	if cue_enemy == e:
+		_set_cue(null)
 	if lock == e:
 		lock = null
 	if strike_target == e:
@@ -250,6 +258,7 @@ func remove_enemy(e: Node3D) -> void:
 
 func clear_enemies() -> void:
 	enemies.clear()
+	_set_cue(null)
 	lock = null
 	strike_target = null
 
@@ -384,6 +393,7 @@ func _physics_process(delta: float) -> void:
 	var fin: bool = _finisher_edge(can)
 	var blk: bool = _block_held(can)
 	lock = lock_target() if can else null
+	_update_cue(can)
 	# Wave 7 input rules: the timed states end first, so a kept press comes out on the first free frame (not one later)
 	match state:
 		St.HITSTUN:
@@ -756,8 +766,8 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 		_log("enemy", attacker, "dodged")
 		return "dodged"
 	var heavy: bool = bool(info.get("heavy", false))
-	if blocking and not heavy and not bool(info.get("unblockable", false)):
-		if _t - _block_press_t <= CombatData.PERFECT_BLOCK_S + 1e-4:
+	if (blocking or _guard_through_counter()) and not heavy and not bool(info.get("unblockable", false)):
+		if _t - _block_press_t <= CombatData.perfect_block_s() + 1e-4:
 			_counter(attacker)
 			_log("enemy", attacker, "perfect")
 			return "perfect"
@@ -770,6 +780,42 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 	_take_damage(float(info.get("damage", 8.0)), attacker, heavy, bool(info.get("unblockable", false)))
 	_log("enemy", attacker, "hit")
 	return "hit"
+
+
+## Wave 7: a block still held keeps guarding through the start of its own counter-strike. The COUNTER state drops
+## `blocking` until its recovery lets the block back (0.12 s), and a second attacker used to land a free hit in that gap.
+func _guard_through_counter() -> bool:
+	return state == St.COUNTER and _q_prev
+
+
+## Wave 7 counter cue, once per physics frame. Of the enemies whose light hit lands inside the counter window
+## (CombatData.perfect_block_s()), the one that lands first is the cue enemy; nobody is while the player cannot block (not in
+## control, down, on the floor). One attacker at a time: when its hit resolves, the cue moves to the next one inside the
+## window. No allocation.
+func _update_cue(can: bool) -> void:
+	var best: MeleeEnemy = null
+	if can and state != St.DOWN and not player.is_knocked_down():
+		var bt: float = CombatData.perfect_block_s()
+		for e: Variant in enemies:
+			if not is_instance_valid(e) or not (e is MeleeEnemy) or not (e as MeleeEnemy).is_inside_tree():
+				continue
+			var eta: float = (e as MeleeEnemy).light_eta()
+			if eta <= bt:
+				bt = eta
+				best = e
+	if best != cue_enemy:
+		_set_cue(best)
+
+
+## The cue lands on e (gold body overlay, the HUD's ring, the rising tick) or goes off (null).
+func _set_cue(e: MeleeEnemy) -> void:
+	if cue_enemy != null and is_instance_valid(cue_enemy) and cue_enemy.has_method("set_counter_cue"):
+		cue_enemy.call("set_counter_cue", false)
+	cue_enemy = e
+	if e != null:
+		e.set_counter_cue(true)
+		cue_ticks += 1
+		_cue("counter_tick", e.global_position + Vector3(0.0, 1.5, 0.0), -2.0)
 
 
 func _counter(attacker: Node3D) -> void:
@@ -1290,7 +1336,7 @@ func _block_held(can: bool) -> bool:
 # ---------------------------------------------------------------------------
 # FX / LOG
 # ---------------------------------------------------------------------------
-## A sound at a world position: Phase W cues (WeaponAudio), Phase C duel cues (SwordAudio: clashes, glint, katana, howl)
+## A sound at a world position: Phase W cues (WeaponAudio), Q2 / Wave 7 layers (ImpactAudio: the counter tick), Phase C duel cues (SwordAudio: clashes, glint, katana, howl)
 ## or A1 cues (CineAudio: impacts, groan, body fall, whoosh); cue_map remaps a cue first. Played cues: `cues` (last 32).
 func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	if _sfx.is_empty():
@@ -1304,6 +1350,10 @@ func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	_sfx_i = (_sfx_i + 1) % _sfx.size()
 	if WeaponAudio.CUES.has(cue):
 		p.stream = WeaponAudio.stream(cue)
+	elif ImpactAudio.is_cue(cue):
+		p.stream = ImpactAudio.ready_stream(cue)   # a layer still building on its worker is skipped, never waited for
+		if p.stream == null:
+			return
 	elif SwordAudio.is_cue(cue):
 		p.stream = SwordAudio.stream(cue)
 	else:
