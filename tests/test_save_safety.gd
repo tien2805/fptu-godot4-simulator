@@ -16,6 +16,10 @@
 #     only a missing last line or a body that does not parse is damage; a file another program holds open is "locked":
 #     not corrupt, no backup read in its place, never replaced by a write, and readable again afterwards; a
 #     settings.cfg that falls back to its backup says so on the menu;
+#   - the write order (review item 3): temp file, then the file is RENAMED to .bak, then the temp file is renamed to
+#     the file; the sequence is cut after each step (SaveFile.stop_after) and after every cut a read gives a complete
+#     save; "file missing, .bak present" is read from the .bak; what DirAccess.rename does on this machine when the
+#     target exists is measured, and the write does not depend on it;
 #   - rewinds: every rewind and restore drops a dated copy; a second rewind does not overwrite the backup of the real
 #     progress; a restore brings the real progress back;
 #   - the main menu shows each notice once per run, with TIẾP TỤC for a recovered save and without it otherwise.
@@ -138,6 +142,7 @@ func _run() -> void:
 	_progress_and_settings()
 	_hand_edits()
 	_locks()
+	_write_order()
 	await _menu()
 
 	# restore
@@ -613,3 +618,94 @@ func _locks() -> void:
 	fx.call("take_settings_notice")
 	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
 		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)
+
+
+# ---------------------------------------------------------------------------
+# Review item 3: the write order, cut at every step
+# ---------------------------------------------------------------------------
+func _write_order() -> void:
+	# what DirAccess.rename does here when the target exists (measured, not remembered): Godot 4.7.2 on Windows 11
+	# replaces the target and returns OK; a target or a source held open by a reader makes it fail and changes nothing
+	var a: String = dir + "/ren_a.txt"
+	var b: String = dir + "/ren_b.txt"
+	_write(a, "AAA")
+	_write(b, "BBB")
+	var err: int = DirAccess.rename_absolute(a, b)
+	print("  rename over an existing target on %s: err %d, source gone %s, target text '%s'" % [OS.get_name(), err, str(not FileAccess.file_exists(a)), _text(b)])
+	_check((err == OK and not FileAccess.file_exists(a) and _text(b) == "AAA") or (err != OK and _text(a) == "AAA" and _text(b) == "BBB"),
+		"rename over an existing target either replaces it whole or fails and changes nothing (err %d)" % err)
+	_write(a, "A2")
+	var held: FileAccess = FileAccess.open(b, FileAccess.READ)
+	err = DirAccess.rename_absolute(a, b)
+	held.close()
+	print("  rename over a target held open by a reader: err %d, source text '%s', target text '%s'" % [err, _text(a), _text(b)])
+	_check(err == OK or (_text(a) == "A2" and _text(b) == "AAA"), "a rename that fails changes neither file")
+
+	var path: String = dir + "/order.cfg"
+	SaveFile.write(_cfg(1), path)
+	SaveFile.write(_cfg(2), path)
+	_check(_n(SaveFile.read(path)) == 2 and _n(SaveFile.read(path + ".bak")) == 1 and not FileAccess.file_exists(path + ".tmp"), "a complete write: the file, the previous one as .bak, no temp file")
+
+	# cut after step 1 (the temp file is written, nothing else happened)
+	SaveFile.stop_after = 1
+	SaveFile.write(_cfg(3), path)
+	SaveFile.stop_after = 0
+	_check(FileAccess.file_exists(path + ".tmp") and _n(SaveFile.read(path + ".bak")) == 1, "cut after the temp file: the file and its backup are as before, the temp file is there")
+	var r: Dictionary = SaveFile.read(path)
+	_check(String(r["state"]) == "ok" and _n(r) == 2, "cut after the temp file: a read gives the previous save, whole (n %d)" % _n(r))
+	SaveFile.write(_cfg(4), path)
+	_check(_n(SaveFile.read(path)) == 4 and _n(SaveFile.read(path + ".bak")) == 2 and not FileAccess.file_exists(path + ".tmp"), "the next write after that cut is complete (file 4, backup 2)")
+
+	# cut after step 2 (the file was renamed to .bak, the temp file is not yet the file)
+	SaveFile.stop_after = 2
+	SaveFile.write(_cfg(5), path)
+	SaveFile.stop_after = 0
+	_check(not FileAccess.file_exists(path) and _n(SaveFile.read(path + ".bak")) == 4 and FileAccess.file_exists(path + ".tmp"), "cut after the first rename: no file, the old save is the .bak, the new one is the temp file")
+	var before: Dictionary = _snapshot(dir, "order.cfg")
+	r = SaveFile.read(path)
+	_check(String(r["state"]) == "recovered" and _n(r) == 5 and String(r["from"]) == path + ".tmp" and not bool(r["damaged"]) and _snapshot(dir, "order.cfg") == before,
+		"cut after the first rename: a read gives the NEW save from the temp file and changes nothing (n %d)" % _n(r))
+	# the same cut, and the temp file did not reach the disk whole
+	var tmp_text: String = _text(path + ".tmp")
+	_truncate(path + ".tmp")
+	r = SaveFile.read(path)
+	_check(String(r["state"]) == "recovered" and _n(r) == 4 and String(r["from"]) == path + ".bak", "cut after the first rename with a broken temp file: a read gives the previous save from the .bak (n %d)" % _n(r))
+	_rm(path + ".tmp")
+	r = SaveFile.read(path)
+	_check(String(r["state"]) == "recovered" and _n(r) == 4 and String(r["from"]) == path + ".bak" and not bool(r["damaged"]), "file missing, .bak present: the .bak is read (n %d)" % _n(r))
+	_write(path + ".tmp", tmp_text)
+	# the game carries on from that state
+	SaveFile.write(_cfg(6), path)
+	_check(_n(SaveFile.read(path)) == 6 and _n(SaveFile.read(path + ".bak")) == 4 and not FileAccess.file_exists(path + ".tmp"), "the next write after that cut is complete; the .bak still holds the last save that was whole")
+
+	# the very first write of a file, cut at each step
+	var first: String = dir + "/order_first.cfg"
+	for step: int in [1, 2]:
+		SaveFile.stop_after = step
+		SaveFile.write(_cfg(10 + step), first)
+		SaveFile.stop_after = 0
+		r = SaveFile.read(first)
+		_check(String(r["state"]) == "recovered" and _n(r) == 10 + step and not FileAccess.file_exists(first), "first write cut after step %d: the temp file is read (n %d)" % [step, _n(r)])
+	SaveFile.write(_cfg(13), first)
+	_check(String(SaveFile.read(first)["state"]) == "ok" and _n(SaveFile.read(first)) == 13 and not FileAccess.file_exists(first + ".bak"), "first write complete: the file, no backup")
+
+	# the story save cut in the middle of a save: the player loses nothing
+	for f: String in _files(dir, "story_save"):
+		_rm(dir + "/" + f)
+	sd.call("new_story", P)
+	_walk_to("d1_brawl")
+	var step_before: String = String(sd.get("step"))
+	SaveFile.stop_after = 2
+	sd.call("complete_step", step_before)   # enters the next beat and saves: cut after the first rename
+	SaveFile.stop_after = 0
+	var step_new: String = String(sd.get("step"))
+	var got: Dictionary = sd.call("read_save", save)
+	_check(step_new != step_before and not FileAccess.file_exists(save) and String(got.get("step", "")) == step_new and String(sd.call("take_save_notice")) == "",
+		"story: a save cut after the first rename: TIẾP TỤC still has the newest beat (%s), with no alarm" % String(got.get("step", "")))
+	SaveFile.stop_after = 1
+	sd.call("save_game")
+	SaveFile.stop_after = 0
+	_check(String((sd.call("read_save", save) as Dictionary).get("step", "")) == step_new, "story: a save cut after the temp file: the save is readable")
+	_check(bool(sd.call("save_game")) and FileAccess.file_exists(save) and not FileAccess.file_exists(save + ".tmp") and String((sd.call("read_save", save) as Dictionary).get("step", "")) == step_new,
+		"story: the next save completes")
+	sd.call("take_save_notice")

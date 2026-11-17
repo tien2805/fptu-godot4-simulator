@@ -17,18 +17,26 @@
 #          checksum does not match, but whose body parses, was edited by hand (the owner or an agent fixing a flag): it
 #          is ACCEPTED ("note" = "edited"). Damaged means: the last line is missing, or the body does not parse;
 #       1. writes path + ".tmp" and reads it back (a truncated write, a full disk);
-#       2. the file now at path: usable ("ok") -> it becomes path + ".bak"; damaged or not accepted by the judge -> it is
-#          set aside (see above) and the older good .bak is left alone;
-#       3. the temp file becomes path.
+#       2. the file now at path: usable ("ok") -> it is RENAMED to path + ".bak" (its data is already on disk and stays
+#          there: nothing is copied); damaged or not accepted by the judge -> it is renamed aside (see above) and the
+#          older good .bak is left alone;
+#       3. the temp file is renamed to path (nothing is at path at that moment).
+#       Cut anywhere, a complete save is on disk and read() finds it: after 1 the file itself; after 2 the temp file
+#       (the new save), else the .bak (the previous one). tests/test_save_safety.gd cuts the sequence at each step.
+#       DirAccess.rename on a target that exists: measured on Godot 4.7.2 / Windows 11, it replaces the target and
+#       returns OK, and fails (changing nothing) when the target or the source is held open; docs/engine-reference says
+#       nothing about it. The sequence does not depend on it: only step 2 renames over an existing file (the old .bak),
+#       and when that fails the old .bak is removed first and the rename tried again.
 #
 #   SaveFile.read(path, judge) -> {"cfg": ConfigFile or null, "state": String, "from": String, "damaged": bool, "note": String}
 #       judge(cfg) -> "ok", "corrupt" (it parses but holds nothing usable), or any other word for a file that is intact
 #       but not for this build (the story save answers "version:<n>" and "unknown_step"). No judge: every file that
 #       parses is "ok".
 #       state "ok"         the file was read;
-#             "missing"    no file;
-#             "recovered"  the file is damaged ("damaged" true), or an interrupted write left no file: the temp file of
-#                          that write, else the backup, was read instead ("from" says which). Nothing was changed;
+#             "missing"    no file, no temp file, no backup;
+#             "recovered"  the file is damaged ("damaged" true), or it is missing (a write cut after its first rename):
+#                          the temp file of that write, else the backup, was read instead ("from" says which). Nothing
+#                          was changed;
 #             "corrupt"    damaged, and neither the temp file nor the backup is usable: cfg is null;
 #             "locked"     the file is there but cannot be opened right now (another program holds it): cfg is null,
 #                          nothing else is read in its place, and write() refuses to replace it. Not damage: try again;
@@ -50,6 +58,9 @@ const FOOT: String = "; end md5="
 static var headless_full: bool = false
 ## Where the last write() set the previous file aside ("" = it did not have to).
 static var last_set_aside: String = ""
+## Test seam: write() returns after this step, as if the power was cut there. 0 = the whole write, 1 = after the temp
+## file is written, 2 = after the file at path was renamed away (to .bak, or aside).
+static var stop_after: int = 0
 
 
 ## true when backups are kept and replaced files are set aside: always in the game, headless only on request.
@@ -127,10 +138,9 @@ static func read(path: String, judge: Callable = Callable()) -> Dictionary:
 	if state != "missing" and state != "corrupt":
 		return out   # intact, for another build (or locked): left alone, and no older backup in its place
 	out["damaged"] = state == "corrupt"
-	var sources: Array[String] = [path + TMP_EXT]   # the temp file of an interrupted write is the newest data
-	if state == "corrupt":
-		sources.append(path + BAK_EXT)
-	for src: String in sources:
+	# the temp file of an interrupted write is the newest data; else the backup (a write cut after its first rename
+	# leaves no file at path: its previous content is the .bak)
+	for src: String in [path + TMP_EXT, path + BAK_EXT]:
 		var t: Array = _try(src, judge)
 		if String(t[1]) == "ok":
 			out["cfg"] = t[0]
@@ -155,27 +165,44 @@ static func write(cfg: ConfigFile, path: String, judge: Callable = Callable()) -
 	if FileAccess.get_file_as_string(tmp) != text:
 		DirAccess.remove_absolute(_abs(tmp))
 		return ERR_FILE_CORRUPT
+	if stop_after == 1:
+		return OK
+	var bak: String = path + BAK_EXT
 	var state: String = String(_try(path, judge)[1])
+	var to_bak: bool = false
 	if state == "locked":
 		# the file cannot even be read: it may be a good save. Nothing replaces it; the caller tries again later
 		DirAccess.remove_absolute(_abs(tmp))
 		return ERR_FILE_CANT_WRITE
 	if state == "ok":
-		if full():
-			copy(path, path + BAK_EXT)
-	elif state != "missing" and full():
-		# damaged, or not this build's: out of the way under its own name, never deleted; the good backup stays
-		last_set_aside = keep_aside(path, "corrupt" if state == "corrupt" else "other")
-		if last_set_aside == "":
+		# a rename, not a copy: the previous save's bytes are on disk already and are not rewritten
+		var e1: Error = DirAccess.rename_absolute(_abs(path), _abs(bak))
+		if e1 != OK and FileAccess.file_exists(bak):
+			DirAccess.remove_absolute(_abs(bak))   # where a rename does not replace an existing target
+			e1 = DirAccess.rename_absolute(_abs(path), _abs(bak))
+		if e1 != OK:
 			DirAccess.remove_absolute(_abs(tmp))
-			return ERR_FILE_CANT_WRITE
-		print("SaveFile: %s was %s; kept as %s before the new save replaced it" % [path.get_file(), state, last_set_aside.get_file()])
+			return e1
+		to_bak = true
+	elif state != "missing":
+		if full():
+			# damaged, or not this build's: out of the way under its own name, never deleted; the good backup stays
+			last_set_aside = keep_aside(path, "corrupt" if state == "corrupt" else "other")
+			if last_set_aside == "":
+				DirAccess.remove_absolute(_abs(tmp))
+				return ERR_FILE_CANT_WRITE
+			print("SaveFile: %s was %s; kept as %s before the new save replaced it" % [path.get_file(), state, last_set_aside.get_file()])
+		else:
+			DirAccess.remove_absolute(_abs(path))   # headless: a test's throwaway file
+	if stop_after == 2:
+		return OK
 	var err: Error = DirAccess.rename_absolute(_abs(tmp), _abs(path))
 	if err != OK:
-		# the target could not be replaced by a rename (held open by something): write it in place instead
-		if not copy(tmp, path):
-			return err
-		DirAccess.remove_absolute(_abs(tmp))
+		if to_bak:
+			DirAccess.rename_absolute(_abs(bak), _abs(path))   # the previous save goes back where it was
+		return err
+	if to_bak and not full():
+		DirAccess.remove_absolute(_abs(bak))   # headless: tests leave no .bak beside their temp saves
 	return OK
 
 
