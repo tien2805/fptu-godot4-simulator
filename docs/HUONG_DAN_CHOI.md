@@ -109,7 +109,9 @@ Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM.
 | [E] | trốn vào tủ, gầm bàn; [E] lần nữa để ra |
 | [Q] hoặc chuột phải | giơ điện thoại chụp ảnh (khi rình), [E] chụp |
 
-Mỗi nhiệm vụ luôn ghi mục tiêu ở góc màn hình và hiện phím cần bấm khi tới lúc.
+Mỗi nhiệm vụ luôn ghi mục tiêu ở góc màn hình và hiện phím cần bấm khi tới lúc. Lúc đi tự do, mục tiêu nằm ở góc
+trên bên trái kèm khoảng cách tới cột hồng ("Cách 320 m"), và có mũi tên ở mép màn hình chỉ về phía cột khi nó nằm ngoài
+khung nhìn. Dòng phím ở đáy tự ẩn sau vài giây và hiện lại khi bạn lên xe, xuống xe hoặc tới gần một cột.
 
 ## 3. Bảy ngày
 
@@ -127,8 +129,9 @@ bạn chạy tự do giữa các nhiệm vụ: cột sáng trên bản đồ là
 | 6 | một quán trà sữa và con kênh ban đêm |
 | 7 | ngày thi: lên đến đỉnh tòa tháp |
 
-Sau mỗi nhiệm vụ có **thẻ hạng S / A / B / C** (thời gian, máu mất, số lần thử lại, mục tiêu phụ). Hạng không chặn truyện,
-chỉ để khoe và để chơi lại cho đẹp.
+Sau mỗi nhiệm vụ có **thẻ hạng S / A / B / C** (thời gian, máu mất, số lần thử lại, mục tiêu phụ). Thẻ chờ bạn bấm [E]
+hoặc [Enter] (tự đóng sau 8 giây) và ghi luôn cần gì để lên hạng kế tiếp. Hạng không chặn truyện, chỉ để khoe và để
+chơi lại cho đẹp. Thua thì thẻ "TOANG!" luôn kèm một mẹo cho nhiệm vụ đó.
 
 Khi đi tự do trong cốt truyện còn có việc phụ: đua drift đêm, chạy giao hàng, đấu võ Vovinam, hạ gục đối thủ, có phần
 thưởng đi kèm.
@@ -149,7 +152,7 @@ Trong CÀI ĐẶT ĐỒ HOẠ (menu chính hoặc menu tạm dừng):
 
 - **Chế độ Dễ:** đánh nhau, đua xe, đấu súng nhẹ tay hơn. Mặc định là **Thường**, khá khó: lần đầu thua 1-3 lần ở một
   nhiệm vụ là bình thường. Đổi lúc nào cũng được; đổi giữa một trận đang đánh thì độ khó mới áp dụng từ lần thử lại
-  sau, riêng các trận đánh tay không của cốt truyện thì từ nhiệm vụ sau.
+  sau. Thua một nhiệm vụ tới lần thứ ba thì thẻ "TOANG!" có thêm nút chuyển sang Chế độ Dễ rồi thử lại luôn.
 - **Giảm hù dọa:** bỏ tiếng rít và đèn chớp, cảnh hù không giật, cuộc gọi 3 giờ sáng không rung, âm thanh kinh dị nhỏ hơn.
   Áp dụng cho mọi cảnh hù trong truyện.
 - **Hù dọa ngẫu nhiên:** bật / tắt các cảnh hù bất ngờ khi đi tự do.
