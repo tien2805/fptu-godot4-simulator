@@ -26,7 +26,7 @@ mkdir -p "$sandbox" || exit 2
 if command -v cygpath >/dev/null 2>&1; then sandbox_w="$(cygpath -w "$sandbox")"; else sandbox_w="$sandbox"; fi
 
 # in a subshell: bash's own "Segmentation fault" line for the known crash on exit lands in the log, not on the terminal
-( APPDATA="$sandbox_w" XDG_DATA_HOME="$sandbox_w" "${GODOT:-godot}" --headless --path . --script "$script" ) > "$log" 2>&1
+( APPDATA="$sandbox_w" XDG_DATA_HOME="$sandbox_w" "${GODOT:-godot}" --headless --path . --script "$script"; exit $? ) > "$log" 2>&1
 rc=$?
 
 if [ "$name" = "smoke_all_stages" ]; then ok_re="ALL SCENES OK"; else ok_re="SUCCESS"; fi

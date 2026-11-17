@@ -14,7 +14,7 @@ Game 3D hài hước mô phỏng **một ngày của sinh viên Đại học FPT
 2. Giải nén ra một thư mục bất kỳ.
 3. Chạy `FPTU-Student-Simulator.exe`. Lần đầu mở có thể chờ vài giây để biên dịch shader.
 
-Yêu cầu: Windows 10/11 64-bit, card đồ hoạ hỗ trợ Vulkan 1.0 (hoặc Direct3D 12). Máy yếu vào **Cài đặt đồ hoạ** trong menu chính để chọn mức Thấp / Trung bình.
+Yêu cầu: Windows 10/11 64-bit, card đồ hoạ hỗ trợ Vulkan 1.0 (hoặc Direct3D 12). Máy yếu vào **Cài đặt** trong menu chính (thẻ Hiển thị) để chọn mức Thấp / Trung bình và giảm **Độ phân giải 3D**.
 
 > Windows SmartScreen có thể cảnh báo vì file chưa ký số. Chọn *More info → Run anyway*.
 

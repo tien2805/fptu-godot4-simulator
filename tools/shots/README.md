@@ -26,6 +26,7 @@ Environment variables of `run.sh`:
 | `SHOTS_RES` | `1600x900` | window size = image size |
 | `SHOTS_QUALITY` / `SHOTS_STYLE` | `2` / `vice` | `GameFX.visual_quality` and art style for shots that do not set their own |
 | `SHOTS_ASPECT` | the game's default | `expand` or `keep`: the stretch aspect (the "Lấp đầy màn hình" setting), to check layouts at 16:10 with `SHOTS_RES=1920x1200` |
+| `SHOTS_SCALE` | the game's default (1.0) | 0.5 to 1.0: the 3D render scale (the "Độ phân giải 3D" setting) |
 | `SHOTS_MAX_S` | 420 | time limit of one Godot run; the launcher starts another run for what is left |
 | `SHOTS_SANDBOX` | `<temp>/shots_sandbox` | throwaway user folder (must contain `shots_sandbox`) |
 | `SHOTS_LOGS` | `<out>/logs` | where Godot's output goes (`run_*.log`) |

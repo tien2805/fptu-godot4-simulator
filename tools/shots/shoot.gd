@@ -255,6 +255,10 @@ func _apply_render(s: Dictionary) -> void:
 	var aspect: String = OS.get_environment("SHOTS_ASPECT")
 	if aspect != "" and fx.has_method("set_option"):
 		fx.call("set_option", "aspect_expand", aspect == "expand", false)
+	# SHOTS_SCALE=0.5 .. 1.0: the 3D render scale (the "Độ phân giải 3D" setting), in memory only
+	var scale: String = OS.get_environment("SHOTS_SCALE")
+	if scale != "" and fx.has_method("set_option"):
+		fx.call("set_option", "render_scale", float(scale), false)
 
 
 func _close_session() -> void:

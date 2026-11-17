@@ -22,7 +22,7 @@ Game bị đứng hoặc tự thoát thì ghi thêm giờ xảy ra, để tìm t
 
 ## Cài đặt nên thử
 
-Trong CÀI ĐẶT ĐỒ HOẠ (menu chính hoặc [Esc] khi đang chơi):
+Trong CÀI ĐẶT, thẻ Lối chơi (menu chính hoặc [Esc] khi đang chơi):
 
 - **Giảm hù dọa**: chơi các cảnh hù (Nửa đêm ở BE6, Hành lang tối, Thoát khỏi tòa nhà, Container bí ẩn, Tầng ma-nơ-canh,
   các chuyện lạ ban đêm) một lần khi tắt, một lần khi bật. Khi bật, cảnh hù phải nhẹ hẳn: không tiếng rít, không đèn chớp,

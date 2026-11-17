@@ -18,6 +18,9 @@ class_name PerfOverlay
 extends Control
 
 const HITCH_MS: float = 33.0
+## A frame this long is a blocking load (a scene change, the world build), not rendering: it goes to the hitch log but not
+## into the overlay's numbers, where one 5 s frame would hold the 1 % low at 0 FPS for the next ten seconds.
+const LOAD_MS: float = 1000.0
 const RING: int = 600
 const GRAPH_N: int = 150
 const MARK_S: float = 3.0
@@ -150,10 +153,11 @@ func _process(delta: float) -> void:
 
 ## One frame of `ms` milliseconds (tests call it directly).
 func feed(ms: float, now_us: int = -1) -> void:
-	_ring[_head] = ms
-	_head = (_head + 1) % RING
-	if _count < RING:
-		_count += 1
+	if ms < LOAD_MS:
+		_ring[_head] = ms
+		_head = (_head + 1) % RING
+		if _count < RING:
+			_count += 1
 	if ms > HITCH_MS:
 		_hitch(ms, now_us if now_us >= 0 else Time.get_ticks_usec())
 

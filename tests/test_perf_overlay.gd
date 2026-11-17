@@ -72,6 +72,11 @@ func _run() -> void:
 	s = o.stats()
 	_check(int(s["frames"]) == PerfOverlay.RING and is_equal_approx(float(s["worst_ms"]), 5.0) and is_equal_approx(float(s["low1_fps"]), 200.0), "the ring keeps the last %d frames (the old hitch is gone)" % PerfOverlay.RING)
 
+	var h0: int = o.hitches
+	o.feed(4200.0)   # a blocking load
+	s = o.stats()
+	_check(o.hitches == h0 + 1 and is_equal_approx(float(s["worst_ms"]), 5.0) and int(s["frames"]) == PerfOverlay.RING, "a load frame (over 1 s) counts as a hitch but stays out of the overlay's numbers")
+
 	# --- F3
 	var before: int = o.refreshes
 	o.feed(10.0)
