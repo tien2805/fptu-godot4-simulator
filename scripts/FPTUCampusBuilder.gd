@@ -190,50 +190,75 @@ static func _tex_mat(file_name: String, fallback: Color, triplanar: bool, scale:
 	return m
 
 static var _materials_cache: Dictionary = {}
-static var _paving_patch_tex: ImageTexture = null
+static var _paving_tile_tex: ImageTexture = null
+static var _paving_patch_shader: Shader = null
+
+## Wave 7: the courtyard floor. Before, the slab carried fptu_courtyard_paving.png (a plan of the whole courtyard: a grid
+## of grey tiles with terracotta shapes) through a box's UVs, so about a quarter of the plan was stretched over 50 m: the
+## tiles were 2 m wide with joints 20 cm fat and blurred (world_25). Now two layers that keep that look, sharp:
+##   - "paving_tile": the same large grey tiles, drawn by code (one tile with a thin joint), tiled in world metres;
+##   - "paving_patch": the terracotta shapes of the plan in the very places they were (a thin box over the slab with the
+##     slab's old UVs), cut out of the plan by a small shader at the plan's full resolution, with soft clean edges.
+## "paving" itself stays the old material: the Night Building's courtyard (horror/NightBuildingMap) shares it.
+const PAVING_TILE_M: float = 2.0
+const PAVING_TILE_PX: int = 128
+const PAVING_PATCH_CODE: String = """
+shader_type spatial;
+render_mode blend_mix, cull_back, diffuse_lambert, specular_disabled;
+uniform sampler2D plan : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec2 plan_scale = vec2(1.6, 1.0);
+uniform vec3 paint : source_color = vec3(0.745, 0.33, 0.235);
+void vertex() {
+	UV = UV * plan_scale;
+}
+void fragment() {
+	vec3 c = texture(plan, UV).rgb;
+	// terracotta (and the dark joints drawn over it) is far redder than green; grey tiles and the cream shapes are not
+	float k = c.r / max(c.g, 0.004);
+	ALBEDO = paint;
+	ROUGHNESS = 0.9;
+	ALPHA = smoothstep(2.2, 3.4, k);
+}
+"""
 
 
-## W7: the coloured shapes of the courtyard plan (fptu_courtyard_paving.png: everything that is not grey paving) as flat
-## terracotta / cream on a 256 px alpha-scissor texture, laid once over the paved half of the courtyard. Built once.
-static func _paving_patch_material() -> StandardMaterial3D:
-	if _paving_patch_tex == null:
-		var t: Texture2D = _tex("fptu_courtyard_paving.png")
-		var img: Image = t.get_image() if t else null
-		if img and not img.is_empty():
-			img = img.duplicate()
-			if img.is_compressed():
-				img.decompress()
-			img.convert(Image.FORMAT_RGBA8)
-			img.clear_mipmaps()                        # get_data() below must be the one 256 x 256 level
-			img.resize(256, 256, Image.INTERPOLATE_BILINEAR)
-			var px: PackedByteArray = img.get_data()
-			for i: int in range(0, px.size(), 4):
-				var r: int = px[i]
-				var g: int = px[i + 1]
-				var b: int = px[i + 2]
-				if maxi(r, maxi(g, b)) - mini(r, mini(g, b)) < 28:
-					px[i + 3] = 0                      # grey paving: the tiled slab shows
-				elif g > 140:
-					px[i] = 222                        # cream
-					px[i + 1] = 200
-					px[i + 2] = 144
-					px[i + 3] = 255
-				else:
-					px[i] = 190                        # terracotta
-					px[i + 1] = 84
-					px[i + 2] = 60
-					px[i + 3] = 255
-			_paving_patch_tex = ImageTexture.create_from_image(Image.create_from_data(256, 256, false, Image.FORMAT_RGBA8, px))
+## One grey tile with a thin darker joint on two edges (tiling gives the grid), with mipmaps.
+static func _paving_tile_texture() -> ImageTexture:
+	if _paving_tile_tex == null:
+		var n: int = PAVING_TILE_PX
+		var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+		img.fill(Color8(160, 162, 166))
+		var joint := Color8(104, 106, 111)
+		img.fill_rect(Rect2i(0, 0, n, 2), joint)
+		img.fill_rect(Rect2i(0, 0, 2, n), joint)
+		img.generate_mipmaps()
+		_paving_tile_tex = ImageTexture.create_from_image(img)
+	return _paving_tile_tex
+
+
+static func _paving_tile_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.roughness = 0.9
-	if _paving_patch_tex:
-		m.albedo_texture = _paving_patch_tex
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m.alpha_scissor_threshold = 0.5
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-	else:
-		m.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _paving_tile_texture()
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE / PAVING_TILE_M
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.roughness = 0.85
+	return m
+
+
+static func _paving_patch_material() -> Material:
+	var plan: Texture2D = _tex("fptu_courtyard_paving.png")
+	if plan == null:
+		var none := StandardMaterial3D.new()
+		none.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+		none.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		return none
+	if _paving_patch_shader == null:
+		_paving_patch_shader = Shader.new()
+		_paving_patch_shader.code = PAVING_PATCH_CODE
+	var m := ShaderMaterial.new()
+	m.shader = _paving_patch_shader
+	m.set_shader_parameter("plan", plan)
 	return m
 
 ## Bộ vật liệu campus dùng chung. Được CACHE: màn gọi lại (ngoài lần trong build_authentic_campus) không nạp lại texture.
@@ -256,13 +281,8 @@ static func make_materials() -> Dictionary:
 	m["palm_trunk"] = _mat(Color("#8D8D8D"), 0.9)
 	m["grass"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(24.0, 15.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
 	m["lawn_small"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(6.0, 4.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
-	# W7: the courtyard slab carried fptu_courtyard_paving.png (a plan of the whole courtyard: a 24 x 24 tile grid with
-	# terracotta and cream shapes) through a box's UVs, so a quarter of it was stretched over 50 m: 4 m "tiles" with fat
-	# blurred joints (world_25). Now the slab tiles small pavers in world metres and the coloured shapes are their own flat
-	# layer (paving_patch, see _paving_patch_material).
-	var paving: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#A9ABAD"), true, Vector3(0.25, 0.25, 0.25), 0.85, "sidewalk_tiles_n.png", 0.35)
-	paving.albedo_color = Color(0.74, 0.77, 0.82)
-	m["paving"] = paving
+	m["paving"] = _tex_mat("fptu_courtyard_paving.png", Color("#A9ABAD"), false, Vector3(1.6, 1.0, 1.0), 0.85, "fptu_courtyard_paving_n.png", 0.35)
+	m["paving_tile"] = _paving_tile_material()     # W7: the courtyard slab (see PAVING_TILE_M above)
 	m["paving_patch"] = _paving_patch_material()
 	m["sidewalk"] = _tex_mat("sidewalk_tiles.png", Color("#C3AF8C"), false, Vector3(48.0, 1.5, 1.0), 0.9, "sidewalk_tiles_n.png", 0.7)
 	m["asphalt"] = _tex_mat("asphalt_road_hd.png", Color("#2F3640"), true, Vector3(0.12, 0.12, 0.12), 0.9, "asphalt_road_n.png", 0.6)
@@ -1475,17 +1495,11 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	var mid_u: float = (u0 + u1) * 0.5
 	var cv: float = (v0 + v1) * 0.5
 	var dv: float = v1 - v0
-	_box(root, Vector3((u0 + mid_u) * 0.5, 0.03, cv), Vector3(mid_u - u0, 0.06, dv), m["paving"])
-	# W7: the terracotta and cream shapes of the courtyard plan, one flat layer just above the pavers
-	var patch := MeshInstance3D.new()
+	_box(root, Vector3((u0 + mid_u) * 0.5, 0.03, cv), Vector3(mid_u - u0, 0.06, dv), m["paving_tile"])
+	# W7: the terracotta shapes of the courtyard plan where they always were: a thin box with the slab's own UVs on top
+	var patch: MeshInstance3D = _box(root, Vector3((u0 + mid_u) * 0.5, 0.064, cv), Vector3(mid_u - u0, 0.008, dv), m["paving_patch"])
 	patch.name = "PavingPatches"
-	var patch_mesh := PlaneMesh.new()
-	patch_mesh.size = Vector2(mid_u - u0, dv)
-	patch.mesh = patch_mesh
-	patch.material_override = m["paving_patch"]
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	patch.position = Vector3((u0 + mid_u) * 0.5, 0.066, cv)
-	root.add_child(patch)
 	_box(root, Vector3((mid_u + u1) * 0.5, 0.03, cv), Vector3(u1 - mid_u, 0.06, dv), m["grass"])
 	# HỒ SEN hình thận (2 vòng tròn giao nhau) – nằm trong nửa cỏ, tránh trục lối đi sau
 	var pond_c := Vector3(mid_u + 11.0, 0.08, cv + 3.0)
