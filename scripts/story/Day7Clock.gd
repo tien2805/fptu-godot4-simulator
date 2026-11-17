@@ -109,11 +109,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	panel = PanelContainer.new()
 	panel.name = "Panel"
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -214.0
-	panel.offset_right = -24.0
-	panel.offset_top = 132.0
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.custom_minimum_size = Vector2(190.0, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.06, 0.04, 0.02, 0.78)
@@ -126,6 +122,9 @@ func _ready() -> void:
 	sb.content_margin_bottom = 4
 	panel.add_theme_stylebox_override("panel", sb)
 	add_child(panel)
+	# Wave 7: a HudSlots claim of the top-right stack: under the roam clock / money column, above the weapon box (it
+	# used to sit at fixed pixels on top of the weapon box)
+	HudSlots.claim(panel, HudSlots.TOP_RIGHT, 5, {"fit": true})
 	var vb := VBoxContainer.new()
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vb)

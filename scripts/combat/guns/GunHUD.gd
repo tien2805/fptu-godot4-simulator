@@ -89,43 +89,43 @@ func _ready() -> void:
 	var p := HPPanel.new()
 	p.name = "GunPanel"
 	p.hud = self
-	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	p.offset_left = -PANEL.x * 0.5
-	p.offset_right = PANEL.x * 0.5
-	p.offset_top = TOP
-	p.offset_bottom = TOP + PANEL.y
+	p.custom_minimum_size = PANEL
+	p.size = PANEL
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(p)
 	panel = p
+	# Wave 7 (stream hud): HudSlots places everything but the centre popup. Top centre: the panel, the boss bar, (the
+	# mission title panel,) the toast. Bottom centre: the focus bar, the cover prompt, the subtitle.
+	HudSlots.claim(p, HudSlots.TOP_CENTER, 0)
 	var b := BossBar.new()
 	b.name = "BossBar"
 	b.hud = self
-	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	b.offset_left = -BOSS.x * 0.5
-	b.offset_right = BOSS.x * 0.5
-	b.offset_top = TOP + PANEL.y + 8.0
-	b.offset_bottom = TOP + PANEL.y + 8.0 + BOSS.y
+	b.custom_minimum_size = BOSS
+	b.size = BOSS
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.visible = false
 	add_child(b)
 	boss_bar = b
+	HudSlots.claim(b, HudSlots.TOP_CENTER, 1)
 	var fb := FocusBar.new()
 	fb.name = "FocusBar"
 	fb.hud = self
-	fb.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	fb.offset_left = -150.0
-	fb.offset_right = 150.0
-	fb.offset_top = -108.0
-	fb.offset_bottom = -90.0
+	fb.custom_minimum_size = Vector2(300.0, 18.0)
+	fb.size = Vector2(300.0, 18.0)
 	fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fb.visible = false
 	add_child(fb)
 	focus_bar = fb
+	HudSlots.claim(fb, HudSlots.BOTTOM_CENTER, 1)
 	prompt_label = _label("CoverPrompt", Control.PRESET_CENTER_BOTTOM, Vector4(-420.0, 420.0, -150.0, -116.0), 20)
+	HudSlots.claim(prompt_label, HudSlots.BOTTOM_CENTER, 4, {"fit": true})
 	popup_label = _label("GunPopup", Control.PRESET_CENTER, Vector4(-380.0, 380.0, -200.0, -140.0), 40)
 	toast_label = _label("GunToast", Control.PRESET_CENTER_TOP, Vector4(-320.0, 320.0, TOP + PANEL.y + BOSS.y + 18.0, TOP + PANEL.y + BOSS.y + 48.0), 20)
+	HudSlots.claim(toast_label, HudSlots.TOP_CENTER, 3, {"fit": true})
 	subtitle_label = _label("GunSubtitle", Control.PRESET_CENTER_BOTTOM, Vector4(-560.0, 560.0, -220.0, -160.0), 22)
 	subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle_label.custom_minimum_size = Vector2(620.0, 0.0)
+	HudSlots.claim(subtitle_label, HudSlots.BOTTOM_CENTER, 5, {"fit": true})
 
 
 func _label(n: String, preset: Control.LayoutPreset, o: Vector4, sz: int) -> Label:

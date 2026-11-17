@@ -77,26 +77,22 @@ func _ready() -> void:
 	var b := HPBar.new()
 	b.name = "CombatHP"
 	b.hud = self
-	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	b.offset_left = -BAR_SIZE.x * 0.5
-	b.offset_right = BAR_SIZE.x * 0.5
-	b.offset_top = BAR_TOP
-	b.offset_bottom = BAR_TOP + BAR_SIZE.y
+	b.custom_minimum_size = BAR_SIZE
+	b.size = BAR_SIZE
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(b)
 	bar = b
+	HudSlots.claim(b, HudSlots.TOP_CENTER, 0)      # Wave 7: the top-centre stack: HP, boss bar, then the mission title
 	var bb := BossBar.new()
 	bb.name = "CombatBoss"
 	bb.hud = self
-	bb.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	bb.offset_left = -BOSS_SIZE.x * 0.5
-	bb.offset_right = BOSS_SIZE.x * 0.5
-	bb.offset_top = BOSS_TOP
-	bb.offset_bottom = BOSS_TOP + BOSS_SIZE.y
+	bb.custom_minimum_size = BOSS_SIZE
+	bb.size = BOSS_SIZE
 	bb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bb.visible = false
 	add_child(bb)
 	boss_bar = bb
+	HudSlots.claim(bb, HudSlots.TOP_CENTER, 1)
 	popup_label = Label.new()
 	popup_label.name = "CombatPopup"
 	popup_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)

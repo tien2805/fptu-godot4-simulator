@@ -144,6 +144,8 @@ var _retry_cd: float = 0.0
 # HUD
 var hud: CanvasLayer
 var _draw: Control
+## Wave 7: the turn panel's place in the top-left HudSlots stack (the overlay draws the panel at its rect).
+var turn_slot: Control
 var _blips: Array[Dictionary] = []
 var _blip_t: float = 0.0
 var _radar: Object = null
@@ -345,6 +347,8 @@ func _physics_process(delta: float) -> void:
 		_blip_t = 1.0 / BLIP_HZ
 		_radar_blips()
 	if hud and hud.visible and _draw:
+		if turn_slot.visible != turn_visible:
+			turn_slot.visible = turn_visible
 		_draw.queue_redraw()
 	_prev_s = _s
 
@@ -675,6 +679,17 @@ func _build_hud() -> void:
 	_draw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(_draw)
+	# Wave 7 (stream hud): the turn panel has no fixed position; an empty Control of its size holds its place in the
+	# top-left HudSlots stack (under the objective), and the overlay draws the panel at that rect.
+	turn_slot = Control.new()
+	turn_slot.name = "TurnSlot"
+	turn_slot.custom_minimum_size = PANEL_SIZE
+	turn_slot.size = PANEL_SIZE
+	turn_slot.position = PANEL_POS
+	turn_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	turn_slot.visible = false
+	hud.add_child(turn_slot)
+	HudSlots.claim(turn_slot, HudSlots.TOP_LEFT, 5)
 
 
 func _exit_tree() -> void:
@@ -725,7 +740,7 @@ class Overlay extends Control:
 
 	func _turn_panel(f: Font) -> void:
 		var ps: Vector2 = RouteGuide.PANEL_SIZE
-		var r := Rect2(RouteGuide.PANEL_POS, ps)
+		var r := Rect2(guide.turn_slot.position, ps)
 		draw_rect(r, Color(0.03, 0.02, 0.08, 0.72))
 		draw_rect(r, Color(RouteGuide.CHEV_COL, 0.95), false, 3.0)
 		# the bent arrow (left part of the panel)

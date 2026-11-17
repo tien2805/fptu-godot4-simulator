@@ -161,23 +161,18 @@ func _build_ui() -> void:
 	add_child(ui)
 	objective_label = Label.new()
 	objective_label.name = "Objective"
-	objective_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	objective_label.offset_left = 26.0
-	objective_label.offset_top = 92.0
-	objective_label.custom_minimum_size = Vector2(440.0, 0.0)
+	# Wave 7 (stream hud): the objective and the hint are HudSlots claims (the top-left column, 300 px wide so it clears
+	# the top-centre panels; the bottom-centre stack), no fixed pixels
+	objective_label.custom_minimum_size = Vector2(ViceHUD.STORY_W, 0.0)
 	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	objective_label.add_theme_font_size_override("font_size", 15)
+	objective_label.add_theme_font_size_override("font_size", 16)
 	objective_label.add_theme_color_override("font_color", Color("#FFE6F3"))
 	objective_label.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.1, 0.95))
-	objective_label.add_theme_constant_override("outline_size", 4)
+	objective_label.add_theme_constant_override("outline_size", 5)
 	ui.add_child(objective_label)
+	HudSlots.claim(objective_label, HudSlots.TOP_LEFT, 2, {"fit": true})
 	hint_label = Label.new()
 	hint_label.name = "Hint"
-	hint_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hint_label.offset_left = -400.0
-	hint_label.offset_right = 400.0
-	hint_label.offset_top = -120.0
-	hint_label.offset_bottom = -90.0
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_font_size_override("font_size", 18)
 	hint_label.add_theme_color_override("font_color", Color("#FFE66D"))
@@ -185,6 +180,7 @@ func _build_ui() -> void:
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.visible = false
 	ui.add_child(hint_label)
+	HudSlots.claim(hint_label, HudSlots.BOTTOM_CENTER, 4, {"fit": true})
 
 
 ## The back door, the ledger and the safe as the step implies (Continue mid-day, after each beat).
@@ -315,7 +311,7 @@ func _on_mission_failed(title: String, reason: String) -> void:
 		add_child(fail_ui)
 		fail_ui.retry_pressed.connect(retry_mission)
 		fail_ui.leave_pressed.connect(abort_mission)
-	fail_ui.show_fail(title, reason)
+	fail_ui.show_fail(title, reason, mission_node)   # Wave 7: the mission's tip, and Chế độ Dễ from the third fail
 
 
 func retry_mission() -> void:

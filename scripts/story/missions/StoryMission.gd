@@ -35,6 +35,10 @@ const T_LO: String = "BỊ LỘ"
 const PINK := Color("#FF4FA3")
 const INK := Color("#F4F1FF")
 const WARN := Color("#FF5C7A")
+## Wave 7 (stream hud): widths of the HudSlots claims (title panel, wrapped prompt, radio).
+const TOP_W: float = 520.0
+const PROMPT_W: float = 620.0
+const RADIO_W: float = 420.0
 
 var roam: Node3D
 var player: ThirdPersonController
@@ -89,6 +93,7 @@ func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
 ## Starts the mission (the node is in the tree).
 func begin() -> void:
 	_build_hud()
+	HudSlots.hold(self)   # Wave 7: the mission layer has priority; the free-roam layer is quiet until _end()
 	_off_bike()
 	_lock_weapons(true)
 	clock = 0.0
@@ -163,6 +168,7 @@ func finish(info: Dictionary = {}) -> void:
 
 
 func _end() -> void:
+	HudSlots.drop(self)
 	_lock_weapons(false)
 	if player and is_instance_valid(player):
 		player.combat_speed_cap = INF
@@ -415,7 +421,13 @@ func set_info(text: String) -> void:
 
 func set_prompt(text: String) -> void:
 	if hud_prompt:
-		hud_prompt.text = text
+		if hud_prompt.text != text:
+			hud_prompt.text = text
+			# a short prompt is as wide as its text (it never reaches the radio); a long one wraps at PROMPT_W
+			var f: Font = hud_prompt.get_theme_font("font")
+			var wide: bool = f != null and f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, hud_prompt.get_theme_font_size("font_size")).x > PROMPT_W
+			hud_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wide else TextServer.AUTOWRAP_OFF
+			hud_prompt.custom_minimum_size = Vector2(PROMPT_W if wide else 0.0, 0.0)
 		hud_prompt.visible = text != ""
 
 
@@ -435,11 +447,7 @@ func _build_hud() -> void:
 	add_child(hud)
 	var panel := PanelContainer.new()
 	panel.name = "Top"
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	panel.offset_left = -300.0
-	panel.offset_right = 300.0
-	panel.offset_top = 64.0
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.custom_minimum_size = Vector2(TOP_W, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.02, 0.12, 0.8)
@@ -452,12 +460,18 @@ func _build_hud() -> void:
 	sb.content_margin_bottom = 6
 	panel.add_theme_stylebox_override("panel", sb)
 	hud.add_child(panel)
+	# Wave 7 (stream hud): HudSlots places the three pieces. The title panel goes UNDER the HP panel and the boss bar of
+	# the fight that runs (it used to sit on top of them at y 64), the prompt joins the bottom-centre stack, the radio
+	# sits above the radar (narrowed to RADIO_W so it clears the prompt).
+	HudSlots.claim(panel, HudSlots.TOP_CENTER, 2, {"fit": true})
 	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 0)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vb)
-	hud_title = _label(String(beat.get("title", "")).to_upper(), 20, PINK)
+	hud_title = _label(String(beat.get("title", "")).to_upper(), 18, PINK)
 	vb.add_child(hud_title)
 	hud_info = _label("", 16, INK)
+	hud_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(hud_info)
 	hud_meter = ProgressBar.new()
 	hud_meter.custom_minimum_size = Vector2(320.0, 14.0)
@@ -470,15 +484,12 @@ func _build_hud() -> void:
 	fill.set_corner_radius_all(5)
 	hud_meter.add_theme_stylebox_override("fill", fill)
 	vb.add_child(hud_meter)
-	hud_prompt = _label("", 18, Color("#FFE66D"))
-	hud_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hud_prompt.offset_top = -210.0
-	hud_prompt.offset_bottom = -180.0
-	hud_prompt.offset_left = -360.0
-	hud_prompt.offset_right = 360.0
-	hud_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hud_prompt = _label("", 20, Color("#FFE66D"))
+	hud_prompt.name = "Prompt"
+	hud_prompt.add_theme_constant_override("outline_size", 6)
 	hud_prompt.visible = false
 	hud.add_child(hud_prompt)
+	HudSlots.claim(hud_prompt, HudSlots.BOTTOM_CENTER, 4, {"fit": true})
 	popup_label = _label("", 34, INK)
 	popup_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	popup_label.offset_left = -420.0
@@ -487,21 +498,19 @@ func _build_hud() -> void:
 	popup_label.offset_bottom = -70.0
 	popup_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	popup_label.add_theme_constant_override("outline_size", 8)
+	popup_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # a long line wraps inside 840 px (it used to run off both edges)
 	popup_label.visible = false
 	hud.add_child(popup_label)
 	radio_panel = PanelContainer.new()
 	radio_panel.name = "Radio"
-	radio_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	radio_panel.offset_left = 24.0
-	radio_panel.offset_right = 560.0
-	radio_panel.offset_top = -250.0
-	radio_panel.offset_bottom = -170.0
+	radio_panel.custom_minimum_size = Vector2(RADIO_W, 0.0)
 	radio_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var rb := sb.duplicate() as StyleBoxFlat
 	rb.border_color = Color("#3FF2FF")
 	radio_panel.add_theme_stylebox_override("panel", rb)
 	radio_panel.visible = false
 	hud.add_child(radio_panel)
+	HudSlots.claim(radio_panel, HudSlots.BOTTOM_LEFT, 1, {"fit": true})
 	radio_label = _label("", 16, INK)
 	radio_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	radio_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -372,9 +372,11 @@ func _build_hud() -> void:
 	add_child(hud)
 	top_label = GameFXScript.make_label("", 22, Color("#F1C40F"))
 	top_label.name = "Top"
-	top_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	top_label.position.y = 18.0
+	top_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hud.add_child(top_label)
+	# Wave 7 (stream hud): a HudSlots claim of the top-centre stack, under the HP / bike panel of the activity (it used
+	# to sit at y 18 on top of that panel)
+	HudSlots.claim(top_label, HudSlots.TOP_CENTER, 2, {"fit": true})
 	_hud_text()
 
 

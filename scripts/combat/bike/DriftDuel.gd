@@ -915,13 +915,11 @@ func _build_hud() -> void:
 	_panel = RacePanel.new()
 	_panel.name = "RacePanel"
 	_panel.set("duel", self)
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_panel.offset_left = -250.0
-	_panel.offset_right = 250.0
-	_panel.offset_top = 16.0
-	_panel.offset_bottom = 128.0
+	_panel.custom_minimum_size = Vector2(500.0, 112.0)
+	_panel.size = Vector2(500.0, 112.0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(_panel)
+	HudSlots.claim(_panel, HudSlots.TOP_CENTER, 0)   # Wave 7: HudSlots places the race panel and the subtitle
 	_lap_label = _label(_panel, 20, Color("#FFE14D"), Vector2(14.0, 6.0), Vector2(200.0, 26.0), HORIZONTAL_ALIGNMENT_LEFT)
 	_pos_label = _label(_panel, 20, Color("#7CFF6B"), Vector2(286.0, 6.0), Vector2(200.0, 26.0), HORIZONTAL_ALIGNMENT_RIGHT)
 	_gap_label = _label(_panel, 16, Color("#F4F1FF"), Vector2(14.0, 32.0), Vector2(472.0, 22.0), HORIZONTAL_ALIGNMENT_CENTER)
@@ -947,13 +945,9 @@ func _build_hud() -> void:
 	hud.add_child(_prompt)
 	_sub_label = Label.new()
 	_style(_sub_label, 22, Color("#F4F1FF"))
-	_sub_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_sub_label.offset_left = -460.0
-	_sub_label.offset_right = 460.0
-	_sub_label.offset_top = -260.0
-	_sub_label.offset_bottom = -224.0
 	_sub_label.visible = false
 	hud.add_child(_sub_label)
+	HudSlots.claim(_sub_label, HudSlots.BOTTOM_CENTER, 5, {"fit": true})
 	_warn_l = _warn(BikeCombatData.T_WARN_L, Control.PRESET_CENTER_LEFT, 24.0)
 	_warn_r = _warn(BikeCombatData.T_WARN_R, Control.PRESET_CENTER_RIGHT, -224.0)
 	var fade_layer := CanvasLayer.new()
