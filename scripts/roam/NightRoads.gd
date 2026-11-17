@@ -73,6 +73,7 @@ const SELF_RANGE: float = 9.0
 const SELF_ATTEN: float = 1.2
 const SELF_HEIGHT: float = 2.6
 const SELF_OFF_LOOKS: Array[String] = ["campus_horror"]
+const SELF_TRIES: int = 60
 
 var night: bool = false
 var lamp_base: PackedVector3Array = PackedVector3Array()
@@ -97,6 +98,7 @@ var self_lights: Array[OmniLight3D] = []
 ## True while a horror look is active on the host: no light round the player, and the real lights keep to the road lamps
 ## (a shadowless light at a campus globe or a plaza lamp would shine through the walls of the dark corridor).
 var dark_look: bool = false
+var _self_tries: int = 0
 ## Centre of each cell (same order as posts / heads / pools; the render budget test, the headless server has no AABBs).
 var cell_centers: PackedVector3Array = PackedVector3Array()
 var build_ms: float = 0.0
@@ -465,7 +467,8 @@ func _sync_self_lights() -> void:
 	for i: int in range(self_lights.size() - 1, -1, -1):
 		if not is_instance_valid(self_lights[i]):
 			self_lights.remove_at(i)
-	if self_lights.size() < 2:
+	if self_lights.size() < 2 and _self_tries < SELF_TRIES:
+		_self_tries += 1                       # a host without a bike is not asked for it at every tick for ever
 		for prop: String in ["player", "bike"]:
 			var v: Variant = host.get(prop)
 			if v is Node3D and is_instance_valid(v) and (v as Node3D).get_node_or_null(SELF_NAME) == null:
@@ -579,6 +582,7 @@ func set_night(on: bool) -> void:
 		_adopt_globes()
 	if globe_pools:
 		globe_pools.visible = on
+	_self_tries = 0
 	_sync_self_lights()
 	if head_mat:
 		head_mat.emission_enabled = on

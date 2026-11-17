@@ -462,4 +462,8 @@ const SHOTS: Array = [
 	{"id": "canal_p", "group": "scout", "cam": "player", "tp": ["canal", 0, 0, 0], "face": ["canal", 0, 0, 10]},
 	{"id": "ride_nx", "group": "scout", "cam": "bike", "tp": ["route", 2560, 0, 0, 0], "face": ["route", 2560, 0, 0, 20], "hud": true},
 	{"id": "ride_bridge", "group": "scout", "cam": "bike", "tp": ["bridge_route", 0, 0, -60], "face": ["bridge_route", 0, 0, 0]},
+	# W7 look: the "tilted slab" of vincom_day seen from outside the tower the "mall_front" point stands in, and from above
+	{"id": "vincom_slab_out", "group": "scout", "tod": "morning", "cam": "free", "tp": ["mall_front", -75, 0, -10], "pos": ["mall_front", -75, 10, -14], "look": ["mall_front", 0, 14, 0], "fov": 70.0},
+	{"id": "vincom_slab_top", "group": "scout", "tod": "morning", "cam": "free", "tp": ["mall_front", -75, 0, -10], "pos": ["mall_front", 0, 170, 1], "look": ["mall_front", 0, 0, 0], "fov": 70.0},
+	{"id": "vincom_slab_walk", "group": "scout", "tod": "morning", "cam": "player", "tp": ["mall_front", -42, 0, 6], "face": ["mall_front", 0, 0, 6]},
 ]
