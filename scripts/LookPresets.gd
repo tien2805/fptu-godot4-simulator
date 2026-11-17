@@ -26,31 +26,35 @@ const FILL_NAME: String = "LookFill"
 ## exposure: tonemap exposure; glow / glow_strength / thr / cap / bloom: glow intensity, strength, HDR threshold, HDR
 ## luminance cap, bloom; fog / fog_begin / fog_end / fog_density: depth fog colour, begin, end (m) and density at the end;
 ## brightness / contrast / sat: adjustments; amb / amb_col: ambient energy and colour; key: {col, energy, shadow}
-## (shadow = shadow opacity); fill: {col, energy, elev, azim} (degrees, no shadows).
+## (shadow = shadow opacity); fill: {col, energy, elev, azim} (degrees, no shadows); lut: a ViceStyle.lut() key that
+## replaces the base look's split-tone LUT (only when the base environment has one, that is in the vice style).
+## Wave 7 (2026-11-17, tuned on real screenshots, tools/shots): the outdoor night presets (night_city, tokyo_drift,
+## port_night) carry a brighter blue-purple ambient (0.42, was 0.3-0.32) over ViceStyle's lifted night LUT; the horror
+## and blackout presets keep their own darkness (campus_horror also keeps the old night LUT through "lut").
 const PRESETS: Dictionary = {
 	# Free roam at night (and Day 2 outside the chase): warm sodium fill under the moon, violet haze, neon and lamp heads
 	# glow (threshold 1.4 < their emission, > lit asphalt and lane paint).
 	"night_city": {"exposure": 1.05, "glow": 0.7, "glow_strength": 1.0, "thr": 1.4, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#33204f"), "fog_begin": 35.0, "fog_end": 650.0, "fog_density": 0.85,
-		"brightness": 1.0, "contrast": 1.05, "sat": 1.12, "amb": 0.32, "amb_col": Color("#4f3f8f"),
-		"key": {"col": Color("#8ea6ff"), "energy": 0.32, "shadow": 0.5},
+		"brightness": 1.0, "contrast": 1.05, "sat": 1.12, "amb": 0.42, "amb_col": Color("#5a5ec8"),
+		"key": {"col": Color("#9db4ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0}},
 	# Day 2 chase and duel: cyan key, magenta back fill, stronger glow on headlights and LED eyes (threshold 1.25).
 	"tokyo_drift": {"exposure": 1.08, "glow": 0.85, "glow_strength": 1.05, "thr": 1.25, "cap": 4.0, "bloom": 0.0,
 		"fog": Color("#2a1450"), "fog_begin": 30.0, "fog_end": 550.0, "fog_density": 0.85,
-		"brightness": 1.0, "contrast": 1.08, "sat": 1.22, "amb": 0.3, "amb_col": Color("#3d3a9a"),
+		"brightness": 1.0, "contrast": 1.08, "sat": 1.22, "amb": 0.42, "amb_col": Color("#4a48b4"),
 		"key": {"col": Color("#7fd4ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ff4fd0"), "energy": 0.12, "elev": 15.0, "azim": 20.0}},
 	# Day 3 container yard: orange sodium floodlight fill, grey-blue sea haze closer in.
 	"port_night": {"exposure": 1.02, "glow": 0.65, "glow_strength": 1.0, "thr": 1.45, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a3046"), "fog_begin": 25.0, "fog_end": 450.0, "fog_density": 0.9,
-		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": 0.3, "amb_col": Color("#56487a"),
+		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": 0.42, "amb_col": Color("#5e5490"),
 		"key": {"col": Color("#9fb0ff"), "energy": 0.28, "shadow": 0.5},
 		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0}},
 	# Day 5 basement (no sun of its own): red emergency haze, a faint blue screen-glow fill from the monitor wall side.
 	"server_red": {"exposure": 1.0, "glow": 0.75, "glow_strength": 1.0, "thr": 1.3, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a0a10"), "fog_begin": 4.0, "fog_end": 45.0, "fog_density": 0.4,
-		"brightness": 1.0, "contrast": 1.1, "sat": 1.05, "amb": 0.5, "amb_col": Color("#5a4458"),
+		"brightness": 1.0, "contrast": 1.06, "sat": 1.05, "amb": 0.85, "amb_col": Color("#665068"),
 		"fill": {"col": Color("#6f8cff"), "energy": 0.12, "elev": 10.0, "azim": 0.0}},
 	# Phase D Day 6: blue water night, warm festival fill.
 	"canal_night": {"exposure": 1.05, "glow": 0.75, "glow_strength": 1.0, "thr": 1.35, "cap": 3.0, "bloom": 0.0,
@@ -59,9 +63,9 @@ const PRESETS: Dictionary = {
 		"key": {"col": Color("#9ab8ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ffcf7a"), "energy": 0.12, "elev": 20.0, "azim": 160.0}},
 	# Phase D Day 7: gold and black, dramatic contrast (the blackout is the scene's own flashlight and lightning).
-	"penthouse": {"exposure": 0.98, "glow": 0.6, "glow_strength": 1.0, "thr": 1.5, "cap": 3.0, "bloom": 0.0,
+	"penthouse": {"exposure": 1.02, "glow": 0.6, "glow_strength": 1.0, "thr": 1.5, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#1a1410"), "fog_begin": 20.0, "fog_end": 300.0, "fog_density": 0.6,
-		"brightness": 1.0, "contrast": 1.15, "sat": 1.0, "amb": 0.35, "amb_col": Color("#6b5a3a"),
+		"brightness": 1.0, "contrast": 1.08, "sat": 1.0, "amb": 0.8, "amb_col": Color("#7d6c4e"),
 		"key": {"col": Color("#ffd68a"), "energy": 0.6, "shadow": 0.6},
 		"fill": {"col": Color("#2a2a40"), "energy": 0.1, "elev": 25.0, "azim": 200.0}},
 	# Campus / free roam by day (Days 1 and 4): warm sun, softer shadows (a cool sky fill lifts them); the "slight bloom" is glow 0.5 on emissives only.
@@ -76,7 +80,7 @@ const PRESETS: Dictionary = {
 	# exit signs (threshold 1.2); no key or fill of its own (the scene's lamps and the flashlight light it).
 	"campus_horror": {"exposure": 1.0, "glow": 0.8, "glow_strength": 1.0, "thr": 1.2, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#0b1016"), "fog_begin": 4.0, "fog_end": 38.0, "fog_density": 0.75,
-		"brightness": 0.98, "contrast": 1.12, "sat": 0.82, "amb": 0.4, "amb_col": Color("#4b5d70")},
+		"brightness": 0.98, "contrast": 1.12, "sat": 0.82, "amb": 0.4, "amb_col": Color("#4b5d70"), "lut": "night_deep"},
 	# Wave 3 Day 5 (plan 2026-10-30-w3-day5.md T1): the blackout in the server hall. Near-black ambient, close black fog,
 	# the glow threshold at its floor and the glow up so only the emissives read (rack LEDs, monitors, the red strips, the
 	# guards' smart-glasses dots); a faint blue fill keeps silhouettes against the LEDs.
@@ -239,6 +243,8 @@ static func _write_env(e: Environment, p: Dictionary, q: int) -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = p["amb_col"]
 	e.ambient_light_energy = float(p["amb"])
+	if p.has("lut") and e.adjustment_color_correction != null:
+		e.adjustment_color_correction = ViceStyle.lut(String(p["lut"]))
 
 
 ## Key light: k empty = the light's own values back. Its own values are re-read whenever someone else changed the light

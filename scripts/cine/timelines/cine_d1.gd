@@ -32,7 +32,7 @@ func build() -> void:
 	fade_out = 0.8
 	stage = {"landmark": "campus_west_gate", "at": CineTimeline.campus_at(FPTUCampusBuilder.west_gate_local()), "near": 30.0,
 		"size": Vector2(14.0, 10.0), "tod": "night", "yaw_deg": 46.0, "offset": Vector2(-12.0, 0.0), "fallback": "campus_parking_center",
-		"exposure": 1.4, "ambient": 1.8}
+		"exposure": 1.4, "ambient": 1.4}   # W7: 1.8 before the night base rose (0.32 -> 0.42)
 	actor("hero", StoryCast.opts("hero"), StoryCast.speaker("hero"), StoryCast.color("hero"))
 	actor("c2", StoryCast.opts("courier_do"), StoryCast.speaker("courier_do"), StoryCast.color("courier_do"))
 	prop("scooter", "scooter", SCOOTER, SCOOTER_YAW, {"headlight": true})

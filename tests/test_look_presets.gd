@@ -98,7 +98,10 @@ func _part_a() -> bool:
 		var e: Environment = _env(o)
 		if not _check(e != base and _env_matches(e, p), "%s: environment values not written" % n):
 			return false
-		if not _check(e.sky == base.sky and e.adjustment_color_correction == base.adjustment_color_correction, "%s: sky / LUT not shared with the base" % n):
+		if not _check(e.sky == base.sky and (p.has("lut") or e.adjustment_color_correction == base.adjustment_color_correction), "%s: sky / LUT not shared with the base" % n):
+			return false
+		# W7: a preset with its own split-tone LUT (the horror corridor keeps the pre-W7 night LUT) writes it over a vice base
+		if p.has("lut") and not _check(e.adjustment_color_correction == ViceStyle.lut(String(p["lut"])) and e.adjustment_color_correction != base.adjustment_color_correction, "%s: its own LUT not written" % n):
 			return false
 		if not _check(is_equal_approx(base.tonemap_exposure, base_exp) and is_equal_approx(base.glow_hdr_threshold, base_thr), "%s: base environment modified" % n):
 			return false

@@ -28,7 +28,7 @@ extends CineFightC
 func _configure() -> void:
 	var st: Dictionary = CineTimeline.phase_c_stage("bridge")
 	st["exposure"] = 1.5
-	st["ambient"] = 1.8
+	st["ambient"] = 1.4   # W7: 1.8 before the night base rose (0.32 -> 0.42)
 	cfg = {
 		"slot": "seg_d2_boss",
 		"stage": st,

@@ -64,6 +64,11 @@ const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_em
 ##     phòng thi loá trắng: màn hình trắng, màn chiếu, đèn tuýp có quầng, ~9-10 % điểm ảnh cháy trắng; phần lớn do LUT
 ##     đẩy mọi điểm ảnh gần trắng lên 255, hạ high_w còn ~3 %, màn chiếu FAP đọc rõ).
 ## high_w (mặc định 0.22) / shadow_w (mặc định 0.32) = độ mạnh tách tông vùng sáng / vùng tối của LUT.
+## Wave 7 (2026-11-17, after real screenshots): night was near black away from the lamps. The LUT's shadow colour
+## #140a3a subtracted about 0.1 from every dark pixel (the split-tone adds (shadow - 0.5) * weight), so dark asphalt and
+## grass under a 0.28 ambient clipped to 0. Night now: shadow colour #5c56b0 (blue lifts, red / green barely move: a
+## moonlit blue-purple floor instead of black), lift 0.035; the ambient stays 0.28 here (the lab at 23:59; free roam writes its
+## own through LookPresets night_city). The old night LUT stays as LUT_EXTRA "night_deep" for the horror looks.
 const LOOKS: Dictionary = {
 	"dawn": {"top": Color("#5b6bc0"), "horizon": Color("#ffa59c"), "ground_h": Color("#ffc6a2"), "ground_b": Color("#463452"),
 		"sun": Color("#ffc489"), "energy": 1.45, "elev": 14.0, "azim": 85.0,
@@ -87,7 +92,7 @@ const LOOKS: Dictionary = {
 		"sun": Color("#8ea6ff"), "energy": 0.3, "elev": 38.0, "azim": 200.0,
 		"fog_on": true, "fog": Color("#2b1a55"), "fog_begin": 40.0, "fog_end": 700.0, "fog_max": 0.9, "sky_fog": 0.5, "scatter": 0.1,
 		"exposure": 1.0, "glow": 0.6, "bloom": 0.0, "thr": 1.5, "sat": 1.15, "contrast": 1.02, "sky_energy": 0.7,
-		"amb": 0.28, "amb_col": Color("#4a3a8f"), "shadow": Color("#140a3a"), "high": Color("#ff9ad6"), "lift": 0.02,
+		"amb": 0.28, "amb_col": Color("#4a3a8f"), "shadow": Color("#5c56b0"), "high": Color("#ff9ad6"), "lift": 0.035,
 		"cap": 2.5, "shadow_opacity": 0.5, "windows": 0.12, "neon": true, "soft_emitters": true, "trails": 0.55},
 	"indoor": {"top": Color("#4aa6ee"), "horizon": Color("#d2eef4"), "ground_h": Color("#e6eee6"), "ground_b": Color("#6a7a70"),
 		"sun": Color("#fff4e2"), "energy": 1.4, "elev": 30.0, "azim": 125.0,
@@ -95,6 +100,12 @@ const LOOKS: Dictionary = {
 		"exposure": 0.85, "glow": 0.2, "bloom": 0.0, "thr": 1.9, "sat": 1.12, "contrast": 1.04, "sky_energy": 1.0,
 		"amb": 0.75, "amb_col": Color("#ffe9d6"), "shadow": Color("#3a3a6e"), "high": Color("#fff0dc"), "lift": 0.03,
 		"high_w": 0.04, "cap": 1.6, "shadow_opacity": 0.65, "windows": 0.0, "neon": false, "soft_emitters": false, "trails": 0.0},
+}
+
+## Split-tone LUTs that are not a look of their own: lut("night_deep") = the night LUT before Wave 7 (crushed blue-black
+## shadows), used by LookPresets presets with "lut": "night_deep" (the horror corridor) so they keep their darkness.
+const LUT_EXTRA: Dictionary = {
+	"night_deep": {"shadow": Color("#140a3a"), "high": Color("#ff9ad6"), "lift": 0.02},
 }
 
 ## Preset ánh sáng của các màn (TOD_PRESETS + alias cũ của autoload hiệu ứng) -> look vice. Preset lạ -> "day".
@@ -184,10 +195,10 @@ static func apply(root: Node, preset: String, quality: int, trails_enabled: bool
 
 ## LUT 3D 32³ tách tông (bóng ngả màu "shadow", vùng sáng ngả màu "high", nâng đen "lift"), cache theo look.
 static func lut(look: String) -> ImageTexture3D:
-	var key: String = look if LOOKS.has(look) else "day"
+	var key: String = look if (LOOKS.has(look) or LUT_EXTRA.has(look)) else "day"
 	if _lut_cache.has(key):
 		return _lut_cache[key]
-	var p: Dictionary = LOOKS[key]
+	var p: Dictionary = LUT_EXTRA[key] if LUT_EXTRA.has(key) else LOOKS[key]
 	var n: int = LUT_SIZE
 	var sh: Color = p["shadow"]
 	var hi: Color = p["high"]

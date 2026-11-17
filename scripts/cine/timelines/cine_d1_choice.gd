@@ -19,7 +19,7 @@ const CHOICE_R: float = 11.6
 ## Shared with the branch tails: the courtyard bench at night.
 static func choice_stage() -> Dictionary:
 	return {"landmark": "campus_parking_center", "at": CineTimeline.campus_at(Vector3(70.0, 0.0, 45.0)), "near": 30.0,
-		"size": Vector2(8.0, 8.0), "tod": "night", "yaw_deg": CineTimeline.campus_yaw(0.0), "exposure": 1.5, "ambient": 1.8}
+		"size": Vector2(8.0, 8.0), "tod": "night", "yaw_deg": CineTimeline.campus_yaw(0.0), "exposure": 1.5, "ambient": 1.4}   # W7: 1.8 before the night base rose (0.32 -> 0.42)
 
 
 func build() -> void:
