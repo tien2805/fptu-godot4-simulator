@@ -290,7 +290,7 @@ func _start_build() -> void:
 	if dry_run:
 		return
 	var mb: int = AudioServer.get_bus_index("Music")
-	_music_db0 = AudioServer.get_bus_volume_db(mb) if mb != -1 else INF
+	_music_db0 = AudioServer.get_bus_volume_db(mb) if mb != -1 and _music_fx() == null else INF
 
 
 func _update_build() -> void:
@@ -299,9 +299,7 @@ func _update_build() -> void:
 	var k: float = 1.0 - clampf(_build_t / BUILD_S.y, 0.0, 1.0)
 	scare.set_threat(lerpf(13.0, 3.0, k), false)   # the heartbeat starts and speeds up
 	scare.tick_heart(get_process_delta_time())
-	var mb: int = AudioServer.get_bus_index("Music")
-	if mb != -1 and _music_db0 < INF:
-		AudioServer.set_bus_volume_db(mb, _music_db0 - 10.0 * k)   # the music dips
+	_set_music_duck(-10.0 * k)   # the music dips
 	scare.edge_a = 0.25 * k * (0.6 + 0.4 * sin(clock * 21.0))       # the screen edge flickers like a failing lamp
 	scare.hidden = true
 
@@ -310,10 +308,27 @@ func _restore_build() -> void:
 	scare.set_threat(INF, false)
 	scare.edge_a = 0.0
 	scare.hidden = false
+	_set_music_duck(0.0)
+	_music_db0 = INF
+
+
+## The autoload that owns the Music bus level (GameFX.set_music_duck), or null without it (bare tests).
+func _music_fx() -> Node:
+	var fx: Node = get_node_or_null("/root/GameFX") if is_inside_tree() else null
+	return fx if fx != null and fx.has_method("set_music_duck") else null
+
+
+## The music g dB (<= 0) under the player's own Music volume; 0 gives it back. Through GameFX, the one writer of that
+## bus: the scare used to write the bus itself and restore a remembered level, which overwrote a slider move made during
+## the duck. Without the autoload: the bus, from the level remembered when the duck began.
+func _set_music_duck(g: float) -> void:
+	var fx: Node = _music_fx()
+	if fx != null:
+		fx.call("set_music_duck", "%s_%d" % [name, get_instance_id()], g)
+		return
 	var mb: int = AudioServer.get_bus_index("Music")
 	if mb != -1 and _music_db0 < INF:
-		AudioServer.set_bus_volume_db(mb, _music_db0)
-	_music_db0 = INF
+		AudioServer.set_bus_volume_db(mb, _music_db0 + g)
 
 
 func _cancel_build() -> void:
@@ -733,6 +748,7 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_set_music_duck(0.0)   # freed in the middle of a build-up: the music comes back
 	_end_visual()
 	if figure != null and is_instance_valid(figure):
 		figure.free()

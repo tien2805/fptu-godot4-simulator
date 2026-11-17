@@ -773,7 +773,14 @@ func _duck_sting() -> void:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Music")
 	var mi: int = AudioServer.get_bus_index("Music")
-	AudioServer.set_bus_volume_db(mi, -3.0)
+	# the player's Music volume, set the way the slider sets it (GameFX owns the bus; the scare only asks for a duck)
+	var gfx: Node = root.get_node("GameFX")
+	var vol0: float = float(gfx.call("get_volume", "Music"))
+	var stale: Dictionary = gfx.get("_music_ducks")
+	if not stale.is_empty():
+		print("  (ducks left by the directors of earlier parts, parked un-stepped in _trash: %s)" % str(stale.keys()))
+		stale.clear()
+	gfx.call("set_volume", "Music", db_to_linear(-3.0))
 	var hum := AudioStreamPlayer.new()
 	hum.volume_db = -4.0
 	root.add_child(hum)
@@ -804,7 +811,23 @@ func _duck_sting() -> void:
 	_check(absf(sd.sting_volume_db(0) - ScareDirector.STING_BOOST_DB) < 0.01 and float(sd.last_sting["db"]) > 0.0, "sting: +8 dB above the normal SFX level")
 	for i: int in 40:
 		sd.step(0.02)
-	_check(sd.duck_level == 0.0 and is_equal_approx(hum.volume_db, -4.0) and is_equal_approx(AudioServer.get_bus_volume_db(mi), -3.0), "sting: the levels come back after the scare")
+	_check(sd.duck_level == 0.0 and is_equal_approx(hum.volume_db, -4.0) and absf(AudioServer.get_bus_volume_db(mi) - (-3.0)) < 0.001, "sting: the levels come back after the scare (music %.3f dB)" % AudioServer.get_bus_volume_db(mi))
+	# a slider move in the middle of a duck is kept (the scare used to restore the level it had remembered)
+	sd.played.clear()
+	sd.last_sting = {}
+	sd.clock = 0.0
+	sd.play_catch_scare("stall")
+	for i2: int in 10:
+		sd.step(0.02)
+	_check(sd.duck_level > 0.0 and AudioServer.get_bus_volume_db(mi) < -3.5, "a second scare ducks the music again")
+	gfx.call("set_volume", "Music", db_to_linear(-9.0))
+	var guard: int = 0
+	while (sd.is_catch_playing() or sd.duck_level > 0.0) and guard < 400:
+		sd.step(0.02)
+		guard += 1
+	_check(absf(AudioServer.get_bus_volume_db(mi) - (-9.0)) < 0.001 and absf(linear_to_db(float(gfx.call("get_volume", "Music"))) - (-9.0)) < 0.001,
+		"a volume change made during the duck is what the music returns to (%.3f dB)" % AudioServer.get_bus_volume_db(mi))
+	gfx.call("set_volume", "Music", db_to_linear(-3.0))
 	sd.played.clear()
 	sd.last_sting = {}
 	sd.clock = 0.0
@@ -834,6 +857,7 @@ func _duck_sting() -> void:
 		and red.played.has("metal_creak"), "reduced: no duck, no boost, the soft sting (%s)" % str(red.played))
 	_trash.append(red)
 	_trash.append(hum)
+	gfx.call("set_volume", "Music", vol0)
 
 
 ## Heartbeat (H-D3): the BPM curve, beats over time, louder near, the edge pulse while hidden, the reduced cap.

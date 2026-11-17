@@ -272,6 +272,7 @@ func _on_player_crashed() -> void:
 
 func _setup_hud_audio() -> void:
 	checkpoint_player = AudioStreamPlayer.new()
+	checkpoint_player.bus = "SFX"   # on the "Hiệu ứng" slider (these three played on Master, outside it)
 	var bell_stream := GameFX.load_wav("res://assets/audio/checkpoint_bell.wav")
 	if bell_stream:
 		checkpoint_player.stream = bell_stream
@@ -279,6 +280,7 @@ func _setup_hud_audio() -> void:
 	add_child(checkpoint_player)
 
 	victory_player = AudioStreamPlayer.new()
+	victory_player.bus = "SFX"
 	var vic_stream := GameFX.load_wav("res://assets/audio/victory_fanfare.wav")
 	if vic_stream:
 		victory_player.stream = vic_stream
@@ -286,6 +288,7 @@ func _setup_hud_audio() -> void:
 	add_child(victory_player)
 
 	absent_player = AudioStreamPlayer.new()
+	absent_player.bus = "SFX"
 	var abs_stream := GameFX.load_wav("res://assets/audio/absent_gameover.wav")
 	if abs_stream:
 		absent_player.stream = abs_stream

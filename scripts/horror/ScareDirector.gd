@@ -488,17 +488,38 @@ func _update_duck(delta: float) -> void:
 			if is_instance_valid(p):
 				_duck_base[p.get_instance_id()] = float(p.get("volume_db"))
 		var mb: int = AudioServer.get_bus_index("Music")
-		_music_base = AudioServer.get_bus_volume_db(mb) if mb != -1 else INF
+		_music_base = AudioServer.get_bus_volume_db(mb) if mb != -1 and _music_fx() == null else INF
 	var g: float = duck_db() if duck_level > 0.0 else 0.0
 	for p2: Node in _duck_players:
 		if is_instance_valid(p2) and _duck_base.has(p2.get_instance_id()):
 			p2.set("volume_db", float(_duck_base[p2.get_instance_id()]) + g)
-	var mb2: int = AudioServer.get_bus_index("Music")
-	if mb2 != -1 and _music_base < INF:
-		AudioServer.set_bus_volume_db(mb2, _music_base + g)
+	_set_music_duck(g)
 	if duck_level <= 0.0:   # back to normal: exact levels
 		_duck_base.clear()
 		_music_base = INF
+
+
+## The autoload that owns the Music bus level (GameFX.set_music_duck), or null without it (bare tests).
+func _music_fx() -> Node:
+	var fx: Node = get_node_or_null("/root/GameFX") if is_inside_tree() else null
+	return fx if fx != null and fx.has_method("set_music_duck") else null
+
+
+## The music g dB (<= 0) under the player's own Music volume; 0 gives it back. Through GameFX, the one writer of that
+## bus: the scare used to write the bus itself and restore a remembered level, which overwrote a slider move made during
+## the duck. Without the autoload: the bus, from the level remembered when the duck began.
+func _set_music_duck(g: float) -> void:
+	var fx: Node = _music_fx()
+	if fx != null:
+		fx.call("set_music_duck", "%s_%d" % [name, get_instance_id()], g)
+		return
+	var mb: int = AudioServer.get_bus_index("Music")
+	if mb != -1 and _music_base < INF:
+		AudioServer.set_bus_volume_db(mb, _music_base + g)
+
+
+func _exit_tree() -> void:
+	_set_music_duck(0.0)   # freed in the middle of a duck: the music comes back
 
 
 func _show_figure() -> void:
@@ -663,9 +684,7 @@ func stop_all() -> void:
 	for p: Node in _duck_players:
 		if is_instance_valid(p) and _duck_base.has(p.get_instance_id()):
 			p.set("volume_db", float(_duck_base[p.get_instance_id()]))
-	var mb: int = AudioServer.get_bus_index("Music")
-	if mb != -1 and _music_base < INF:
-		AudioServer.set_bus_volume_db(mb, _music_base)
+	_set_music_duck(0.0)
 	_duck_base.clear()
 	_music_base = INF
 	set_process(false)

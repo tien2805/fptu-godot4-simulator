@@ -228,6 +228,7 @@ func _start_glint() -> void:
 	glint_cues.append("dun_dun_duun")
 	if StoryAudio.ready_for(["dun_dun_duun"]):
 		var sp := AudioStreamPlayer.new()
+		sp.bus = "SFX"   # on the "Hiệu ứng" slider (it played on Master)
 		sp.stream = StoryAudio.stream_once("dun_dun_duun")
 		sp.volume_db = StoryAudio.cue_db("dun_dun_duun") - 2.0
 		add_child(sp)

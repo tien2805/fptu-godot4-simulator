@@ -639,6 +639,9 @@ func reset_all() -> void:
 		_flash_rect.color.a = 0.0
 	_slowmo_token += 1
 	Engine.time_scale = 1.0
+	if not _music_ducks.is_empty():   # a new scene: no duck of the old one may hold the music down
+		_music_ducks.clear()
+		_apply_volumes()
 	if _popup_root:
 		for c: Node in _popup_root.get_children():
 			c.queue_free()
