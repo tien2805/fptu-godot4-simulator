@@ -37,6 +37,7 @@ const DODGE_S: float = 0.5
 const DODGE_SPEED: float = 6.5
 const DODGE_IFRAMES: float = 0.35
 const DODGE_COOLDOWN: float = 0.15       # after the roll ends
+const DODGE_COOLDOWN_ARMED: float = 0.35 # ... with a weapon in the hand (Wave 7: chained rolls are no shield in a gunfight)
 ## Wave 7 input rules (plan 2026-11-17-w7-input.md): a press the state cannot take yet is kept this long and comes out on
 ## the first frame that can take it (an attack: after a roll, a flinch, a finisher or a throw; a roll: also after the
 ## cooldown and on landing). The roll waits longer because its wait includes the cooldown and the whole flinch (HITSTUN_S

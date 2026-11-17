@@ -302,6 +302,12 @@ func teleport(pos: Vector3, yaw_rad: float) -> void:
 func _read_input() -> Vector2:
 	if move_lock:
 		return Vector2.ZERO
+	return wish_input()
+
+
+## Wave 7: the movement keys as pressed (or input_override), also while move_lock holds the player crouched in cover: a
+## roll out of cover (PlayerCombat) goes where the player points.
+func wish_input() -> Vector2:
 	if input_override is Vector2:
 		return input_override
 	if not controls_enabled:
@@ -511,9 +517,10 @@ func _land(drop: float) -> void:
 	landed.emit(move_state, drop)
 
 
-## Lăn: chỉ lái hướng; vận tốc bám hướng thân, giảm dần.
+## Lăn: chỉ lái hướng; vận tốc bám hướng thân, giảm dần. (Wave 7: a roll never turns to the aim: the body's facing is the
+## roll's direction.)
 func _roll(delta: float, move: Vector3) -> void:
-	_turn(delta, move, TURN_RATE_SPRINT)
+	_turn(delta, move, TURN_RATE_SPRINT, false)
 	var sp: float = move_toward(Vector2(velocity.x, velocity.z).length(), 0.0, 2.0 * delta)
 	var fwd: Vector3 = facing_dir()
 	velocity.x = fwd.x * sp
@@ -665,11 +672,11 @@ func _splat(delta: float) -> void:
 
 
 ## Quay thân về hướng di chuyển với tốc độ góc cố định (rad/s); nghiêng người theo tốc độ quay × tốc độ chạy.
-func _turn(delta: float, move: Vector3, rate: float) -> void:
+func _turn(delta: float, move: Vector3, rate: float, aim_turn: bool = true) -> void:
 	if model == null:
 		return
 	var before: float = model.rotation.y
-	if aiming:
+	if aiming and aim_turn:
 		var diff_a: float = wrapf(yaw - before, -PI, PI)
 		model.rotation.y = before + clampf(diff_a, -AIM_TURN_RATE * delta, AIM_TURN_RATE * delta)
 	elif move.length_squared() > 0.0001:

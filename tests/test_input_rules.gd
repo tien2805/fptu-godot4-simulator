@@ -7,6 +7,9 @@
 #   B clicks: a left click late in a roll starts the jab on the first frame after it; a click too early in the roll is
 #     forgotten; a click in a flinch attacks as the flinch ends (and lands); a right click is kept the same way; the latest
 #     press wins between a kept click and a kept roll.
+#   C the roll with a gun: a pistol in the hand, a fight running: Space rolls, a bullet in the roll is dodged, nothing
+#     aims or fires during the roll and the roll keeps its direction, a click late in the roll leaves as one shot after it,
+#     the armed cooldown is 0.35 s, a roll out of cover (move_lock) goes where the keys point.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_input_rules.gd
 extends SceneTree
@@ -26,6 +29,8 @@ var e: MeleeEnemy
 var mark: Dictionary = {}
 var max_y: float = 0.0
 var jumped: bool = false
+var dir: WeaponDirector
+var targets: Array = []
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -101,7 +106,9 @@ func _on_physics() -> void:
 		combat = PlayerCombat.new()
 		combat.name = "Combat"
 		arena.add_child(combat)
-		combat.setup({"player": player})
+		dir = World.director(arena, player, targets)
+		combat.setup({"player": player, "weapons": dir})
+		_check(dir.unarmed_owner == combat and dir.current == WeaponData.Slot.UNARMED, "test setup: Tay không belongs to the combat")
 		e = _enemy("clone", Vector3(0.0, 0.0, -2.0), {"hp": 9000.0, "stagger_max": 9999.0})
 		_next("a_cooldown")
 		return
@@ -131,6 +138,10 @@ func _on_physics() -> void:
 			_b_flinch(t)
 		"b_latest":
 			_b_latest(t)
+		"c_gun":
+			_c_gun(t)
+		"c_cover":
+			_c_cover(t)
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +351,76 @@ func _b_latest(t: int) -> void:
 	if t == 150:
 		_check(combat.buffered_attacks == int(mark["a"]) + 1 and combat.buffered_dodges == int(mark["d"]) + 1, "a click, then Space: the roll wins (attacks %d, rolls %d)" % [combat.buffered_attacks - int(mark["a"]), combat.buffered_dodges - int(mark["d"])])
 		_check(not jumped and max_y < 0.05, "no hop anywhere in it (max y %.3f)" % max_y)
+		_next("c_gun")
+
+
+# ---------------------------------------------------------------------------
+# C: the roll with a gun
+# ---------------------------------------------------------------------------
+func _c_gun(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -14.0))      # a gunfight: nobody within the melee dodge range
+		dir.equip(WeaponData.Slot.PISTOL)
+		dir.fire_override = false
+		dir.aim_override = false
+		combat.fight_active = true
+	if t == 20:
+		_check(dir.current == WeaponData.Slot.PISTOL and not combat._can_act() and combat._can_dodge(), "a pistol in the hand: no melee moves, but the roll is allowed")
+		mark["shots"] = dir.shots
+		player.input_override = Vector2(1.0, 0.0)    # to the right of the camera (yaw 0: +X)
+		player.jump_override = true
+	if t == 21:
+		_check(combat.state == PlayerCombat.St.DODGE and player.move_state == "LAND_ROLL", "Space with a gun in a running fight rolls (%s)" % player.move_state)
+		_check(combat.receive_attack(e, {"damage": 16.0, "unblockable": true}) == "dodged" and is_equal_approx(combat.hp, 100.0), "a bullet during the roll is dodged")
+		player.input_override = Vector2.ZERO
+		dir.aim_override = true                  # right mouse held through the roll
+		dir.fire_override = true                 # ... and the trigger, 0.4 s before the roll ends
+	if t == 24:
+		dir.fire_override = false
+	if t == 35:
+		var v := Vector3(player.velocity.x, 0.0, player.velocity.z)
+		_check(not dir.aiming and not player.aiming, "nothing aims during the roll")
+		_check(v.length() > 2.0 and v.normalized().dot(Vector3(1.0, 0.0, 0.0)) > 0.95, "the roll keeps its direction with the aim held (%s)" % str(v))
+		_check(dir.shots == int(mark["shots"]), "no shot leaves during the roll (%d)" % (dir.shots - int(mark["shots"])))
+	if t == 20 + 26:
+		_check(combat.state == PlayerCombat.St.DODGE, "test setup: still rolling at 0.43 s")
+		dir.fire_override = true                 # a click 0.07 s before the roll ends
+	if t == 20 + 28:
+		dir.fire_override = false
+	if t > 48 and not mark.has("end") and combat.state != PlayerCombat.St.DODGE:
+		mark["end"] = t
+		_check(is_equal_approx(combat._dodge_cd, CombatData.DODGE_COOLDOWN_ARMED) and is_equal_approx(CombatData.DODGE_COOLDOWN_ARMED, 0.35), "the armed roll's cooldown is 0.35 s (%.2f)" % combat._dodge_cd)
+	if mark.has("end") and t == int(mark["end"]) + 3:
+		_check(dir.shots == int(mark["shots"]) + 1, "the click late in the roll leaves as one shot after it (%d)" % (dir.shots - int(mark["shots"])))
+		_check(dir.aiming and player.aiming, "the aim comes back after the roll")
+	if t == 100:
+		_check(mark.has("end") and not jumped and max_y < 0.05, "the armed roll never hops (max y %.3f)" % max_y)
+		dir.aim_override = false
+		_next("c_cover")
+
+
+## Crouched in cover the controller reads no movement (move_lock): the roll still goes where the keys point.
+func _c_cover(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		combat.fight_active = true
+	if t == 20:
+		player.move_lock = true
+		player.input_override = Vector2(-1.0, 0.0)
+	if t == 22:
+		_check(player.input_dir.length() < 0.01, "test setup: move_lock zeroes the movement input")
+		player.jump_override = true
+	if t == 23:
+		var v := Vector3(player.velocity.x, 0.0, player.velocity.z)
+		_check(combat.state == PlayerCombat.St.DODGE and v.length() > 3.0 and v.normalized().dot(Vector3(-1.0, 0.0, 0.0)) > 0.95, "a roll out of cover goes where the keys point (%s)" % str(v))
+		player.move_lock = false                 # (PlayerCover leaves the slot when the roll starts)
+		player.input_override = null
+	if t == 90:
+		dir.equip(WeaponData.Slot.UNARMED)
+		dir.fire_override = null
+		dir.aim_override = null
+		combat.fight_active = false
 		_finish()
 
 
@@ -347,7 +428,7 @@ func _finish() -> void:
 	Engine.time_scale = 1.0
 	Difficulty.set_easy(false)
 	if fails.is_empty():
-		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch)")
+		print("✅ SUCCESS: INPUT RULES (Space never hops in a fight, the kept roll, clicks kept through a roll and a flinch, the roll with a gun)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())

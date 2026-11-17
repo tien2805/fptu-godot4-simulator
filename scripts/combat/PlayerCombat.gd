@@ -11,7 +11,8 @@
 #   - Space in a fight (an encounter runs, or a hostile is within 6 m): dodge-roll (0.35 s invulnerable) through
 #     ThirdPersonController.jump_filter. Wave 7 input rules: a press the state cannot take yet (the cooldown, a flinch, a
 #     roll or a finisher running, in the air) is kept DODGE_BUFFER_S and rolls on the first frame that can; it never
-#     becomes a jump. Outside a fight Space jumps;
+#     becomes a jump. Outside a fight Space jumps. The roll works with any weapon in the hand (a gunfight's evasive move;
+#     WeaponDirector neither aims nor fires during it);
 #   - E on a dazed enemy within 2.2 m: takedown finisher (throw or sweep, alternating) with 0.3 real seconds of slow motion;
 #     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too;
 #   - soft lock-on: the nearest hostile in front (input direction, else the body's facing) within 7 m, 2.5 m any direction
@@ -390,13 +391,13 @@ func _physics_process(delta: float) -> void:
 				_to_idle()
 		St.DODGE:
 			if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
-				_dodge_cd = CombatData.DODGE_COOLDOWN
+				_dodge_cd = CombatData.DODGE_COOLDOWN_ARMED if _armed() else CombatData.DODGE_COOLDOWN
 				_to_idle()
 		St.FINISHER:
 			_finishing()
 		St.THROW:
 			_throwing()
-	_buffered_dodge(can)
+	_buffered_dodge(_can_dodge(blocked))
 	if state == St.IDLE:
 		var kept: bool = false               # a click kept from a roll, a flinch, a finisher or a throw comes out now
 		if _buf_attack != "":
@@ -431,6 +432,18 @@ func _can_act(blocked: bool = false) -> bool:
 		if weapons.wheel != null and weapons.wheel.is_open():
 			return false
 	return true
+
+
+## The roll's own gate (Wave 7): like _can_act, but a weapon in the hand does not forbid it (a combat roll in a gunfight).
+func _can_dodge(blocked: bool = false) -> bool:
+	if not enabled or not player.visible or not player.controls_enabled or blocked:
+		return false
+	return weapons == null or weapons.wheel == null or not weapons.wheel.is_open()
+
+
+## A weapon other than Tay không is in the hand.
+func _armed() -> bool:
+	return weapons != null and weapons.current != WeaponData.Slot.UNARMED
 
 
 func _idle(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
@@ -818,11 +831,12 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 ## nearest hostile), or, when the state cannot roll yet (the cooldown, a flinch, a roll or a finisher still running, in the
 ## air), it is kept DODGE_BUFFER_S and rolls on the first frame that can (_physics_process). Such a press never turns into
 ## a jump. Returns false (the controller jumps) only outside a fight, or while the combat is not in control (disabled,
-## blocked, the wheel open, a weapon in the hand).
+## blocked, the wheel open). The roll works with any weapon in the hand (_can_dodge): gunfights have their evasive move; the
+## cooldown after an armed roll is DODGE_COOLDOWN_ARMED.
 func try_dodge() -> bool:
 	if state == St.DOWN:
 		return enabled                       # down in a fight: no jumping around either
-	if player == null or not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())):
+	if player == null or not _can_dodge(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return false
 	if not in_fight():
 		return false
@@ -869,7 +883,7 @@ func _dodge_ready() -> bool:
 ## The roll: along the input direction, else away from the nearest hostile, else back from where the camera looks.
 func _start_dodge() -> void:
 	_buf_dodge_t = -99.0
-	var dir: Vector3 = _input_dir()
+	var dir: Vector3 = _wish_dir()
 	if dir.length_squared() < 0.01:
 		var near: Node3D = _nearest_hostile(dodge_m)
 		if near != null:
@@ -1181,6 +1195,19 @@ func _apply_body() -> void:
 ## Camera-relative movement input of this frame (flat, length <= 1).
 func _input_dir() -> Vector3:
 	var i: Vector2 = player.input_dir
+	if i.length_squared() < 0.0001:
+		return Vector3.ZERO
+	var f := Vector3(-sin(player.yaw), 0.0, -cos(player.yaw))
+	var r := Vector3(cos(player.yaw), 0.0, -sin(player.yaw))
+	return (f * (-i.y) + r * i.x).limit_length(1.0)
+
+
+## The direction the player points for a roll: _input_dir, read from the keys even while a cover holds the player still
+## (ThirdPersonController.move_lock zeroes input_dir).
+func _wish_dir() -> Vector3:
+	if not player.move_lock:
+		return _input_dir()
+	var i: Vector2 = player.wish_input()
 	if i.length_squared() < 0.0001:
 		return Vector3.ZERO
 	var f := Vector3(-sin(player.yaw), 0.0, -cos(player.yaw))

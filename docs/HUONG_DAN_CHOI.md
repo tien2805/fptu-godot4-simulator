@@ -75,6 +75,7 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 | Chuột trái | bắn |
 | [R] | thay đạn (hết đạn thì tự thay) |
 | [Ctrl] | nấp sau vật cản gần nhất; ngắm là nhô lên |
+| [Space] | lăn né (đạn không trúng lúc đang lăn; lăn xong mới bắn tiếp được) |
 | [Space] khi đang ngắm | lao người, thời gian chậm lại (khi thanh tập trung đủ) |
 | Giữ [X] | đứng im khi game nhắc "ĐỨNG IM!" |
 
