@@ -100,6 +100,10 @@ const GA_H: float = 4.6
 const CORR_W: float = 6.0
 const CORR_Z0: float = 12.0
 const CORR_Z1: float = 48.0
+## W7: the laser corridor's lights (z along the corridor, range): the nearest ends 2 m before the hall's wall at CORR_Z0.
+const CORR_LIGHT_ZS: Array[float] = [44.0, 35.0, 26.0]
+const CORR_LIGHT_RANGE: float = 12.0
+const CORR_LIGHT_GAP: float = 2.0
 const CORR_H: float = 3.2
 ## The laser corridor per difficulty (T5b, sim_day7): the second blink wall's lit share ...
 const LASER_BLINK2_ON: float = 0.6
@@ -148,6 +152,7 @@ var vases: Array[Dictionary] = []
 var speakers: Array[Node3D] = []
 var breakers: Array[Node3D] = []
 var gallery_lights: Array[Light3D] = []
+var corridor_lights: Array[OmniLight3D] = []
 var power_on: bool = true
 var heli: Node3D = null
 var heli_rotor: Node3D = null
@@ -932,9 +937,11 @@ func _gallery(c: Node3D) -> void:
 	_wall(c, Vector3(CORR_W, CORR_H, WALL_T), Vector3(0.0, CORR_H * 0.5, CORR_Z1 + WALL_T * 0.5), wall)
 	CineFX._box(c, "CorrCeiling", Vector3(CORR_W, 0.2, cl), Vector3(0.0, CORR_H + 0.1, cz), _mat("ceil", Color("#1C1A18"), 0.95))
 	# W7: the corridor was near black apart from the beams (mean 8 of 255): three dim red-violet lights (no shadows), enough
-	# to see the floor, the walls and the player; the beams stay by far the brightest thing
-	for lz: float in [42.0, 30.0, 18.0]:
-		_omni(c, Vector3(0.0, 2.8, lz), Color("#FF7088"), 1.3, 13.0)
+	# to see the floor, the walls and the player; the beams stay by far the brightest thing. A shadowless light shines
+	# through walls and the vase hall (z <= CORR_Z0) is the room of the blackout: every corridor light ends CORR_LIGHT_GAP m
+	# or more short of the hall (z - range), so none of them reaches it (set_power only switches the hall's own lights).
+	for lz: float in CORR_LIGHT_ZS:
+		corridor_lights.append(_omni(c, Vector3(0.0, 2.8, lz), Color("#FF7088"), 1.3, CORR_LIGHT_RANGE))
 	# plinths with vases (low cover)
 	var i: int = 0
 	for z: float in PLINTH_ZS:
