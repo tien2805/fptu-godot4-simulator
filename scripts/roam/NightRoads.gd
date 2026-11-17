@@ -25,8 +25,9 @@
 #   - campus globes: the lamp globes FPTUCampusBuilder puts in the group GLOBE_GROUP get a light pool on the ground and
 #     join the points the real lights hop between (adopted the first night, the campus is built by then);
 #   - the light around the player: one shadowless OmniLight3D parented to the host's `player` and one to its `bike`
-#     (found through the parent's properties: nothing per frame, a hidden player hides its light), on at night, off
-#     while a horror look (SELF_OFF_LOOKS) is the active LookPresets preset.
+#     (found through the parent's properties in set_night and on a look change: nothing in the tick, a hidden player
+#     hides its light), on at night, off while a horror look (SELF_OFF_LOOKS) is the active LookPresets preset (NightRoads
+#     listens to the host's look: LookPresets.watch).
 class_name NightRoads
 extends Node3D
 
@@ -72,8 +73,8 @@ const SELF_ENERGY: float = 0.9
 const SELF_RANGE: float = 9.0
 const SELF_ATTEN: float = 1.2
 const SELF_HEIGHT: float = 2.6
+## Looks of scenes where darkness is the mechanic: no light round the player, real lights on the road lamps only.
 const SELF_OFF_LOOKS: Array[String] = ["campus_horror"]
-const SELF_TRIES: int = 60
 
 var night: bool = false
 var lamp_base: PackedVector3Array = PackedVector3Array()
@@ -98,7 +99,9 @@ var self_lights: Array[OmniLight3D] = []
 ## True while a horror look is active on the host: no light round the player, and the real lights keep to the road lamps
 ## (a shadowless light at a campus globe or a plaza lamp would shine through the walls of the dark corridor).
 var dark_look: bool = false
-var _self_tries: int = 0
+## True while the host plays a cinematic: the real lights keep to the road lamps there too (the cinematics were staged
+## without plaza lamps or lit globes next to their actors; the posts and their pools may show behind a scene).
+var in_cine: bool = false
 ## Centre of each cell (same order as posts / heads / pools; the render budget test, the headless server has no AABBs).
 var cell_centers: PackedVector3Array = PackedVector3Array()
 var build_ms: float = 0.0
@@ -459,35 +462,50 @@ func _adopt_globes() -> void:
 	globe_pools = _mm(mesh, xfs, pool_mat, POOL_RANGE, POOL_FADE, "PoolsGlobes")
 
 
-## The light round the player and the one round the bike: made once per node, shown at night outside the horror looks.
-func _sync_self_lights() -> void:
+## The light round the player and the one round the bike: made once per node (asked of the host by name, so only from
+## set_night and a look change, never from the tick).
+func _make_self_lights() -> void:
 	var host: Node = get_parent()
 	if host == null:
 		return
 	for i: int in range(self_lights.size() - 1, -1, -1):
 		if not is_instance_valid(self_lights[i]):
 			self_lights.remove_at(i)
-	if self_lights.size() < 2 and _self_tries < SELF_TRIES:
-		_self_tries += 1                       # a host without a bike is not asked for it at every tick for ever
-		for prop: String in ["player", "bike"]:
-			var v: Variant = host.get(prop)
-			if v is Node3D and is_instance_valid(v) and (v as Node3D).get_node_or_null(SELF_NAME) == null:
-				var l := OmniLight3D.new()
-				l.name = SELF_NAME
-				l.light_color = SELF_COLOR
-				l.light_energy = SELF_ENERGY
-				l.omni_range = SELF_RANGE
-				l.omni_attenuation = SELF_ATTEN
-				l.shadow_enabled = false
-				l.light_specular = 0.0
-				l.position = Vector3(0.0, SELF_HEIGHT, 0.0)
-				l.visible = false
-				(v as Node3D).add_child(l)
-				self_lights.append(l)
-	dark_look = LookPresets.active(host) in SELF_OFF_LOOKS
+	if self_lights.size() >= 2:
+		return
+	for prop: String in ["player", "bike"]:
+		var v: Variant = host.get(prop)
+		if v is Node3D and is_instance_valid(v) and (v as Node3D).get_node_or_null(SELF_NAME) == null:
+			var l := OmniLight3D.new()
+			l.name = SELF_NAME
+			l.light_color = SELF_COLOR
+			l.light_energy = SELF_ENERGY
+			l.omni_range = SELF_RANGE
+			l.omni_attenuation = SELF_ATTEN
+			l.shadow_enabled = false
+			l.light_specular = 0.0
+			l.position = Vector3(0.0, SELF_HEIGHT, 0.0)
+			l.visible = false
+			(v as Node3D).add_child(l)
+			self_lights.append(l)
+
+
+## Shown at night, outside the dark looks (SELF_OFF_LOOKS: a mission that needs the dark pushes such a look).
+func _apply_self_lights() -> void:
 	var show: bool = night and not dark_look
-	for l2: OmniLight3D in self_lights:
-		l2.visible = show
+	for l: OmniLight3D in self_lights:
+		if is_instance_valid(l):
+			l.visible = show
+
+
+## LookPresets listener (watch): the look of the host changed.
+func _on_look(look: String, cine: bool) -> void:
+	dark_look = look in SELF_OFF_LOOKS
+	in_cine = cine
+	_make_self_lights()
+	_apply_self_lights()
+	if night:
+		_update_lights()
 
 
 func _mm(mesh: Mesh, xfs: Array[Transform3D], mat: Material, range_end: float, fade: float, nm: String) -> MultiMeshInstance3D:
@@ -582,8 +600,10 @@ func set_night(on: bool) -> void:
 		_adopt_globes()
 	if globe_pools:
 		globe_pools.visible = on
-	_self_tries = 0
-	_sync_self_lights()
+	var host: Node = get_parent()
+	dark_look = host != null and LookPresets.active(host) in SELF_OFF_LOOKS
+	_make_self_lights()
+	_apply_self_lights()
 	if head_mat:
 		head_mat.emission_enabled = on
 	if not on:
@@ -595,7 +615,12 @@ func set_night(on: bool) -> void:
 	_shared_materials(on)
 
 
+func _ready() -> void:
+	LookPresets.watch(get_parent(), _on_look)
+
+
 func _exit_tree() -> void:
+	LookPresets.unwatch(get_parent(), _on_look)
 	_shared_materials(false)
 	for l: OmniLight3D in self_lights:
 		if is_instance_valid(l):
@@ -610,7 +635,6 @@ func _process(delta: float) -> void:
 	if _t > 0.0:
 		return
 	_t = 1.0 / LIGHT_HZ
-	_sync_self_lights()
 	_update_lights()
 
 
@@ -640,7 +664,7 @@ func _update_lights() -> void:
 				continue
 			var arr: PackedInt32Array = _hash[key]
 			for i: int in arr:
-				if dark_look and i >= road_n:
+				if (dark_look or in_cine) and i >= road_n:
 					continue
 				var h: Vector3 = light_pts[i]
 				var d: float = Vector2(h.x - p.x, h.z - p.z).length_squared()

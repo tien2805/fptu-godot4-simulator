@@ -34,7 +34,7 @@ func build() -> void:
 	mood = "eerie"
 	fade_in = 0.8
 	fade_out = 0.6
-	stage = {"landmark": "be6_center", "near": 70.0, "size": Vector2(8.0, 8.0), "tod": "night", "exposure": 1.5, "ambient": 1.5}   # W7: the night base is brighter (amb 0.42, was 0.32); same cinematic ambient as before
+	stage = {"landmark": "be6_center", "near": 70.0, "size": Vector2(8.0, 8.0), "tod": "night", "exposure": 1.5, "ambient": 2.0}
 	actor("hero", StoryUtil.hero_opts({"preset": "player", "seed": 2805}), StoryUtil.hero_name(), Color("#F37021"))
 	actor("phuc", {"preset": "student_m", "seed": 77, "hair_style": "spiky"}, "Phúc", Color("#FF9A3C"))
 	prop("bench", "bench", Vector3(0.0, 0.0, 0.0))

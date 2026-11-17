@@ -31,6 +31,12 @@ const FILL_NAME: String = "LookFill"
 ## Wave 7 (2026-11-17, tuned on real screenshots, tools/shots): the outdoor night presets (night_city, tokyo_drift,
 ## port_night) carry a brighter blue-purple ambient (0.42, was 0.3-0.32) over ViceStyle's lifted night LUT; the horror
 ## and blackout presets keep their own darkness (campus_horror also keeps the old night LUT through "lut").
+## cine: values that replace the preset's own while the owner hosts a cinematic (set_cine). The cinematics were staged and
+## reviewed on the light of before Wave 7 and multiply the scene's exposure and ambient by their own factors, so every
+## preset whose ambient (or key, exposure, contrast) changed in Wave 7 carries its old values here: a cinematic gets the
+## ambient energy and colour it always had, whatever the gameplay look does. The night presets also give their cinematics
+## the night LUT of before Wave 7 ("lut": "night_deep"): on a dark frame the lifted LUT alone raised the mean by 35-90 %
+## (cine_06, cine_09, night_ghost_boat) and turned the shadows of warm walls lilac.
 const PRESETS: Dictionary = {
 	# Free roam at night (and Day 2 outside the chase): warm sodium fill under the moon, violet haze, neon and lamp heads
 	# glow (threshold 1.4 < their emission, > lit asphalt and lane paint).
@@ -38,24 +44,28 @@ const PRESETS: Dictionary = {
 		"fog": Color("#33204f"), "fog_begin": 35.0, "fog_end": 650.0, "fog_density": 0.85,
 		"brightness": 1.0, "contrast": 1.05, "sat": 1.12, "amb": 0.42, "amb_col": Color("#5a5ec8"),
 		"key": {"col": Color("#9db4ff"), "energy": 0.3, "shadow": 0.5},
-		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0}},
+		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0},
+		"cine": {"amb": 0.32, "amb_col": Color("#4f3f8f"), "key": {"col": Color("#8ea6ff"), "energy": 0.32, "shadow": 0.5}, "lut": "night_deep"}},
 	# Day 2 chase and duel: cyan key, magenta back fill, stronger glow on headlights and LED eyes (threshold 1.25).
 	"tokyo_drift": {"exposure": 1.08, "glow": 0.85, "glow_strength": 1.05, "thr": 1.25, "cap": 4.0, "bloom": 0.0,
 		"fog": Color("#2a1450"), "fog_begin": 30.0, "fog_end": 550.0, "fog_density": 0.85,
 		"brightness": 1.0, "contrast": 1.08, "sat": 1.22, "amb": 0.42, "amb_col": Color("#4a48b4"),
 		"key": {"col": Color("#7fd4ff"), "energy": 0.3, "shadow": 0.5},
-		"fill": {"col": Color("#ff4fd0"), "energy": 0.12, "elev": 15.0, "azim": 20.0}},
+		"fill": {"col": Color("#ff4fd0"), "energy": 0.12, "elev": 15.0, "azim": 20.0},
+		"cine": {"amb": 0.3, "amb_col": Color("#3d3a9a"), "lut": "night_deep"}},
 	# Day 3 container yard: orange sodium floodlight fill, grey-blue sea haze closer in.
 	"port_night": {"exposure": 1.02, "glow": 0.65, "glow_strength": 1.0, "thr": 1.45, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a3046"), "fog_begin": 25.0, "fog_end": 450.0, "fog_density": 0.9,
 		"brightness": 1.0, "contrast": 1.06, "sat": 1.08, "amb": 0.42, "amb_col": Color("#5e5490"),
 		"key": {"col": Color("#9fb0ff"), "energy": 0.28, "shadow": 0.5},
-		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0}},
+		"fill": {"col": Color("#ffa04a"), "energy": 0.16, "elev": 35.0, "azim": 120.0},
+		"cine": {"amb": 0.3, "amb_col": Color("#56487a"), "lut": "night_deep"}},
 	# Day 5 basement (no sun of its own): red emergency haze, a faint blue screen-glow fill from the monitor wall side.
 	"server_red": {"exposure": 1.0, "glow": 0.75, "glow_strength": 1.0, "thr": 1.3, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#3a0a10"), "fog_begin": 4.0, "fog_end": 45.0, "fog_density": 0.4,
 		"brightness": 1.0, "contrast": 1.06, "sat": 1.05, "amb": 0.85, "amb_col": Color("#665068"),
-		"fill": {"col": Color("#6f8cff"), "energy": 0.12, "elev": 10.0, "azim": 0.0}},
+		"fill": {"col": Color("#6f8cff"), "energy": 0.12, "elev": 10.0, "azim": 0.0},
+		"cine": {"amb": 0.5, "amb_col": Color("#5a4458"), "contrast": 1.1}},
 	# Phase D Day 6: blue water night, warm festival fill.
 	"canal_night": {"exposure": 1.05, "glow": 0.75, "glow_strength": 1.0, "thr": 1.35, "cap": 3.0, "bloom": 0.0,
 		"fog": Color("#2a2a55"), "fog_begin": 30.0, "fog_end": 600.0, "fog_density": 0.85,
@@ -67,7 +77,8 @@ const PRESETS: Dictionary = {
 		"fog": Color("#1a1410"), "fog_begin": 20.0, "fog_end": 300.0, "fog_density": 0.6,
 		"brightness": 1.0, "contrast": 1.08, "sat": 1.0, "amb": 0.8, "amb_col": Color("#7d6c4e"),
 		"key": {"col": Color("#ffd68a"), "energy": 0.6, "shadow": 0.6},
-		"fill": {"col": Color("#2a2a40"), "energy": 0.1, "elev": 25.0, "azim": 200.0}},
+		"fill": {"col": Color("#2a2a40"), "energy": 0.1, "elev": 25.0, "azim": 200.0},
+		"cine": {"amb": 0.35, "amb_col": Color("#6b5a3a"), "contrast": 1.15, "exposure": 0.98}},
 	# Campus / free roam by day (Days 1 and 4): warm sun, softer shadows (a cool sky fill lifts them); the "slight bloom" is glow 0.5 on emissives only.
 	# Threshold 2.4 and no bloom like ViceStyle's day / noon look (lower or bloom puts halos on sunlit lane paint and mats).
 	# W7 (real screenshots): the day was flat and its whites clipped (white walls and light skin read as plaster): less
@@ -178,6 +189,52 @@ static func refresh(env_owner: Node) -> void:
 	_render(env_owner)
 
 
+## The owner starts (true) or ends (false) hosting a cinematic: presets with a "cine" entry render with those values.
+## Hosts call it under the black frame, before they multiply the exposure / ambient by the timeline's factors, and again
+## after they put their own values back.
+static func set_cine(env_owner: Node, on: bool) -> void:
+	if env_owner == null or not is_instance_valid(env_owner) or env_owner.has_meta("look_cine") == on:
+		return
+	if on:
+		env_owner.set_meta("look_cine", true)
+	else:
+		env_owner.remove_meta("look_cine")
+	if env_owner.has_meta("look_rendered"):
+		_render(env_owner)
+
+
+static func in_cine(env_owner: Node) -> bool:
+	return env_owner != null and env_owner.has_meta("look_cine")
+
+
+## The values of preset `name` as rendered (its "cine" entry merged over it when cine is true). {} for an unknown name.
+static func values(name: String, cine: bool = false) -> Dictionary:
+	var p: Dictionary = PRESETS.get(name, {})
+	if cine and p.has("cine"):
+		p = p.duplicate()
+		p.merge(p["cine"] as Dictionary, true)
+	return p
+
+
+## cb(active preset name: String, in cinematic: bool) is called after every render of the owner (a look pushed, popped,
+## the base changed, a cinematic started or ended). NightRoads listens instead of polling the look.
+static func watch(env_owner: Node, cb: Callable) -> void:
+	if env_owner == null:
+		return
+	var w: Array = (env_owner.get_meta("look_watchers", []) as Array).duplicate()
+	if not w.has(cb):
+		w.append(cb)
+	env_owner.set_meta("look_watchers", w)
+
+
+static func unwatch(env_owner: Node, cb: Callable) -> void:
+	if env_owner == null or not is_instance_valid(env_owner) or not env_owner.has_meta("look_watchers"):
+		return
+	var w: Array = (env_owner.get_meta("look_watchers") as Array).duplicate()
+	w.erase(cb)
+	env_owner.set_meta("look_watchers", w)
+
+
 ## The preset in effect on the owner ("" = none).
 static func active(env_owner: Node) -> String:
 	if env_owner == null:
@@ -198,7 +255,8 @@ static func fill_light(env_owner: Node) -> DirectionalLight3D:
 # ---------------------------------------------------------------------------
 static func _render(owner: Node) -> void:
 	var name: String = active(owner)
-	var p: Dictionary = PRESETS.get(name, {})
+	var cine: bool = owner.has_meta("look_cine")
+	var p: Dictionary = values(name, cine)
 	owner.set_meta("look_rendered", true)
 	var we: WorldEnvironment = _world_env(owner)
 	if we:
@@ -219,6 +277,10 @@ static func _render(owner: Node) -> void:
 			owner.set_meta("look_base_env", base)
 	_write_key(_key_light(owner), p.get("key", {}))
 	_write_fill(owner, p.get("fill", {}))
+	if owner.has_meta("look_watchers"):
+		for cb: Callable in owner.get_meta("look_watchers"):
+			if cb.is_valid():
+				cb.call(name, cine)
 
 
 static func _write_env(e: Environment, p: Dictionary, q: int) -> void:

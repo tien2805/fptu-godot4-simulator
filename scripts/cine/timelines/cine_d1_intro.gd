@@ -27,7 +27,7 @@ func build() -> void:
 	fade_out = 0.5
 	stage = {"landmark": "campus_main_gate", "at": CineTimeline.campus_at(Vector3(12.0, 0.0, 11.0)), "near": 30.0,
 		"size": Vector2(10.0, 9.0), "tod": "night", "yaw_deg": 181.0, "fallback": "campus_parking_center",
-		"exposure": 1.5, "ambient": 1.4}   # W7: 1.8 before the night base rose (0.32 -> 0.42)
+		"exposure": 1.5, "ambient": 1.8}
 	for id: String in ["hero", "mr_t", "chu_bay"]:
 		actor(id, StoryCast.opts(id), StoryCast.speaker(id), StoryCast.color(id))
 	prop("table", "table", TABLE, 0.0, {"color": Color("#BFC4C9")})

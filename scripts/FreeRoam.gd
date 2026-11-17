@@ -1976,6 +1976,7 @@ func _cine_black(p: CinePlayer, tl: CineTimeline, o: Dictionary) -> void:
 			_cine_saved["proc"][n2] = n2.process_mode
 			n2.process_mode = Node.PROCESS_MODE_DISABLED
 	set_time_of_day(String(tl.stage.get("tod", tod_preset)))
+	LookPresets.set_cine(self, true)   # W7 look: the look preset's cinematic values (the light the cinematics were staged in)
 	# stage "exposure" / "ambient": hệ số sáng riêng cho cinematic (đêm vẫn đọc rõ người), lưu giá trị gốc để trả lại
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and we.environment and (tl.stage.has("exposure") or tl.stage.has("ambient")):
@@ -2020,6 +2021,7 @@ func _restore_after_cine(skipped: bool, slot: String) -> void:
 	if saved_env.size() == 3 and is_instance_valid(saved_env[0]):
 		(saved_env[0] as Environment).tonemap_exposure = float(saved_env[1])
 		(saved_env[0] as Environment).ambient_light_energy = float(saved_env[2])
+	LookPresets.set_cine(self, false)   # W7 look
 	set_time_of_day(String(_cine_saved.get("tod", tod_preset)))
 	get_tree().paused = false
 	var cam: Variant = _cine_saved.get("cam")

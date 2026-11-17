@@ -43,7 +43,7 @@ func build() -> void:
 	fade_in = 0.6
 	fade_out = 0.4
 	stage = {"landmark": "campus_parking_center", "at": Vector2(-7.34, 7.06), "near": 30.0,   # ring courtyard (map point measured with cine_stage: ring 0)
-		"size": Vector2(4.5, 16.0), "tod": "night", "yaw_deg": 271.0, "exposure": 1.3, "ambient": 0.85}   # W7: 1.1 before the night base rose (0.32 -> 0.42)
+		"size": Vector2(4.5, 16.0), "tod": "night", "yaw_deg": 271.0, "exposure": 1.3, "ambient": 1.1}
 	actor("hero", StoryCast.opts("hero"), StoryCast.speaker("hero"), StoryCast.color("hero"))
 	actor("sheep", StoryCast.opts("clone_masked"), "???", StoryCast.color("clone_masked"))
 	prop("corridor", "corridor", Vector3.ZERO, 0.0, {"len": SET_LEN, "z0": SET_Z0, "closed": true, "set": true, "width": 3.2, "lamps": 3,

@@ -566,6 +566,10 @@ func _cine_black(p: CinePlayer, tl: CineTimeline) -> void:
 		if n is Node and is_instance_valid(n) and "visible" in n:
 			_cine_saved["vis"][n] = n.visible
 			n.visible = false
+	# W7 look: the look preset's cinematic values first (LookPresets "cine": the light the cinematics were staged in), then
+	# the timeline's own factors on top; the values to put back are the ones under the factors
+	LookPresets.set_cine(self, true)
+	_cine_saved["env"] = [env.environment.tonemap_exposure, env.environment.ambient_light_energy]
 	env.environment.tonemap_exposure *= float(tl.stage.get("exposure", 1.0))
 	env.environment.ambient_light_energy *= float(tl.stage.get("ambient", 1.0))
 	level.hide_for_cine(true, tl.slot)          # the real pieces the timeline brings itself (under the black frame)
@@ -589,6 +593,7 @@ func _on_cine_finished(skipped: bool, slot: String) -> void:
 	if ev.size() == 2:
 		env.environment.tonemap_exposure = float(ev[0])
 		env.environment.ambient_light_energy = float(ev[1])
+	LookPresets.set_cine(self, false)   # W7 look: back to the gameplay values of the look
 	_cine_saved = {}
 	if is_inside_tree():
 		get_tree().paused = false

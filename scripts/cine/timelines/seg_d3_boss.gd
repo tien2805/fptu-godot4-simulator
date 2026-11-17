@@ -165,7 +165,7 @@ func build() -> void:
 	fade_out = 0.5
 	stage = CineTimeline.phase_c_stage("yard")
 	stage["exposure"] = 1.5
-	stage["ambient"] = 1.4   # W7: 1.8 before the night base rose (0.32 -> 0.42)
+	stage["ambient"] = 1.8
 	_cast()
 	_hits()
 	clock.length = length

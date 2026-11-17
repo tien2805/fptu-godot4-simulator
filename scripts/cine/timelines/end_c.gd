@@ -34,7 +34,7 @@ func build() -> void:
 	fade_out = 1.0
 	stage = CineTimeline.canteen_stage(Vector2(14.0, 10.0), "night")
 	stage["exposure"] = 1.3
-	stage["ambient"] = 1.05   # W7: 1.4 before the night base rose (0.32 -> 0.42)
+	stage["ambient"] = 1.4
 	var hero_name: String = StoryCast.speaker("hero")
 	actor("hero", StoryCast.opts("hero", {"shirt_color": StoryCast.ZA_BLACK, "trousers_color": Color("#22232A")}), hero_name, StoryCast.color("hero"))
 	actor("za", StoryCast.opts("za_man"), StoryCast.speaker("za_man"), StoryCast.color("za_man"))

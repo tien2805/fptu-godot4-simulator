@@ -28,7 +28,7 @@ func build() -> void:
 	fade_out = 0.8
 	stage = {"landmark": "campus_main_gate", "at": CineTimeline.campus_at(Vector3(77.5, 0.0, 8.5)), "near": 26.0,
 		"size": Vector2(9.0, 9.0), "tod": "night", "yaw_deg": 1.0, "fallback": "campus_parking_center",
-		"exposure": 1.5, "ambient": 1.4}   # W7: 1.8 before the night base rose (0.32 -> 0.42)
+		"exposure": 1.5, "ambient": 1.8}
 	actor("hero", StoryCast.opts("hero"), StoryCast.speaker("hero"), StoryCast.color("hero"))
 	actor("linh", StoryCast.opts("linh"), StoryCast.speaker("linh"), StoryCast.color("linh"))
 	actor("dolly", StoryCast.opts("dolly"), StoryCast.speaker("dolly"), StoryCast.color("dolly"))
