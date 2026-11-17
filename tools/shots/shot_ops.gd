@@ -597,6 +597,28 @@ func op_mount(_s: Dictionary) -> void:
 	await t.frames(20)
 
 
+## w7-travel: the free-roam loading card over the current view (RoamLoading), and its release.
+func op_loading_card(_s: Dictionary, story: bool = true) -> void:
+	RoamLoading.show_card(t, story)
+
+
+func op_loading_done(_s: Dictionary) -> void:
+	RoamLoading.release()
+
+
+## w7-travel: one key event handed to a node's _unhandled_input (path as in "call"), e.g. ["key_event", "sr.travel", "T", true].
+func op_key_event(_s: Dictionary, path: String, key: String, down: bool) -> bool:
+	var o: Variant = obj(path)
+	if o == null or not (o is Node):
+		print("  key_event: no %s" % path)
+		return false
+	var k := InputEventKey.new()
+	k.physical_keycode = OS.find_keycode_from_string(key)
+	k.pressed = down
+	(o as Node).call("_unhandled_input", k)
+	return true
+
+
 func op_free_extras(_s: Dictionary) -> void:
 	for n: Variant in extras:
 		if is_instance_valid(n):

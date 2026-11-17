@@ -1,7 +1,7 @@
 # File: res://tools/shots/shot_table.gd
 # The shot list of the screenshot tool (tools/shots/shoot.gd). One Dictionary per image:
 #   id      short id (the file is <group>_<nn>_<id>.png, nn = the shot's position in its group)
-#   group   world | people | ui | stage | story | cine | compare   (scout = scouting views, only when asked for)
+#   group   world | travel | people | ui | stage | story | cine | compare   (scout = scouting views, only when asked for)
 #   scene   what to load: "roam" (FreeRoam, free play; the default), "story" (FreeRoam in story mode at "beat"), "lair"
 #           (the lair scene of "beat"), "horror" (the Night Building at "beat"), "stage" (a study stage "path"; with
 #           "beat": launched by the story), "menu" / "file" (a scene by "path"; "save_beat" first writes a story save and
@@ -102,6 +102,63 @@ const SHOTS: Array = [
 	{"id": "pavement_nguyen_xien", "group": "world", "tod": "morning", "cam": "free", "tp": ["route", 2570, 5, 0, 0], "pos": ["route", 2560, 5.8, 1.6, 0], "look": ["route", 2560, 6.0, 1.4, 50], "fov": 65.0,
 		"place": "Nguyen Xien, shophouse pavement", "desc": "Street level along the shophouse pavement on Nguyen Xien (street dressing), morning"},
 
+	# ------------------------------------------------------------------------------------------------------------
+	# 1b. Story travel (w7-travel, group "travel"): the marker beam, the GPS line, the xe om trip skip, the loading card
+	# ------------------------------------------------------------------------------------------------------------
+	# Places are absolute map points taken from the road route RoadNav gives to each marker (200 m, 120 m, 1 200 m before
+	# its end), so the bike stands on the GPS line and looks along it. A bike shot is followed by an on-foot or free shot:
+	# the tool only moves the bike when it mounts.
+	{"id": "gps_line_day", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "bike", "hud": true, "gas": false,
+		"tp": ["abs", 69.7, 0.1, 177.4], "face": ["abs", 46.7, 0.1, 158.1], "settle": 220,
+		"place": "D1 road, 200 m of road before the canteen marker", "desc": "Day 4 noon on the bike: the GPS chevrons on the road, the route on the radar, the marker beam ahead over the campus"},
+	{"id": "beam_near_day", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "free", "hud": false,
+		"tp": ["abs", 16.2, 0.1, 118.4], "pos": ["abs", 20.0, 2.0, 124.0], "look": ["abs", -31.2, 30.0, -4.5], "fov": 75.0,
+		"place": "outside the FPTU main gate", "desc": "The canteen marker's beam from the main gate, 130 m away, by day: it stands over the campus roofs"},
+	{"id": "beam_far_day", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "bike", "hud": true, "gas": false,
+		"tp": ["abs", 641.4, 0.1, -229.0], "face": ["abs", 617.3, 0.1, -211.2], "settle": 220,
+		"place": "the corridor road, 1.2 km of road before the marker", "desc": "Day 4 noon from about 700 m: the beam as a line over the rooftops, the chevrons on the road"},
+	{"id": "map_route", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "player", "hud": true,
+		"tp": ["be6_door", 0, 0, 8], "face": ["be6_door", 0, 0, 30], "steps": [["run", 30]],
+		"late": [["run", 30], ["call", "", "toggle_map"]], "after": [["call", "", "toggle_map"]],
+		"place": "BE6", "desc": "The [M] map on Day 4 at BE6: the road route to the story marker in cyan"},
+	{"id": "xe_om_phone", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "player", "hud": true,
+		"tp": ["be6_door", 0, 0, 8], "face": ["be6_door", 0, 0, 30],
+		"steps": [["call", "sr.travel", "note_zone", [Vector2(0.0, 30.0)]]],
+		"late": [["run", 20], ["call", "sr.phone", "open"], ["call", "sr.phone", "set_tab", [2]]], "after": [["call", "sr.phone", "close"]],
+		"place": "BE6", "desc": "The phone's mission tab at BE6 on Day 4: the xe om button to the story marker"},
+	{"id": "xe_om_hold", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "player", "hud": true,
+		"tp": ["be6_door", 0, 0, 8], "face": ["be6_door", 0, 0, 30],
+		"late": [["run", 10], ["set", "sr.travel", "poll_keys", false], ["key_event", "sr.travel", "T", true], ["run", 24]], "settle": 2,
+		"after": [["key_event", "sr.travel", "T", false], ["set", "sr.travel", "poll_keys", true]],
+		"place": "BE6", "desc": "Holding [T]: the xe om hold bar above the hints, half way"},
+	{"id": "xe_om_card", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "player", "hud": true,
+		"tp": ["be6_door", 0, 0, 8], "face": ["be6_door", 0, 0, 30],
+		"steps": [["bike_park"]],
+		"late": [["run", 20], ["call", "sr.travel", "call_ride"], ["run", 50]], "settle": 15, "after": [["run", 170]],
+		"place": "BE6 to the FPTU canteen", "desc": "The xe om card: one driver joke, the destination, the distance and the clock"},
+	{"id": "xe_om_arrived", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "free", "hud": true,
+		"pos": ["player", 4.5, 2.4, -8.0], "look": ["player", 0.5, 1.6, 3.0], "fov": 65.0, "settle": 60,
+		"place": "FPTU canteen marker", "desc": "After the xe om: the player by the marker, the bike parked behind, the clock moved on"},
+	{"id": "loading_card", "group": "travel", "scene": "story", "beat": "d4_canteen", "session": "travel_d4", "cam": "player", "hud": true,
+		"late": [["loading_card", true]], "settle": 12, "after": [["loading_done"], ["run", 50]],
+		"place": "Loading card", "desc": "The loading card shown while free roam builds: one tip"},
+	{"id": "gps_line_night", "group": "travel", "scene": "story", "beat": "d1_stakeout", "session": "travel_d1", "cam": "bike", "hud": true, "gas": false,
+		"tp": ["abs", 152.1, 0.1, 210.0], "face": ["abs", 122.1, 0.1, 210.7], "settle": 220,
+		"place": "D1 road, 200 m of road before the main gate marker", "desc": "Day 1 night on the bike: the GPS chevrons, the radar route and the marker beam at the main gate"},
+	{"id": "beam_near_night", "group": "travel", "scene": "story", "beat": "d1_stakeout", "session": "travel_d1", "cam": "free", "hud": false,
+		"tp": ["abs", 80.4, 0.1, 186.4], "pos": ["abs", 80.4, 2.0, 186.4], "look": ["abs", 18.1, 26.0, 93.1], "fov": 75.0,
+		"place": "D1 road, 110 m from the main gate", "desc": "The main gate marker's beam at night from 110 m"},
+	{"id": "beam_far_night", "group": "travel", "scene": "story", "beat": "d1_stakeout", "session": "travel_d1", "cam": "bike", "hud": true, "gas": false,
+		"tp": ["abs", 716.2, 0.1, -285.9], "face": ["abs", 692.1, 0.1, -268.0], "settle": 220,
+		"place": "the corridor road, 1.2 km of road before the marker", "desc": "Day 1 night from about 800 m: the beam over the dark rooftops, the chevrons on the road"},
+	{"id": "pillar_on_bike", "group": "travel", "scene": "story", "beat": "d1_stakeout", "session": "travel_d1", "cam": "free", "hud": true, "mounted": true,
+		"steps": [["call", "", "dismount_bike"], ["tp", ["a:campus_gate", 0.6, 0.1, 3.0], ["a:campus_gate", 0, 0, 0]], ["mount"]],
+		"pos": ["bike", 3.2, 2.6, -6.5], "look": ["bike", 0.0, 2.6, 2.0], "fov": 65.0, "settle": 90,
+		"place": "FPTU main gate marker", "desc": "On the bike inside the marker ring at night: the hint to get off and start with [E]"},
+	{"id": "xe_om_home", "group": "travel", "scene": "story", "beat": "d1_bed", "session": "travel_bed", "cam": "player", "hud": true,
+		"tp": ["a:campus_gate", 1.0, 0, -8.0], "face": ["a:campus_gate", 0, 0, 0],
+		"late": [["run", 20], ["call", "sr.phone", "open"], ["call", "sr.phone", "set_tab", [2]]], "after": [["call", "sr.phone", "close"]],
+		"place": "FPTU main gate", "desc": "The bed beat at the campus: the phone offers Goi xe ve BE6"},
 	# ------------------------------------------------------------------------------------------------------------
 	# 2. People and vehicles up close (FreeRoam, free play)
 	# ------------------------------------------------------------------------------------------------------------

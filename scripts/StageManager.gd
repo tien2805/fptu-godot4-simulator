@@ -213,7 +213,10 @@ func go_to_roam() -> void:
 	if transition_active:
 		_finish_transition_silent()
 	current_stage = StageID.FREE_ROAM
-	get_tree().change_scene_to_file(stage_scenes[StageID.FREE_ROAM])
+	# w7-travel: FreeRoam builds for seconds on the main thread: a loading card with one tip goes up first (RoamLoading
+	# draws it, then changes scene; FreeRoam releases it once the world is built)
+	var sd: Node = get_node_or_null("/root/StoryDirector")
+	RoamLoading.enter(get_tree(), stage_scenes[StageID.FREE_ROAM], sd != null and bool(sd.get("active")))
 
 func _finish_transition_silent() -> void:
 	transition_active = false

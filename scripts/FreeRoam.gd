@@ -67,6 +67,7 @@ const RETURN_SPAWN_M: float = 3.5
 const ATRIUM_PUSH_M: float = 2.0
 const DISMOUNT_OFFSETS: Array[float] = [1.3, 2.0]
 const BIKE_FLOOR_OFFSET: float = 0.13    # gốc PlayerBike nằm dưới mặt sàn 0,13 m (capsule nằm r 0,42 tâm y 0,55)
+const BIKE_PROBE_R: float = 1.1          # w7-travel: the parked bike fits in a ball of this radius in any heading (2.2 m long)
 const HINT_FLASH_S: float = 2.5
 const HUD_REFRESH: float = 0.2
 const MAP_TOP: float = 66.0              # bản đồ [M] bắt đầu dưới bảng giờ / FPS (cao ~56 px)
@@ -113,6 +114,10 @@ var story_roam: StoryRoam = null
 var random_scares: RandomScares = null
 var mounted: bool = false
 var bike_parked: bool = false
+## w7-travel: minutes the xe ôm trips moved the HUD clock on, on top of the preset's own time (the story still owns the
+## time-of-day preset). The number is StoryTravel's (kept in the story save per story day and preset, so the clock never
+## jumps back when a cinematic switches the preset and back or when the world is rebuilt); sync_clock() reads it.
+var clock_offset_min: int = 0
 ## Phase C bike chase (BikeChase): the riding hint while set (instead of HINT_RIDING), and [F] refused off the bike with
 ## this hint while set ("" = normal).
 var riding_hint: String = ""
@@ -148,6 +153,7 @@ var _base_env: Environment = null
 var _hint_flash: String = ""
 var _hint_flash_t: float = 0.0
 var _probe_capsule: CapsuleShape3D
+var _bike_probe: CapsuleShape3D
 ## Lưới an toàn dưới kênh: chỗ khô cuối cùng (chân người / bánh xe đang chạm sàn khô), thời gian đã ở dưới nước.
 var _last_dry: Vector3 = Vector3.ZERO
 var _has_dry: bool = false
@@ -183,6 +189,7 @@ func _ready() -> void:
 	md = MapData.load_default()
 	if md == null:
 		push_error("FreeRoam: mapdata.json missing")
+		RoamLoading.release()
 		return
 	var g: Variant = md.landmark("campus_main_gate")
 	if g is Array and (g as Array).size() >= 2:
@@ -231,6 +238,7 @@ func _ready() -> void:
 		sm.set("hub_key_blocked", true)
 	MusicDirector.warm(["roam_day", "roam_night"])   # both roam tracks load on worker threads (no stall at a switch)
 	roam_music()
+	RoamLoading.release()   # w7-travel: the loading card (StageManager.go_to_roam) leaves once the world has drawn
 	print("FreeRoam: world built in %d ms" % build_ms)
 
 
@@ -982,10 +990,11 @@ func _dismount_spot() -> Variant:
 
 
 ## Xuống xe vào chỗ trống cạnh xe; không có chỗ (vd. sát bờ kênh cả hai bên) thì ở lại trên xe + báo gợi ý.
-func dismount_bike() -> bool:
+## w7-travel: `at` (a Vector3 already checked free, travel_spot) = get off straight onto that spot instead.
+func dismount_bike(at: Variant = null) -> bool:
 	if not mounted:
 		return false
-	var spot: Variant = _dismount_spot()
+	var spot: Variant = at if at is Vector3 else _dismount_spot()
 	if spot == null:
 		flash_hint(HINT_NO_DISMOUNT)
 		return false
@@ -1022,6 +1031,95 @@ func toggle_bike() -> void:
 		dismount_bike()
 	else:
 		mount_bike()
+
+
+## w7-travel trip skip (StoryTravel), step 1, asked BEFORE the trip card shows: where a trip to `xf` would put the
+## player and the bike: {"ok", "pos" (Vector3), "yaw", "bike" (Vector3 or null)}. ok = false when no free, dry spot for
+## the player's capsule exists within SPAWN_SEARCH_M of xf (free_spot_at refuses water and anything in the way): the
+## trip is then refused, nobody is dropped at a raw point. The bike, when it is out (ridden or parked), gets a spot
+## behind or beside the player, probed with a capsule the size of the bike in any heading (BIKE_PROBE_R); with no such
+## spot "bike" is null and the bike goes back to the state "never taken out", where [F] brings it to the player.
+func travel_spot(xf: Transform3D) -> Dictionary:
+	var out: Dictionary = {"ok": false, "pos": xf.origin, "yaw": xf.basis.get_euler().y, "bike": null}
+	if player == null or bike == null:
+		return out
+	var excl: Array[RID] = [bike.get_rid()]
+	var spot: Variant = find_free_spot(xf.origin, xf.origin.y, SPAWN_SEARCH_M, excl)
+	if not (spot is Vector3):
+		return out
+	var pos: Vector3 = spot
+	out["ok"] = true
+	out["pos"] = pos
+	if mounted or bike_parked:
+		if _bike_probe == null:
+			_bike_probe = CapsuleShape3D.new()
+			_bike_probe.radius = BIKE_PROBE_R
+			_bike_probe.height = BIKE_PROBE_R * 2.0
+		var back: Vector3 = xf.basis.z   # a return spot faces its marker: +Z points away from it
+		var side: Vector3 = xf.basis.x
+		for off: Vector3 in [back * 3.0, back * 3.0 + side * 2.5, back * 3.0 - side * 2.5, back * 5.5, back * 5.5 + side * 3.0,
+				back * 5.5 - side * 3.0, side * 3.5, -side * 3.5]:
+			var park: Variant = free_spot_at(pos + off, pos.y, excl, _bike_probe)
+			if park is Vector3:
+				out["bike"] = park
+				break
+	return out
+
+
+## w7-travel trip skip, step 2, under the opaque card: carries out a plan of travel_spot. The player gets off the bike
+## through dismount_bike itself (one place for everything a dismount does), stands at the planned spot, and the bike is
+## parked at its planned spot.
+func travel_to(plan: Dictionary) -> bool:
+	if player == null or bike == null or not bool(plan.get("ok", false)):
+		return false
+	var pos: Vector3 = plan["pos"]
+	var yaw: float = float(plan["yaw"])
+	var had_bike: bool = mounted or bike_parked
+	if mounted:
+		dismount_bike(pos)
+	player.teleport(pos, yaw)
+	_has_dry = false
+	_wet_t = 0.0
+	if had_bike:
+		if plan.get("bike") is Vector3:
+			bike.global_position = (plan["bike"] as Vector3) - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
+			bike.rotation = Vector3(0.0, yaw, 0.0)
+			bike.visible = true
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike_parked = true
+		else:
+			bike_parked = false
+			bike.visible = false
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike.global_position = Vector3(0.0, -50.0, 0.0)
+	roam_music()
+	return true
+
+
+## w7-travel: the HUD clock: the preset's own "HH:MM" plus the minutes the trips added (plus extra_min, for a preview).
+func clock_text(extra_min: int = 0) -> String:
+	var tod_name: String = String(TOD_NAMES.get(tod_preset, ""))
+	if tod_name.length() < 5:
+		return ""
+	var base: String = tod_name.right(5)   # "Buổi sáng 07:30" -> "07:30"
+	var m: int = (int(base.left(2)) * 60 + int(base.right(2)) + clock_offset_min + extra_min) % 1440
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+## w7-travel: the minutes the trips added to the clock of `preset` on this story day (StoryTravel.clock_offset; 0 in
+## free play).
+func _clock_offset_for(preset: String) -> int:
+	if story_roam != null and story_roam.travel != null:
+		return story_roam.travel.clock_offset(preset)
+	return 0
+
+
+## w7-travel: the HUD clock again from the current preset and StoryTravel's minutes (after a trip, on a new story day,
+## when the story layer is ready).
+func sync_clock() -> void:
+	clock_offset_min = _clock_offset_for(tod_preset)
+	if vice_hud:
+		vice_hud.set_clock(clock_text())
 
 
 ## Phase W, after community service (spec section 5): put the player on a free spot beside the parked bike (if parked).
@@ -1109,6 +1207,7 @@ func set_time_of_day(preset: String) -> void:
 	if key == tod_preset:
 		return
 	tod_preset = key
+	clock_offset_min = _clock_offset_for(key)
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and _base_env:
 		we.environment = _base_env
@@ -1122,9 +1221,7 @@ func set_time_of_day(preset: String) -> void:
 	if tod_label:
 		tod_label.text = "%s · [T] đổi giờ" % String(TOD_NAMES.get(key, key))
 	if vice_hud:
-		# giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
-		var tod_name: String = String(TOD_NAMES.get(key, ""))
-		vice_hud.set_clock(tod_name.right(5) if tod_name.length() >= 5 else "")
+		vice_hud.set_clock(clock_text())   # giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
 	# đang phát nhạc thế giới mở thì đổi theo giờ (roam_day <-> roam_night); nhạc nhiệm vụ / cinematic thì để yên
 	var md: Node = _music_director()
 	if md and float(md.get("target_gain")) > 0.0 and String(md.get("slot")).begins_with("roam_"):
@@ -1192,6 +1289,12 @@ func _sync_map_hotspots() -> void:
 	if story_roam:
 		pts.append_array(story_roam.map_pins())   # story markers (pink)
 	map_overlay.set_hotspots(pts)
+
+
+## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
+func set_map_guide(pts: PackedVector2Array) -> void:
+	if map_overlay:
+		map_overlay.set_guide(pts)
 
 
 ## Gợi ý tạm thời (HINT_FLASH_S giây) đè lên dòng gợi ý đáy.
@@ -2110,6 +2213,12 @@ class RoamMap extends Control:
 	var gate := Vector2.ZERO
 	var player_pos := Vector2.ZERO
 	var player_dir := Vector2(0.0, -1.0)
+	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer; _guide_px is its screen
+	## polyline, rebuilt when the route or the map size changes.
+	var guide := PackedVector2Array()
+	var _guide_px := PackedVector2Array()
+	var _guide_size := Vector2(-1.0, -1.0)
+	const GUIDE := Color("#27E8FF")
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2260,6 +2369,12 @@ class RoamMap extends Control:
 		_static_dirty = true
 		_ensure_static()
 
+	## w7-travel: the route to the story marker (empty = none).
+	func set_guide(pts: PackedVector2Array) -> void:
+		guide = pts
+		_guide_size = Vector2(-1.0, -1.0)
+		refresh_dynamic()
+
 	## Lớp động: xếp một lần vẽ lại (người chơi, xe đang đỗ).
 	func refresh_dynamic() -> void:
 		if dynamic_layer and is_visible_in_tree():
@@ -2383,6 +2498,13 @@ class RoamMap extends Control:
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
+		if guide.size() >= 2:
+			if not size.is_equal_approx(_guide_size):
+				_guide_size = size
+				_guide_px = xf * guide
+			layer.draw_polyline(_guide_px, CASING, 7.0, true)
+			layer.draw_polyline(_guide_px, GUIDE, 3.5, true)
+			layer.draw_arc(_guide_px[_guide_px.size() - 1], 11.0, 0.0, TAU, 24, GUIDE, 2.5, true)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])
