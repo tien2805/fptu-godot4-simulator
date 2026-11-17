@@ -54,6 +54,8 @@
 class_name FPTUCampusBuilder
 extends RefCounted
 
+## Wave 7: lamp globes join this group; NightRoads gives each a light pool and a real light at night (free roam).
+const NIGHT_GLOBE_GROUP: StringName = &"night_globe"
 const PLOT_U: float = 190.0
 const PLOT_V: float = 116.0
 const FLOOR_H: float = 3.6
@@ -1257,7 +1259,7 @@ static func _build_back_gate(root: Node3D, m: Dictionary) -> void:
 	_label(root, Vector3(BACK_GATE_U, 3.6, v + 0.2), "CỔNG SAU – BÃI XE MÁY SINH VIÊN", 18, Color.WHITE, 0.0)
 	_label(root, Vector3(BACK_GATE_U, 3.6, v - 0.2), "CỔNG SAU – BÃI XE MÁY SINH VIÊN", 18, Color.WHITE, 180.0)
 	_cyl(root, Vector3(BACK_GATE_U - 7.5, 2.2, v - 1.0), 0.07, 0.1, 4.4, m["steel"])
-	_sphere(root, Vector3(BACK_GATE_U - 7.5, 4.55, v - 1.0), 0.28, m["lamp"])
+	_sphere(root, Vector3(BACK_GATE_U - 7.5, 4.55, v - 1.0), 0.28, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 	# lối xe từ cổng sau qua khe dãy B vào làn giữa bãi
 	_box(root, Vector3(BACK_GATE_U, 0.02, (PARK_LANE_V + PLOT_V) * 0.5), Vector3(5.6, 0.05, PLOT_V - PARK_LANE_V), m["red_plaza"])
 
@@ -1295,7 +1297,7 @@ static func _build_front_plaza(root: Node3D, m: Dictionary) -> void:
 	for i: int in range(9):
 		var lx: float = 5.0 + i * 22.5
 		_cyl(root, Vector3(lx, 2.2, -4.6), 0.07, 0.1, 4.4, m["steel"])
-		_sphere(root, Vector3(lx, 4.55, -4.6), 0.28, m["lamp"])
+		_sphere(root, Vector3(lx, 4.55, -4.6), 0.28, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 
 static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var u_a: float = RING_U0 + SIDE_D
@@ -1469,7 +1471,7 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.12, v1 - 3.0), Vector3(1.6, 0.24, 0.4), m["granite"])
 	for lp: Vector2 in [Vector2(u0 + 16.0, cv), Vector2(u0 + 36.0, cv), Vector2(mid_u + 20.0, v0 + 5.0), Vector2(mid_u + 20.0, v1 - 5.0)]:
 		_cyl(root, Vector3(lp.x, 2.5, lp.y), 0.07, 0.1, 5.0, m["steel"])
-		_sphere(root, Vector3(lp.x, 5.2, lp.y), 0.3, m["lamp"])
+		_sphere(root, Vector3(lp.x, 5.2, lp.y), 0.3, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 
 static func _build_back_facilities(root: Node3D, m: Dictionary) -> void:
 	# Sân bóng mini 5 người (42 × 22 m thật) ở góc sau phía ĐN, sau lưng đầu nhà ĐN
