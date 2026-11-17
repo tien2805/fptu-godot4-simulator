@@ -212,11 +212,20 @@ func _refresh() -> void:
 		"vật lý %.1f ms   xử lý %.1f ms   lệnh vẽ %d" % [Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))],
 		"cảnh %s   giật %d lần (trên %d ms)" % [_scene(), hitches, int(HITCH_MS)],
-		"giới hạn %s   V-Sync %s   3D %d%%" % [("không" if cap == 0 else str(cap)), ("bật" if fx == null or bool(fx.get("vsync")) else "tắt"),
-			int(round((float(fx.get("render_scale")) if fx else 1.0) * 100.0))],
+		"giới hạn %s   V-Sync %s   3D %d%%   màn hình %s" % [("không" if cap == 0 else str(cap)), ("bật" if fx == null or bool(fx.get("vsync")) else "tắt"),
+			int(round((float(fx.get("render_scale")) if fx else 1.0) * 100.0)), _screen_hz()],
 		"[F3] ẩn bảng đo",
 	])
 	_label.text = "\n".join(lines)
+
+
+## "144 Hz": the refresh rate of the screen the window is on ("?" when the system does not say). Bodies move on the
+## 60 Hz physics tick, so the picture is only even when the refresh rate is a multiple of the frame rate shown.
+func _screen_hz() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "?"
+	var hz: float = DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
+	return "%d Hz" % int(round(hz)) if hz > 0.0 else "?"
 
 
 ## What the log says was loading for a hitch at now_us.

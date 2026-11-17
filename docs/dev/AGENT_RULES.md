@@ -50,8 +50,9 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
   count and any file the test left behind (`LEFTOVER`).
 - Tests use per-process temporary paths (`tests/support/tmp_user.gd` gives a folder outside `user://`). Never touch the
   owner's real save, settings or music from a test or a tool, and clean up what a test creates on every exit path.
-  Headless, the game never reads or writes the real `settings.cfg`, saves or chapter files: point `GameFX.settings_path`,
-  `StoryDirector.save_path` and the `StoryChapters` paths at temp files to test them.
+  Headless, the game never reads or writes the real `settings.cfg` and never writes the real saves, `progress.cfg` or
+  chapter files: point `GameFX.settings_path`, `StoryDirector.save_path` and the `StoryChapters` paths at temp files to
+  test them. Headless, `SaveFile` also keeps no `.bak` beside a temp save (`SaveFile.headless_full = true` to test that).
 - Run tests one at a time when another agent is also running Godot. Flaky tests and the re-run rule are in
   `docs/qa/FLAKY_TESTS.md`; `tools/rerun_failed.sh` re-runs failures alone.
 - Perf gates (`tests/test_*_perf.gd`, under 3 ms per physics frame) count only when run alone, on AC power, with no other
@@ -80,6 +81,14 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
   `ProjectSettings.globalize_path("res://")` breaks inside an exported PCK.
 - Scripts referenced by `class_name` from a `--script` test compile before the autoloads: do not use the `GameFX`
   identifier inside the builders (`CharacterBuilder`, `PropBuilder`, `FPTUCampusBuilder`).
+- Save files (`ConfigFile`) are written with `SaveFile.write` and read with `SaveFile.read` (temp file and rename, a
+  checksum line, the previous good file as `.bak`, a damaged file kept aside): never a bare `cfg.save(path)` on a file
+  the player would miss.
+- A new player setting goes in `GameFX.OPTIONS` (saved and loaded for you, `set_option` / `get_option`) and gets its row
+  in `scripts/settings/SettingsPanel.gd`; a value that gameplay code reads on every frame or input event lives in the
+  static `UserPrefs`. Camera shake and full-screen flashes multiply by `UserPrefs.shake` / `UserPrefs.flash`; mouse
+  look by `UserPrefs.mouse_sens` and `UserPrefs.pitch_sens()`.
+- Heavy work that can stall a frame: call `PerfOverlay.mark("what is loading")` first, so the hitch log names it.
 
 ## Design rules
 - Every new mission meets the quality bar in section 2 of

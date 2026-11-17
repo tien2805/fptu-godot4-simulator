@@ -154,7 +154,8 @@ CÀI ĐẶT (menu chính hoặc menu tạm dừng) có bốn thẻ. Mọi thay �
 - **Lấp đầy màn hình:** bỏ hai viền đen trên màn 16:10 (ví dụ 1920x1200) và màn siêu rộng.
 - **Giới hạn khung hình:** mặc định 60. Nhân vật và xe chuyển động theo nhịp 60 lần mỗi giây, nên ở 60 khung hình mỗi
   giây chuyển động đều nhất; trên màn 144 Hz để "Không giới hạn" có thể thấy hình hơi giật dù FPS cao. Có 30 / 120 /
-  144 / Không giới hạn để thử.
+  144 / Không giới hạn để thử. Màn 144 Hz không chia hết cho 60: nếu ở 60 vẫn thấy hơi giật, thử đặt màn hình trong
+  Windows về 120 Hz (hoặc 60 Hz), hoặc tắt V-Sync. Bảng đo [F3] ghi tần số màn hình đang dùng.
 - **V-Sync:** chống xé hình. **Độ phân giải 3D** 50-100%: giảm để máy nhẹ hơn, chữ và HUD vẫn nét.
 
 **Điều khiển**

@@ -161,7 +161,7 @@ func _build_display(page: VBoxContainer) -> void:
 	var caps: Array = []
 	for c: int in GFX.FRAME_CAPS:
 		caps.append(["Không giới hạn" if c == 0 else ("%d khung hình / giây" % c), c])
-	_option_row(page, "FrameCapOption", "Giới hạn khung hình", caps, "60 cho chuyển động đều nhất",
+	_option_row(page, "FrameCapOption", "Giới hạn khung hình", caps, "game chuyển động 60 nhịp mỗi giây",
 		func() -> Variant: return int(fx.get("frame_cap")),
 		func(v: Variant) -> void: fx.call("set_option", "frame_cap", int(v)))
 	_check_row(page, "VSyncCheck", "V-Sync", "chống xé hình",
