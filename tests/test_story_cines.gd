@@ -281,13 +281,13 @@ func _cards() -> void:
 	var cs: Script = load("res://scripts/story/StoryIntroCards.gd")
 	var s0: Dictionary = cs.call("state_at", 0.5)
 	_check(not bool(s0["email"]) and float(s0["stamp_scale"]) == 0.0 and int(s0["count"]) == -1 and not bool(s0["title"]), "nothing at 0.5 s")
-	var s1: Dictionary = cs.call("state_at", 2.1)
+	var s1: Dictionary = cs.call("state_at", 1.85)   # W7: the body types over 1.5-2.2 (was 1.5-2.8) so it can be read
 	_check(bool(s1["email"]) and float(s1["stamp_scale"]) == 0.0 and float(s1["typed"]) > 0.3 and float(s1["typed"]) < 0.7,
-		"the email at 2.1 s, typing out (%.2f), no stamp yet" % float(s1["typed"]))
-	var s1b: Dictionary = cs.call("state_at", 2.8)
+		"the email at 1.85 s, typing out (%.2f), no stamp yet" % float(s1["typed"]))
+	var s1b: Dictionary = cs.call("state_at", 2.2)
 	var hold_s: float = float(cs.get("STAMP_AT")) - float((cs.get("TYPE") as Array)[1])
-	_check(float(s1b["typed"]) == 1.0 and float(s1b["stamp_scale"]) == 0.0 and hold_s >= 1.2 - 1e-6,
-		"the email body is fully typed at 2.8 s and holds %.1f s before the stamp" % hold_s)
+	_check(float(s1b["typed"]) == 1.0 and float(s1b["stamp_scale"]) == 0.0 and hold_s >= 1.8 - 1e-6,
+		"the email body is fully typed at 2.2 s and holds %.1f s before the stamp" % hold_s)
 	var s2: Dictionary = cs.call("state_at", 4.01)
 	var s3: Dictionary = cs.call("state_at", 4.5)
 	_check(float(s2["stamp_scale"]) > 2.0 and is_equal_approx(float(s3["stamp_scale"]), 1.0) and bool(s3["email"]) and float(s3["typed"]) == 1.0,
@@ -302,7 +302,7 @@ func _cards() -> void:
 	_check(bool(s5["title"]) and float(s5["title_alpha"]) == 1.0 and int(s5["count"]) == -1, "title card TOOL ĐEN at 16 s")
 	var cards: StoryIntroCards = StoryIntroCards.new()
 	root.add_child(cards)
-	cards.update(2.1)
+	cards.update(1.85)
 	_check(cards.email_box.visible and cards.email_body.visible_ratio > 0.3 and cards.email_body.visible_ratio < 0.7, "cards node: the email body types out")
 	cards.update(4.5)
 	_check(cards.stamp.visible and cards.email_box.visible and cards.email_body.text.contains("Minh Thư") and cards.stamp.text == "TOANG!", "cards node: email with {name} + stamp")
