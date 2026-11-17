@@ -39,13 +39,19 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
 ## Running Godot
 - The engine is `godot` (4.7.2). A fresh worktree, a merge or a new `class_name` needs
   `godot --headless --import --path .` first.
-- Check: `godot --headless --quit --check-only --path .`. Smoke: `godot --headless --path . --script tests/smoke_all_stages.gd`.
+- Check: `godot --headless --quit --check-only --path .`. Smoke: `bash tools/gdtest.sh tests/smoke_all_stages.gd`.
 - Never pipe Godot output into `grep` or `head`: write it to a log file, then read the file. Grep the log for both
   `ERROR:` and `SCRIPT ERROR`.
 - Exit code 139 after `SUCCESS` is a known crash on exit, not a failure.
 - The fake `.ogv` "has no video stream" error in the video tests is expected.
-- Tests use per-process temporary `user://` paths. Never touch the owner's real save, settings or music from a test or a
-  tool, and clean up what a test creates.
+- Run a test with `bash tools/gdtest.sh tests/test_x.gd [logfile]`, not with a bare `godot --headless --script`: the
+  launcher gives the run a throwaway `user://` (so the owner's settings, saves, music and the crash logs in `user://logs`
+  are never read, written or rotated away), writes the log file and prints one summary line with the exit code, the error
+  count and any file the test left behind (`LEFTOVER`).
+- Tests use per-process temporary paths (`tests/support/tmp_user.gd` gives a folder outside `user://`). Never touch the
+  owner's real save, settings or music from a test or a tool, and clean up what a test creates on every exit path.
+  Headless, the game never reads or writes the real `settings.cfg`, saves or chapter files: point `GameFX.settings_path`,
+  `StoryDirector.save_path` and the `StoryChapters` paths at temp files to test them.
 - Run tests one at a time when another agent is also running Godot. Flaky tests and the re-run rule are in
   `docs/qa/FLAKY_TESTS.md`; `tools/rerun_failed.sh` re-runs failures alone.
 - Perf gates (`tests/test_*_perf.gd`, under 3 ms per physics frame) count only when run alone, on AC power, with no other

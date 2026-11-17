@@ -10,6 +10,8 @@
 # Chạy:  godot --headless --path . --script tests/test_main_menu.gd
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
 var menu: Node
 var frames: int = 0
 var started: bool = false
@@ -19,6 +21,8 @@ var sd: Node
 var TMP_SAVE: String = "user://test_main_menu_story_%d.cfg" % OS.get_process_id()
 var TMP_UNLOCKS: String = "user://test_main_menu_unlocks_%d.cfg" % OS.get_process_id()
 var TMP_CHAPTERS: String = "user://test_main_menu_chapters_%d.cfg" % OS.get_process_id()
+## GameFX.settings_path during the test: never the owner's settings.cfg.
+var TMP_SETTINGS: String = TmpUser.file("settings.cfg")
 
 func _initialize() -> void:
 	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
@@ -30,6 +34,7 @@ func _initialize() -> void:
 	sm = root.get_node("StageManager")
 	fx = root.get_node("GameFX")
 	sd = root.get_node("StoryDirector")
+	fx.set("settings_path", TMP_SETTINGS)
 	sd.set("save_path", TMP_SAVE)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP_SAVE))
 	StoryChapters.unlocks_path = TMP_UNLOCKS   # chapter select records on temp files too
@@ -45,6 +50,7 @@ func _initialize() -> void:
 
 func _fail(msg: String) -> void:
 	print("❌ FAILED: ", msg)
+	TmpUser.cleanup()
 	quit(1)
 
 func _process(_d: float) -> bool:
@@ -101,7 +107,7 @@ func _process(_d: float) -> bool:
 			if int(fx.get("visual_quality")) != 1:
 				_fail("visual_quality không đổi")
 				return true
-			if not FileAccess.file_exists("user://settings.cfg"):
+			if not FileAccess.file_exists(TMP_SETTINGS):
 				_fail("settings.cfg chưa được lưu")
 				return true
 			menu.call("_set_quality", 2)
@@ -179,7 +185,7 @@ func _process(_d: float) -> bool:
 				return true
 			trails.button_pressed = orig_trails
 			var cfg := ConfigFile.new()
-			cfg.load("user://settings.cfg")
+			cfg.load(TMP_SETTINGS)
 			if String(cfg.get_value("video", "art_style", "")) != orig or bool(cfg.get_value("video", "trails", not orig_trails)) != orig_trails:
 				_fail("settings.cfg không lưu video/art_style + video/trails")
 				return true
@@ -263,6 +269,7 @@ func _process(_d: float) -> bool:
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 			StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
 			StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
+			TmpUser.cleanup()
 			print("✅ SUCCESS: MAIN MENU → GUIDE/SETTINGS WORK, CONTINUE ONLY WITH A SAVE, NEW STORY OPENS THE CREATOR")
 			quit(0)
 			return true

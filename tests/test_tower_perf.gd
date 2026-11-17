@@ -19,7 +19,7 @@ extends SceneTree
 const GATE_MS: float = 3.0
 const WINDOW: int = 120
 const SETTLE: int = 360
-const TMP: String = "user://test_tower_perf.cfg"
+var TMP: String = "user://test_tower_perf_%d.cfg" % OS.get_process_id()   # per process: two runs never share it
 
 class Tail extends Node:
 	var on_tail: Callable

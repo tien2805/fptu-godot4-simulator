@@ -81,9 +81,14 @@ var volumes: Dictionary = {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 0.9}
 var _ui_pool: Array[AudioStreamPlayer] = []
 var _ui_pool_idx: int = 0
 
+## true for the owner's real settings.cfg while running headless: bots and tests never read it (a test must start from the
+## defaults, not from what the owner picked) and never write it. Tests point settings_path at a temp file.
+func _settings_guarded() -> bool:
+	return DisplayServer.get_name() == "headless" and settings_path == SETTINGS_PATH
+
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(settings_path) == OK:
+	if not _settings_guarded() and cfg.load(settings_path) == OK:
 		visual_quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 2)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
 		var st: String = String(cfg.get_value("video", "art_style", "vice"))
@@ -102,6 +107,8 @@ func load_settings() -> void:
 	Readability.set_enabled(rim_light)
 
 func save_settings() -> void:
+	if _settings_guarded():
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "quality", visual_quality)
 	cfg.set_value("video", "fullscreen", fullscreen)

@@ -48,11 +48,11 @@ for t in "${failed[@]}"; do
 	verdict="REAL"
 	for n in $(seq 1 "$RUNS"); do
 		log="$L/rerun/$t.$n.log"
-		godot --headless --path . --script "tests/$t.gd" > "$log" 2>&1
+		bash tools/gdtest.sh "tests/$t.gd" "$log" > /dev/null   # a throwaway user folder (see tools/gdtest.sh)
 		rc=$?
 		if passed "$log" "$t"; then
 			verdict="FLAKY"
-			[ $rc -eq 139 ] && rc="0(139)"
+			rc=0
 			break
 		fi
 	done
@@ -61,7 +61,7 @@ for t in "${failed[@]}"; do
 done
 
 for t in "${perf[@]}"; do
-	echo "PERF  $t: not re-run; run it alone on AC power: godot --headless --path . --script tests/$t.gd"
+	echo "PERF  $t: not re-run; run it alone on AC power: bash tools/gdtest.sh tests/$t.gd"
 done
 pw=$(powershell.exe -NoProfile -Command "(Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue).PowerOnline" 2>/dev/null | tr -d '\r')
 [ ${#perf[@]} -gt 0 ] && echo "power: PowerOnline=${pw:-unknown (no battery reported)}"

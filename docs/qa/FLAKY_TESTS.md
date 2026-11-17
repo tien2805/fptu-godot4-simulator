@@ -5,8 +5,8 @@ rerun rule. A test that fails the same way when re-run alone is a real failure, 
 
 How to re-run: `bash tools/rerun_failed.sh <logdir>` re-runs every failed test of a regression log directory (the one
 `w_regress.sh` writes: one `<test>.log` per test) one at a time and prints FLAKY or REAL for each. It does not re-run the
-perf gates (see below). By hand: `godot --headless --path . --script tests/<test>.gd > <log> 2>&1`, then grep the log
-for `SUCCESS`, `FAIL`, `SCRIPT ERROR` and `ERROR:`. Never pipe Godot output into grep.
+perf gates (see below). By hand: `bash tools/gdtest.sh tests/<test>.gd <log>` (a throwaway user folder, one summary
+line), then grep the log for `SUCCESS`, `FAIL`, `SCRIPT ERROR` and `ERROR:`. Never pipe Godot output into grep.
 
 General rules:
 
