@@ -508,7 +508,7 @@ func _on_roam_pressed() -> void:
 	StageManager.go_to_roam()
 
 func _on_quit_pressed() -> void:
-	get_tree().quit()
+	StageManager.quit_game()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():

@@ -95,6 +95,19 @@ var pause_controls_scroll: ScrollContainer
 ## fits the 720 px screen.
 const PAUSE_CONTROLS_MAX_H: float = SettingsPanel.PAGE_H
 var pause_card: PanelContainer
+## "Thoát game?" confirm over the pause card (THOÁT GAME no longer quits at once).
+var pause_confirm: Control
+## Input.mouse_mode when the pause began: resume puts a captured mouse back, so the first click of a fight is not spent
+## on recapturing it (attacks only register while the mouse is captured).
+var _pause_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
+## true when the last resume put the mouse capture back (tests: headless has no real mouse mode).
+var mouse_restored: bool = false
+## Pause when the window loses focus. Off when the game runs a --script (tests, the screenshot tool, previews): those
+## windows never have the focus and must keep running.
+var focus_pause: bool = true
+## false (tests): quit_game records last_quit instead of closing the game.
+var quit_enabled: bool = true
+var last_quit: bool = false
 var pause_resume_btn: Button
 var pause_quality_buttons: Array[Button] = []
 const PROGRESS_PATH: String = "user://progress.cfg"
@@ -145,6 +158,8 @@ func _ready() -> void:
 	_create_roam_return_ui()
 	get_tree().node_added.connect(_on_node_added)
 	_restyle_ui.call_deferred()
+	var args: PackedStringArray = OS.get_cmdline_args()
+	focus_pause = not ("--script" in args or "-s" in args)
 
 ## Nút "Chơi lại" của các màn dùng get_tree().reload_current_scene() (không qua change_stage): khi một cảnh gốc mới
 ## vào cây (cùng phép thử GameFX._on_node_added) thì ẩn lớp "VỀ CAMPUS" của lượt trước. return_to_roam giữ nguyên
@@ -334,6 +349,9 @@ func _input(event: InputEvent) -> void:
 				toggle_stage_select()
 		elif event.physical_keycode == KEY_ESCAPE and modal_layer and modal_layer.visible:
 			modal_layer.visible = false
+		elif event.physical_keycode == KEY_ESCAPE and pause_confirm and pause_confirm.visible:
+			cancel_quit()   # Esc on "Thoát game?" goes back to the pause menu, not to the game
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode == KEY_ESCAPE and _can_pause():
 			toggle_pause()
 			get_viewport().set_input_as_handled()
@@ -362,7 +380,11 @@ func toggle_pause() -> void:
 func pause_game() -> void:
 	if pause_layer == null or pause_layer.visible:
 		return
+	_pause_mouse_mode = Input.mouse_mode
+	mouse_restored = false
 	pause_layer.visible = true
+	if pause_confirm:
+		pause_confirm.visible = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 0.8)
@@ -375,12 +397,65 @@ func pause_game() -> void:
 			pause_chapters_btn.visible = not pause_hub_btn.visible
 	pause_resume_btn.call_deferred("grab_focus")
 
-func resume_game() -> void:
+## restore_mouse: put a mouse that was captured when the pause began back (as StoryFail does: no recapture click, which
+## would also throw a punch). The buttons that leave the scene or open a mouse-driven window pass false.
+func resume_game(restore_mouse: bool = true) -> void:
 	if pause_layer == null or not pause_layer.visible:
 		return
 	pause_layer.visible = false
+	if pause_confirm:
+		pause_confirm.visible = false
 	get_tree().paused = false
+	if restore_mouse and _pause_mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		mouse_restored = true
+	_pause_mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 1.1)
+
+## THOÁT GAME in the pause menu: asks first ("Ở LẠI" has the focus).
+func ask_quit() -> void:
+	if pause_confirm == null:
+		quit_game()
+		return
+	pause_confirm.visible = true
+	GameFX.play_ui("pop", -6.0, 0.9)
+	var stay: Button = pause_confirm.find_child("QuitStay", true, false) as Button
+	if stay:
+		stay.call_deferred("grab_focus")
+
+func cancel_quit() -> void:
+	if pause_confirm:
+		pause_confirm.visible = false
+	if pause_resume_btn and is_paused():
+		pause_resume_btn.call_deferred("grab_focus")
+
+## The story position and progress are saved before the game closes, as VỀ MENU CHÍNH does (A2-D2). Also on the window's
+## close button and Alt+F4 (NOTIFICATION_WM_CLOSE_REQUEST).
+func autosave_before_quit() -> void:
+	var sd: Node = get_node_or_null("/root/StoryDirector")
+	if sd and bool(sd.get("active")):
+		sd.call("on_leave_to_menu")
+
+## Every quit button goes through here: autosave, then close.
+func quit_game() -> void:
+	autosave_before_quit()
+	last_quit = true
+	if quit_enabled:
+		get_tree().quit()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		autosave_before_quit()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_on_focus_lost()
+
+## The window lost focus (Alt+Tab, a notification): pause, when a pause is possible and nothing else holds the game.
+func _on_focus_lost() -> void:
+	if not focus_pause or not is_inside_tree() or get_tree().paused or is_paused():
+		return
+	if (modal_layer and modal_layer.visible) or not _can_pause():
+		return
+	pause_game()
 
 ## Shows a tab of the settings panel in the pause card: "display", "audio", "controls" (with the key guide), "gameplay".
 func open_pause_tab(id: String) -> void:
@@ -438,7 +513,7 @@ func _create_pause_ui() -> void:
 	vb.add_child(controls_btn)
 	var hub_btn: Button = _pause_button("CHỌN MÀN KHÁC")
 	hub_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		open_stage_select())
 	vb.add_child(hub_btn)
 	pause_hub_btn = hub_btn
@@ -446,17 +521,17 @@ func _create_pause_ui() -> void:
 	pause_chapters_btn.name = "PauseChapters"
 	pause_chapters_btn.visible = false
 	pause_chapters_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		go_to_chapter_select())
 	vb.add_child(pause_chapters_btn)
 	var menu_btn: Button = _pause_button("VỀ MENU CHÍNH")
 	menu_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		go_to_main_menu())
 	vb.add_child(menu_btn)
 	var quit_btn: Button = _pause_button("THOÁT GAME")
 	quit_btn.name = "PauseQuit"
-	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	quit_btn.pressed.connect(ask_quit)
 	vb.add_child(quit_btn)
 
 	cols.add_child(VSeparator.new())
@@ -469,6 +544,50 @@ func _create_pause_ui() -> void:
 	pause_controls_scroll = pause_settings_box.guide_scroll
 	pause_quality_buttons = pause_settings_box.quality_buttons
 	GameFX.art_style_changed.connect(_on_art_style_changed)
+	_create_quit_confirm(dim)
+
+## "Thoát game?" over the pause card: a dim that blocks the card, a small panel, THOÁT GAME / Ở LẠI.
+func _create_quit_confirm(parent: Control) -> void:
+	var shade := ColorRect.new()
+	shade.name = "QuitConfirm"
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.02, 0.03, 0.06, 0.72)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	parent.add_child(shade)
+	pause_confirm = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.add_theme_stylebox_override("panel", GameFX.make_panel_style(Color("#E74C3C"), Color(0.05, 0.07, 0.12, 0.98), 12))
+	center.add_child(panel)
+	var m := MarginContainer.new()
+	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		m.add_theme_constant_override(side, 22)
+	panel.add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	m.add_child(v)
+	v.add_child(GameFX.make_label("Thoát game?", 24, Color("#E74C3C")))
+	v.add_child(GameFX.make_label("Vị trí và tiến độ cốt truyện được lưu lại trước khi thoát.", 13, Color("#BDC3C7")))
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 12)
+	v.add_child(hb)
+	var yes: Button = _pause_button("THOÁT GAME")
+	yes.name = "QuitYes"
+	yes.custom_minimum_size = Vector2(190, 44)
+	yes.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	yes.pressed.connect(quit_game)
+	hb.add_child(yes)
+	var no: Button = _pause_button("Ở LẠI")
+	no.name = "QuitStay"
+	no.custom_minimum_size = Vector2(190, 44)
+	no.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	no.pressed.connect(cancel_quit)
+	hb.add_child(no)
 
 func _pause_button(text: String) -> Button:
 	var b := Button.new()
