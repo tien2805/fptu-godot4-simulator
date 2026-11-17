@@ -1,7 +1,8 @@
 # File: res://tests/test_hud_overlap.gd
 # The permanent guard of Wave 7, stream hud: NO HUD ELEMENT COVERS ANOTHER, in story free roam and in every story mission.
-# It stages the game exactly as the screenshot tool does (tools/shots/shot_ops.gd, the "story" rows of
-# tools/shots/shot_table.gd plus a few free-roam states), forces the worst case of every HUD layer that is on screen (a
+# It stages the game exactly as the screenshot tool does (tools/shots/shot_ops.gd: the "story" rows of
+# tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity and a few
+# free-roam states, in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
 # long radio line, a long prompt, a long mission info line with its meter, a phone toast, a long objective, five stars, a
 # long place name, the vehicle name, the stamina bar, the turn panel), and then walks every visible CanvasLayer:
 #   - every drawn unit (a panel, a button, a bar, a custom-drawn widget, a label by the tight rect of its text) must lie
@@ -40,6 +41,11 @@ const EXTRA: Array[Dictionary] = [
 	{"id": "d2_duel_classic", "scene": "story", "beat": "d2_duel", "style": "classic",
 		"steps": [["marker", "d2_duel"], ["until", "mission:*", 600], ["run", 240]]},
 ]
+
+## The story missions the screenshot table has no row for: every other mission beat, staged the same way (a roam
+## mission from its marker, a lair task from its lair scene).
+const MORE_ROAM: Array[String] = ["d1_chase", "d1_brawl", "d2_drift", "d2_bridge", "d3_crates", "d4_canteen"]
+const MORE_LAIR: Array[String] = ["d5_gunfight", "d5_hack", "d6_backroom", "d7_servers", "d7_mannequins", "d7_boss2", "d7_typing"]
 
 var sd: Node
 var sm: Node
@@ -112,6 +118,10 @@ func _rows() -> Array:
 		if not r.has("steps") and String(r.get("scene", "")) == "story":   # a row that reuses the session of a HUD-off row
 			r["steps"] = [["marker", String(r["beat"])], ["until", "mission:*", 600], ["run", 120]]
 		out.append(r)
+	for b: String in MORE_ROAM:
+		out.append({"id": b, "scene": "story", "beat": b, "steps": [["marker", b], ["until", "mission:*", 600], ["run", 120]]})
+	for b2: String in MORE_LAIR:
+		out.append({"id": b2, "scene": "lair", "beat": b2, "steps": [["until", "mission:*", 600], ["run", 120]]})
 	if not only.is_empty():
 		out = out.filter(func(r: Dictionary) -> bool: return String(r["id"]) in only)
 	return out
