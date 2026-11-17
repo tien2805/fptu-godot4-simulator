@@ -70,6 +70,23 @@ func _story_at(day: int, beat: String) -> void:
 	tv = sr.travel
 
 
+## The world rebuilt on the same story state (what every return from a stage, a lair or the menu does).
+func _reopen() -> void:
+	if fr and is_instance_valid(fr):
+		fr.queue_free()
+	await _frames(3)
+	fr = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate()
+	fr.set("crowd_enabled", false)
+	fr.set("mayhem_enabled", false)
+	root.add_child(fr)
+	sr = fr.get("story_roam")
+	sr.cine_opts = {"manual": true, "music": false}
+	sr.call_opts = {"manual": true}
+	tv = sr.travel
+	tv.poll_keys = false
+	await _frames(20)
+
+
 func _close() -> void:
 	if fr and is_instance_valid(fr):
 		fr.queue_free()
@@ -398,6 +415,11 @@ func _part_c() -> void:
 	_check(String(fr.call("clock_text")) == "23:10" and vh.clock_label.text == "23:10" and String(fr.get("tod_preset")) == "night",
 		"the clock moved on to %s, the time-of-day preset is unchanged" % String(fr.call("clock_text")))
 	_check(String(tv.skip_state()["reason"]) == StoryTravel.R_NEAR, "next to the marker the call is refused: too close")
+	# the clock never runs backwards: a preset switch and back (a cinematic does that) keeps the trip's minutes
+	fr.call("set_time_of_day", "noon")
+	_check(String(fr.call("clock_text")) == "11:30", "another preset shows its own time")
+	fr.call("set_time_of_day", "night")
+	_check(String(fr.call("clock_text")) == "23:10" and vh.clock_label.text == "23:10", "back at night the clock still reads 23:10")
 	# a bed beat, from the phone, with the bike parked far away
 	sd.call("_enter", "d2_bed")
 	await _frames(30)
@@ -419,6 +441,13 @@ func _part_c() -> void:
 	_check(not tv.traveling and pp.distance_to(bed) < 8.0, "the player stands %.1f m from the bed marker" % pp.distance_to(bed))
 	_check(bool(fr.get("bike_parked")) and bd < 9.0, "the parked bike came along (%.1f m away)" % bd)
 	_check(int(fr.get("clock_offset_min")) == 20 and tv.trips == 2, "the clock adds up over two trips (%s)" % String(fr.call("clock_text")))
+	var kept: Variant = (str_to_var(var_to_str(sd.call("to_dict"))) as Dictionary)["flags"].get(StoryTravel.CLOCK_FLAG)
+	_check(kept is Array and kept == [2, "night", 20], "the minutes are in the story flags and survive a save round trip (%s)" % str(kept))
+	await _reopen()
+	_check(String(fr.call("clock_text")) == "23:20" and (fr.get("vice_hud") as ViceHUD).clock_label.text == "23:20", "the world rebuilt: the clock still reads 23:20")
+	sd.call("advance_day", 3)
+	_check(String(fr.call("clock_text")) == "23:00", "a new story day starts from the preset's own time")
+	sd.call("advance_day", 2)
 	var n_texts: int = 0
 	for t: String in StoryTravel.texts():
 		if not _plain(t):

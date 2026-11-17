@@ -25,8 +25,10 @@
 #     after. The arrival spots are found before the card (FreeRoam.travel_spot: a free, dry spot for the player near
 #     the marker's return spot, one for the bike behind; none for the player = the trip is refused); under the card
 #     FreeRoam.travel_to puts the player there with the bike parked behind,
-#     and FreeRoam.advance_clock moves the HUD clock by the trip's minutes (the story keeps the time-of-day preset; on
-#     Day 7 the 08:00 countdown pays the same minutes, never below its warning time).
+#     and the HUD clock moves on by the trip's minutes (the story keeps the time-of-day preset; on Day 7 the 08:00
+#     countdown pays the same minutes, never below its warning time). The minutes are kept in the story flags
+#     (CLOCK_FLAG: [day, preset, minutes]) and count for that story day and preset only, so the clock keeps them through
+#     a cinematic's preset switch and a rebuilt world, and never runs backwards within a day.
 # Cost: _process sets the beam scale (one distance, no allocation); the checks run every TICK_S; RouteGuide's own
 # per-frame work is its chevron pool (20 instances) and one BikeRoute.project over a PROJECT_WINDOW m window.
 class_name StoryTravel
@@ -67,6 +69,7 @@ const ROAD_FACTOR: float = 1.35                # road metres per straight metre 
 const TIP_MIN_M: float = 400.0
 const TIP_CHECK_S: float = 1.0
 const UI_LAYER: int = 60
+const CLOCK_FLAG: String = "xe_om_clock"       # story flag: [day, time-of-day preset, minutes the trips added]
 const T_CARD_TITLE: String = "XE ÔM TỚI RỒI"
 const T_CARD_TO: String = "Tới: %s"
 const T_CARD_HOME: String = "Về: BE6"
@@ -202,6 +205,9 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 	_build_ui()
 	if story.phone:
 		story.phone.travel = self
+	if director:
+		director.connect("day_changed", _on_day_changed)
+	roam.call("sync_clock")   # FreeRoam set its time of day before this layer existed
 
 
 # ---------------------------------------------------------------------------
@@ -581,11 +587,41 @@ func _arrive() -> void:
 	roam.call("travel_to", _trip["plan"])   # the spots were found (and the trip refused without them) before the card
 	_player.controls_enabled = false   # travel_to gave the controls back: not under the card
 	var minutes: int = int(_trip["minutes"])
-	roam.call("advance_clock", minutes)
+	add_clock(minutes)
 	if Day7Clock.is_day7(director):
 		Day7Clock.set_remaining(director, day7_after(Day7Clock.remaining(director), minutes))
 	trips += 1
 	_tick_t = 0.0
+
+
+## The minutes the trips have added to the clock of the time-of-day preset `tod` on the current story day (0 for any
+## other day or preset: a new day or a later preset starts from the preset's own time).
+func clock_offset(tod: String) -> int:
+	if director == null:
+		return 0
+	var e: Variant = (director.get("flags") as Dictionary).get(CLOCK_FLAG)
+	if e is Array and (e as Array).size() == 3 and int(e[0]) == int(director.get("day")) and String(e[1]) == tod:
+		return int(e[2])
+	return 0
+
+
+## A trip took `minutes`: kept in the story flags for this day and preset, then shown by FreeRoam.
+func add_clock(minutes: int) -> void:
+	if director == null:
+		return
+	var tod: String = String(roam.get("tod_preset"))
+	(director.get("flags") as Dictionary)[CLOCK_FLAG] = [int(director.get("day")), tod, clock_offset(tod) + maxi(0, minutes)]
+	roam.call("sync_clock")
+
+
+func _on_day_changed(_day: int) -> void:
+	if is_instance_valid(roam):
+		roam.call("sync_clock")
+
+
+func _exit_tree() -> void:
+	if director and is_instance_valid(director) and director.is_connected("day_changed", _on_day_changed):
+		director.disconnect("day_changed", _on_day_changed)
 
 
 ## Day 7: the seconds left on the 08:00 countdown after a trip of `minutes`: the trip is paid in the countdown's own

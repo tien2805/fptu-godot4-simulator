@@ -115,7 +115,8 @@ var random_scares: RandomScares = null
 var mounted: bool = false
 var bike_parked: bool = false
 ## w7-travel: minutes the xe ôm trips moved the HUD clock on, on top of the preset's own time (the story still owns the
-## time-of-day preset); back to 0 when the preset changes.
+## time-of-day preset). The number is StoryTravel's (kept in the story save per story day and preset, so the clock never
+## jumps back when a cinematic switches the preset and back or when the world is rebuilt); sync_clock() reads it.
 var clock_offset_min: int = 0
 ## Phase C bike chase (BikeChase): the riding hint while set (instead of HINT_RIDING), and [F] refused off the bike with
 ## this hint while set ("" = normal).
@@ -1105,9 +1106,18 @@ func clock_text(extra_min: int = 0) -> String:
 	return "%02d:%02d" % [m / 60, m % 60]
 
 
-## w7-travel: a trip took `minutes`: the HUD clock moves on (the light does not: the story owns the preset).
-func advance_clock(minutes: int) -> void:
-	clock_offset_min += maxi(0, minutes)
+## w7-travel: the minutes the trips added to the clock of `preset` on this story day (StoryTravel.clock_offset; 0 in
+## free play).
+func _clock_offset_for(preset: String) -> int:
+	if story_roam != null and story_roam.travel != null:
+		return story_roam.travel.clock_offset(preset)
+	return 0
+
+
+## w7-travel: the HUD clock again from the current preset and StoryTravel's minutes (after a trip, on a new story day,
+## when the story layer is ready).
+func sync_clock() -> void:
+	clock_offset_min = _clock_offset_for(tod_preset)
 	if vice_hud:
 		vice_hud.set_clock(clock_text())
 
@@ -1197,7 +1207,7 @@ func set_time_of_day(preset: String) -> void:
 	if key == tod_preset:
 		return
 	tod_preset = key
-	clock_offset_min = 0
+	clock_offset_min = _clock_offset_for(key)
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and _base_env:
 		we.environment = _base_env
