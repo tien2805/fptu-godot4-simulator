@@ -24,6 +24,11 @@
 #     the turn passes (turn_passes, turn_announced: shown at least TURN_ANNOUNCE_M before the turn).
 # The owner calls setup(), set_active(on) (chevrons, HUD, radar), set_hud_visible(on) (e.g. under a cinematic card) and
 # sets metrics_on. No allocation per frame: the HUD texts are rebuilt only when their number changes.
+# Free roam (plan 2026-11-17-w7-travel.md T2, StoryTravel's GPS line to the story marker): setup opt "pos_fn" (a Callable
+# returning the tracked body's position: the player on foot or the bike; without it the bike is tracked as before),
+# "turns": false (no turn list, so no turn panel: find_turns walks the whole path, too much for a 5 km route that is
+# replaced on every re-route), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
+# the radar hookup are kept).
 class_name RouteGuide
 extends Node3D
 
@@ -78,6 +83,9 @@ var bike: PlayerBike
 var roam: Node = null
 var s_fn: Callable
 var floor_fn: Callable
+## Free roam: the tracked body's position (the player on foot or the bike); not set = the bike.
+var pos_fn: Callable
+var turns_on: bool = true
 var end_s: float = 0.0
 var targets: Array = []
 var boss: Node3D = null
@@ -167,7 +175,8 @@ func setup(opts: Dictionary) -> void:
 	roam = opts.get("roam", null)
 	s_fn = opts.get("s_fn", Callable())
 	floor_fn = opts.get("floor_fn", Callable())
-	_path_y = path != null and path.has_method("has_y") and bool(path.call("has_y"))
+	pos_fn = opts.get("pos_fn", Callable())
+	turns_on = bool(opts.get("turns", true))
 	targets = opts.get("targets", [])
 	boss = opts.get("boss", null)
 	if opts.has("occlude_rids"):
@@ -177,21 +186,45 @@ func setup(opts: Dictionary) -> void:
 		for r: Variant in opts["occlude_rids"]:
 			ex.append(r)
 		_occl_q.exclude = ex
+	_build_chevrons()
+	_build_hud()
+	for i: int in MAX_BLIPS:
+		_blips.append({"pos": Vector2.ZERO, "color": RED, "r": 6.0, "on": false})
+	_reset_path(float(opts.get("end_s", -1.0)))
+	set_active(false)
+
+
+## A new path on the same guide (free roam: the route to the marker changed). The turn list and the chevron floors start
+## over; while active the radar gets the new route. p = null leaves the guide with nothing to show.
+func set_path(p: Object, end: float = -1.0) -> void:
+	path = p
+	_reset_path(end)
+	if active:
+		_radar_route(path != null)
+
+
+func _reset_path(end: float) -> void:
+	_path_y = path != null and path.has_method("has_y") and bool(path.call("has_y"))
 	var plen: float = float(path.get("length")) if path else 0.0
-	end_s = minf(float(opts.get("end_s", plen)), plen) if float(opts.get("end_s", -1.0)) >= 0.0 else plen
-	turns = find_turns(path, end_s) if path else []
+	end_s = minf(end, plen) if end >= 0.0 else plen
+	turns = find_turns(path, end_s) if path and turns_on else []
 	turn_shown.resize(turns.size())
 	turn_shown.fill(-1.0)
+	turn_i = 0
+	turn_visible = false
+	_turn_key = -1
+	_then_key = -1
+	_turn_dist_n = -1
 	var n_slots: int = int(end_s / CHEV_STEP) + 2
 	_hy.resize(n_slots)
 	_hy.fill(NAN)
 	_try.resize(n_slots)
 	_try.fill(0)
-	_build_chevrons()
-	_build_hud()
-	for i: int in MAX_BLIPS:
-		_blips.append({"pos": Vector2.ZERO, "color": RED, "r": 6.0, "on": false})
-	set_active(false)
+	_prev_s = -1.0
+	lit = 0
+	if mm:
+		for i: int in CHEV_N:
+			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 
 
 func _ready() -> void:
@@ -329,7 +362,7 @@ static func texts() -> Array[String]:
 # PER FRAME
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
-	if path == null or bike == null or not is_instance_valid(bike):
+	if path == null or not (pos_fn.is_valid() or (bike != null and is_instance_valid(bike))):
 		return
 	_s = float(s_fn.call()) if s_fn.is_valid() else -1.0
 	if not active:
@@ -399,8 +432,15 @@ func _count_pass(i: int) -> void:
 	turn_shown[i] = -1.0
 
 
+## The tracked body's position: pos_fn when given (free roam, on foot or on the bike), else the bike.
+func _ref_pos() -> Vector3:
+	if pos_fn.is_valid():
+		return pos_fn.call()
+	return bike.global_position
+
+
 func _tick_chevrons() -> void:
-	var fy: float = bike.global_position.y + 0.13
+	var fy: float = _ref_pos().y + 0.13
 	var k0: int = int(ceil((_s + CHEV_NEAR) / CHEV_STEP))
 	var rays: int = 0
 	lit = 0
@@ -467,7 +507,7 @@ func _tick_targets(delta: float) -> void:
 		return
 	var vs: Vector2 = vp.get_visible_rect().size
 	var screen := Rect2(Vector2.ZERO, vs).grow(-12.0)
-	var bp: Vector3 = bike.global_position
+	var bp: Vector3 = _ref_pos()
 	for v: Variant in targets:
 		if not is_instance_valid(v):
 			continue
