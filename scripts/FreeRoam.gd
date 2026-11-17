@@ -186,6 +186,7 @@ func _ready() -> void:
 	md = MapData.load_default()
 	if md == null:
 		push_error("FreeRoam: mapdata.json missing")
+		RoamLoading.release()
 		return
 	var g: Variant = md.landmark("campus_main_gate")
 	if g is Array and (g as Array).size() >= 2:
@@ -234,6 +235,7 @@ func _ready() -> void:
 		sm.set("hub_key_blocked", true)
 	MusicDirector.warm(["roam_day", "roam_night"])   # both roam tracks load on worker threads (no stall at a switch)
 	roam_music()
+	RoamLoading.release()   # w7-travel: the loading card (StageManager.go_to_roam) leaves once the world has drawn
 	print("FreeRoam: world built in %d ms" % build_ms)
 
 
