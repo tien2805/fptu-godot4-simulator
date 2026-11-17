@@ -294,6 +294,15 @@ static func build_road(parent: Node3D, points: PackedVector2Array, width: float,
 	return mi
 
 
+## Wave 7 (stream hud): the world name labels (building and POI names): group, sizes (metres per font pixel at font
+## size 48), and the distance inside which a building name fades out.
+const LABEL_GROUP: StringName = &"world_name_labels"
+const LABEL_PX_TALL: float = 0.022
+const LABEL_PX: float = 0.014
+const LABEL_NEAR_M: float = 70.0
+const LABEL_FADE_M: float = 15.0
+
+
 ## One building: walls (facade tile UVs, see header), flat roof (city_roof_flat.png), parapet, optional rooftop
 ## plant room, StaticBody3D with a ConcavePolygonShape3D of the whole mesh, Label3D with the display name.
 ## The geometry is _emit_building(), shared with the merged Microsoft chunks.
@@ -342,12 +351,20 @@ static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {})
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = 48
-		l.pixel_size = 0.05 if height > 20.0 else 0.025
+		# Wave 7 (stream hud): modest name labels. Letters about 1 m tall on a tower and 0.65 m elsewhere (they were
+		# 2.4 m / 1.2 m: the largest text on screen inside the campus, right behind the HUD); a label is a landmark seen
+		# from afar, so it fades out inside LABEL_NEAR_M; WorldLabels hides the group in cinematics, in missions and
+		# under the map.
+		l.pixel_size = LABEL_PX_TALL if height > 20.0 else LABEL_PX
 		l.outline_size = 10
 		l.modulate = Color(0.12, 0.10, 0.22)
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = Vector3(c.x, height + ph + 2.5, c.y)
+		l.visibility_range_begin = LABEL_NEAR_M
+		l.visibility_range_begin_margin = LABEL_FADE_M
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		l.add_to_group(LABEL_GROUP)
 		mi.add_child(l)
 	return mi
 
@@ -730,6 +747,7 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = pos + Vector3(0.0, 3.3, 0.0)
+		l.add_to_group(LABEL_GROUP)   # Wave 7: hidden with the building names in cinematics and missions
 		holder.add_child(l)
 	var pmi: MeshInstance3D = _commit(poles, m["pole"], "POISigns")
 	if pmi:
