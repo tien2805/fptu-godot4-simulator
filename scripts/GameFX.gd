@@ -246,6 +246,8 @@ func load_settings() -> void:
 	_apply_global_quality()
 	_apply_window_mode()
 	_apply_display()
+	if perf != null:
+		perf.call("refresh_threshold")   # the hitch threshold follows the frame cap
 	_apply_volumes()
 	_apply_art_style_statics()
 	Readability.set_enabled(rim_light)
