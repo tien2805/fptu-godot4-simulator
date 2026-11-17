@@ -81,15 +81,20 @@ static func make_spray(parent: Node3D, at: Vector3, amount: int = 28) -> CPUPart
 	p.initial_velocity_min = 2.5
 	p.initial_velocity_max = 5.0
 	p.gravity = Vector3(0.0, -9.0, 0.0)
-	p.scale_amount_min = 0.08
-	p.scale_amount_max = 0.18
+	# W7: the droplets were untextured 1 m quads: a particle billboard without billboard_keep_scale drops the particle
+	# scale, so the 0.08-0.18 above never applied and white squares hid the boat (story_18). Soft round dots at the size
+	# meant (a little larger: a soft dot reads smaller than a hard quad), kept scale.
+	p.scale_amount_min = 0.16
+	p.scale_amount_max = 0.38
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1.0, 1.0)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.85, 0.93, 1.0, 0.7)
+	m.albedo_color = Color(0.85, 0.93, 1.0, 0.55)
+	m.albedo_texture = FxPool._soft()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
 	m.set_meta("vice_done", true)
 	qm.material = m
 	p.mesh = qm

@@ -157,8 +157,8 @@ func _part_b() -> bool:
 				return false
 	# brute force: the lit lamps are the nearest ones
 	var ds: Array = []
-	for i: int in range(nr.lamp_count()):
-		var h: Vector3 = nr.lamp_head[i]
+	for i: int in range(nr.light_pts.size()):   # W7: lamp heads + spot lamp heads (+ campus globes in FreeRoam)
+		var h: Vector3 = nr.light_pts[i]
 		var d2: float = Vector2(h.x - vp.x, h.z - vp.z).length()
 		if d2 <= NightRoads.LIGHT_NEAR:
 			ds.append(d2)

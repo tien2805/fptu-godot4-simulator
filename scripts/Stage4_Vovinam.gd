@@ -56,11 +56,12 @@ const DRUM_ACCENT_DB: float = 0.0
 const RHYTHM_MUSIC_TENSION: float = 0.0
 
 var KEY_DEFS: Dictionary = {
-	KEY_LEFT: {"icon": "⬅", "name": "ĐẤM THẲNG", "move": "punch", "color": Color("#E74C3C")},
-	KEY_RIGHT: {"icon": "➡", "name": "CHÉM CẠNH TAY", "move": "chop", "color": Color("#F39C12")},
-	KEY_UP: {"icon": "⬆", "name": "TRUNG BÌNH TẤN", "move": "stance", "color": Color("#3498DB")},
-	KEY_DOWN: {"icon": "⬇", "name": "ĐÁ TẠT", "move": "kick", "color": Color("#9B59B6")},
-	KEY_SPACE: {"icon": "␣", "name": "HÉT KHÍ THẾ", "move": "shout", "color": Color("#2ECC71")}
+	# W7: plain key names (the rest of the game writes [←]); the emoji arrows and the open-box glyph are gone
+	KEY_LEFT: {"icon": "←", "name": "ĐẤM THẲNG", "move": "punch", "color": Color("#E74C3C")},
+	KEY_RIGHT: {"icon": "→", "name": "CHÉM CẠNH TAY", "move": "chop", "color": Color("#F39C12")},
+	KEY_UP: {"icon": "↑", "name": "TRUNG BÌNH TẤN", "move": "stance", "color": Color("#3498DB")},
+	KEY_DOWN: {"icon": "↓", "name": "ĐÁ TẠT", "move": "kick", "color": Color("#9B59B6")},
+	KEY_SPACE: {"icon": "SPACE", "name": "HÉT KHÍ THẾ", "move": "shout", "color": Color("#2ECC71")}
 }
 
 var state: int = State.INTRO
@@ -168,7 +169,7 @@ func _ready() -> void:
 	fighter_start_pos = player_fighter.position
 	cam_start_xform = camera.global_transform
 	command_label.text = "THẦY HÔ: 'NGHIÊM! LỄ!' – CHUẨN BỊ VÀO NHỊP..."
-	target_key_label.text = "⬅ ĐẤM · ➡ CHÉM · ⬆ TẤN · ⬇ ĐÁ · ␣ HÉT  —  BẤM KHI NỐT CHẠM VÙNG SÁNG"
+	target_key_label.text = "[←] ĐẤM · [→] CHÉM · [↑] TẤN · [↓] ĐÁ · [SPACE] HÉT · BẤM KHI NỐT CHẠM VÙNG SÁNG"
 	combo_label.text = "COMBO 0 · x1 · ĐIỂM 0"
 	_update_title()
 
@@ -183,7 +184,21 @@ func _apply_mat_texture() -> void:
 			var tex: ImageTexture = ImageTexture.create_from_image(img)
 			var mat := StandardMaterial3D.new()
 			mat.albedo_texture = tex
-			mat_pad.material_override = mat
+			# W7: a CSG box lays the texture on its top face turned and mirrored for the stage camera (the lettering read
+			# upside down, stage_07). The picture goes on a flat quad over the pad instead (a PlaneMesh reads left to right
+			# from the camera at +Z); the pad keeps the border blue of the picture on its sides.
+			var top := MeshInstance3D.new()
+			top.name = "MatTop"
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(mat_pad.size.x, mat_pad.size.z)
+			top.mesh = pm
+			top.material_override = mat
+			top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			top.position = Vector3(0.0, mat_pad.size.y * 0.5 + 0.004, 0.0)
+			mat_pad.add_child(top)
+			var side := StandardMaterial3D.new()
+			side.albedo_color = img.get_pixel(4, 4)
+			mat_pad.material_override = side
 
 func _build_fighter_limbs() -> void:
 	# Võ sinh CharacterBuilder (võ phục xanh, đai vàng, mặt thật). CSG Body/Head/Belt cũ ẩn đi.
@@ -500,7 +515,7 @@ func _spawn_note(t: float, key: int) -> void:
 	pc.add_theme_stylebox_override("panel", sb)
 	pc.custom_minimum_size = Vector2(56, 56)
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lbl := GameFX.make_label(def["icon"], 30, Color.WHITE)
+	var lbl := GameFX.make_label(def["icon"], 30 if String(def["icon"]).length() <= 1 else 13, Color.WHITE)   # "SPACE" fits the 56 px note
 	pc.add_child(lbl)
 	lane.add_child(pc)
 	pc.position = Vector2(lane.size.x + 10.0, 18.0)

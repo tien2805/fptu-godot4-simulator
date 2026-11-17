@@ -956,7 +956,7 @@ func _create_stage_select_ui() -> void:
 	hub_title = title
 
 	var quick_close := Button.new()
-	quick_close.text = " ✖ [ESC] "
+	quick_close.text = " ĐÓNG [ESC] "   # W7 look: no symbol on the button
 	quick_close.add_theme_font_size_override("font_size", 16)
 	quick_close.pressed.connect(toggle_stage_select)
 	header_hbox.add_child(quick_close)

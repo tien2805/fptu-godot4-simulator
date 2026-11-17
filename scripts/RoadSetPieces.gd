@@ -447,14 +447,18 @@ func _stalled_bike(root: Node3D, o: float, lat: float, col: Color, yaw: float, r
 		_sign(p, ["Chết máy rồi!", "Ngập tới yên luôn...", "Đẩy bộ thôi!"][int(o) % 3], Color("#DFE6E9"), 2.15).font_size = 28
 
 
+## W7: the droplets were untextured quads (hard white squares, story_02). They use FxPool's soft round dot now, and
+## billboard_keep_scale so the particle scale applies (a particle billboard drops it otherwise).
 func _build_spray() -> void:
 	var dot := QuadMesh.new()
-	dot.size = Vector2(0.16, 0.16)
+	dot.size = Vector2(0.22, 0.22)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.82, 0.88, 0.92, 0.6)
+	m.albedo_color = Color(0.86, 0.92, 0.96, 0.5)
+	m.albedo_texture = FxPool._soft()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
 	m.set_meta("vice_done", true)
 	dot.material = m
 	spray = CPUParticles3D.new()

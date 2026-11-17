@@ -54,6 +54,8 @@
 class_name FPTUCampusBuilder
 extends RefCounted
 
+## Wave 7: lamp globes join this group; NightRoads gives each a light pool and a real light at night (free roam).
+const NIGHT_GLOBE_GROUP: StringName = &"night_globe"
 const PLOT_U: float = 190.0
 const PLOT_V: float = 116.0
 const FLOOR_H: float = 3.6
@@ -188,6 +190,76 @@ static func _tex_mat(file_name: String, fallback: Color, triplanar: bool, scale:
 	return m
 
 static var _materials_cache: Dictionary = {}
+static var _paving_tile_tex: ImageTexture = null
+static var _paving_patch_shader: Shader = null
+
+## Wave 7: the courtyard floor. Before, the slab carried fptu_courtyard_paving.png (a plan of the whole courtyard: a grid
+## of grey tiles with terracotta shapes) through a box's UVs, so about a quarter of the plan was stretched over 50 m: the
+## tiles were 2 m wide with joints 20 cm fat and blurred (world_25). Now two layers that keep that look, sharp:
+##   - "paving_tile": the same large grey tiles, drawn by code (one tile with a thin joint), tiled in world metres;
+##   - "paving_patch": the terracotta shapes of the plan in the very places they were (a thin box over the slab with the
+##     slab's old UVs), cut out of the plan by a small shader at the plan's full resolution, with soft clean edges.
+## "paving" itself stays the old material: the Night Building's courtyard (horror/NightBuildingMap) shares it.
+const PAVING_TILE_M: float = 2.0
+const PAVING_TILE_PX: int = 128
+const PAVING_PATCH_CODE: String = """
+shader_type spatial;
+render_mode blend_mix, cull_back, diffuse_lambert, specular_disabled;
+uniform sampler2D plan : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec2 plan_scale = vec2(1.6, 1.0);
+uniform vec3 paint : source_color = vec3(0.745, 0.33, 0.235);
+void vertex() {
+	UV = UV * plan_scale;
+}
+void fragment() {
+	vec3 c = texture(plan, UV).rgb;
+	// terracotta (and the dark joints drawn over it) is far redder than green; grey tiles and the cream shapes are not
+	float k = c.r / max(c.g, 0.004);
+	ALBEDO = paint;
+	ROUGHNESS = 0.9;
+	ALPHA = smoothstep(2.2, 3.4, k);
+}
+"""
+
+
+## One grey tile with a thin darker joint on two edges (tiling gives the grid), with mipmaps.
+static func _paving_tile_texture() -> ImageTexture:
+	if _paving_tile_tex == null:
+		var n: int = PAVING_TILE_PX
+		var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+		img.fill(Color8(160, 162, 166))
+		var joint := Color8(104, 106, 111)
+		img.fill_rect(Rect2i(0, 0, n, 2), joint)
+		img.fill_rect(Rect2i(0, 0, 2, n), joint)
+		img.generate_mipmaps()
+		_paving_tile_tex = ImageTexture.create_from_image(img)
+	return _paving_tile_tex
+
+
+static func _paving_tile_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _paving_tile_texture()
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE / PAVING_TILE_M
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.roughness = 0.85
+	return m
+
+
+static func _paving_patch_material() -> Material:
+	var plan: Texture2D = _tex("fptu_courtyard_paving.png")
+	if plan == null:
+		var none := StandardMaterial3D.new()
+		none.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+		none.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		return none
+	if _paving_patch_shader == null:
+		_paving_patch_shader = Shader.new()
+		_paving_patch_shader.code = PAVING_PATCH_CODE
+	var m := ShaderMaterial.new()
+	m.shader = _paving_patch_shader
+	m.set_shader_parameter("plan", plan)
+	return m
 
 ## Bộ vật liệu campus dùng chung. Được CACHE: màn gọi lại (ngoài lần trong build_authentic_campus) không nạp lại texture.
 static func make_materials() -> Dictionary:
@@ -210,6 +282,8 @@ static func make_materials() -> Dictionary:
 	m["grass"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(24.0, 15.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
 	m["lawn_small"] = _tex_mat("grass_lawn.png", Color("#4A8036"), false, Vector3(6.0, 4.0, 1.0), 0.95, "grass_lawn_n.png", 0.5)
 	m["paving"] = _tex_mat("fptu_courtyard_paving.png", Color("#A9ABAD"), false, Vector3(1.6, 1.0, 1.0), 0.85, "fptu_courtyard_paving_n.png", 0.35)
+	m["paving_tile"] = _paving_tile_material()     # W7: the courtyard slab (see PAVING_TILE_M above)
+	m["paving_patch"] = _paving_patch_material()
 	m["sidewalk"] = _tex_mat("sidewalk_tiles.png", Color("#C3AF8C"), false, Vector3(48.0, 1.5, 1.0), 0.9, "sidewalk_tiles_n.png", 0.7)
 	m["asphalt"] = _tex_mat("asphalt_road_hd.png", Color("#2F3640"), true, Vector3(0.12, 0.12, 0.12), 0.9, "asphalt_road_n.png", 0.6)
 	m["red_plaza"] = _mat(Color("#8E3B2E"), 0.95)
@@ -1257,7 +1331,7 @@ static func _build_back_gate(root: Node3D, m: Dictionary) -> void:
 	_label(root, Vector3(BACK_GATE_U, 3.6, v + 0.2), "CỔNG SAU – BÃI XE MÁY SINH VIÊN", 18, Color.WHITE, 0.0)
 	_label(root, Vector3(BACK_GATE_U, 3.6, v - 0.2), "CỔNG SAU – BÃI XE MÁY SINH VIÊN", 18, Color.WHITE, 180.0)
 	_cyl(root, Vector3(BACK_GATE_U - 7.5, 2.2, v - 1.0), 0.07, 0.1, 4.4, m["steel"])
-	_sphere(root, Vector3(BACK_GATE_U - 7.5, 4.55, v - 1.0), 0.28, m["lamp"])
+	_sphere(root, Vector3(BACK_GATE_U - 7.5, 4.55, v - 1.0), 0.28, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 	# lối xe từ cổng sau qua khe dãy B vào làn giữa bãi
 	_box(root, Vector3(BACK_GATE_U, 0.02, (PARK_LANE_V + PLOT_V) * 0.5), Vector3(5.6, 0.05, PLOT_V - PARK_LANE_V), m["red_plaza"])
 
@@ -1295,7 +1369,7 @@ static func _build_front_plaza(root: Node3D, m: Dictionary) -> void:
 	for i: int in range(9):
 		var lx: float = 5.0 + i * 22.5
 		_cyl(root, Vector3(lx, 2.2, -4.6), 0.07, 0.1, 4.4, m["steel"])
-		_sphere(root, Vector3(lx, 4.55, -4.6), 0.28, m["lamp"])
+		_sphere(root, Vector3(lx, 4.55, -4.6), 0.28, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 
 static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var u_a: float = RING_U0 + SIDE_D
@@ -1421,7 +1495,11 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	var mid_u: float = (u0 + u1) * 0.5
 	var cv: float = (v0 + v1) * 0.5
 	var dv: float = v1 - v0
-	_box(root, Vector3((u0 + mid_u) * 0.5, 0.03, cv), Vector3(mid_u - u0, 0.06, dv), m["paving"])
+	_box(root, Vector3((u0 + mid_u) * 0.5, 0.03, cv), Vector3(mid_u - u0, 0.06, dv), m["paving_tile"])
+	# W7: the terracotta shapes of the courtyard plan where they always were: a thin box with the slab's own UVs on top
+	var patch: MeshInstance3D = _box(root, Vector3((u0 + mid_u) * 0.5, 0.064, cv), Vector3(mid_u - u0, 0.008, dv), m["paving_patch"])
+	patch.name = "PavingPatches"
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_box(root, Vector3((mid_u + u1) * 0.5, 0.03, cv), Vector3(u1 - mid_u, 0.06, dv), m["grass"])
 	# HỒ SEN hình thận (2 vòng tròn giao nhau) – nằm trong nửa cỏ, tránh trục lối đi sau
 	var pond_c := Vector3(mid_u + 11.0, 0.08, cv + 3.0)
@@ -1469,7 +1547,7 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.12, v1 - 3.0), Vector3(1.6, 0.24, 0.4), m["granite"])
 	for lp: Vector2 in [Vector2(u0 + 16.0, cv), Vector2(u0 + 36.0, cv), Vector2(mid_u + 20.0, v0 + 5.0), Vector2(mid_u + 20.0, v1 - 5.0)]:
 		_cyl(root, Vector3(lp.x, 2.5, lp.y), 0.07, 0.1, 5.0, m["steel"])
-		_sphere(root, Vector3(lp.x, 5.2, lp.y), 0.3, m["lamp"])
+		_sphere(root, Vector3(lp.x, 5.2, lp.y), 0.3, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 
 static func _build_back_facilities(root: Node3D, m: Dictionary) -> void:
 	# Sân bóng mini 5 người (42 × 22 m thật) ở góc sau phía ĐN, sau lưng đầu nhà ĐN

@@ -292,7 +292,12 @@ static func _sign(root: Node3D, opts: Dictionary) -> void:
 	l.name = "Text"
 	l.text = String(opts.get("text", T_SIGN))
 	l.font_size = 64
+	# W7: the default line is wider than its board at this size (the ends stuck out past the frame): fit it to the board
+	var font: Font = ThemeDB.fallback_font
+	var text_px: float = font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x if font else 0.0
 	l.pixel_size = 0.0075 * w / 5.0
+	if text_px > 1.0:
+		l.pixel_size = minf(l.pixel_size, w * 0.92 / (text_px + 16.0))
 	l.modulate = Color("#FFE7A8")
 	l.outline_size = 8
 	l.outline_modulate = Color("#6B4A10")

@@ -100,6 +100,10 @@ const GA_H: float = 4.6
 const CORR_W: float = 6.0
 const CORR_Z0: float = 12.0
 const CORR_Z1: float = 48.0
+## W7: the laser corridor's lights (z along the corridor, range): the nearest ends 2 m before the hall's wall at CORR_Z0.
+const CORR_LIGHT_ZS: Array[float] = [44.0, 35.0, 26.0]
+const CORR_LIGHT_RANGE: float = 12.0
+const CORR_LIGHT_GAP: float = 2.0
 const CORR_H: float = 3.2
 ## The laser corridor per difficulty (T5b, sim_day7): the second blink wall's lit share ...
 const LASER_BLINK2_ON: float = 0.6
@@ -148,6 +152,7 @@ var vases: Array[Dictionary] = []
 var speakers: Array[Node3D] = []
 var breakers: Array[Node3D] = []
 var gallery_lights: Array[Light3D] = []
+var corridor_lights: Array[OmniLight3D] = []
 var power_on: bool = true
 var heli: Node3D = null
 var heli_rotor: Node3D = null
@@ -285,7 +290,7 @@ static func cine_gallery_set(origin: Vector3 = Vector3.ZERO, skip: Array = []) -
 		var at: Vector3 = origin + ((w[1] as Array)[0] as Vector3)
 		if absf(at.x) < GA_W * 0.5 - 0.05 and absf(at.z) < GA_D * 0.5 - 0.05:
 			out.append(["%s_%d" % [String(w[0]), out.size()], String(w[0]), at, rad_to_deg(float((w[1] as Array)[1])), w[2]])
-	out.append(["sign", "academy_sign", origin + Vector3(0.0, 3.4, -GA_D * 0.5 + 0.15), 0.0, {"width": 7.0}])
+	out.append(["sign", "academy_sign", origin + Vector3(0.0, 3.4, -GA_D * 0.5 + 0.15), 180.0, {"width": 7.0}])   # W7: the text faces the room (the prop's front is -Z)
 	return out
 
 
@@ -861,6 +866,7 @@ func _warehouse(c: Node3D) -> void:
 		CineFX._box(c, "Lamp", Vector3(2.0, 0.08, 0.4), p + Vector3(0.0, 0.3, 0.0), _glow("wh_lamp", Color("#FFF1D0"), 2.4))
 	var sign: Node3D = CineFX.build_prop("academy_sign", {"width": 6.0, "text": "LỌ ACADEMY · KHO TÀI LIỆU"})
 	sign.position = Vector3(0.0, 4.4, -WH_D * 0.5 + 0.15)
+	sign.rotation.y = PI   # W7: the prop's text faces its -Z; on a -z wall it must turn to face the room (it read mirrored)
 	c.add_child(sign)
 
 
@@ -883,6 +889,7 @@ func _servers(c: Node3D) -> void:
 	_omni(c, Vector3(0.0, 3.2, -7.0), Color("#C9A0FF"), 0.9, 10.0)
 	var sign: Node3D = CineFX.build_prop("academy_sign", {"width": 5.0, "text": "LỌ ACADEMY · PHÒNG MÁY"})
 	sign.position = Vector3(0.0, 2.6, -SV_D * 0.5 + 0.15)
+	sign.rotation.y = PI   # W7: face the room
 	c.add_child(sign)
 
 
@@ -922,15 +929,19 @@ func _gallery(c: Node3D) -> void:
 	# the corridor (lasers): floor, walls, ceiling
 	var cl: float = CORR_Z1 - CORR_Z0
 	var cz: float = (CORR_Z0 + CORR_Z1) * 0.5
-	CineFX._box(c, "CorrFloor", Vector3(CORR_W, 0.04, cl), Vector3(0.0, 0.0, cz), _mat("corr_floor", Color("#151417"), 0.2))
+	CineFX._box(c, "CorrFloor", Vector3(CORR_W, 0.04, cl), Vector3(0.0, 0.0, cz), _mat("corr_floor", Color("#26232B"), 0.2))   # W7: was #151417, a black floor under black walls
 	_solid(c, Vector3(CORR_W + 2.0, 0.4, cl + 2.0), Vector3(0.0, -0.2, cz))
 	for sx2: float in [-1.0, 1.0]:
 		_wall(c, Vector3(WALL_T, CORR_H, cl), Vector3(sx2 * (CORR_W * 0.5 + WALL_T * 0.5), CORR_H * 0.5, cz), wall)
 		CineFX._box(c, "CorrStrip", Vector3(0.04, 0.04, cl), Vector3(sx2 * (CORR_W * 0.5 - 0.03), 0.08, cz), _glow("corr_strip", Color("#FF2030"), 1.2))
 	_wall(c, Vector3(CORR_W, CORR_H, WALL_T), Vector3(0.0, CORR_H * 0.5, CORR_Z1 + WALL_T * 0.5), wall)
 	CineFX._box(c, "CorrCeiling", Vector3(CORR_W, 0.2, cl), Vector3(0.0, CORR_H + 0.1, cz), _mat("ceil", Color("#1C1A18"), 0.95))
-	_omni(c, Vector3(0.0, 2.8, 40.0), Color("#FF6070"), 0.6, 10.0)
-	_omni(c, Vector3(0.0, 2.8, 24.0), Color("#FF6070"), 0.6, 10.0)
+	# W7: the corridor was near black apart from the beams (mean 8 of 255): three dim red-violet lights (no shadows), enough
+	# to see the floor, the walls and the player; the beams stay by far the brightest thing. A shadowless light shines
+	# through walls and the vase hall (z <= CORR_Z0) is the room of the blackout: every corridor light ends CORR_LIGHT_GAP m
+	# or more short of the hall (z - range), so none of them reaches it (set_power only switches the hall's own lights).
+	for lz: float in CORR_LIGHT_ZS:
+		corridor_lights.append(_omni(c, Vector3(0.0, 2.8, lz), Color("#FF7088"), 1.3, CORR_LIGHT_RANGE))
 	# plinths with vases (low cover)
 	var i: int = 0
 	for z: float in PLINTH_ZS:
@@ -960,6 +971,7 @@ func _gallery(c: Node3D) -> void:
 		breakers.append(bk)
 	var sign: Node3D = CineFX.build_prop("academy_sign", {"width": 7.0})
 	sign.position = Vector3(0.0, 3.4, -GA_D * 0.5 + 0.15)
+	sign.rotation.y = PI   # W7: face the room (story_22: the vase-room sign read mirrored, half behind its own board)
 	c.add_child(sign)
 	_wall(c, Vector3(3.0, 0.8, 1.2), Vector3(0.0, 0.4, -10.4), gold)
 	# gold lights (the mains of the blackout) and a dim red floor glow that stays

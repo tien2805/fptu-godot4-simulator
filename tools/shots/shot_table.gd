@@ -519,4 +519,18 @@ const SHOTS: Array = [
 	{"id": "canal_p", "group": "scout", "cam": "player", "tp": ["canal", 0, 0, 0], "face": ["canal", 0, 0, 10]},
 	{"id": "ride_nx", "group": "scout", "cam": "bike", "tp": ["route", 2560, 0, 0, 0], "face": ["route", 2560, 0, 0, 20], "hud": true},
 	{"id": "ride_bridge", "group": "scout", "cam": "bike", "tp": ["bridge_route", 0, 0, -60], "face": ["bridge_route", 0, 0, 0]},
+	# W7 look: the "tilted slab" of vincom_day seen from outside the tower the "mall_front" point stands in, and from above
+	{"id": "vincom_slab_out", "group": "scout", "tod": "morning", "cam": "free", "tp": ["mall_front", -75, 0, -10], "pos": ["mall_front", -75, 10, -14], "look": ["mall_front", 0, 14, 0], "fov": 70.0},
+	{"id": "vincom_slab_top", "group": "scout", "tod": "morning", "cam": "free", "tp": ["mall_front", -75, 0, -10], "pos": ["mall_front", 0, 170, 1], "look": ["mall_front", 0, 0, 0], "fov": 70.0},
+	{"id": "vincom_slab_walk", "group": "scout", "tod": "morning", "cam": "player", "tp": ["mall_front", -42, 0, 6], "face": ["mall_front", 0, 0, 6]},
+	# W7 look, fix round: lair cinematics in their real hosts (the host's look preset and its exposure / ambient factors), one
+	# scare timeline of free roam, and a still night view in the classic style
+	{"id": "d5_boss_host", "group": "scout", "scene": "lair", "beat": "d5_stealth", "session": "cinehost", "cam": "game", "hud": true,
+		"steps": [["until", "mission:*", 600], ["run", 60], ["cine_host", "seg_d5_boss", "H2-0.15"]], "after": [["cine_finish"]], "settle": 3},
+	{"id": "d7_phase2_host", "group": "scout", "scene": "lair", "beat": "d7_boss1", "session": "cinehost", "cam": "game", "hud": true,
+		"steps": [["until", "mission:*", 600], ["run", 60], ["cine_host", "seg_d7_phase2", "H5"]], "after": [["cine_finish"]], "settle": 3},
+	{"id": "ghost_boat", "group": "scout", "scene": "story", "beat": "d0_bed", "session": "cine", "cam": "game", "hud": true,
+		"steps": [["cine", "night_ghost_boat", "", "60%"]], "after": [["cine_finish"]], "settle": 12},
+	{"id": "classic_be6_plaza_night", "group": "scout", "style": "classic", "tod": "night", "cam": "player", "tp": ["be6_door", -22, 0, 6], "face": ["be6_door", 20, 0, 3], "settle": 240},
+	{"id": "classic_campus_gate_night", "group": "scout", "style": "classic", "tod": "night", "cam": "player", "tp": ["gate", 0, 0, -20], "face": ["gate", 0, 0, 0], "pitch": 0.0, "settle": 240},
 ]

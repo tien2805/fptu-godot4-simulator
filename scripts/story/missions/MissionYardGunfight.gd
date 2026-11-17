@@ -21,6 +21,7 @@ class_name MissionYardGunfight
 extends MissionGunfight
 
 const CHECK_DT: float = 0.1
+const HIDE_LOOK: String = "port_hide"
 const SWEEP_RANGE: float = 12.0
 const SWEEP_HALF_DEG: float = 15.0
 const SWEEP_SWING_DEG: float = 55.0
@@ -56,6 +57,7 @@ const JOKES: Array = [["Clear! A đang order trà sữa, e cứ tự nhiên.", "
 	["Bọn này farm exp hơi ngu, chuẩn bị đợt cuối.", "Đợt cuối sắp tới."]]
 
 var mannequins: YardMannequins = null
+var _hide_look_on: bool = false
 ## "sweep" | "scare" | "scuffle" | "done" | "caught" ("" = no hide: the mission has no level)
 var hide_state: String = ""
 var hide_t: float = 0.0
@@ -224,9 +226,23 @@ func _build_hide() -> void:
 	add_child(_scare)
 
 
+## W7 look: the hide is a scare scene (darkness is the mechanic): for wave 0 (the sweep of the line-up, and the fight
+## among the mannequins when caught) the yard takes the darker look HIDE_LOOK (LookPresets; NightRoads switches the soft
+## light round the player off under it). Popped when the next wave starts, and at cleanup.
+func _hide_look(on: bool) -> void:
+	if on == _hide_look_on or roam == null or not is_instance_valid(roam):
+		return
+	_hide_look_on = on
+	if on:
+		LookPresets.apply(HIDE_LOOK, roam)
+	else:
+		LookPresets.restore(roam, HIDE_LOOK)
+
+
 func _reset_hide() -> void:
 	if mannequins == null:
 		return
+	_hide_look(true)
 	hide_state = "sweep"
 	hide_t = 0.0
 	hidden = true
@@ -353,6 +369,8 @@ func _build_drops() -> void:
 ## Every combat wave opens with a 0.6 s preview cut on its spawn (wave 1: the shield guard; wave 2: the crane cabin).
 func _on_wave_started(i: int) -> void:
 	super._on_wave_started(i)
+	if i >= 1:
+		_hide_look(false)   # the mannequin field (wave 0: the hide, and the fight there when caught) is behind
 	if crane:
 		crane.usable = i >= CRANE_WAVE
 	if i == 0 or level == null or state != "running":
@@ -745,4 +763,5 @@ func _cleanup() -> void:
 		crane.leave()
 	_set_meme(false)
 	_set_frozen_controls(false)
+	_hide_look(false)
 	super._cleanup()

@@ -92,6 +92,8 @@ func _process(_d: float) -> bool:
 				return false
 			# A
 			_check(m.hide_state == "sweep" and m.mannequins != null, "the hide starts with the sweep")
+			# W7 look: the hide keeps its own dark look, on top of the yard's port_night whichever was pushed last
+			_check(LookPresets.active(fr) == MissionYardGunfight.HIDE_LOOK, "the hide runs under the look %s (active %s)" % [MissionYardGunfight.HIDE_LOOK, LookPresets.active(fr)])
 			_check(m.mannequins.count() >= 38 and m.mannequins.count() <= 42 and m.mannequins.live.size() == 4 and m.mannequins.crowd.count() == 36, "about 40 mannequins: one crowd of 36 + 4 live (%d)" % m.mannequins.count())
 			_check(m.fight.wave == 0 and m.fight.gunmen.size() == 3, "3 sweepers in wave 0")
 			var blind: bool = true
@@ -120,6 +122,7 @@ func _process(_d: float) -> bool:
 			_into_beam(1)
 			m.advance(0.12)
 			_check(m.hide_state == "caught" and not m.hidden, "caught: the hide is over, hidden = false")
+			_check(LookPresets.active(fr) == MissionYardGunfight.HIDE_LOOK, "caught: the fight among the mannequins (wave 0) keeps the dark look")
 			var all: bool = true
 			for g2: Variant in m.fight.alive():
 				all = all and (g2 as Gunman).is_alerted

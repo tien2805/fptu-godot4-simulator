@@ -17,6 +17,8 @@ extends Node3D
 const REST_Y: float = 0.03            # rest height of a chunk whose mesh is not a BoxMesh
 const GRAVITY: float = 9.8
 const FLASH_LEN: float = 0.12
+## W7: peak opacity of the impact flash disc (was 1.0: a full white disc over the struck head for the first frames).
+const FLASH_ALPHA: float = 0.7
 const PARTICLE_GRACE: float = 2.0
 const STAR_RADIUS: float = 0.22
 const STAR_RATE: float = 4.0
@@ -124,6 +126,18 @@ static func _particle_mesh(additive: bool) -> QuadMesh:
 	return q
 
 
+## Wave 7: _particle_mesh's billboard drops the particle scale (BILLBOARD_PARTICLES without billboard_keep_scale), so
+## every spark, dust puff and headlight mote of a cinematic was drawn as a 1 m quad whatever its scale_amount: about
+## twenty stacked additive 1 m quads whited out the struck character at each hit (cine_10, cine_13), and the dust was a
+## white haze over half the frame (seg_d1_brawl around H2). The cinematic bursts use this mesh, which keeps the scale, so
+## they have the sizes written in _sparks / _dust. _particle_mesh itself stays as it is for its Phase W callers
+## (WeaponFX, RoamTraffic), whose look was tuned on it.
+static func _particle_mesh_scaled(additive: bool) -> QuadMesh:
+	var q: QuadMesh = _particle_mesh(additive)
+	(q.material as StandardMaterial3D).billboard_keep_scale = true
+	return q
+
+
 ## Shared with Phase W (called by name from its scripts): signature frozen, do not rename.
 static func _ramp(cols: Array[Color], offs: PackedFloat32Array) -> Gradient:
 	var g := Gradient.new()
@@ -148,7 +162,7 @@ func _add_particles(p: CPUParticles3D, prefix: String, pos: Vector3, s: float) -
 
 func _sparks(pos: Vector3, dir: Vector3, power: float, s: float) -> void:
 	var p := CPUParticles3D.new()
-	p.mesh = _particle_mesh(true)
+	p.mesh = _particle_mesh_scaled(true)
 	p.amount = maxi(8, int(28.0 * power))
 	p.lifetime = 0.45
 	p.direction = dir if dir.length_squared() > 1e-6 else Vector3.UP
@@ -156,15 +170,15 @@ func _sparks(pos: Vector3, dir: Vector3, power: float, s: float) -> void:
 	p.initial_velocity_min = 4.0 * power
 	p.initial_velocity_max = 9.0 * power
 	p.gravity = Vector3(0.0, -9.8, 0.0)
-	p.scale_amount_min = 0.035
-	p.scale_amount_max = 0.08
+	p.scale_amount_min = 0.2    # W7: real sizes now (see _particle_mesh_scaled). 0.09-0.2 left almost no impact in a wide
+	p.scale_amount_max = 0.36   # shot (cine_10): a burst of 0.2-0.36 m dots reads as a hit and hides nobody
 	p.color_ramp = _ramp([Color.WHITE, Color("#FFB040"), Color(1.0, 0.69, 0.25, 0.0)], PackedFloat32Array([0.0, 0.4, 1.0]))
 	_add_particles(p, "Sparks", pos, s)
 
 
 func _dust(pos: Vector3, power: float, s: float) -> void:
 	var p := CPUParticles3D.new()
-	p.mesh = _particle_mesh(false)
+	p.mesh = _particle_mesh_scaled(false)
 	p.amount = maxi(8, int(20.0 * power))
 	p.lifetime = 1.2
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
@@ -359,7 +373,7 @@ func _eval_flash(f: Dictionary, s: float) -> void:
 	mi.visible = age >= 0.0 and age <= FLASH_LEN
 	var u: float = clampf(age / FLASH_LEN, 0.0, 1.0)
 	var m: StandardMaterial3D = f["mat"]
-	m.albedo_color.a = 1.0 - u
+	m.albedo_color.a = FLASH_ALPHA * (1.0 - u)
 	mi.scale = Vector3.ONE * float(f["size"]) * lerpf(0.6, 1.0, u)
 
 
@@ -777,7 +791,7 @@ static func _build_haze(root: Node3D, spot: SpotLight3D) -> void:
 	dg.offsets = PackedFloat32Array([0.0, 0.2, 0.8, 1.0])
 	dg.colors = PackedColorArray([Color(1, 0.95, 0.8, 0.0), Color(1, 0.95, 0.8, DUST_ALPHA), Color(1, 0.95, 0.8, DUST_ALPHA), Color(1, 0.95, 0.8, 0.0)])
 	dust.color_ramp = dg
-	dust.mesh = _particle_mesh(true)
+	dust.mesh = _particle_mesh_scaled(true)
 	haze.add_child(dust)
 	dust.emitting = true
 
