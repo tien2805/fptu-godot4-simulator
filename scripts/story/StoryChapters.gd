@@ -101,9 +101,10 @@ static var backups_dir: String = ""
 static var last_restore_finished: bool = false
 
 
-## true for the owner's real files while running headless (bots and tests never touch them).
+## true for the owner's real files in a run that may not use them (headless, or a --script run outside the launcher's
+## sandbox: SaveFile.user_files_ok). Bots, tests and tools never read or write them.
 static func _guarded(path: String) -> bool:
-	return DisplayServer.get_name() == "headless" and path in [UNLOCKS_PATH, CHAPTERS_PATH, BACKUP_PATH, REAL_SAVE_PATH]
+	return path in [UNLOCKS_PATH, CHAPTERS_PATH, BACKUP_PATH, REAL_SAVE_PATH] and not SaveFile.user_files_ok()
 
 
 ## The file at path (an empty ConfigFile when there is none). A damaged file is read from its backup; it stays where it
@@ -375,7 +376,7 @@ static func dated_dir() -> String:
 ## path, "" when none was made. The game never deletes these.
 static func keep_dated_copy(save: String, state: Dictionary, why: String) -> String:
 	var dir: String = dated_dir()
-	if dir == "" or state.is_empty() or (DisplayServer.get_name() == "headless" and dir == BACKUPS_DIR):
+	if dir == "" or state.is_empty() or (dir == BACKUPS_DIR and not SaveFile.user_files_ok()):
 		return ""
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
 	var base: String = "%s/story_save_%s_%s_%s" % [dir, SaveFile.stamp(), String(state.get("step", "x")).validate_filename(), why]

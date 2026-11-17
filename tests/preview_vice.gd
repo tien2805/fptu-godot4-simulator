@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_vice.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_vice.gd
 # Ảnh kiểm tra phong cách Vice City bằng CODE GAME THẬT (kế nhiệm tests/preview_vice_lookdev.gd, plan VC-2 Step 5):
 # cùng 4 góc của look-dev + spawn BE6 của thế giới mở + vạch xuất phát Màn 1. Cần cửa sổ render, KHÔNG --headless:

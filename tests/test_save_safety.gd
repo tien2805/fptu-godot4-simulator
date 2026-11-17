@@ -20,6 +20,10 @@
 #     the file; the sequence is cut after each step (SaveFile.stop_after) and after every cut a read gives a complete
 #     save; "file missing, .bak present" is read from the .bak; what DirAccess.rename does on this machine when the
 #     target exists is measured, and the write does not depend on it;
+#   - who may use the real user files (review item 4): the game itself, and a windowed --script run that the launcher
+#     sandboxed (FPTU_SANDBOX_USER=1); never a headless run, never a --script run without the sandbox. With the real
+#     paths and files planted in the launcher's throwaway user://, each mode is forced in turn: the blocked modes read
+#     nothing and write nothing (settings, story save, progress, chapter files), the allowed ones do;
 #   - rewinds: every rewind and restore drops a dated copy; a second rewind does not overwrite the backup of the real
 #     progress; a restore brings the real progress back;
 #   - the main menu shows each notice once per run, with TIẾP TỤC for a recovered save and without it otherwise.
@@ -143,6 +147,7 @@ func _run() -> void:
 	_hand_edits()
 	_locks()
 	_write_order()
+	_guards()
 	await _menu()
 
 	# restore
@@ -709,3 +714,89 @@ func _write_order() -> void:
 	_check(bool(sd.call("save_game")) and FileAccess.file_exists(save) and not FileAccess.file_exists(save + ".tmp") and String((sd.call("read_save", save) as Dictionary).get("step", "")) == step_new,
 		"story: the next save completes")
 	sd.call("take_save_notice")
+
+
+# ---------------------------------------------------------------------------
+# Review item 4: who may read and write the real user files
+# ---------------------------------------------------------------------------
+func _guards() -> void:
+	var sf: Script = SaveFile
+	# headless, --script, sandbox variable -> may the game's own user files be used?
+	for row: Array in [[false, false, false, true], [false, true, false, false], [false, true, true, true],
+			[true, false, false, false], [true, true, false, false], [true, true, true, false], [true, false, true, false]]:
+		_check(sf.call("user_files_decision", row[0], row[1], row[2]) == row[3], "user files: headless %s, --script %s, sandbox %s -> %s" % [str(row[0]), str(row[1]), str(row[2]), str(row[3])])
+	_check(sf.call("user_files_ok") == false and sf.call("scripted") == true, "this run (headless, --script) may not use the real user files")
+	if OS.get_environment("FPTU_SANDBOX_USER") != "1":
+		print("  (not run through tools/gdtest.sh: user:// is the owner's real folder, so nothing is planted there and the per-mode checks are skipped)")
+		return
+	# user:// is the launcher's throwaway folder: plant "the owner's files" at the real paths
+	var real_settings: String = String(fx.get("SETTINGS_PATH"))
+	var real_save: String = String(sd.get("SAVE_PATH"))
+	var real_progress: String = String(sm.get("PROGRESS_PATH"))
+	sd.set("save_path", save)
+	sd.call("new_story", P)
+	_walk_to("d1_corridor")
+	sd.call("reset_state")
+	SaveFile.copy(save, real_save)
+	var c := ConfigFile.new()
+	c.set_value("video", "frame_cap", 144)
+	c.save(real_settings)
+	c = ConfigFile.new()
+	c.set_value("roam", "wallet", 999)
+	c.save(real_progress)
+	c = ConfigFile.new()
+	c.set_value("unlocks", "beats", ["d0_wake", "d0_race"])
+	c.set_value("unlocks", "cines", [])
+	c.save(StoryChapters.UNLOCKS_PATH)
+	sd.set("save_path", real_save)
+	fx.set("settings_path", real_settings)
+	StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
+	StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
+	StoryChapters.backup_path = StoryChapters.BACKUP_PATH
+	StoryChapters.backups_dir = ""
+	var user_dir: String = ProjectSettings.globalize_path("user://")
+	var planted: Dictionary = _snapshot(user_dir, "")
+	for mode: String in ["headless", "script", "script_sandbox", "game"]:
+		sf.set("force_mode", mode)
+		var allowed: bool = mode in ["script_sandbox", "game"]
+		var what: String = "%s: %s" % [mode, "the user files are used" if allowed else "the real user files are neither read nor written"]
+		_check(sf.call("user_files_ok") == allowed, "%s (user_files_ok)" % mode)
+		# reads
+		fx.call("set_option", "frame_cap", 60, false)
+		fx.call("load_settings")
+		sm.call("load_progress")
+		var got: Dictionary = sd.call("read_save", real_save)
+		var beats: int = StoryChapters.unlocked_beats().size()
+		_check((int(fx.get("frame_cap")) == 144) == allowed and (int(sm.get("wallet")) == 999) == allowed and (not got.is_empty()) == allowed and (beats == 2) == allowed and bool(sd.call("has_save")) == allowed,
+			"%s, reads (cap %d, wallet %d, save %s, %d beats)" % [what, int(fx.get("frame_cap")), int(sm.get("wallet")), str(not got.is_empty()), beats])
+		if allowed:
+			continue
+		# writes: nothing changes in the folder
+		fx.call("set_option", "frame_cap", 30)          # persists
+		fx.call("set_volume", "Music", 0.3)
+		sm.call("earn", 50, "test")
+		sd.call("new_story", P)                          # saves, marks beats, stores a chapter snapshot
+		sd.call("reset_state")
+		StoryChapters.mark_cine("cine_d0_wake")
+		StoryChapters.record_ranks({"d1_brawl": "S"})
+		_check(_snapshot(user_dir, "") == planted, "%s, writes: no file in the user folder changed or appeared (%s)" % [what, str(_files(user_dir, ""))])
+		fx.call("set_volume", "Music", 0.8, false)
+	sf.set("force_mode", "game")
+	fx.call("set_option", "frame_cap", 120)
+	sf.set("force_mode", "")
+	_check(_text(real_settings).contains("frame_cap=120") , "an allowed run does write its settings")
+	# clean the sandbox and put everything back
+	for f: String in _files(user_dir, ""):
+		_rm(user_dir.path_join(f))
+	sd.set("save_path", save)
+	fx.set("settings_path", real_settings)
+	sm.call("load_progress")
+	sm.call("take_progress_notice")
+	fx.call("take_settings_notice")
+	sd.call("take_save_notice")
+	StoryChapters.unlocks_path = dir + "/story_unlocks.cfg"
+	StoryChapters.chapters_path = dir + "/story_chapters.cfg"
+	StoryChapters.backup_path = dir + "/story_before_rewind.cfg"
+	StoryChapters.backups_dir = dir + "/story_backups"
+	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
+		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)

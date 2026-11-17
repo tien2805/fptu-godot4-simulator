@@ -159,8 +159,7 @@ func _ready() -> void:
 	_create_roam_return_ui()
 	get_tree().node_added.connect(_on_node_added)
 	_restyle_ui.call_deferred()
-	var args: PackedStringArray = OS.get_cmdline_args()
-	focus_pause = not ("--script" in args or "-s" in args)
+	focus_pause = not SaveFile.scripted()
 
 ## Nút "Chơi lại" của các màn dùng get_tree().reload_current_scene() (không qua change_stage): khi một cảnh gốc mới
 ## vào cây (cùng phép thử GameFX._on_node_added) thì ẩn lớp "VỀ CAMPUS" của lượt trước. return_to_roam giữ nguyên
@@ -284,6 +283,9 @@ func take_progress_notice() -> String:
 func load_progress(path: String = PROGRESS_PATH) -> void:
 	best_stats.clear()
 	wallet = 0
+	_progress_unread = false
+	if path == PROGRESS_PATH and not SaveFile.user_files_ok():
+		return   # a test or a tool: the player's records do not exist for it
 	var r: Dictionary = SaveFile.read(path)
 	_progress_unread = String(r["state"]) == "locked"
 	if _progress_unread:
@@ -332,8 +334,8 @@ func _merge_unread_progress(path: String) -> bool:
 	return readable
 
 func save_progress(path: String = PROGRESS_PATH) -> void:
-	if DisplayServer.get_name() == "headless" and path == PROGRESS_PATH:
-		return # bot test headless không được ghi đè kỷ lục thật của người chơi (test ví ghi file tạm qua `path`)
+	if path == PROGRESS_PATH and not SaveFile.user_files_ok():
+		return # bot, test và tool không được ghi đè kỷ lục thật của người chơi (test ví ghi file tạm qua `path`)
 	if _progress_unread and not _merge_unread_progress(path):
 		return
 	var cfg := ConfigFile.new()

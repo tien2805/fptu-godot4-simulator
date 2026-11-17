@@ -68,6 +68,44 @@ static func full() -> bool:
 	return headless_full or DisplayServer.get_name() != "headless"
 
 
+# ---------------------------------------------------------------------------
+# Who may use the real user files
+# ---------------------------------------------------------------------------
+# The game's own files at their real paths (user://settings.cfg, story_save.cfg, progress.cfg, the chapter files, the
+# dated rewind copies) belong to the owner. Only two kinds of run read or write them:
+#   - the game itself (a window, no --script);
+#   - a windowed --script run whose launcher made user:// a throwaway folder and says so by setting FPTU_SANDBOX_USER=1
+#     (tools/gdtest.sh, tools/shots/run.sh).
+# A headless run never does (tests and bots point the paths at temp files), and neither does a --script run started by
+# hand without the launcher (a preview, a bench tool): for those the real files do not exist, in either direction.
+# GameFX, StoryDirector, StageManager and StoryChapters all ask user_files_ok().
+const SANDBOX_ENV: String = "FPTU_SANDBOX_USER"
+## Test seam: "" = what this process really is; "game", "script", "script_sandbox" or "headless" to stand in for it.
+static var force_mode: String = ""
+static var _scripted: int = -1
+
+
+## true when Godot runs a --script (a test, a tool), false for the game itself.
+static func scripted() -> bool:
+	if _scripted < 0:
+		var args: PackedStringArray = OS.get_cmdline_args()
+		_scripted = 1 if ("--script" in args or "-s" in args) else 0
+	return _scripted == 1
+
+
+static func user_files_decision(headless: bool, script: bool, sandboxed: bool) -> bool:
+	return not headless and (not script or sandboxed)
+
+
+static func user_files_ok() -> bool:
+	match force_mode:
+		"game", "script_sandbox":
+			return true
+		"script", "headless":
+			return false
+	return user_files_decision(DisplayServer.get_name() == "headless", scripted(), OS.get_environment(SANDBOX_ENV) == "1")
+
+
 static func _abs(path: String) -> String:
 	return ProjectSettings.globalize_path(path)
 

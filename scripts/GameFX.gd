@@ -210,10 +210,11 @@ func music_duck_db() -> float:
 		d = minf(d, float(v))
 	return d
 
-## true for the owner's real settings.cfg while running headless: bots and tests never read it (a test must start from the
-## defaults, not from what the owner picked) and never write it. Tests point settings_path at a temp file.
+## true for the real settings.cfg in a run that may not use the owner's files (headless, or a --script run outside the
+## launcher's sandbox: SaveFile.user_files_ok): it is neither read (a test starts from the defaults, not from what the
+## owner picked) nor written. Tests point settings_path at a temp file.
 func _settings_guarded() -> bool:
-	return DisplayServer.get_name() == "headless" and settings_path == SETTINGS_PATH
+	return settings_path == SETTINGS_PATH and not SaveFile.user_files_ok()
 
 func load_settings() -> void:
 	# a damaged settings.cfg is read from its backup (.bak); with neither, the defaults stand. Never silently: the
@@ -304,10 +305,12 @@ func _apply_volumes() -> void:
 		AudioServer.set_bus_mute(idx, v <= 0.001)
 		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)) + (music_duck_db() if b == "Music" else 0.0))
 
-func set_volume(bus_name: String, linear: float) -> void:
+## persist = false: applied at once, not saved yet (a slider being dragged saves when the drag ends).
+func set_volume(bus_name: String, linear: float, persist: bool = true) -> void:
 	volumes[bus_name] = clampf(linear, 0.0, 1.0)
 	_apply_volumes()
-	save_settings()
+	if persist:
+		save_settings()
 
 func get_volume(bus_name: String) -> float:
 	return float(volumes.get(bus_name, 1.0))

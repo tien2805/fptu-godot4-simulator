@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_vice_lookdev.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_vice_lookdev.gd
 # LOOK-DEV phong cách "GTA Vice City" (chỉ mượn PHONG CÁCH: bảng màu pastel/hoàng hôn, sương xa, bloom, vật liệu lì
 # kiểu PS2, cọ, neon đêm, HUD radar + tiền). Không dùng asset, font, logo hay tên của Rockstar.

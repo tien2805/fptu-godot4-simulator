@@ -329,8 +329,8 @@ func _resume_at(id: String) -> void:
 
 func save_game(path: String = "") -> bool:
 	var p: String = path if path != "" else save_path
-	if DisplayServer.get_name() == "headless" and p == SAVE_PATH:
-		return false   # headless bots never overwrite the player's save (tests pass a temp path)
+	if p == SAVE_PATH and not SaveFile.user_files_ok():
+		return false   # bots, tests and tools never overwrite the player's save (tests pass a temp path)
 	var cfg := ConfigFile.new()
 	cfg.set_value("story", "version", SAVE_VERSION)
 	cfg.set_value("story", "data", var_to_str(to_dict()))
@@ -398,6 +398,8 @@ static func _save_data(cfg: ConfigFile) -> Dictionary:
 ## build does not know) is refused and left exactly where it is. save_notice says what happened (notify = false for
 ## the rewind backup and the dated copies, which are not "the save").
 static func read_save(path: String = SAVE_PATH, notify: bool = true) -> Dictionary:
+	if path == SAVE_PATH and not SaveFile.user_files_ok():
+		return {}   # a test or a tool: the player's save does not exist for it
 	var r: Dictionary = SaveFile.read(path, _judge_save)
 	var state: String = String(r["state"])
 	var data: Dictionary = _save_data(r["cfg"]) if r["cfg"] != null else {}

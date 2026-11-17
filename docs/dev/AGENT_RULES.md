@@ -38,8 +38,10 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
 
 ## Running Godot
 - The engine is `godot` (4.7.2). A fresh worktree, a merge or a new `class_name` needs
-  `godot --headless --import --path .` first.
-- Check: `godot --headless --quit --check-only --path .`. Smoke: `bash tools/gdtest.sh tests/smoke_all_stages.gd`.
+  `bash tools/gdtest.sh --import` first.
+- Check: `bash tools/gdtest.sh --check`. Smoke: `bash tools/gdtest.sh tests/smoke_all_stages.gd`. Every Godot run of an
+  agent goes through `tools/gdtest.sh` (or `tools/shots/run.sh`): a bare `godot ...` in the project writes its engine log
+  into the owner's `user://logs` and rotates the owner's own logs away.
 - Never pipe Godot output into `grep` or `head`: write it to a log file, then read the file. Grep the log for both
   `ERROR:` and `SCRIPT ERROR`.
 - Exit code 139 after `SUCCESS` is a known crash on exit, not a failure.
@@ -50,9 +52,13 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
   count and any file the test left behind (`LEFTOVER`).
 - Tests use per-process temporary paths (`tests/support/tmp_user.gd` gives a folder outside `user://`). Never touch the
   owner's real save, settings or music from a test or a tool, and clean up what a test creates on every exit path.
-  Headless, the game never reads or writes the real `settings.cfg` and never writes the real saves, `progress.cfg` or
-  chapter files: point `GameFX.settings_path`, `StoryDirector.save_path` and the `StoryChapters` paths at temp files to
-  test them. Headless, `SaveFile` also keeps no `.bak` beside a temp save (`SaveFile.headless_full = true` to test that).
+  The game's own files at their real paths (`settings.cfg`, the saves, `progress.cfg`, the chapter files) are only read
+  or written by the game itself and by a windowed `--script` run that a launcher sandboxed (`FPTU_SANDBOX_USER=1`, set by
+  `tools/gdtest.sh` and `tools/shots/run.sh`): never headless, never by a `--script` started by hand
+  (`SaveFile.user_files_ok()`). Point `GameFX.settings_path`, `StoryDirector.save_path` and the `StoryChapters` paths at
+  temp files to test them. Headless, `SaveFile` also keeps no `.bak` beside a temp save (`SaveFile.headless_full = true`
+  to test that). A windowed script (the old `tests/preview_*.gd`): `GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh
+  tests/preview_x.gd`.
 - Run tests one at a time when another agent is also running Godot. Flaky tests and the re-run rule are in
   `docs/qa/FLAKY_TESTS.md`; `tools/rerun_failed.sh` re-runs failures alone.
 - Perf gates (`tests/test_*_perf.gd`, under 3 ms per physics frame) count only when run alone, on AC power, with no other
