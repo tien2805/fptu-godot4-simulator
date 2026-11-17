@@ -34,6 +34,10 @@ signal step_started(id: String)
 
 const PINK := Color("#FF4FA3")
 const MARKER_RADIUS: float = 2.5
+## w7-travel: riding into a marker works too. The ring counts from farther out on the bike, the hint says to get off,
+## and [E] gets off the bike and starts the beat.
+const MOUNTED_RADIUS: float = 5.0
+const MOUNTED_PREFIX: String = "[E] Xuống xe · "
 const CHECK_S: float = 0.1
 const OBJECTIVE_S: float = 6.0
 const TOAST_S: float = 3.5
@@ -97,6 +101,8 @@ var night_events: StoryNightEvents = null
 var night_secrets: StoryNightSecrets = null
 ## w4-endings T5: the free-roam side activities (StorySideActivities: night races, ...).
 var side_activities: StorySideActivities = null
+## w7-travel: the marker beam, the GPS line to the marker, the xe ôm trip skip (StoryTravel).
+var travel: StoryTravel = null
 ## Phase C: the Day 3 container yard while a yard beat is current (else null).
 var yard: LairYard = null
 ## w4-endings: the running ending sequence of d7_ending (else null).
@@ -131,6 +137,9 @@ func setup(r: Node3D) -> void:
 		director.call("register_roam", self)
 	_compute_anchors()
 	_build_ui()
+	travel = StoryTravel.new()
+	add_child(travel)
+	travel.setup(roam, self, director)
 	night_events = StoryNightEvents.new()
 	add_child(night_events)
 	night_events.setup(roam, self, director)
@@ -306,6 +315,8 @@ func _make_marker(id: String, pos: Vector3, title: String, _kind: String) -> Nod
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.material_override = _glow(0.55)
 	root.add_child(ring)
+	if _kind != "side":
+		StoryTravel.add_beam(root)   # w7-travel: the story marker shows over the rooftops (side markers stay low)
 	for pair: Array in [["Title", title, 44, 5.7, Color(1.0, 0.95, 0.98)], ["Key", "[E]", 64, 6.5, PINK]]:
 		var l := Label3D.new()
 		l.name = String(pair[0])
@@ -1142,16 +1153,17 @@ func hint_text() -> String:
 	if wanted_blocked():
 		return BLOCKED_HINT
 	var info: Dictionary = _marker_info.get(active_marker, {})
+	var text: String = "[E] Nhiệm vụ: %s" % String(info.get("title", ""))
 	if String(info.get("kind", "")) == "bed":
-		return "[E] Đi ngủ (kết thúc ngày) · " + String(info.get("title", ""))
-	if String(info.get("kind", "")) == "side":
-		return "[E] Mở: %s" % String(info.get("title", ""))
-	return "[E] Nhiệm vụ: %s" % String(info.get("title", ""))
+		text = "[E] Đi ngủ (kết thúc ngày) · " + String(info.get("title", ""))
+	elif String(info.get("kind", "")) == "side":
+		text = "[E] Mở: %s" % String(info.get("title", ""))
+	return MOUNTED_PREFIX + text.trim_prefix("[E] ") if bool(roam.get("mounted")) else text
 
 
 ## [E] at a marker: launches its stage beat (StoryDirector.launch_stage_beat) or goes to bed. false when blocked.
 func start_marker(id: String) -> bool:
-	if not markers.has(id) or busy or bool(roam.get("mounted")):
+	if not markers.has(id) or busy:
 		return false
 	var map: Control = roam.get("map_overlay")
 	if phone.is_open() or (map != null and map.visible):
@@ -1159,6 +1171,8 @@ func start_marker(id: String) -> bool:
 	if wanted_blocked():
 		roam.call("flash_hint", BLOCKED_HINT)
 		return false
+	if bool(roam.get("mounted")) and not bool(roam.call("dismount_bike")):
+		return false   # w7-travel: [E] on the bike gets off first; no free spot beside the bike = FreeRoam's own hint
 	if side_info.has(id):
 		return use_side(id)
 	var b: Dictionary = StoryMissions.beat(id)
@@ -1201,11 +1215,12 @@ func use_side(id: String) -> bool:
 
 func _update_active() -> void:
 	var found: String = ""
-	if not bool(roam.get("mounted")) and not marker_pos.is_empty():
+	if not marker_pos.is_empty():
 		var p: Vector3 = roam.call("roam_position")
 		var pp := Vector2(p.x, p.z)
+		var radius: float = MOUNTED_RADIUS if bool(roam.get("mounted")) else MARKER_RADIUS
 		for id: String in marker_pos.keys():
-			if pp.distance_to(marker_pos[id]) <= MARKER_RADIUS:
+			if pp.distance_to(marker_pos[id]) <= radius:
 				found = id
 				break
 	active_marker = found

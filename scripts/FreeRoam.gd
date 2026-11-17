@@ -1194,6 +1194,12 @@ func _sync_map_hotspots() -> void:
 	map_overlay.set_hotspots(pts)
 
 
+## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
+func set_map_guide(pts: PackedVector2Array) -> void:
+	if map_overlay:
+		map_overlay.set_guide(pts)
+
+
 ## Gợi ý tạm thời (HINT_FLASH_S giây) đè lên dòng gợi ý đáy.
 func flash_hint(text: String) -> void:
 	_hint_flash = text
@@ -2110,6 +2116,12 @@ class RoamMap extends Control:
 	var gate := Vector2.ZERO
 	var player_pos := Vector2.ZERO
 	var player_dir := Vector2(0.0, -1.0)
+	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer; _guide_px is its screen
+	## polyline, rebuilt when the route or the map size changes.
+	var guide := PackedVector2Array()
+	var _guide_px := PackedVector2Array()
+	var _guide_size := Vector2(-1.0, -1.0)
+	const GUIDE := Color("#27E8FF")
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2260,6 +2272,12 @@ class RoamMap extends Control:
 		_static_dirty = true
 		_ensure_static()
 
+	## w7-travel: the route to the story marker (empty = none).
+	func set_guide(pts: PackedVector2Array) -> void:
+		guide = pts
+		_guide_size = Vector2(-1.0, -1.0)
+		refresh_dynamic()
+
 	## Lớp động: xếp một lần vẽ lại (người chơi, xe đang đỗ).
 	func refresh_dynamic() -> void:
 		if dynamic_layer and is_visible_in_tree():
@@ -2383,6 +2401,13 @@ class RoamMap extends Control:
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
+		if guide.size() >= 2:
+			if not size.is_equal_approx(_guide_size):
+				_guide_size = size
+				_guide_px = xf * guide
+			layer.draw_polyline(_guide_px, CASING, 7.0, true)
+			layer.draw_polyline(_guide_px, GUIDE, 3.5, true)
+			layer.draw_arc(_guide_px[_guide_px.size() - 1], 11.0, 0.0, TAU, 24, GUIDE, 2.5, true)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])
