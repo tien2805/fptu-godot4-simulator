@@ -139,10 +139,14 @@ func _rank_card() -> void:
 	print("  [part] B rank card")
 	_check(is_equal_approx(StoryRankCard.HOLD_S, 8.0), "the card holds 8 s (%.1f)" % StoryRankCard.HOLD_S)
 	var ev: Dictionary = StoryRank.evaluate("d3_gunfight", {"time": 340.0, "dmg": 260.0, "fails": 1, "ko": 9}, {"crane": true})
+	var probe := CanvasLayer.new()          # stands for a HUD layer under the card
+	probe.layer = 3
+	root.add_child(probe)
 	var c: StoryRankCard = StoryRankCard.make(ev, "Đấu súng ở bến", "B")
 	c.manual = true
 	root.add_child(c)
 	await frames(4)
+	_check(probe.offset.y > 10000.0 and probe.visible, "the HUD layers under the card are moved off screen, not hidden (%s)" % probe.offset)
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	_check(c.panel != null and vp.encloses(c.panel.get_global_rect()) and c.panel.get_global_rect().size.x >= 500.0, "a framed panel inside the screen (%s)" % (c.panel.get_global_rect() if c.panel else Rect2()))
 	var labels: Array[String] = []
@@ -157,12 +161,23 @@ func _rank_card() -> void:
 			bad.append(s)
 	_check(bad.is_empty(), "plain text (%s)" % str(bad))
 	var dim: ColorRect = c.get_node_or_null("Dim") as ColorRect
-	_check(dim != null and dim.color.a >= 0.9, "the backdrop hides the HUD behind the card (alpha %.2f)" % (dim.color.a if dim else 0.0))
+	_check(dim != null and dim.color.a >= 0.6, "the world is dimmed behind the card (alpha %.2f)" % (dim.color.a if dim else 0.0))
 	c.step(7.9)
 	_check(c.is_open, "still open after 7.9 s")
 	c.step(0.2)
 	_check(not c.is_open, "closes by itself after 8 s")
+	_check(probe.offset == Vector2.ZERO, "the HUD layers are back when the card closes (%s)" % probe.offset)
 	await frames(2)
+	# a card freed without closing: the manager brings the layers back
+	var c2: StoryRankCard = StoryRankCard.make(ev, "x", "")
+	c2.manual = true
+	root.add_child(c2)
+	await frames(2)
+	_check(probe.offset.y > 10000.0, "a second card moves the layers again")
+	c2.free()
+	await frames(3)
+	_check(probe.offset == Vector2.ZERO, "a freed card leaves no layer off screen (%s)" % probe.offset)
+	probe.queue_free()
 	_check(StoryRankCard.card_cue("C").get_length() <= StoryRankCard.card_cue("B").get_length() + 0.01, "C plays one plain note, no sagging pair")
 
 
@@ -190,6 +205,17 @@ func _fail_card() -> void:
 	await frames(4)
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	_check(card.easy_button.is_visible_in_tree() and card.easy_button.text.contains("CHẾ ĐỘ DỄ"), "the third fail offers Chế độ Dễ")
+	var under := CanvasLayer.new()
+	under.layer = 4
+	root.add_child(under)
+	card.visible = false
+	card.show_fail("TOANG!", "Trúng đạn gục rồi!", m)
+	_check(under.offset.y > 10000.0, "the fail card clears the HUD layers under it")
+	card.visible = false
+	_check(under.offset == Vector2.ZERO, "hiding the fail card (as the story does on a retry) brings them back")
+	under.queue_free()
+	card.show_fail("TOANG!", "Trúng đạn gục rồi!", m)
+	await frames(2)
 	var inside: bool = true
 	for n: Node in card.find_children("*", "Control", true, false):
 		var ctl: Control = n
