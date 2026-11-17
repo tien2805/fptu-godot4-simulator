@@ -160,7 +160,7 @@ CÀI ĐẶT (menu chính hoặc menu tạm dừng) có bốn thẻ. Mọi thay �
 
 **Điều khiển**
 
-- **Độ nhạy chuột**, **Đảo trục dọc**, **Phím vòng vũ khí** (Tab, X, V, G hoặc chỉ dùng chuột giữa), và bảng phím.
+- **Độ nhạy chuột**, **Đảo trục dọc**, **Phím vòng vũ khí** (Tab, V, G hoặc chỉ dùng chuột giữa), và bảng phím.
 
 **Lối chơi**
 

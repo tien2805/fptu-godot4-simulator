@@ -12,8 +12,9 @@ extends RefCounted
 
 const SENS_MIN: float = 0.2
 const SENS_MAX: float = 3.0
-## Keys offered for the weapon wheel: [key, label]. Tab is free in free roam and the story (Ctrl / Shift + Tab is the hub).
-const WHEEL_KEYS: Array = [[KEY_TAB, "Tab"], [KEY_X, "X"], [KEY_V, "V"], [KEY_G, "G"], [KEY_NONE, "Không dùng phím"]]
+## Keys offered for the weapon wheel: [key, label]. Only keys no mission uses: Tab is free in free roam and the story
+## (Ctrl / Shift + Tab is the hub), V and G are free everywhere. Not X: the yard gunfight's "ĐỨNG IM" is [X].
+const WHEEL_KEYS: Array = [[KEY_TAB, "Tab"], [KEY_V, "V"], [KEY_G, "G"], [KEY_NONE, "Không dùng phím"]]
 
 ## Mouse sensitivity multiplier on each camera's own base sensitivity (1.0 = the old constant).
 static var mouse_sens: float = 1.0

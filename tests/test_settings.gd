@@ -79,7 +79,7 @@ func _run() -> void:
 
 	# --- every option round-trips through the file
 	var want: Dictionary = {"frame_cap": 120, "vsync": false, "render_scale": 0.75, "aspect_expand": true, "mouse_sens": 1.6,
-		"invert_y": true, "wheel_key": KEY_X, "shake": 0.25, "flash": 0.0}
+		"invert_y": true, "wheel_key": KEY_V, "shake": 0.25, "flash": 0.0}
 	var seen: Array[String] = []
 	var on_changed: Callable = func(n: String) -> void: seen.append(n)
 	fx.connect("option_changed", on_changed)
@@ -94,7 +94,7 @@ func _run() -> void:
 		var got: Variant = fx.call("get_option", name4)
 		var same: bool = is_equal_approx(float(got), float(want[name4])) if want[name4] is float else got == want[name4]
 		_check(same, "%s is saved and loaded (%s, wanted %s)" % [name4, str(got), str(want[name4])])
-	_check(int(UserPrefs.wheel_key) == KEY_X and UserPrefs.invert_y and is_equal_approx(UserPrefs.shake, 0.25) and is_equal_approx(UserPrefs.flash, 0.0),
+	_check(int(UserPrefs.wheel_key) == KEY_V and UserPrefs.invert_y and is_equal_approx(UserPrefs.shake, 0.25) and is_equal_approx(UserPrefs.flash, 0.0),
 		"the control and comfort options land in UserPrefs")
 
 	# --- the plan of what would be applied; nothing is applied headless
@@ -151,7 +151,8 @@ func _run() -> void:
 	UserPrefs.invert_y = true
 	d = UserPrefs.look(Vector2(10.0, 4.0), 0.002)
 	_check(is_equal_approx(d.x, 0.04) and is_equal_approx(d.y, -0.016), "look: sensitivity 2.0 doubles, invert Y flips the pitch only (%s)" % str(d))
-	_check(UserPrefs.wheel_key_label(KEY_TAB) == "Tab" and UserPrefs.wheel_key_valid(KEY_NONE) and not UserPrefs.wheel_key_valid(KEY_W), "wheel keys: Tab, none allowed, W refused")
+	_check(UserPrefs.wheel_key_label(KEY_TAB) == "Tab" and UserPrefs.wheel_key_valid(KEY_NONE) and not UserPrefs.wheel_key_valid(KEY_W) and not UserPrefs.wheel_key_valid(KEY_X),
+		"wheel keys: Tab, none allowed; W and X (a mission key) refused")
 	UserPrefs.reset()
 
 	# --- the Music duck never overwrites the slider

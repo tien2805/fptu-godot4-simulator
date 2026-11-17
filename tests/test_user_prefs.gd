@@ -103,14 +103,14 @@ func _run() -> void:
 	var w := WeaponWheel.new()
 	root.add_child(w)
 	_check(w.trigger_key == KEY_TAB and w.trigger_mouse == MOUSE_BUTTON_MIDDLE, "weapon wheel: Tab and the middle mouse button by default")
-	UserPrefs.wheel_key = KEY_X
+	UserPrefs.wheel_key = KEY_V
 	var ev := InputEventKey.new()
-	ev.physical_keycode = KEY_X
+	ev.physical_keycode = KEY_V
 	ev.pressed = true
 	w._input(ev)
-	_check(w.trigger_key == KEY_X and bool(w.get("_pressing")), "weapon wheel: a changed key is followed and starts the hold")
+	_check(w.trigger_key == KEY_V and bool(w.get("_pressing")), "weapon wheel: a changed key is followed and starts the hold")
 	ev = InputEventKey.new()
-	ev.physical_keycode = KEY_X
+	ev.physical_keycode = KEY_V
 	ev.pressed = false
 	w._input(ev)
 	_check(not bool(w.get("_pressing")), "weapon wheel: releasing the key ends the hold")
