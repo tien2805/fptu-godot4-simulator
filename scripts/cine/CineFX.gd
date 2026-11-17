@@ -170,8 +170,8 @@ func _sparks(pos: Vector3, dir: Vector3, power: float, s: float) -> void:
 	p.initial_velocity_min = 4.0 * power
 	p.initial_velocity_max = 9.0 * power
 	p.gravity = Vector3(0.0, -9.8, 0.0)
-	p.scale_amount_min = 0.09   # W7: real sizes now (see _particle_mesh_scaled); over the old 0.035-0.08 so the burst
-	p.scale_amount_max = 0.2    # still reads as an impact from a wide shot
+	p.scale_amount_min = 0.2    # W7: real sizes now (see _particle_mesh_scaled). 0.09-0.2 left almost no impact in a wide
+	p.scale_amount_max = 0.36   # shot (cine_10): a burst of 0.2-0.36 m dots reads as a hit and hides nobody
 	p.color_ramp = _ramp([Color.WHITE, Color("#FFB040"), Color(1.0, 0.69, 0.25, 0.0)], PackedFloat32Array([0.0, 0.4, 1.0]))
 	_add_particles(p, "Sparks", pos, s)
 
