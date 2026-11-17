@@ -216,8 +216,17 @@ func _settings_guarded() -> bool:
 	return DisplayServer.get_name() == "headless" and settings_path == SETTINGS_PATH
 
 func load_settings() -> void:
-	# a damaged settings.cfg is read from its backup (.bak) and kept aside; with neither, the defaults stand
-	var cfg: ConfigFile = SaveFile.read(settings_path)["cfg"] if not _settings_guarded() else null
+	# a damaged settings.cfg is read from its backup (.bak); with neither, the defaults stand. Never silently: the
+	# main menu shows settings_notice. Reading changes nothing on disk (SaveFile.read)
+	var r: Dictionary = SaveFile.read(settings_path) if not _settings_guarded() else {"cfg": null, "state": "missing", "damaged": false}
+	var cfg: ConfigFile = r["cfg"]
+	_settings_unread = String(r["state"]) == "locked"
+	if String(r["state"]) == "recovered" and bool(r["damaged"]):
+		settings_notice = "File cài đặt (%s) bị lỗi. Game đang dùng bản sao lưu gần nhất của cài đặt." % settings_path.get_file()
+	elif String(r["state"]) == "corrupt":
+		settings_notice = "File cài đặt (%s) bị lỗi và không đọc được: game dùng cài đặt mặc định. File lỗi không bị xoá." % settings_path.get_file()
+	elif _settings_unread:
+		settings_notice = "Không mở được file cài đặt (%s) lúc này: một chương trình khác đang giữ file. Game dùng cài đặt mặc định và không lưu thay đổi cài đặt trong lần chơi này." % settings_path.get_file()
 	if cfg != null:
 		visual_quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 2)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
@@ -240,8 +249,18 @@ func load_settings() -> void:
 	_apply_art_style_statics()
 	Readability.set_enabled(rim_light)
 
+## What is wrong with settings.cfg, in Vietnamese, for the main menu to show once ("" = nothing).
+var settings_notice: String = ""
+## true while the last load could not open settings.cfg (held by another program): nothing is written over it.
+var _settings_unread: bool = false
+
+func take_settings_notice() -> String:
+	var t: String = settings_notice
+	settings_notice = ""
+	return t
+
 func save_settings() -> void:
-	if _settings_guarded():
+	if _settings_guarded() or _settings_unread:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "quality", visual_quality)

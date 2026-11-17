@@ -13,13 +13,15 @@
 #       0. the text is the ConfigFile's own text between two comment lines: "; fptu-save 1" first and
 #          "; end md5=<checksum of everything above>" last. ConfigFile ignores comments, so older builds read the file
 #          as before and the content is unchanged; this build uses the last line to tell a complete file from one that
-#          was cut (ConfigFile.load alone accepts a file cut in half without an error);
+#          was cut (ConfigFile.load alone accepts a file cut in half without an error). A file with both lines whose
+#          checksum does not match, but whose body parses, was edited by hand (the owner or an agent fixing a flag): it
+#          is ACCEPTED ("note" = "edited"). Damaged means: the last line is missing, or the body does not parse;
 #       1. writes path + ".tmp" and reads it back (a truncated write, a full disk);
 #       2. the file now at path: usable ("ok") -> it becomes path + ".bak"; damaged or not accepted by the judge -> it is
 #          set aside (see above) and the older good .bak is left alone;
 #       3. the temp file becomes path.
 #
-#   SaveFile.read(path, judge) -> {"cfg": ConfigFile or null, "state": String, "from": String, "damaged": bool}
+#   SaveFile.read(path, judge) -> {"cfg": ConfigFile or null, "state": String, "from": String, "damaged": bool, "note": String}
 #       judge(cfg) -> "ok", "corrupt" (it parses but holds nothing usable), or any other word for a file that is intact
 #       but not for this build (the story save answers "version:<n>" and "unknown_step"). No judge: every file that
 #       parses is "ok".
@@ -28,6 +30,8 @@
 #             "recovered"  the file is damaged ("damaged" true), or an interrupted write left no file: the temp file of
 #                          that write, else the backup, was read instead ("from" says which). Nothing was changed;
 #             "corrupt"    damaged, and neither the temp file nor the backup is usable: cfg is null;
+#             "locked"     the file is there but cannot be opened right now (another program holds it): cfg is null,
+#                          nothing else is read in its place, and write() refuses to replace it. Not damage: try again;
 #             other        the judge's word: cfg is null and the backup is NOT read instead (an older autosave must
 #                          never stand in for a save of another version).
 # Headless, no .bak is kept and nothing is set aside unless SaveFile.headless_full is set (see it below).
@@ -65,48 +69,63 @@ static func encode(cfg: ConfigFile) -> String:
 	return body + FOOT + body.md5_text() + "\n"
 
 
-## The ConfigFile of a file's text, or null when the text is damaged (see the header for what counts as complete).
-static func decode(text: String) -> ConfigFile:
+## A file's text looked at: {"cfg": ConfigFile or null (damaged), "note": "" | "edited" | "cut" | "parse" | "empty"}.
+## "edited": both comment lines are there, the body parses, the checksum differs: a hand edit, accepted.
+static func inspect_text(text: String) -> Dictionary:
 	var c := ConfigFile.new()
 	if text.begins_with(HEAD):
 		var at: int = text.rfind("\n" + FOOT)
 		if at < 0:
-			return null
+			return {"cfg": null, "note": "cut"}
 		var body: String = text.substr(0, at + 1)
-		if body.md5_text() != text.substr(at + 1 + FOOT.length()).strip_edges():
-			return null
-		return c if c.parse(body) == OK else null
-	if text.strip_edges() == "" or c.parse(text) != OK or c.get_sections().is_empty():
-		return null
-	return c
+		if c.parse(body) != OK:
+			return {"cfg": null, "note": "parse"}
+		return {"cfg": c, "note": "" if body.md5_text() == text.substr(at + 1 + FOOT.length()).strip_edges() else "edited"}
+	if text.strip_edges() == "":
+		return {"cfg": null, "note": "empty"}
+	if c.parse(text) != OK or c.get_sections().is_empty():
+		return {"cfg": null, "note": "parse"}
+	return {"cfg": c, "note": ""}
+
+
+## The ConfigFile of a file's text, or null when the text is damaged.
+static func decode(text: String) -> ConfigFile:
+	return inspect_text(text)["cfg"]
 
 
 static func load_cfg(path: String) -> ConfigFile:
-	return decode(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	return _try(path, Callable())[0]
 
 
-## The file at path loaded and judged: [cfg or null, state].
+## The file at path loaded and judged: [cfg or null, state, note].
 static func _try(path: String, judge: Callable) -> Array:
 	if not FileAccess.file_exists(path):
-		return [null, "missing"]
-	var c: ConfigFile = load_cfg(path)
+		return [null, "missing", ""]
+	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return [null, "locked", ""]   # there, but not readable right now: never "corrupt"
+	var text: String = f.get_as_text()
+	f.close()
+	var info: Dictionary = inspect_text(text)
+	var c: ConfigFile = info["cfg"]
 	if c == null:
-		return [null, "corrupt"]
+		return [null, "corrupt", String(info["note"])]
 	var word: String = String(judge.call(c)) if judge.is_valid() else "ok"
-	return [c if word == "ok" else null, word]
+	return [c if word == "ok" else null, word, String(info["note"])]
 
 
 ## Reads path (see the header). Nothing on disk is changed.
 static func read(path: String, judge: Callable = Callable()) -> Dictionary:
-	var out: Dictionary = {"cfg": null, "state": "missing", "from": path, "damaged": false}
+	var out: Dictionary = {"cfg": null, "state": "missing", "from": path, "damaged": false, "note": ""}
 	var main: Array = _try(path, judge)
 	var state: String = String(main[1])
 	out["state"] = state
+	out["note"] = String(main[2])
 	if state == "ok":
 		out["cfg"] = main[0]
 		return out
 	if state != "missing" and state != "corrupt":
-		return out   # intact, for another build: left alone, and no older backup in its place
+		return out   # intact, for another build (or locked): left alone, and no older backup in its place
 	out["damaged"] = state == "corrupt"
 	var sources: Array[String] = [path + TMP_EXT]   # the temp file of an interrupted write is the newest data
 	if state == "corrupt":
@@ -137,6 +156,10 @@ static func write(cfg: ConfigFile, path: String, judge: Callable = Callable()) -
 		DirAccess.remove_absolute(_abs(tmp))
 		return ERR_FILE_CORRUPT
 	var state: String = String(_try(path, judge)[1])
+	if state == "locked":
+		# the file cannot even be read: it may be a good save. Nothing replaces it; the caller tries again later
+		DirAccess.remove_absolute(_abs(tmp))
+		return ERR_FILE_CANT_WRITE
 	if state == "ok":
 		if full():
 			copy(path, path + BAK_EXT)

@@ -111,8 +111,21 @@ static func _guarded(path: String) -> bool:
 static func _load(path: String) -> ConfigFile:
 	if _guarded(path) or not (FileAccess.file_exists(path) or FileAccess.file_exists(path + SaveFile.TMP_EXT)):
 		return ConfigFile.new()
-	var cfg: ConfigFile = SaveFile.read(path)["cfg"]
+	var r: Dictionary = SaveFile.read(path)
+	_unread[path] = String(r["state"]) == "locked"
+	var cfg: ConfigFile = r["cfg"]
 	return cfg if cfg != null else ConfigFile.new()
+
+
+## Paths whose last _load could not open the file (held by another program). What was loaded is then empty, so writing
+## it back would replace a good file with almost nothing: _save skips the write.
+static var _unread: Dictionary = {}
+
+
+static func _save(cfg: ConfigFile, path: String) -> void:
+	if bool(_unread.get(path, false)):
+		return
+	SaveFile.write(cfg, path)
 
 
 # ---------------------------------------------------------------------------
@@ -189,7 +202,7 @@ static func _add_unlocks(beats: Array, cines: Array) -> void:
 				changed = true
 		cfg.set_value("unlocks", String(pair[0]), have)
 	if changed or not FileAccess.file_exists(unlocks_path):
-		SaveFile.write(cfg, unlocks_path)
+		_save(cfg, unlocks_path)
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +236,7 @@ static func record_ranks(rk: Dictionary) -> void:
 			cfg.set_value("ranks", String(k), l)
 			changed = true
 	if changed:
-		SaveFile.write(cfg, unlocks_path)
+		_save(cfg, unlocks_path)
 
 
 ## The unlock file's best ranks merged into StoryDirector.ranks (the better letter wins).
@@ -260,7 +273,7 @@ static func record_ending(x: String) -> void:
 		return
 	have.append(x)
 	cfg.set_value("endings", "reached", have)
-	SaveFile.write(cfg, unlocks_path)
+	_save(cfg, unlocks_path)
 	_add_unlocks([], StoryEndings.slots(x))
 
 
@@ -308,7 +321,7 @@ static func save_snapshots(snaps: Dictionary) -> void:
 	var cfg: ConfigFile = _load(chapters_path)
 	for id: Variant in snaps.keys():
 		cfg.set_value("chapters", String(id), var_to_str(snaps[id]))
-	SaveFile.write(cfg, chapters_path)
+	_save(cfg, chapters_path)
 
 
 ## StoryDirector._enter, after the step is set: the beat counts as reached; a replayable beat stores the state as it is

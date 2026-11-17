@@ -285,6 +285,9 @@ func load_progress(path: String = PROGRESS_PATH) -> void:
 	best_stats.clear()
 	wallet = 0
 	var r: Dictionary = SaveFile.read(path)
+	_progress_unread = String(r["state"]) == "locked"
+	if _progress_unread:
+		progress_notice = "Không mở được file kỷ lục và ví Cóc Vàng (%s) lúc này: một chương trình khác đang giữ file.\nGame không đổi gì trong file; kỷ lục và Cóc Vàng của lần chơi này được cộng vào khi file mở lại được." % path.get_file()
 	if String(r["state"]) == "recovered" and bool(r["damaged"]):
 		progress_notice = "File kỷ lục và ví Cóc Vàng (%s) bị lỗi. Game đang dùng bản sao lưu gần nhất.\nFile lỗi không bị xoá: lần lưu tới, game cất nó sang một bên." % path.get_file()
 	elif String(r["state"]) == "corrupt":
@@ -301,9 +304,38 @@ func load_progress(path: String = PROGRESS_PATH) -> void:
 			}
 	wallet = maxi(0, int(cfg.get_value("roam", "wallet", 0)))
 
+## true while the last load_progress could not open the file (held by another program): what is in memory is then only
+## this session's, so save_progress first reads the file again and adds the session to it, and writes nothing while
+## the file stays unreadable (it never replaces records it could not read).
+var _progress_unread: bool = false
+
+func _merge_unread_progress(path: String) -> bool:
+	var session_wallet: int = wallet
+	var session_stats: Dictionary = best_stats.duplicate(true)
+	load_progress(path)
+	progress_notice = ""
+	var readable: bool = not _progress_unread
+	if readable:
+		wallet += session_wallet
+		for sid: Variant in session_stats.keys():
+			var s: Dictionary = session_stats[sid]
+			var b: Dictionary = best_stats.get(sid, {"score": 0, "rank": "", "wins": 0, "plays": 0})
+			b["plays"] = int(b.get("plays", 0)) + int(s.get("plays", 0))
+			b["wins"] = int(b.get("wins", 0)) + int(s.get("wins", 0))
+			if int(s.get("score", 0)) >= int(b.get("score", 0)) and int(s.get("wins", 0)) > 0:
+				b["score"] = int(s.get("score", 0))
+				b["rank"] = String(s.get("rank", ""))
+			best_stats[sid] = b
+	else:
+		wallet = session_wallet
+		best_stats = session_stats
+	return readable
+
 func save_progress(path: String = PROGRESS_PATH) -> void:
 	if DisplayServer.get_name() == "headless" and path == PROGRESS_PATH:
 		return # bot test headless không được ghi đè kỷ lục thật của người chơi (test ví ghi file tạm qua `path`)
+	if _progress_unread and not _merge_unread_progress(path):
+		return
 	var cfg := ConfigFile.new()
 	for sid: int in best_stats.keys():
 		var b: Dictionary = best_stats[sid]

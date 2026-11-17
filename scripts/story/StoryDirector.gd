@@ -406,6 +406,8 @@ static func read_save(path: String = SAVE_PATH, notify: bool = true) -> Dictiona
 	var file: String = path.get_file()
 	if state == "recovered" and bool(r["damaged"]):
 		save_notice = "Bản lưu cốt truyện bị lỗi. Game đang dùng bản sao lưu gần nhất (Ngày %d).\nFile lỗi (%s) không bị xoá: lần lưu tới, game cất nó sang một bên rồi mới ghi bản mới." % [int(data.get("day", 0)), file]
+	elif state == "locked":
+		save_notice = "Không mở được file lưu cốt truyện (%s) lúc này: một chương trình khác đang giữ file.\nGame không đổi gì trong file. Đóng chương trình đó rồi mở lại game." % file
 	elif state == "corrupt":
 		save_notice = "Bản lưu cốt truyện bị lỗi và không đọc được.\nFile (%s) vẫn nằm nguyên chỗ cũ. Nếu bạn bắt đầu CỐT TRUYỆN mới, game cất nó sang một bên, không xoá." % file
 	elif state.begins_with("version") or state == "unknown_step":

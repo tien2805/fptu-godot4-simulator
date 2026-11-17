@@ -12,6 +12,10 @@
 #     (a beat this build does not know, another save version) is refused, reported, and stays exactly where it is with
 #     its backup, however often the menu looks at it; a new story or a restore sets it aside, never overwrites it;
 #   - progress.cfg (records and the wallet), settings.cfg and the chapter files behave the same way;
+#   - hand edits and locks (review item 2): a new-format file edited by hand (wrong checksum, body parses) is accepted;
+#     only a missing last line or a body that does not parse is damage; a file another program holds open is "locked":
+#     not corrupt, no backup read in its place, never replaced by a write, and readable again afterwards; a
+#     settings.cfg that falls back to its backup says so on the menu;
 #   - rewinds: every rewind and restore drops a dated copy; a second rewind does not overwrite the backup of the real
 #     progress; a restore brings the real progress back;
 #   - the main menu shows each notice once per run, with TIẾP TỤC for a recovered save and without it otherwise.
@@ -132,6 +136,8 @@ func _run() -> void:
 	_story_save()
 	_rewinds()
 	_progress_and_settings()
+	_hand_edits()
+	_locks()
 	await _menu()
 
 	# restore
@@ -187,6 +193,7 @@ func _files_basic() -> void:
 	var whole: String = SaveFile.encode(_cfg(9))
 	_check(SaveFile.decode(whole) != null and whole.begins_with(SaveFile.HEAD) and int(SaveFile.decode(whole).get_value("a", "n")) == 9, "a complete file decodes")
 	_check(SaveFile.decode(whole.substr(0, whole.find("text="))) == null, "a file cut at a line end (it still parses as a config) is damaged")
+	_check(SaveFile.decode(whole.replace("n=9", "n=[9")) == null, "a body that does not parse is damaged")
 	_check(SaveFile.decode("") == null and SaveFile.decode("\n\n") == null and SaveFile.decode("broken ][") == null, "an empty file and garbage are damaged")
 	var old := ConfigFile.new()
 	_check(old.parse(whole) == OK and int(old.get_value("a", "n")) == 9 and old.get_sections().size() == 1, "an older build reads the new file unchanged (the two extra lines are comments)")
@@ -436,6 +443,20 @@ func _menu() -> void:
 	menu.call("_hide_modals")
 	menu.call("_refresh_story_buttons")
 	_check(not panel.visible and (menu.get("btn_continue") as Button).visible, "menu: the same notice shows once per run")
+	# settings.cfg falling back to its backup is not silent: one line on the menu
+	var settings: String = dir + "/menu_settings.cfg"
+	var real_settings: String = String(fx.get("settings_path"))
+	fx.set("settings_path", settings)
+	fx.call("set_option", "frame_cap", 120)
+	fx.call("set_option", "frame_cap", 144)
+	_truncate(settings)
+	fx.call("load_settings")
+	menu.call("_refresh_story_buttons")
+	_check(panel.visible and label.text.contains("File cài đặt") and label.text.contains("bản sao lưu") and int(fx.get("frame_cap")) == 120, "menu: a damaged settings.cfg is read from its backup and the menu says so: %s" % label.text.replace("\n", " | "))
+	menu.call("_hide_modals")
+	fx.set("settings_path", real_settings)
+	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
+		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)
 	# a save of a newer build: no TIẾP TỤC, the notice says another version, the file stays
 	state["step"] = "d1_free"
 	_foreign_save(save, state)
@@ -453,3 +474,142 @@ func _menu() -> void:
 		"menu: a lost save: no TIẾP TỤC, the notice points to CHỌN CẢNH: %s" % label.text.replace("\n", " | "))
 	menu.call("_hide_modals")
 	menu.queue_free()
+
+
+# ---------------------------------------------------------------------------
+# Review item 2: hand edits are accepted
+# ---------------------------------------------------------------------------
+func _hand_edits() -> void:
+	var whole: String = SaveFile.encode(_cfg(9))
+	var edited: ConfigFile = SaveFile.decode(whole.replace("n=9", "n=8"))
+	_check(edited != null and int(edited.get_value("a", "n")) == 8, "a hand-edited value (the checksum no longer matches, the body parses) is accepted")
+	_check(SaveFile.decode(whole.substr(0, whole.rfind(SaveFile.FOOT))) == null, "a new-format file without its last line is damaged")
+	var path: String = dir + "/edit.cfg"
+	SaveFile.write(_cfg(1), path)
+	SaveFile.write(_cfg(2), path)   # backup = 1
+	_write(path, _text(path).replace("n=2", "n=7"))
+	var before: Dictionary = _snapshot(dir, "edit.cfg")
+	var r: Dictionary = SaveFile.read(path)
+	_check(String(r["state"]) == "ok" and _n(r) == 7 and String(r.get("note", "")) == "edited" and _snapshot(dir, "edit.cfg") == before, "a hand-edited file reads as edited, not as damaged, and is not touched (state %s, n %d)" % [String(r["state"]), _n(r)])
+	SaveFile.write(_cfg(3), path)
+	_check(_n(SaveFile.read(path + ".bak")) == 7 and _files(dir, "edit.cfg.corrupt_").is_empty(), "the next write keeps the hand-edited file as the backup; nothing is set aside")
+	# the story save: the owner fixes a flag by hand
+	for f: String in _files(dir, "story_save"):
+		_rm(dir + "/" + f)
+	sd.call("new_story", P)
+	_walk_to("d1_corridor")
+	var cfg := ConfigFile.new()
+	cfg.load(save)
+	var state: Dictionary = str_to_var(String(cfg.get_value("story", "data", "")))
+	(state["flags"] as Dictionary)["fixed_by_hand"] = true
+	cfg.set_value("story", "data", var_to_str(state))
+	var text: String = _text(save)
+	_write(save, SaveFile.HEAD + "\n" + cfg.encode_to_text() + text.substr(text.rfind(SaveFile.FOOT)))   # the old checksum line stays
+	var edited_text: String = _text(save)
+	var got: Dictionary = sd.call("read_save", save)
+	_check(bool((got.get("flags", {}) as Dictionary).get("fixed_by_hand", false)) and String(got.get("step", "")) == "d1_corridor" and String(sd.call("take_save_notice")) == "" and _text(save) == edited_text,
+		"story: a save with a flag fixed by hand loads with the fix, no notice, untouched")
+	_check(_files(dir, "story_save.cfg.corrupt_").is_empty() and _files(dir, "story_save.cfg.other_").is_empty(), "story: the hand-edited save is not set aside")
+
+
+# ---------------------------------------------------------------------------
+# Review item 2: a file another program holds open is "locked", not corrupt
+# ---------------------------------------------------------------------------
+## Opens path with no sharing from another process. The process id, -1 when that cannot be done on this system.
+func _lock(path: String) -> int:
+	if OS.get_name() != "Windows":
+		return -1
+	var ps: String = "$f=[System.IO.File]::Open('%s','Open','ReadWrite','None'); Start-Sleep -Seconds 40; $f.Close()" % path.replace("/", "\\")
+	var pid: int = OS.create_process("powershell.exe", ["-NoProfile", "-Command", ps])
+	var t0: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 10000:
+		var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			return pid
+		f.close()
+		OS.delay_msec(50)
+	OS.kill(pid)
+	return -1
+
+
+func _unlock(pid: int, path: String) -> void:
+	OS.kill(pid)
+	var t0: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000:
+		var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if f != null:
+			f.close()
+			return
+		OS.delay_msec(50)
+
+
+func _locks() -> void:
+	var path: String = dir + "/lock.cfg"
+	SaveFile.write(_cfg(1), path)
+	SaveFile.write(_cfg(2), path)   # backup = 1
+	var pid: int = _lock(path)
+	if pid < 0:
+		print("  (no exclusive file lock on this system: the locked-file checks are skipped)")
+		return
+	var r: Dictionary = SaveFile.read(path)
+	_check(String(r["state"]) == "locked" and r["cfg"] == null and not bool(r["damaged"]), "a file held by another program: 'locked', not corrupt, and the backup is not read in its place (state %s)" % String(r["state"]))
+	_check(SaveFile.write(_cfg(3), path) != OK and not FileAccess.file_exists(path + ".tmp") and _n(SaveFile.read(path + ".bak")) == 1, "a write refuses to replace a file it cannot read; no temp file stays, the backup is as it was")
+	_unlock(pid, path)
+	r = SaveFile.read(path)
+	_check(String(r["state"]) == "ok" and _n(r) == 2 and _files(dir, "lock.cfg").size() == 2, "after the lock the file reads as before; nothing was set aside")
+
+	# the story save
+	for f: String in _files(dir, "story_save"):
+		_rm(dir + "/" + f)
+	sd.call("new_story", P)
+	_walk_to("d1_corridor")
+	sd.call("take_save_notice")
+	var text: String = _text(save)
+	pid = _lock(save)
+	var none: Dictionary = sd.call("read_save", save)
+	var note: String = String(sd.call("take_save_notice"))
+	_check(none.is_empty() and note.contains("Không mở được") and not note.contains("bị lỗi"), "story: a locked save: no save for now, the notice says it cannot be opened, not that it is damaged: %s" % note.replace("\n", " | "))
+	_check(not bool(sd.call("save_game")), "story: saving over a locked save fails instead of replacing it")
+	_unlock(pid, save)
+	_check(_text(save) == text and String((sd.call("read_save", save) as Dictionary).get("step", "")) == "d1_corridor" and _files(dir, "story_save.cfg.corrupt_").is_empty(), "story: after the lock the save is byte for byte the same and loads")
+	sd.call("take_save_notice")
+
+	# progress.cfg: the session is added to the file once it can be read, never written over it
+	var prog: String = dir + "/lock_progress.cfg"
+	sm.set("wallet", 150)
+	sm.call("save_progress", prog)
+	pid = _lock(prog)
+	sm.call("load_progress", prog)
+	note = String(sm.call("take_progress_notice"))
+	_check(int(sm.get("wallet")) == 0 and note.contains("Không mở được"), "progress: a locked file: the player is told (%s)" % note.replace("\n", " | "))
+	sm.set("wallet", 30)   # earned this session
+	sm.call("save_progress", prog)
+	_unlock(pid, prog)
+	var c := ConfigFile.new()
+	c.load(prog)
+	_check(int(c.get_value("roam", "wallet", -1)) == 150, "progress: nothing was written over the locked file (wallet in the file %d)" % int(c.get_value("roam", "wallet", -1)))
+	sm.call("save_progress", prog)
+	c = ConfigFile.new()
+	c.load(prog)
+	_check(int(sm.get("wallet")) == 180 and int(c.get_value("roam", "wallet", -1)) == 180, "progress: once readable, the session's 30 are added to the 150 of the file (%d)" % int(sm.get("wallet")))
+	sm.call("load_progress", String(sm.get("PROGRESS_PATH")))
+	sm.call("take_progress_notice")
+
+	# settings.cfg: defaults for this run, nothing written over the file
+	var settings: String = dir + "/lock_settings.cfg"
+	var real_settings: String = String(fx.get("settings_path"))
+	fx.set("settings_path", settings)
+	fx.call("set_option", "frame_cap", 144)
+	text = _text(settings)
+	pid = _lock(settings)
+	fx.call("load_settings")
+	note = String(fx.call("take_settings_notice")) if fx.has_method("take_settings_notice") else ""
+	fx.call("set_option", "frame_cap", 30)
+	_unlock(pid, settings)
+	_check(note.contains("Không mở được") and _text(settings) == text, "settings: a locked file: the player is told, and the file is not written over (%s)" % note.replace("\n", " | "))
+	fx.call("load_settings")
+	_check(int(fx.get("frame_cap")) == 144, "settings: readable again, the saved settings are back")
+	fx.set("settings_path", real_settings)
+	fx.call("take_settings_notice")
+	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
+		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)

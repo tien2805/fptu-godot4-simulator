@@ -426,7 +426,7 @@ func _build_notice_panel() -> PanelContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	m.add_child(v)
-	v.add_child(GameFX.make_label("BẢN LƯU CÓ VẤN ĐỀ", 22, Color("#F1C40F")))
+	v.add_child(GameFX.make_label("FILE LƯU CÓ VẤN ĐỀ", 22, Color("#F1C40F")))
 	notice_label = GameFX.make_label("", 14, Color("#DFE6E9"))
 	notice_label.name = "NoticeLabel"
 	notice_label.custom_minimum_size = Vector2(560, 0)
@@ -456,10 +456,10 @@ func _show_save_notice() -> void:
 		parts.append(story_note)
 		if not btn_continue.visible and btn_chapters.visible:
 			parts.append("Mở CHỌN CẢNH để chơi lại từ cảnh gần nhất đã mở.")
-	var progress_note: String = StageManager.take_progress_notice()
-	if progress_note != "" and not _notices_shown.has(progress_note):
-		_notices_shown[progress_note] = true
-		parts.append(progress_note)
+	for note: String in [StageManager.take_progress_notice(), GameFX.take_settings_notice()]:
+		if note != "" and not _notices_shown.has(note):
+			_notices_shown[note] = true
+			parts.append(note)
 	if parts.is_empty() or notice_panel == null:
 		return
 	notice_label.text = "\n\n".join(parts)
