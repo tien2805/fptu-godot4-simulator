@@ -342,12 +342,15 @@ func _set_target(id: String) -> void:
 
 
 ## true when the player has left the line: the nearest road point to the player (not the player, who may stand off
-## the road) is farther than OFF_ROUTE_M from the route. A player who is still on the line but far from the last known
-## progress (a rescue from the canal, the end of a cinematic, any teleport) only gets the progress found again.
+## the road) is farther than OFF_ROUTE_M from the route. Distances are real distances to the projected route point, not
+## BikeRoute.project's signed lateral offset: that offset is about 0 on the extension of a segment, so a player riding
+## straight on past a turn was never seen as off the line. A player who is still on the line but far from the last
+## known progress (a rescue from the canal, the end of a cinematic, any teleport) only gets the progress found again.
 func _off_route(pp: Vector2) -> bool:
-	if absf(route.project(pp, _s, PROJECT_WINDOW).y) <= OFF_ROUTE_M:
+	var pr: Vector2 = route.project(pp, _s, PROJECT_WINDOW)
+	if route.point(pr.x).distance_to(pp) <= OFF_ROUTE_M:
 		return false
-	var pr: Vector2 = route.project(pp)          # the whole route, not only the window around _s
+	pr = route.project(pp)                       # the whole route, not only the window around _s
 	if route.point(pr.x).distance_to(pp) > OFF_ROUTE_M:
 		var q: Vector2 = nav.nearest(pp)
 		if q.x == INF:

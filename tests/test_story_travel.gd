@@ -172,6 +172,23 @@ func _part_a() -> void:
 	await _frames(90)
 	_check(tv.reroutes == stable and absf(tv._s - ahead) < 20.0, "moved %.0f m along the line: the same route, progress %.0f m" % [ahead, tv._s])
 	_check(tv.guide.lit >= 5, "the chevrons are lit at the new place (%d)" % tv.guide.lit)
+	# riding straight on past a turn: a new route (the signed lateral offset is about 0 there, the real distance is not)
+	var over: Array = _overshoot_spot()
+	_check(not over.is_empty(), "the route has a turn of 60 degrees or more with a road going straight on")
+	if not over.is_empty():
+		var corner_s: float = over[1]
+		var before_c: Vector2 = tv.route.point(corner_s - 25.0)
+		bike.global_position = Vector3(before_c.x, 0.3, before_c.y)
+		bike.velocity = Vector3.ZERO
+		await _frames(60)
+		var r0: int = tv.reroutes
+		var past: Vector2 = over[0]
+		var lateral: float = absf(tv.route.project(past, corner_s, StoryTravel.PROJECT_WINDOW).y)
+		var real: float = tv.route.point(tv.route.project(past).x).distance_to(past)
+		bike.global_position = Vector3(past.x, 0.3, past.y)
+		await _frames(110)
+		_check(tv.reroutes > r0 and tv.route != null and tv.route.point(0.0).distance_to(past) < 30.0,
+			"%.0f m straight past the turn (lateral offset %.0f m, real distance %.0f m): a new route from there" % [past.distance_to(tv.route.point(0.0)) + real, lateral, real])
 	# close to the marker the line is off
 	var goal: Vector2 = sr.marker_pos["d1_stakeout"]
 	bike.global_position = Vector3(goal.x + 12.0, 0.3, goal.y)
@@ -195,6 +212,23 @@ func _part_a() -> void:
 	_check(sr.busy and (sr.mission_node != null or fr.get("cine_player") != null), "and starts the beat (its intro or the mission)")
 	tv.tick()
 	_check(not tv.guide.active, "the guide is off once the beat runs")
+
+
+## A road point about 75 m straight on past a turn of the current route (60 degrees or more), away from the route:
+## [point, the turn's route distance], or [] when the route has none.
+func _overshoot_spot() -> Array:
+	var r: BikeRoute = tv.route
+	var s: float = 80.0
+	while s < r.length - 120.0:
+		var t0: Vector2 = r.tangent(s - 14.0)
+		var t1: Vector2 = r.tangent(s + 14.0)
+		if absf(rad_to_deg(t0.angle_to(t1))) >= 60.0:
+			var p: Vector2 = r.point(s) + t0 * 75.0
+			var q: Vector2 = tv.nav.nearest(p)
+			if q.x != INF and q.distance_to(p) < 6.0 and r.point(r.project(q).x).distance_to(q) > 50.0:
+				return [q, s]
+		s += 8.0
+	return []
 
 
 # ---------------------------------------------------------------------------
