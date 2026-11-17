@@ -88,6 +88,10 @@ func _initialize() -> void:
 		def_style = OS.get_environment("SHOTS_STYLE")
 	if OS.get_environment("SHOTS_MAX_S") != "":
 		max_s = float(OS.get_environment("SHOTS_MAX_S"))
+	# SHOTS_ASPECT=expand: the "expand" stretch aspect for this run only (a 16:10 window then shows 1280x800 design
+	# pixels instead of the 16:9 picture with bars): to check HUD layouts on a 1920x1200 panel
+	if OS.get_environment("SHOTS_ASPECT") == "expand":
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	shots = _select()
 	if OS.get_environment("SHOTS_LIST") == "1":
 		for s: Dictionary in Table.SHOTS:
