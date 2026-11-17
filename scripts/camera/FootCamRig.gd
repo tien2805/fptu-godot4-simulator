@@ -230,7 +230,7 @@ func update(delta: float, snap: bool) -> void:
 	if c.move_state == "GROUND" and c.horizontal_speed > ThirdPersonController.JOG_SPEED - 0.5:
 		bob = sin(_bob_phase) * CameraRules.FOOT_BOB * clampf(c.horizontal_speed / ThirdPersonController.SPRINT_SPEED, 0.0, 1.0)
 	trauma = maxf(0.0, trauma - CameraRules.SHAKE_DECAY * rdt)
-	var k: float = trauma * trauma
+	var k: float = trauma * trauma * UserPrefs.shake
 	var off := Vector3(CameraRules.shake_noise(_clock, 5), CameraRules.shake_noise(_clock, 6), 0.0) * (CameraRules.SHAKE_M * k)
 	var rot := Vector3(CameraRules.shake_noise(_clock, 7), CameraRules.shake_noise(_clock, 8), 0.0) * (CameraRules.SHAKE_DEG * k)
 	var fx_fov: float = 0.0

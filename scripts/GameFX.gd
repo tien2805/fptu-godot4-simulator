@@ -666,7 +666,7 @@ func _process_shake(delta: float) -> void:
 		return
 	if _shake_trauma > 0.0:
 		_shake_trauma = maxf(_shake_trauma - delta * 2.6, 0.0)
-		var s: float = _shake_trauma * _shake_trauma * 0.25
+		var s: float = _shake_trauma * _shake_trauma * 0.25 * UserPrefs.shake   # "Rung màn hình" (0 = none)
 		cam.h_offset = randf_range(-s, s)
 		cam.v_offset = randf_range(-s, s)
 	elif cam.h_offset != 0.0 or cam.v_offset != 0.0:
@@ -679,7 +679,7 @@ func _process_shake(delta: float) -> void:
 # FLASH & VIGNETTE
 # ---------------------------------------------------------------------------
 func flash(color: Color = Color.WHITE, alpha: float = 0.55, duration: float = 0.28) -> void:
-	_flash_rect.color = Color(color.r, color.g, color.b, alpha)
+	_flash_rect.color = Color(color.r, color.g, color.b, alpha * UserPrefs.flash)   # "Chớp sáng" (0 = none)
 	var tw := create_tween()
 	tw.tween_property(_flash_rect, "color:a", 0.0, duration)
 

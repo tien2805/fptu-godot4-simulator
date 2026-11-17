@@ -450,6 +450,8 @@ func hit(cam: Camera3D = null) -> void:
 	vignette_a = 1.0
 	aber = 1.0
 	shake_t = SHAKE_S
+	_flash.modulate.a = UserPrefs.flash   # the "Chớp sáng" setting dims the white and red frames
+	_red.modulate.a = UserPrefs.flash
 	if cam != null and _cam == null:
 		_cam = cam
 		_hoff0 = cam.h_offset
@@ -484,7 +486,7 @@ func _step_hit(delta: float) -> void:
 	if shake_t > 0.0:
 		shake_t = maxf(0.0, shake_t - delta)
 		if _cam != null and is_instance_valid(_cam):
-			var k: float = SHAKE_M * shake_t / SHAKE_S
+			var k: float = SHAKE_M * shake_t / SHAKE_S * UserPrefs.shake
 			_cam.h_offset = _hoff0 + rng.randf_range(-k, k)
 			_cam.v_offset = _voff0 + rng.randf_range(-k, k)
 			if shake_t <= 0.0:

@@ -389,7 +389,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and hidden_spot != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm: InputEventMouseMotion = event
-		hidden_spot.peek_look(-mm.relative.x * MOUSE_SENS, -mm.relative.y * MOUSE_SENS)
+		hidden_spot.peek_look(-mm.relative.x * MOUSE_SENS * UserPrefs.mouse_sens, -mm.relative.y * MOUSE_SENS * UserPrefs.pitch_sens())
 	elif event is InputEventMouseButton and hidden_spot != null:
 		# the player node is process-disabled while hidden: recapture the mouse here (after a pause menu freed it)
 		var mb: InputEventMouseButton = event

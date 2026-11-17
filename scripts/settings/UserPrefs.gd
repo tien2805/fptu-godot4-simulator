@@ -39,6 +39,12 @@ static func look(relative: Vector2, base_sens: float) -> Vector2:
 	return Vector2(relative.x * k, relative.y * k * (-1.0 if invert_y else 1.0))
 
 
+## The pitch factor for code that keeps its own lines (pitch -= relative.y * BASE * UserPrefs.pitch_sens()): the
+## sensitivity, negative with invert Y. The yaw factor is mouse_sens itself.
+static func pitch_sens() -> float:
+	return -mouse_sens if invert_y else mouse_sens
+
+
 static func wheel_key_valid(k: int) -> bool:
 	for row: Array in WHEEL_KEYS:
 		if int(row[0]) == k:
