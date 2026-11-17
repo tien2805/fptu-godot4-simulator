@@ -204,7 +204,7 @@ func _build_ui() -> void:
 	title.add_theme_constant_override("outline_size", 10)
 	title.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.9))
 	col.add_child(title)
-	var subtitle: Label = GameFX.make_label("ĐƯỜNG ĐẾN TRƯỜNG", 26, GameFX.FPT_YELLOW, HORIZONTAL_ALIGNMENT_LEFT)
+	var subtitle: Label = GameFX.make_label("TOOL ĐEN: 7 NGÀY MINH OAN", 26, GameFX.FPT_YELLOW, HORIZONTAL_ALIGNMENT_LEFT)
 	subtitle.add_theme_constant_override("outline_size", 6)
 	subtitle.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.9))
 	col.add_child(subtitle)
@@ -254,7 +254,8 @@ func _build_ui() -> void:
 
 	# Góc trên phải: phiên bản
 	var ver: PanelContainer = GameFX.anchored_panel(ui, Control.PRESET_TOP_RIGHT, Vector2(0, 0), 20, Color("#7F8C8D"))
-	var ver_lbl: Label = GameFX.make_label("v4 · cốt truyện TOOL ĐEN (Ngày 0) · campus dựng theo ảnh flycam thật", 11, Color("#BDC3C7"))
+	var ver_lbl: Label = GameFX.make_label(version_text(), 11, Color("#BDC3C7"))
+	ver_lbl.name = "VersionLabel"
 	ver_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ver.add_child(ver_lbl)
 
@@ -271,6 +272,11 @@ func _build_ui() -> void:
 	settings_panel = _build_settings_panel()
 	confirm_panel = _build_confirm_panel()
 	notice_panel = _build_notice_panel()
+
+## The version label: "Phiên bản <application/config/version>" (project.godot), so it cannot go stale by hand again.
+static func version_text() -> String:
+	var v: String = String(ProjectSettings.get_setting("application/config/version", ""))
+	return "Phiên bản %s" % v if v != "" else "Bản thử nghiệm"
 
 func _center_modal(min_size: Vector2, border: Color) -> PanelContainer:
 	var center := CenterContainer.new()

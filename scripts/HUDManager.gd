@@ -113,6 +113,7 @@ func _ready() -> void:
 		campaign_hub_btn.pressed.connect(_on_campaign_hub_pressed)
 	if stage_select_btn:
 		stage_select_btn.text = "CHỌN MÀN [M]"
+		stage_select_btn.visible = StageManager.story_context.is_empty()   # the story blocks the hub: no dead button there
 		stage_select_btn.pressed.connect(_on_stage_select_pressed)
 	_setup_hud_audio()
 	_setup_overlays()
