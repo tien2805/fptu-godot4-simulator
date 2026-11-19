@@ -1452,6 +1452,10 @@ func _hint_text() -> String:
 		if sh != "":
 			_hint_mode = "marker"
 			return sh
+	var ia: Dictionary = Interact.poll(roam_position(), mounted, self)   # w8-base: the open world's [E] (spec 2.5)
+	if not ia.is_empty():
+		_hint_mode = "interact"
+		return "[E] " + String(ia["label"])
 	var base: String = HINT_STORY if story_mode else HINT_DEFAULT
 	if combat != null and combat.fight_active:
 		base = base.replace("[Space] nhảy", "[Space] lăn né")   # w7-input: Space never hops in a fight
@@ -2242,8 +2246,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match k.physical_keycode:
 		KEY_E:
+			if Interact.press(roam_position(), mounted, self):   # w8-base: before the stage hotspot (spec 2.5)
+				get_viewport().set_input_as_handled()
 			# Phase W: no stage while busted or in community service (it would skip the chore)
-			if active_hotspot and not mounted and (wanted == null or wanted.state == "free"):
+			elif active_hotspot and not mounted and (wanted == null or wanted.state == "free"):
 				if start_hotspot_stage(active_hotspot):
 					get_viewport().set_input_as_handled()
 		KEY_F:
