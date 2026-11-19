@@ -204,10 +204,10 @@ func type_char(ch: String) -> String:
 		var found: Dictionary = TypingCore.find_prefix(pool, cand, _alive)
 		if found.is_empty():
 			typos += 1
-			combo = 0
+			combo = 0 if typos > int(Perks.add("typo_shield")) else combo   # w9-allies: Hotfix (Anh Duy 3) forgives one typo
 			typed = ""
 			locked = {}
-			_log("Lệnh sai! Combo về 0")
+			_log("Lệnh sai! Combo về 0" if combo == 0 else "Lệnh sai! Hotfix giữ combo")
 			_refresh()
 			return "typo"
 		locked = found

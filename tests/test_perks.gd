@@ -125,6 +125,7 @@ func _reads() -> void:
 	_check(CommunityService.start_bags() == 7, "CommunityService: Biên bản gọn, 7 bags (%d)" % CommunityService.start_bags())
 	_read_choice()
 	_read_qte()
+	_read_hack()
 	_own("")
 	_check(TypingCore.damage("lag", true, 2) == 36 and TypingCore.damage("deadline", true, 1) == 48, "TypingCore: damage as tuned with nothing owned")
 	_own("perk.do_an_1")
@@ -136,6 +137,24 @@ func _reads() -> void:
 	_check(is_equal_approx(BulletTime.refill_rate(), r0 * 1.15), "BulletTime: Đồ án 5 refills Focus 15 %% faster (%.2f)" % BulletTime.refill_rate())
 	_own("")
 	Perks.enabled = false
+
+
+func _read_hack() -> void:
+	var h := StoryHack.new()
+	h.manual = true
+	root.add_child(h)
+	_own("")
+	h.start()
+	h.combo = 5
+	_check(h.type_char("#") == "typo" and h.combo == 0, "StoryHack: a typo resets the combo with nothing owned")
+	_own("ally.duy_3")
+	h.start()
+	h.combo = 5
+	h.type_char("#")
+	_check(h.combo == 5, "StoryHack: Hotfix forgives the first typo of the run")
+	h.type_char("#")
+	_check(h.combo == 0, "StoryHack: only one")
+	h.queue_free()
 
 
 func _read_qte() -> void:
