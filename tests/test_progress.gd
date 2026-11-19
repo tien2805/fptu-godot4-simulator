@@ -41,6 +41,9 @@ func _run() -> void:
 	_stats_and_money()
 	_pay_once()
 	_seeding()
+	_write_failure()
+	_unreadable_unlocks()
+	_stat_signals()
 	_newer_file()
 	_ledger()
 	_finish()
@@ -190,7 +193,7 @@ func _seeding() -> void:
 	Progress.reset_for_test()
 	Progress.path = TmpUser.file("profile_seed.cfg")
 	sm.set("wallet", 10)
-	Progress.has("anything")   # the first load
+	_check(Progress.load_now() == "missing", "load_now does the first load")
 	var want: int = 2 * Progress.CATCHUP_MISSION + Progress.CATCHUP_SIDE
 	_check(Progress.load_state == "missing" and Progress.last_catchup == want, "first load: catch-up of %d (%d, %s)" % [want, Progress.last_catchup, Progress.load_state])
 	_check(int(sm.get("wallet")) == 10 + want, "the catch-up is in the wallet")
@@ -200,7 +203,7 @@ func _seeding() -> void:
 	_check(Progress.paid("story.d0_not_ranked_beat") == "", "an unranked beat is not seeded")
 	_check(Progress.pay_once("story." + String(ranked[1]), "S", {"C": 40, "B": 70, "A": 110, "S": 160}) == 0, "a seeded mission does not pay again")
 	Progress.reload_file()
-	Progress.has("anything")
+	_check(Progress.load_now() == "ok", "load_now on the next launch reads the file")
 	_check(Progress.last_catchup == 0 and int(sm.get("wallet")) == 10 + want, "the catch-up is paid once (not on the next load)")
 	# a damaged file with no backup: re-seeded, no second catch-up
 	var p: String = TmpUser.file("profile_broken.cfg")
@@ -213,6 +216,101 @@ func _seeding() -> void:
 	_check(Progress.load_state == "corrupt" and Progress.last_catchup == 0 and int(sm.get("wallet")) == 10 + want, "a damaged file is re-seeded without a catch-up (%s)" % Progress.load_state)
 	_check(Progress.paid("side.dua_vong") == "B", "the re-seed fills [paid]")
 	StoryChapters.unlocks_path = unlocks0
+
+
+## The unlock file of an old player: two ranked missions, one unranked beat, one side record (catch-up 180).
+func _old_unlocks(name: String) -> String:
+	var ranked: Array = StoryRank.MISSIONS.keys()
+	var u: String = TmpUser.file(name)
+	var c := ConfigFile.new()
+	c.set_value("ranks", String(ranked[0]), "A")
+	c.set_value("ranks", String(ranked[1]), "S")
+	c.set_value("ranks", "d0_not_ranked_beat", "B")
+	c.set_value("side", "dua_vong", {"rank": "B", "time": 50.0, "runs": 2})
+	c.save(u)
+	return u
+
+
+## Fix round S1: no money moves unless the file that remembers it was written.
+func _write_failure() -> void:
+	if sm == null:
+		return
+	var want: int = 2 * Progress.CATCHUP_MISSION + Progress.CATCHUP_SIDE
+	StoryChapters.unlocks_path = _old_unlocks("unlocks_s1.cfg")
+	Progress.reset_for_test()
+	Progress.path = TmpUser.root_dir().path_join("no_such_folder").path_join("profile.cfg")   # every write fails
+	sm.set("wallet", 10)
+	Progress.take_toasts()
+	_check(Progress.load_now() == "unsaved", "a seed that cannot be written: memory only (%s)" % Progress.load_state)
+	_check(Progress.last_catchup == 0 and int(sm.get("wallet")) == 10 and Progress.take_toasts().is_empty(), "a seed that cannot be written pays no catch-up")
+	_check(not FileAccess.file_exists(Progress.path), "nothing was written")
+	_check(Progress.pay_once("story.x", "C", {"C": 40}) == 0 and int(sm.get("wallet")) == 10, "unsaved: pay_once pays nothing")
+	Progress.reset_for_test()   # the next launch, with a folder that works
+	Progress.path = TmpUser.file("profile_s1.cfg")
+	_check(Progress.load_now() == "missing" and Progress.last_catchup == want and int(sm.get("wallet")) == 10 + want, "the next launch seeds and pays the catch-up once")
+	Progress.take_toasts()
+	var table: Dictionary = {"C": 40, "B": 70, "A": 110, "S": 160}
+	sm.set("wallet", 0)
+	Progress.fail_writes = true
+	_check(Progress.pay_once("story.y", "B", table) == 0 and Progress.paid("story.y") == "" and int(sm.get("wallet")) == 0, "a failed write: pay_once pays nothing and keeps no [paid] line")
+	Progress.fail_writes = false
+	_check(Progress.pay_once("story.y", "B", table) == 70 and int(sm.get("wallet")) == 70, "the write works again: paid")
+	Progress.fail_writes = true
+	_check(Progress.pay_once("story.y", "S", table) == 0 and Progress.paid("story.y") == "B" and int(sm.get("wallet")) == 70, "a failed write: the old [paid] rank is put back")
+	Progress.fail_writes = false
+	Progress.reload_file()
+	_check(Progress.paid("story.y") == "B", "on disk: the rank that was paid")
+	Progress.reset_for_test()   # the guard's memory-only run pays in memory (headless sims)
+	Progress.path = Progress.PATH
+	_check(Progress.pay_once("story.z", "C", table) == 40 and int(sm.get("wallet")) == 110, "guarded memory run: pay_once works in memory")
+	StoryChapters.unlocks_path = unlocks0
+
+
+## Fix round S2: an unlock file that cannot be read is not seeded from; the next launch seeds.
+func _unreadable_unlocks() -> void:
+	if sm == null:
+		return
+	var u: String = TmpUser.file("unlocks_s2.cfg")
+	var f: FileAccess = FileAccess.open(u, FileAccess.WRITE)
+	f.store_string("; fptu-save 1\n[ranks]\nd1_brawl=\"S\"\n")   # cut: no last line, no backup
+	f.close()
+	StoryChapters.unlocks_path = u
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_s2.cfg")
+	sm.set("wallet", 5)
+	Progress.take_toasts()
+	_check(Progress.load_now() == "locked", "a damaged unlock file: not seeded, memory only (%s)" % Progress.load_state)
+	_check(Progress.last_catchup == 0 and int(sm.get("wallet")) == 5 and Progress.take_toasts().is_empty(), "no catch-up from a damaged unlock file")
+	Progress.unlock("toy.x")
+	_check(not FileAccess.file_exists(Progress.path), "locked: no profile written (the next launch seeds)")
+	StoryChapters.unlocks_path = _old_unlocks("unlocks_s2_ok.cfg")
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_s2.cfg")
+	var want: int = 2 * Progress.CATCHUP_MISSION + Progress.CATCHUP_SIDE
+	_check(Progress.load_now() == "missing" and Progress.last_catchup == want and int(sm.get("wallet")) == 5 + want, "readable again: the next launch seeds and pays")
+	Progress.take_toasts()
+	StoryChapters.unlocks_path = unlocks0
+
+
+## Fix round S8: stats do not move the Perks cache key or fire `changed` on every bump.
+func _stat_signals() -> void:
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_s8.cfg")
+	Progress.load_now()
+	var got: Array = [0]
+	var cb: Callable = func() -> void: got[0] = int(got[0]) + 1
+	Progress.bus().connect("changed", cb)
+	var ur: int = Progress.unlock_revision
+	Progress._stat_saved_ms = Time.get_ticks_msec()   # inside the 10 s slot
+	for i: int in 100:
+		Progress.add_stat("km_ridden", 0.01)
+	_check(Progress.unlock_revision == ur, "stats leave unlock_revision alone")
+	_check(int(got[0]) == 0, "no changed signal per stat bump (%d)" % int(got[0]))
+	Progress.flush()
+	_check(int(got[0]) == 1, "one changed signal when the stats are written (%d)" % int(got[0]))
+	Progress.unlock("perk.z")
+	_check(Progress.unlock_revision == ur + 1, "an unlock moves unlock_revision")
+	Progress.bus().disconnect("changed", cb)
 
 
 func _newer_file() -> void:

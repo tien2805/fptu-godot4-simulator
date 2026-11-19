@@ -28,6 +28,13 @@
 # story ranks of StoryChapters.best_ranks that StoryRank ranks, the side records of SideRecords), so past missions do not
 # pay again, and pays ONE catch-up of CATCHUP_MISSION CV per mission rank and CATCHUP_SIDE CV per side record, with the
 # toast T_CATCHUP. A damaged file with no usable backup is re-seeded WITHOUT the catch-up (it was paid once already).
+# Fix round: money only moves after the file that remembers it is on disk. The catch-up is paid only after the seeded
+# file was written, and pay_once only after its [paid] line was written (else it puts the old line back and pays 0).
+# A seed is not even tried while story_unlocks.cfg cannot be read (held by another program, damaged, another build's):
+# the registry then works in memory ("locked") and the next launch seeds. When a write fails the registry stays in
+# memory for the run ("unsaved") and pays nothing more; the next launch tries again.
+# When: call Progress.load_now() at a calm point (MainMenu._ready and FreeRoam._ready do), so the first load, the
+# catch-up and its toast never land in the middle of a fight. The catch-up toast waits in the queue (take_toasts).
 #
 # Toasts: earn() queues "+N Cóc Vàng · <reason>" (toast_text). A toast UI (Wave 8 stream world) calls take_toasts() when
 # it is built and again on the bus signal toast(text); each text is handed out once (the catch-up can be paid on the
@@ -65,8 +72,12 @@ static var path: String = PATH
 static var load_state: String = ""
 ## What the catch-up of the last load paid (0 = nothing: the file was there, or there was nothing to pay).
 static var last_catchup: int = 0
-## Bumped on every change: caches (Perks) compare it.
+## Bumped on every change, stats included.
 static var revision: int = 0
+## Bumped only when an unlock or a level changes: the Perks cache compares it (stats bump every frame of a ride).
+static var unlock_revision: int = 0
+## Test seam: every write fails, as if the disk were full or the file held by another program.
+static var fail_writes: bool = false
 
 static var _cfg: ConfigFile = null
 static var _cfg_path: String = ""
@@ -123,6 +134,8 @@ static func bus() -> Node:
 
 static func _emit(sig: String, args: Array = []) -> void:
 	revision += 1
+	if sig == "unlocked" or sig == "leveled" or sig == "":
+		unlock_revision += 1
 	var b: Node = bus()
 	if sig != "":
 		b.callv("emit_signal", [sig] + args)
@@ -144,6 +157,13 @@ static func judge(cfg: ConfigFile) -> String:
 	return "ok" if n <= VERSION else "version:%d" % n
 
 
+## The first load now (the disk read, the seeding, the catch-up and its queued toast), at a calm point. Returns
+## load_state. Later calls only return it.
+static func load_now() -> String:
+	_data()
+	return load_state
+
+
 ## Drops the loaded copy (tests; a changed `path` does it by itself). Unsaved stats are written first.
 static func reload_file() -> void:
 	flush()
@@ -163,6 +183,7 @@ static func reset_for_test() -> void:
 	_toasts.clear()
 	load_state = ""
 	last_catchup = 0
+	fail_writes = false
 
 
 static func _data() -> ConfigFile:
@@ -207,14 +228,20 @@ static func _fresh() -> ConfigFile:
 	return c
 
 
-static func _write() -> void:
-	if _cfg == null or _memory:
+## OK when the registry is safe: written to disk, or the guard's memory-only run (nothing there is ever kept). An error
+## when a file should have been written and was not (a failed write, or a run that may not write over its file).
+static func _write() -> Error:
+	if _cfg == null:
+		return ERR_UNCONFIGURED
+	if _memory:
 		_stat_dirty = false
-		return
+		return OK if load_state == "memory" else ERR_FILE_CANT_WRITE
 	_cfg.set_value("meta", "version", VERSION)
-	if SaveFile.write(_cfg, _cfg_path, judge) == OK:
+	var e: Error = ERR_FILE_CANT_WRITE if fail_writes else SaveFile.write(_cfg, _cfg_path, judge)
+	if e == OK:
 		_stat_dirty = false
 		_stat_saved_ms = Time.get_ticks_msec()
+	return e
 
 
 ## The format chain for later bumps: from -> VERSION. Version 1 is the first: nothing to convert.
@@ -224,16 +251,23 @@ static func migrate(cfg: ConfigFile, from: int) -> void:
 	cfg.set_value("meta", "version", VERSION)
 
 
-## Writes stats that wait for their 10 s slot. The bus calls it on quit; tests call it directly.
+## Writes stats that wait for their 10 s slot. The bus calls it on quit; tests call it directly. The bus's `changed`
+## fires for stats only here (and when a stat is saved at once), not on every add_stat.
 static func flush() -> void:
 	if _stat_dirty:
 		_write()
+		bus().emit_signal("changed")
 
 
 ## The first load: [paid] from the ranks already recorded, and (when `pay`) one catch-up payment and its toast.
 ## Returns the catch-up amount.
 static func seed_from_old(pay: bool = true) -> int:
 	var cfg: ConfigFile = _cfg if _cfg != null else _data()
+	last_catchup = 0
+	if not _old_files_readable():
+		_memory = true      # nothing to seed from right now: work in memory, seed on a later launch
+		load_state = "locked"
+		return 0
 	var missions: int = 0
 	var ranks: Dictionary = StoryChapters.best_ranks()
 	for beat: Variant in ranks.keys():
@@ -252,14 +286,33 @@ static func seed_from_old(pay: bool = true) -> int:
 		cfg.set_value("paid", "side." + String(id), rk)
 	cfg.set_value("meta", "seeded", true)
 	var amount: int = missions * CATCHUP_MISSION + sides * CATCHUP_SIDE
-	last_catchup = 0
-	_write()
+	if StoryChapters._unread.get(StoryChapters.unlocks_path, false):
+		_memory = true      # the unlock file was held while it was read: what came back is not the truth
+		load_state = "locked"
+		return 0
+	if _write() != OK:
+		_memory = true      # no file remembers the seed: paying now would pay again on the next launch
+		load_state = "unsaved"
+		return 0
 	if pay and amount > 0:
 		last_catchup = amount
 		_wallet_earn(amount, "truy lĩnh")
 		add_stat("cv_earned", float(amount))
 		_queue_toast(T_CATCHUP % amount)
 	return amount
+
+
+## true when story_unlocks.cfg (the old ranks and side records) can be read as it is: no file at all, or a file that
+## SaveFile reads ("ok" or "recovered"). Locked, damaged or another build's: false. A run that may not see it: true
+## (there is nothing to seed from, and nothing of the owner's is at stake).
+static func _old_files_readable() -> bool:
+	var u: String = StoryChapters.unlocks_path
+	if StoryChapters._guarded(u):
+		return true
+	if not (FileAccess.file_exists(u) or FileAccess.file_exists(u + SaveFile.TMP_EXT) or FileAccess.file_exists(u + SaveFile.BAK_EXT)):
+		return true
+	var st: String = String(SaveFile.read(u)["state"])
+	return st == "ok" or st == "recovered"
 
 
 # ---------------------------------------------------------------------------
@@ -390,12 +443,11 @@ static func _stat_changed() -> void:
 	revision += 1
 	var wait_ms: int = int(STAT_SAVE_S * 1000.0) - (Time.get_ticks_msec() - _stat_saved_ms)
 	if wait_ms <= 0:
-		_write()
+		flush()
 	else:
 		var t: Timer = (bus() as Bus).flush_timer
 		if t.is_inside_tree() and t.is_stopped():
 			t.start(float(wait_ms) / 1000.0)
-	bus().emit_signal("changed")
 
 
 ## id "" empties the slot.
@@ -471,7 +523,13 @@ static func pay_once(source: String, rank: String, table: Dictionary, reason: St
 	if now <= before:
 		return 0
 	cfg.set_value("paid", source, rank)
-	_write()
+	if _write() != OK:
+		# not remembered on disk: paying now would pay again next session. The old line goes back, nothing is paid.
+		if old == "":
+			cfg.erase_section_key("paid", source)
+		else:
+			cfg.set_value("paid", source, old)
+		return 0
 	earn(now - before, reason)
 	return now - before
 

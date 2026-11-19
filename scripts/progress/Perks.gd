@@ -17,7 +17,8 @@
 # enabled: false in every sim and perf test, so the baseline of all tuning is "no perks". It defaults to false in a
 # headless run (every sim, every perf test, every headless test) and true otherwise; a test of a perk sets it.
 # Static only, no autoload identifiers (compiled before the autoloads in tests). Values are cached per key and dropped
-# whenever Progress or the runtime sources change (Progress.revision), so a read line costs one dictionary lookup.
+# whenever an unlock or a level changes (Progress.unlock_revision, not bumped by stats) or a runtime source is held or
+# released, so a read line costs one dictionary lookup.
 class_name Perks
 extends RefCounted
 
@@ -100,9 +101,9 @@ static func _neutral(kind: String) -> Variant:
 static func _value(kind: String, key: String) -> Variant:
 	if not enabled:
 		return _neutral(kind)
-	if _cache_rev != Progress.revision or _cache_on != enabled or not is_same(_cache_table, table):
+	if _cache_rev != Progress.unlock_revision or _cache_on != enabled or not is_same(_cache_table, table):
 		_cache.clear()
-		_cache_rev = Progress.revision
+		_cache_rev = Progress.unlock_revision
 		_cache_on = enabled
 		_cache_table = table
 	var ck: String = kind + ":" + key
