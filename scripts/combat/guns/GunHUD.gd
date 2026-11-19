@@ -11,7 +11,8 @@
 #   - bottom centre: "[Ctrl] nấp" near a free cover slot, the in-cover hint while crouched, "Hết đạn, tìm hộp đạn";
 #   - centre popups (wave start, boss windows), a toast line (ammo pickups, refusals) and a subtitle (the name speech);
 #   - Wave 3 bullet time: a slim "Tập trung" focus bar above the prompt line while the fight has bullet time (enabled),
-#     and the prompt "[Space] lao người" while aiming with a dive available (when no cover / ammo hint is shown).
+#     and the prompt "[Space] lao người" while aiming with a dive available (when no cover / ammo hint is shown); Wave 7:
+#     "[Space] lăn né" in the open while not aiming (the combat roll), and the cover prompt names it too.
 # Test state (updated in _process, not in _draw): hp_text, left_text, wave_text, markers, edge_markers, boss_shown,
 # boss_name, prompt_text, popup_text, toast_text, subtitle_text, focus_k, focus_shown. Strings are rebuilt only when their value changes; the
 # panels redraw only on a change (or while the low-HP bar blinks).
@@ -339,6 +340,10 @@ func _read_fight() -> void:
 			focus_bar.queue_redraw()
 		if pt == "" and bt.can_prompt():
 			pt = BulletTime.T_PROMPT
+	if pt == "" and w and not w.aiming:      # Wave 7: in the open and not aiming, Space is the combat roll
+		var pc: PlayerCombat = fight.get("combat")
+		if pc != null and is_instance_valid(pc) and pc.roll_ready and String(fight.get("state")) == "running":   # (not on a forklift, in a cinematic...)
+			pt = GunData.T_ROLL_PROMPT
 	if pt != prompt_text:
 		prompt_text = pt
 		prompt_label.text = pt

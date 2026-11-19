@@ -45,11 +45,15 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 |---|---|
 | Chuột trái | đấm liên hoàn (3 đòn) |
 | Chuột phải | đá tạt: trúng mọi kẻ trước mặt, phá thế đỡ |
-| Giữ [Q] | đỡ đòn. Đỡ đúng lúc đòn sắp trúng = **PHẢN ĐÒN** tự động |
-| [Space] | lăn né (né được cả đòn nặng) |
+| Giữ [Q] | đỡ đòn. Bấm [Q] lúc kẻ địch **sáng vàng** và hiện chữ [Q] trên đầu = **PHẢN ĐÒN** tự động |
+| [Space] | lăn né (né được cả đòn nặng). Bấm hơi sớm cũng được: game nhớ phím và lăn ngay khi có thể |
 | [E] | hạ gục kẻ đang choáng; quật kẻ đang đỡ hoặc loạng choạng; nhặt ghế, khay, mũ bảo hiểm dưới đất |
 
-Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Thua thì bấm THỬ LẠI, đánh lại từ đợt đang dở.
+Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Sáng **vàng** kèm tiếng "tích" là đòn thường sắp trúng: bấm
+[Q] ngay để phản đòn (mỗi lúc chỉ một kẻ sáng vàng: kẻ sẽ đánh trúng trước). Màu vàng chỉ hiện khi bấm [Q] lúc đó còn
+kịp phản đòn: không hiện khi đang bị đánh choáng, đang lăn, đang giữa cú đấm, hay khi đã giữ [Q] từ quá sớm (thả ra rồi
+bấm lại). Bấm chuột lúc đang lăn hoặc đang bị đánh
+trúng thì đòn vẫn ra ngay sau đó. Thua thì bấm THỬ LẠI, đánh lại từ đợt đang dở.
 
 ### Xe máy
 
@@ -80,6 +84,7 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 | Chuột trái | bắn |
 | [R] | thay đạn (hết đạn thì tự thay) |
 | [Ctrl] | nấp sau vật cản gần nhất; ngắm là nhô lên |
+| [Space] | lăn né (đạn không trúng lúc đang lăn; lăn xong mới bắn tiếp được) |
 | [Space] khi đang ngắm | lao người, thời gian chậm lại (khi thanh tập trung đủ) |
 | Giữ [X] | đứng im khi game nhắc "ĐỨNG IM!" |
 
@@ -103,6 +108,17 @@ Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM.
 | [Q] / [E] | hạ / nâng càng xe nâng |
 | Chuột trái | ném thùng từ xe nâng |
 | [E] (ở chân thang) | leo lên cần cẩu; trong cabin [E] thả hàng, [F] leo xuống |
+
+### Coi thi (Ngày 0)
+
+| Phím | Làm gì |
+|---|---|
+| [W][A][S][D] | đi tuần |
+| [C] | bật / tắt CCTV |
+| [F] | chụp bằng chứng lúc thí sinh đang gian lận (trong CCTV: rê chuột vào máy rồi bấm [F] hoặc chuột trái) |
+| [E] | soi máy, lập biên bản |
+
+Chế độ Dễ: có 10 ảnh thay vì 8, dấu hiệu gian lận hiện lâu hơn.
 
 ### Lén lút và ban đêm
 

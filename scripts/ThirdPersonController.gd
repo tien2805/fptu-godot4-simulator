@@ -127,6 +127,12 @@ var combat_speed_cap: float = INF
 var jump_filter: Callable
 ## Phase C: true while PlayerCover holds the player crouched behind cover (movement input reads as zero).
 var move_lock: bool = false
+## Wave 7: the body is held facing something while it moves (PlayerCombat's block faces the lock target): with it, or
+## while aiming, the legs play the strafe / back-pedal clips (RigAnimator param "move_angle").
+var strafe_facing: bool = false
+## The model's Animator, looked up once per model (_animator): the per-frame speed and params are written to it directly.
+var _anim: Node = null
+var _anim_of: Node3D = null
 ## Wave 3 bullet time: asked first on each jump press (-> bool, true = consumed by a dive); the dive's frame counters.
 var dive_filter: Callable
 var dive_frames: int = 0
@@ -302,6 +308,12 @@ func teleport(pos: Vector3, yaw_rad: float) -> void:
 func _read_input() -> Vector2:
 	if move_lock:
 		return Vector2.ZERO
+	return wish_input()
+
+
+## Wave 7: the movement keys as pressed (or input_override), also while move_lock holds the player crouched in cover: a
+## roll out of cover (PlayerCombat) goes where the player points.
+func wish_input() -> Vector2:
 	if input_override is Vector2:
 		return input_override
 	if not controls_enabled:
@@ -364,17 +376,52 @@ func _physics_process(delta: float) -> void:
 	if model:
 		var moving_state: bool = move_state == "GROUND" or move_state == "LAND_SOFT"
 		var sprint_anim: bool = is_sprinting and horizontal_speed > JOG_SPEED + 0.5
-		CharacterBuilder.set_speed(model, horizontal_speed if moving_state else 0.0)
-		CharacterBuilder.set_param(model, "run", 0.45 if sprint_anim else 0.0)
-		CharacterBuilder.set_param(model, "sprint", 1.0 if sprint_anim else 0.0)
-		CharacterBuilder.set_param(model, "lean", _lean)
+		var an: Node = _animator()            # (cached: no node lookup per frame)
+		if an:
+			an.speed = horizontal_speed if moving_state else 0.0
+			var p: Dictionary = an.params
+			p["run"] = 0.45 if sprint_anim else 0.0
+			p["sprint"] = 1.0 if sprint_anim else 0.0
+			p["lean"] = _lean
+			# Wave 7: the strafe / back clips while the body faces something else than its way (aiming, PlayerCombat's
+			# block), and the Walk clip for a Ctrl-walk (RigAnimator params "move_angle", "walk")
+			var ma: float = 0.0
+			if moving_state and (aiming or strafe_facing) and horizontal_speed > 0.4:
+				var a: float = model.rotation.y
+				ma = atan2(velocity.x * cos(a) - velocity.z * sin(a), -velocity.x * sin(a) - velocity.z * cos(a))
+			p["move_angle"] = ma
+			p["walk"] = 1.0 if moving_state and want_walk and not is_sprinting and horizontal_speed < WALK_SPEED + 0.7 else 0.0
 	if cam_rig:
 		cam_rig.physics_step(_real_delta(delta) if move_state == "DIVE" else delta)   # same tick as the player (a dive: real time)
+
+
+## The model's Animator (CharacterBuilder.get_animator), looked up again only when the model or the node changes.
+func _animator() -> Node:
+	if _anim_of != model or _anim == null or not is_instance_valid(_anim):
+		_anim_of = model
+		_anim = CharacterBuilder.get_animator(model) if model != null else null
+	return _anim
 
 
 func _look_input() -> void:
 	if cam_rig:
 		cam_rig.look_input()
+
+
+## Wave 7: the mouse-look factor of the aim zoom. The aim view is FOV 50 against 70 on foot, so the same mouse move turned
+## the picture 1.5x faster under the crosshair. tan(aim fov / 2) / tan(foot fov / 2) = 0.67 at full aim, blended in with
+## aim_blend; 1 when not aiming.
+func aim_sens_k() -> float:
+	return lerpf(1.0, tan(deg_to_rad(AIM_FOV) * 0.5) / tan(deg_to_rad(CameraRules.FOOT_FOV) * 0.5), aim_blend)
+
+
+## Scales the look change an input event just made (from yaw0 / pitch0) by aim_sens_k(). It works on whatever the
+## sensitivity lines wrote, so a sensitivity or invert-Y setting passes through it unchanged.
+func _scale_look(yaw0: float, pitch0: float) -> void:
+	var k: float = aim_sens_k()
+	if k < 0.999:
+		yaw = yaw0 + (yaw - yaw0) * k
+		pitch = clampf(pitch0 + (pitch - pitch0) * k, PITCH_MIN, PITCH_MAX)
 
 
 func _pressed(action: String) -> bool:
@@ -511,9 +558,10 @@ func _land(drop: float) -> void:
 	landed.emit(move_state, drop)
 
 
-## Lăn: chỉ lái hướng; vận tốc bám hướng thân, giảm dần.
+## Lăn: chỉ lái hướng; vận tốc bám hướng thân, giảm dần. (Wave 7: a roll never turns to the aim: the body's facing is the
+## roll's direction.)
 func _roll(delta: float, move: Vector3) -> void:
-	_turn(delta, move, TURN_RATE_SPRINT)
+	_turn(delta, move, TURN_RATE_SPRINT, false)
 	var sp: float = move_toward(Vector2(velocity.x, velocity.z).length(), 0.0, 2.0 * delta)
 	var fwd: Vector3 = facing_dir()
 	velocity.x = fwd.x * sp
@@ -665,11 +713,11 @@ func _splat(delta: float) -> void:
 
 
 ## Quay thân về hướng di chuyển với tốc độ góc cố định (rad/s); nghiêng người theo tốc độ quay × tốc độ chạy.
-func _turn(delta: float, move: Vector3, rate: float) -> void:
+func _turn(delta: float, move: Vector3, rate: float, aim_turn: bool = true) -> void:
 	if model == null:
 		return
 	var before: float = model.rotation.y
-	if aiming:
+	if aiming and aim_turn:
 		var diff_a: float = wrapf(yaw - before, -PI, PI)
 		model.rotation.y = before + clampf(diff_a, -AIM_TURN_RATE * delta, AIM_TURN_RATE * delta)
 	elif move.length_squared() > 0.0001:
@@ -770,6 +818,8 @@ func _update_camera(snap: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var yaw0: float = yaw                    # Wave 7 (stream input): the look before this event, for _scale_look below
+	var pitch0: float = pitch
 	if not controls_enabled:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -777,6 +827,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		yaw -= mm.relative.x * MOUSE_SENS * UserPrefs.mouse_sens
 		pitch = clampf(pitch - mm.relative.y * MOUSE_SENS * UserPrefs.pitch_sens(), PITCH_MIN, PITCH_MAX)
 		_look_input()
+		_scale_look(yaw0, pitch0)            # Wave 7: slower under the aim zoom (the two MOUSE_SENS lines stay stream system's)
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and capture_on_click and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:

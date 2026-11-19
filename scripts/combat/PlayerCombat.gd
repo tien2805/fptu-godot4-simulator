@@ -2,13 +2,22 @@
 # The player's unarmed Vovinam combat (story Phase B, spec B-D1). Lives next to the player (FreeRoam builds one in
 # _build_mayhem; MeleeFight builds its own when the scene has none). While Tay không is equipped (or with no WeaponDirector):
 #   - left mouse: light combo jab -> cross -> elbow (each press after the previous impact chains; 0.5 s after a move ends the
-#     combo is forgotten; after the elbow it starts again);
+#     combo is forgotten; after the elbow it starts again). Wave 7 input rules: a left or right click made during a roll, a
+#     flinch, a finisher or a throw is kept INPUT_BUFFER_S and starts its move on the first idle frame;
 #   - right mouse: heavy kick (đá tạt): every enemy in its 70° arc, breaks blocks, knocks a staggered enemy down;
-#   - hold Q: block (speed capped). Pressed at most 0.2 s before an enemy hit lands = perfect block: automatic
-#     counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.35 s: no mashing). Telegraphed heavies go through
-#     any block;
-#   - Space with a hostile within 6 m: dodge-roll (0.35 s invulnerable) through ThirdPersonController.jump_filter; Space
-#     jumps otherwise;
+#   - hold Q: block (speed capped). Pressed at most CombatData.perfect_block_s() (0.3 s Thường, 0.4 s Dễ) before an enemy
+#     hit lands = perfect block: automatic counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.3 s: no
+#     mashing). Telegraphed heavies go through any block. Wave 7 counter cue (cue_enemy): the attacker whose light hit lands
+#     first inside that window glows gold, the HUD rings it with "[Q]" and a rising tick plays: gold = block now, red = roll.
+#     The cue shows only while a [Q] press would counter that hit (_counter_open: never in a flinch, a roll, a finisher or
+#     a throw, nor in a move still before its cancel point when the hit lands; Q up long enough to re-arm, or held from a
+#     press that still covers the hit).
+#     A block still held keeps guarding through the start of its own counter-strike;
+#   - Space in a fight (an encounter runs, or a hostile is within 6 m): dodge-roll (0.35 s invulnerable) through
+#     ThirdPersonController.jump_filter. Wave 7 input rules: a press the state cannot take yet (the cooldown, a flinch, a
+#     roll or a finisher running, in the air) is kept DODGE_BUFFER_S and rolls on the first frame that can; it never
+#     becomes a jump. Outside a fight Space jumps. The roll works with any weapon in the hand (a gunfight's evasive move;
+#     WeaponDirector neither aims nor fires during it);
 #   - E on a dazed enemy within 2.2 m: takedown finisher (throw or sweep, alternating) with 0.3 real seconds of slow motion;
 #     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too;
 #   - soft lock-on: the nearest hostile in front (input direction, else the body's facing) within 7 m, 2.5 m any direction
@@ -97,6 +106,13 @@ var e_consumed: int = 0
 var _mouse_block: bool = true
 var _was_captured: bool = false
 var _dodge_cd: float = 0.0
+## Wave 7 input rules: the game time of a Space press that could not roll yet (-99 = none); the rolls that came out of it.
+var _buf_dodge_t: float = -99.0
+var buffered_dodges: int = 0
+## ... and a light / heavy press that could not start its move yet ("" = none), its game time, the moves that came out of it.
+var _buf_attack: String = ""
+var _buf_attack_t: float = -99.0
+var buffered_attacks: int = 0
 var _chase_left: float = 0.0
 var _dt: float = 1.0 / 60.0
 var _slow_left: float = 0.0
@@ -136,6 +152,12 @@ var prop_breaks: int = 0
 ## The tiers of the landed strikes (last 32, tests).
 var tiers: Array[String] = []
 var _throw_target: Node3D = null
+## Wave 7 counter cue: the attacker whose light hit the next [Q] press would counter (null = none), and how many times the
+## cue landed on an attacker (one tick each; tests).
+var cue_enemy: Node3D = null
+## Space would roll now or be kept for a roll: worked out once per physics frame (can_roll(); the gun HUD reads it).
+var roll_ready: bool = false
+var cue_ticks: int = 0
 
 
 func _ready() -> void:
@@ -168,6 +190,7 @@ func _exit_tree() -> void:
 	_end_slowmo()
 	if player and is_instance_valid(player):
 		player.combat_speed_cap = INF
+		player.strafe_facing = false
 		if player.jump_filter == Callable(self, "try_dodge"):
 			player.jump_filter = Callable()
 
@@ -231,6 +254,8 @@ func add_enemy(e: Node3D) -> void:
 
 func remove_enemy(e: Node3D) -> void:
 	enemies.erase(e)
+	if cue_enemy == e:
+		_set_cue(null)
 	if lock == e:
 		lock = null
 	if strike_target == e:
@@ -239,6 +264,7 @@ func remove_enemy(e: Node3D) -> void:
 
 func clear_enemies() -> void:
 	enemies.clear()
+	_set_cue(null)
 	lock = null
 	strike_target = null
 
@@ -337,6 +363,8 @@ func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
 	combo_i = -1
 	invuln_left = 0.0
 	since_damage = 99.0
+	_buf_dodge_t = -99.0
+	_buf_attack = ""
 	if _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -354,6 +382,7 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	_dt = delta
 	if player == null or not is_instance_valid(player):
+		roll_ready = false
 		return
 	state_t += delta
 	invuln_left = maxf(0.0, invuln_left - delta)
@@ -371,23 +400,42 @@ func _physics_process(delta: float) -> void:
 	var fin: bool = _finisher_edge(can)
 	var blk: bool = _block_held(can)
 	lock = lock_target() if can else null
+	_update_cue(can)
+	# Wave 7 input rules: the timed states end first, so a kept press comes out on the first free frame (not one later)
 	match state:
-		St.IDLE:
-			_idle(light, heavy, fin, blk)
-		St.LIGHT, St.HEAVY, St.COUNTER:
-			_attacking(light, heavy, fin, blk)
-		St.FINISHER:
-			_finishing()
-		St.THROW:
-			_throwing()
 		St.HITSTUN:
 			if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
 				_to_idle()
 		St.DODGE:
 			if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
-				_dodge_cd = CombatData.DODGE_COOLDOWN
+				_dodge_cd = CombatData.DODGE_COOLDOWN_ARMED if _armed() else CombatData.DODGE_COOLDOWN
 				_to_idle()
+		St.FINISHER:
+			_finishing()
+		St.THROW:
+			_throwing()
+	_buffered_dodge(_can_dodge(blocked))
+	if state == St.IDLE:
+		var kept: bool = false               # a click kept from a roll, a flinch, a finisher or a throw comes out now
+		if _buf_attack != "":
+			if can and not light and not heavy and _t - _buf_attack_t <= CombatData.INPUT_BUFFER_S + 1e-4:
+				light = _buf_attack == "light"
+				heavy = _buf_attack == "heavy"
+				kept = true
+			_buf_attack = ""
+		_idle(light, heavy, fin, blk)
+		if kept and (state == St.LIGHT or state == St.HEAVY):
+			buffered_attacks += 1
+	elif state == St.LIGHT or state == St.HEAVY or state == St.COUNTER:
+		_attacking(light, heavy, fin, blk)   # (its own queue chains the presses made during a move)
+	elif state == St.DOWN:
+		_buf_attack = ""
+	elif heavy:
+		_keep_attack("heavy")
+	elif light:
+		_keep_attack("light")
 	_apply_body()
+	roll_ready = state != St.DOWN and _can_dodge(blocked) and in_fight()   # (in_fight's scan last: only when it matters)
 	if hud:
 		var shown: bool = fight_active or hp < max_hp - 0.01 or state == St.DOWN
 		hud.visible = shown and enabled and player.visible and not blocked
@@ -402,6 +450,18 @@ func _can_act(blocked: bool = false) -> bool:
 		if weapons.wheel != null and weapons.wheel.is_open():
 			return false
 	return true
+
+
+## The roll's own gate (Wave 7): like _can_act, but a weapon in the hand does not forbid it (a combat roll in a gunfight).
+func _can_dodge(blocked: bool = false) -> bool:
+	if not enabled or not player.visible or not player.controls_enabled or blocked:
+		return false
+	return weapons == null or weapons.wheel == null or not weapons.wheel.is_open()
+
+
+## A weapon other than Tay không is in the hand.
+func _armed() -> bool:
+	return weapons != null and weapons.current != WeaponData.Slot.UNARMED
 
 
 func _idle(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
@@ -714,8 +774,8 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 		_log("enemy", attacker, "dodged")
 		return "dodged"
 	var heavy: bool = bool(info.get("heavy", false))
-	if blocking and not heavy and not bool(info.get("unblockable", false)):
-		if _t - _block_press_t <= CombatData.PERFECT_BLOCK_S + 1e-4:
+	if (blocking or _guard_through_counter()) and not heavy and not bool(info.get("unblockable", false)):
+		if _t - _block_press_t <= CombatData.perfect_block_s() + 1e-4:
 			_counter(attacker)
 			_log("enemy", attacker, "perfect")
 			return "perfect"
@@ -728,6 +788,62 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 	_take_damage(float(info.get("damage", 8.0)), attacker, heavy, bool(info.get("unblockable", false)))
 	_log("enemy", attacker, "hit")
 	return "hit"
+
+
+## Wave 7: a block still held keeps guarding through the start of its own counter-strike. The COUNTER state drops
+## `blocking` until its recovery lets the block back (0.12 s), and a second attacker used to land a free hit in that gap.
+func _guard_through_counter() -> bool:
+	return state == St.COUNTER and _q_prev
+
+
+## Wave 7 counter cue, once per physics frame (after _block_held). Of the enemies whose light hit lands inside the counter
+## window (CombatData.perfect_block_s()), the one that lands first is the cue enemy, but only while a [Q] press would counter
+## it (_counter_open); nobody is while the player cannot block (not in control, down, on the floor). One attacker at a
+## time: when its hit resolves, the cue moves to the next one inside the window. No allocation.
+func _update_cue(can: bool) -> void:
+	var best: MeleeEnemy = null
+	if can and state != St.DOWN and not player.is_knocked_down():
+		var win: float = CombatData.perfect_block_s()
+		var bt: float = win
+		for e: Variant in enemies:
+			if not is_instance_valid(e) or not (e is MeleeEnemy) or not (e as MeleeEnemy).is_inside_tree():
+				continue
+			var eta: float = (e as MeleeEnemy).light_eta()
+			if eta <= bt:
+				bt = eta
+				best = e
+		if best != null and not _counter_open(bt, win):
+			best = null
+	if best != cue_enemy:
+		_set_cue(best)
+
+
+## Wave 7 fix round (review item 2): [Q] pressed now, or the press still held, counters a light hit landing in eta s.
+## The state must be able to block before the hit: IDLE; a move that is past its cancel point (its hit + CHAIN_AFTER_HIT,
+## nothing queued: _attacking lets a held block cancel it there) at least one frame before the hit lands; the
+## counter-strike with Q held (_guard_through_counter). A flinch, a roll, a finisher or a throw never shows it. The press
+## must arm: Q up at least BLOCK_REARM_S (_block_held), or held from a press that still covers the hit.
+func _counter_open(eta: float, win: float) -> bool:
+	var ok: bool = state == St.IDLE
+	if state == St.LIGHT or state == St.HEAVY or state == St.COUNTER:
+		var cancel_t: float = float(move.get("hit", 0.0)) + CombatData.CHAIN_AFTER_HIT
+		ok = (queued == "" and state_t + eta >= cancel_t + _dt) or (state == St.COUNTER and _q_prev)
+	if not ok:
+		return false
+	if _q_prev:
+		return _block_press_t > -90.0 and _t - _block_press_t + eta <= win + 1e-4
+	return _t - _q_release_t >= CombatData.BLOCK_REARM_S
+
+
+## The cue lands on e (gold body overlay, the HUD's ring, the rising tick) or goes off (null).
+func _set_cue(e: MeleeEnemy) -> void:
+	if cue_enemy != null and is_instance_valid(cue_enemy) and cue_enemy.has_method("set_counter_cue"):
+		cue_enemy.call("set_counter_cue", false)
+	cue_enemy = e
+	if e != null:
+		e.set_counter_cue(true)
+		cue_ticks += 1
+		_cue("counter_tick", e.global_position + Vector3(0.0, 1.5, 0.0), -2.0)
 
 
 func _counter(attacker: Node3D) -> void:
@@ -784,34 +900,93 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 		player.velocity.z += a.z * 2.5
 
 
-## ThirdPersonController.jump_filter: a jump press near a hostile (within dodge_m: DODGE_HOSTILE_M unarmed) becomes a
-## dodge-roll along the input direction (no input: away from the nearest hostile). Returns true when the press was used.
+## ThirdPersonController.jump_filter (Wave 7 input rules). In a fight (in_fight(): a fight runs, or a hostile is within
+## dodge_m) a Space press always belongs to the roll: it rolls now along the input direction (no input: away from the
+## nearest hostile), or, when the state cannot roll yet (the cooldown, a flinch, a roll or a finisher still running, in the
+## air), it is kept DODGE_BUFFER_S and rolls on the first frame that can (_physics_process). Such a press never turns into
+## a jump. Returns false (the controller jumps) only outside a fight, or while the combat is not in control (disabled,
+## blocked, the wheel open). The roll works with any weapon in the hand (_can_dodge): gunfights have their evasive move; the
+## cooldown after an armed roll is DODGE_COOLDOWN_ARMED.
 func try_dodge() -> bool:
 	if state == St.DOWN:
 		return enabled                       # down in a fight: no jumping around either
-	if player == null or not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())) or _dodge_cd > 0.0:
+	if player == null or not _can_dodge(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return false
-	if state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:
+	if not in_fight():
 		return false
-	if player.move_state != "GROUND" and player.move_state != "LAND_SOFT":
+	if _dodge_ready():
+		_start_dodge()
+	else:
+		_buf_dodge_t = _t                    # rolls when the state allows
+		_buf_attack = ""                     # the latest press wins
+	return true
+
+
+## A fight is on for the Space key: an encounter runs (MeleeFight / GunFight set fight_active) or a hostile is within dodge_m.
+func in_fight() -> bool:
+	return fight_active or _nearest_hostile(dodge_m) != null
+
+
+## Wave 7 input rules: a light / heavy press made while rolling, flinching, finishing or throwing is kept INPUT_BUFFER_S
+## and starts its move on the first idle frame (_physics_process). The latest press wins: it drops a kept roll.
+func _keep_attack(kind: String) -> void:
+	_buf_attack = kind
+	_buf_attack_t = _t
+	_buf_dodge_t = -99.0
+
+
+## A Space press try_dodge kept: it rolls on the first frame that can, and is forgotten after DODGE_BUFFER_S, when the
+## combat loses control or when the fight is over.
+func _buffered_dodge(can: bool) -> void:
+	if _buf_dodge_t < -90.0:
+		return
+	if not can or state == St.DOWN or _t - _buf_dodge_t > CombatData.DODGE_BUFFER_S + 1e-4 or not in_fight():
+		_buf_dodge_t = -99.0
+	elif _dodge_ready():
+		buffered_dodges += 1
+		_start_dodge()
+
+
+## The controller's LAND_ROLL is this combat's dodge, not a landing roll: WeaponDirector holds aim and fire only then.
+func is_dodging() -> bool:
+	return state == St.DODGE
+
+
+## Space would roll now or be kept for a roll (a fight is on and the combat is in control): the gun HUD's roll prompt.
+## The value of the last physics frame (roll_ready, set at the end of _physics_process): no lookup or scan per call.
+func can_roll() -> bool:
+	return roll_ready
+
+
+## The state can start a roll on this frame.
+func _dodge_ready() -> bool:
+	if _dodge_cd > 0.0 or state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:
 		return false
-	var near: Node3D = _nearest_hostile(dodge_m)
-	if near == null:
-		return false
-	var dir: Vector3 = _input_dir()
+	return player.move_state == "GROUND" or player.move_state == "LAND_SOFT"
+
+
+## The roll: along the input direction, else away from the nearest hostile, else back from where the camera looks.
+func _start_dodge() -> void:
+	_buf_dodge_t = -99.0
+	var dir: Vector3 = _wish_dir()
 	if dir.length_squared() < 0.01:
-		dir = WeaponMath.flat_dir(player.global_position - near.global_position)
+		var near: Node3D = _nearest_hostile(dodge_m)
+		if near != null:
+			dir = WeaponMath.flat_dir(player.global_position - near.global_position)
+	if dir.length_squared() < 0.01:
+		dir = Vector3(sin(player.yaw), 0.0, cos(player.yaw))
+	_release_throw()                         # a roll out of a grab lets the enemy go
 	player.dodge_roll(dir, CombatData.DODGE_S, CombatData.DODGE_SPEED * dodge_speed_k)
 	CombatData.play_clip(player.model, "roll", CombatData.DODGE_S)
 	state = St.DODGE
 	state_t = 0.0
 	queued = ""
+	move = {}
 	blocking = false
 	invuln_left = CombatData.DODGE_IFRAMES
 	if pose:
 		pose.clear()
 	_cue("whoosh_down", player.global_position + Vector3(0.0, 0.8, 0.0), -6.0)
-	return true
 
 
 # ---------------------------------------------------------------------------
@@ -1080,6 +1255,7 @@ func _apply_body() -> void:
 			if blocking:
 				cap = float(CombatData.SPEED_CAP["block"])
 	player.combat_speed_cap = cap
+	player.strafe_facing = blocking and state == St.IDLE and lock != null   # Wave 7: the legs strafe under a held guard
 	if held_prop != null and is_instance_valid(held_prop):
 		var md: float = float(move.get("dur", 0.0))
 		held_prop.swing_u = clampf(state_t / md, 0.0, 1.0) if (state == St.LIGHT or state == St.HEAVY) and md > 0.0 else 0.0
@@ -1105,6 +1281,19 @@ func _apply_body() -> void:
 ## Camera-relative movement input of this frame (flat, length <= 1).
 func _input_dir() -> Vector3:
 	var i: Vector2 = player.input_dir
+	if i.length_squared() < 0.0001:
+		return Vector3.ZERO
+	var f := Vector3(-sin(player.yaw), 0.0, -cos(player.yaw))
+	var r := Vector3(cos(player.yaw), 0.0, -sin(player.yaw))
+	return (f * (-i.y) + r * i.x).limit_length(1.0)
+
+
+## The direction the player points for a roll: _input_dir, read from the keys even while a cover holds the player still
+## (ThirdPersonController.move_lock zeroes input_dir).
+func _wish_dir() -> Vector3:
+	if not player.move_lock:
+		return _input_dir()
+	var i: Vector2 = player.wish_input()
 	if i.length_squared() < 0.0001:
 		return Vector3.ZERO
 	var f := Vector3(-sin(player.yaw), 0.0, -cos(player.yaw))
@@ -1187,7 +1376,7 @@ func _block_held(can: bool) -> bool:
 # ---------------------------------------------------------------------------
 # FX / LOG
 # ---------------------------------------------------------------------------
-## A sound at a world position: Phase W cues (WeaponAudio), Phase C duel cues (SwordAudio: clashes, glint, katana, howl)
+## A sound at a world position: Phase W cues (WeaponAudio), Q2 / Wave 7 layers (ImpactAudio: the counter tick), Phase C duel cues (SwordAudio: clashes, glint, katana, howl)
 ## or A1 cues (CineAudio: impacts, groan, body fall, whoosh); cue_map remaps a cue first. Played cues: `cues` (last 32).
 func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	if _sfx.is_empty():
@@ -1201,6 +1390,10 @@ func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	_sfx_i = (_sfx_i + 1) % _sfx.size()
 	if WeaponAudio.CUES.has(cue):
 		p.stream = WeaponAudio.stream(cue)
+	elif ImpactAudio.is_cue(cue):
+		p.stream = ImpactAudio.ready_stream(cue)   # a layer still building on its worker is skipped, never waited for
+		if p.stream == null:
+			return
 	elif SwordAudio.is_cue(cue):
 		p.stream = SwordAudio.stream(cue)
 	else:

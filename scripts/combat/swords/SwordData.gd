@@ -48,7 +48,10 @@ const TELL_S_EASY: float = 0.62
 const HP_SCALE: float = 1.9
 const HP_SCALE_EASY: float = 1.1
 ## ... and his katana's damage scale (KatanaBoss._strike; the player regenerates between his patterns).
-const DMG_SCALE: float = 2.3
+## Wave 7 (plan 2026-11-17-w7-input.md): Thường 2.3 -> 2.6. The 0.3 s counter window lets the sloppy bot parry most
+## slashes it reads, which took the Day 5 duel and the Day 7 katana under one fail per run; 2.6 gives 1.25 / 1.08 / 1.46
+## (Day 5, Day 7 katana, Day 7 saber, 24 seeds). A shorter parry stagger was tried first and made them easier.
+const DMG_SCALE: float = 2.6
 const DMG_SCALE_EASY: float = 1.2
 
 

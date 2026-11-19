@@ -4,7 +4,8 @@
 # parked while it runs (a street fight stops the road), given back after. Won: the rank by the time per opponent and the
 # HP left. Knocked out: given up (no retry: try again from the ring).
 #   vo_hem   "Lò võ đầu hẻm": three students, then the "Võ sư Ba Đòn" (hp x2.5), on Đỗ Thế Diện (Dễ: two, then hp x2).
-#   vo_cau   "Thách đấu dưới chân cầu": three students, then two, then the "Võ sư Lưỡng Long" (hp x2.5), on Nguyễn Văn Tăng.
+#   vo_cau   "Thách đấu dưới chân cầu": three students, then two, then the "Võ sư Lưỡng Long" (hp x2.5) with one more
+#            student beside him on Thường (Dễ: the master alone), on Nguyễn Văn Tăng.
 # API: like SideRace: setup({"roam", "id"}), start(), advance(dt) (auto_tick false in tests), stop(); fight (MeleeFight);
 #   signals started(id), finished(id, result {"rank", "time", "hp", "kos"}), failed(id, reason "ko").
 class_name SideVovinam
@@ -21,7 +22,9 @@ const FIGHTS: Dictionary = {
 		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0]], [["Võ sư Ba Đòn", 2.5]]],
 		"waves_easy": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0]], [["Võ sư Ba Đòn", 2.0]]]},
 	"vo_cau": {"title": "Thách đấu dưới chân cầu", "at": Vector2(1905.0, -44.0),
-		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]],
+		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]],
+			[["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
+		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]],
 			[["Võ sư Lưỡng Long", 2.5]]]},
 }
 const ORDER: Array[String] = ["vo_hem", "vo_cau"]
@@ -29,6 +32,9 @@ const ORDER: Array[String] = ["vo_hem", "vo_cau"]
 ## "clone" stats overridden: quicker, more often, harder, a guard; the master more so, an opponent with hp_scale >= 2),
 ## harder to stagger, HP_K more hp, and the player's HP regenerates only after REGEN_DELAY s; Dễ: the plain clone, 4 s.
 ## Sloppy-bot fails (10 seeds): Thường vo_hem 1.0, vo_cau 2.4 mean; Dễ 0 on every seed.
+## Wave 7 (plan 2026-11-17-w7-input.md): the 0.3 s counter window took vo_cau to 0.88 (16 seeds); the student beside the
+## master gives 1.50, every seed won. A third student in wave 2 gave 2.25-2.56 with seeds that never won; tougher
+## students (hp x1.5) changed nothing (0.88).
 const STUDENT: Dictionary = {"light_dmg": 14.0, "heavy_dmg": 30.0, "windup": 0.24, "think": Vector2(0.35, 0.9), "cooldown": Vector2(0.5, 1.2),
 	"heavy_chance": 0.35, "block_chance": 0.3, "chain": 2, "stagger_max": 75.0}
 const MASTER: Dictionary = {"light_dmg": 16.0, "heavy_dmg": 34.0, "windup": 0.22, "think": Vector2(0.3, 0.8), "cooldown": Vector2(0.5, 1.1),
