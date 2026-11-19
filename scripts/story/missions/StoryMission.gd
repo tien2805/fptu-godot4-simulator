@@ -184,6 +184,8 @@ func finish(info: Dictionary = {}) -> void:
 		done.emit(out)
 		return
 	rank_card = StoryRankCard.make(rank_eval, String(beat.get("title", "")), best_before)
+	if sd != null and int(sd.get("last_pay")) > 0:   # w8-world: what record_rank just paid (StoryDirector.last_pay)
+		rank_card.line_texts.append("Thưởng: +%d Cóc Vàng" % int(sd.get("last_pay")))
 	add_child(rank_card)
 	if manual or bool(opts.get("manual_replay", false)):
 		rank_card.manual = true

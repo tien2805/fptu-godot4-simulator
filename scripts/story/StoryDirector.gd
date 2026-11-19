@@ -768,6 +768,7 @@ func launch_horror_beat(id: String, win_xf: Variant = null, fail_xf: Variant = n
 ## Wave 3: keeps `letter` as the beat's best rank when it beats the recorded one (true) and mirrors it into the chapter
 ## unlock file. Saved with the next autosave (complete_step).
 func record_rank(id: String, letter: String) -> bool:
+	last_pay = 0   # an early return must not leave the previous beat's pay for the rank card
 	if not StoryRank.is_ranked(id) or not (letter in StoryRank.LETTERS):
 		return false
 	# w8-world (spec 3.2): the rank pays Payouts.MISSION once per beat, a better rank later the difference (the paid rank
