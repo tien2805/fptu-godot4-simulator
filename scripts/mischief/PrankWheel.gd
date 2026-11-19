@@ -6,6 +6,8 @@
 # tap does nothing) while the notebook is not armed (a cinematic, a story mission, a mission HUD hold), while
 # roam.mayhem_blocked() (riding, busted...), and while another wheel is open. The 8 weapons are not touched.
 # The tools' work (peels at 10 Hz while one lies, the confetti) is PrankTools, stepped from _process.
+# w9-allies: the wedge after the tools is "Còi gọi Lu" (AllyPowers, a child of this node, which also holds Chú Bảy's
+# [F] bike summon); greyed with what it needs ("Thân Chú Bảy bậc 2") or its recharge.
 class_name PrankWheel
 extends Node
 
@@ -19,6 +21,7 @@ var tools := PrankTools.new()
 var tool_id: String = "toy.banana"
 var manual: bool = false           # tests: no _process
 var _down: bool = false
+var powers: AllyPowers = null      # w9-allies: Còi gọi Lu, Đồ nghề của chú
 
 
 static func attach(r: Node3D) -> Node:
@@ -37,10 +40,19 @@ func _ready() -> void:
 	wheel.keep_current = true
 	wheel.hint = HINT
 	wheel.manual = manual
-	wheel.icon_fn = func(ci: CanvasItem, icon: int, c: Vector2, s: float, col: Color, dark: Color) -> void: PrankTools.draw(ci, icon, c, s, col, dark)
+	wheel.icon_fn = func(ci: CanvasItem, icon: int, c: Vector2, s: float, col: Color, dark: Color) -> void:
+		if icon == AllyPowers.LU_ICON:
+			AllyPowers.draw_icon(ci, c, s, col, dark)
+		else:
+			PrankTools.draw(ci, icon, c, s, col, dark)
 	wheel.blocked_fn = blocked
 	wheel.selected.connect(_on_selected)
 	add_child(wheel)
+	powers = AllyPowers.new()
+	powers.name = "AllyPowers"
+	powers.roam = roam
+	powers.manual = manual
+	add_child(powers)
 	refresh_slots()
 	set_process(not manual)
 
@@ -99,17 +111,24 @@ func refresh_slots() -> void:
 	for t: Dictionary in PrankTools.TOOLS:
 		var have: bool = Progress.has(String(t["id"]))
 		out.append({"name": String(t["name"]), "icon": int(t["icon"]), "enabled": have, "off_text": String(t["how"])})
+	if powers:
+		out.append(powers.lu_slot())
 	while out.size() < 8:
 		out.append({"name": RadialWheel.SOON, "icon": -1, "enabled": false})
 	wheel.slots = out
 	for i: int in PrankTools.TOOLS.size():
 		if String(PrankTools.TOOLS[i]["id"]) == tool_id:
 			wheel.current = i
+	if tool_id == AllyPowers.LU_TOOL:
+		wheel.current = PrankTools.TOOLS.size()
 
 
 func _on_selected(slot: int) -> void:
 	if slot >= 0 and slot < PrankTools.TOOLS.size() and wheel.is_enabled(slot):
 		tool_id = String(PrankTools.TOOLS[slot]["id"])
+		wheel.current = slot
+	elif slot == PrankTools.TOOLS.size() and powers and wheel.is_enabled(slot):
+		tool_id = AllyPowers.LU_TOOL
 		wheel.current = slot
 
 
@@ -132,6 +151,8 @@ func key_up() -> bool:
 	if was_open or blocked():
 		return false
 	book()
+	if tool_id == AllyPowers.LU_TOOL:
+		return powers != null and powers.whistle()
 	return tools.use(tool_id)
 
 
