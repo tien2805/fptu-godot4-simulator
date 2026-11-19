@@ -1,0 +1,180 @@
+# File: res://tests/test_no_real_brands.gd
+# The guard of spec 2026-11-17-waves-8-9-master-design.md section 18.4 (owner decision D5: real brands become funny
+# fictional names, real place names stay):
+#   A. every string literal in scripts/**/*.gd (comments are not checked: they are for developers);
+#   B. the text values (text, placeholder_text, tooltip_text, title) of every scenes/**/*.tscn;
+#   C. the display fields of the map data (POIs, areas, buildings; the raw OpenStreetMap "name" stays as data);
+#   D. the file names under assets/textures/;
+#   E. no emoji or decorative symbol in the text values of the scenes (the rule of test_w7_look._symbols, extended from
+#      the Màn 4 / Màn 5 scenes to every scene, the stage scenes included).
+# FORBIDDEN is the left column of spec 18.2, the usual chains and the bike makers of test_owner_bike.gd. Internal ids the
+# player never sees may keep a real word (spec 18.1): ALLOWED_IDS are accepted only as a whole literal ("monster" is the
+# inventory key, "indomie" / "sting" the Màn 5 shop ids, "SevenElevenStore" a node name of Stage5_Canteen.tscn; the
+# horror code's "Sting" bus is not a brand). Text is lower-cased with String.to_lower() before matching (PCRE caseless
+# matching does not fold Vietnamese capitals such as Ò or Ở), so every pattern is written in lower case.
+# Texture names: the image files only; a .import file is Godot's metadata (the integrator removes orphaned ones).
+# The patterns are checked on themselves first (POSITIVE must all hit, NEGATIVE must all pass), so a typo in a pattern
+# cannot make the guard silently pass.
+# Run:  bash tools/gdtest.sh tests/test_no_real_brands.gd
+extends SceneTree
+
+const FORBIDDEN: Array[String] = [
+	"7-?eleven", "seven ?eleven", "vin ?bus", "monster", "sting dâu", "indomie", "viettel", "vinaphone", "mobifone",
+	"apple watch", "passio", "win ?mart", "\\bvin ?mart\\b", "\\bgs ?25\\b", "bách h(?:óa|oá) xanh(?! lè)", "vincom",
+	"highlands", "gong ?cha\\b", "long châu", "pharmacity", "decathlon", "napoli", "co\\.? ?op ?(?:food|mart|xtra)",
+	"breadtalk", "king ?food", "mixui", "thegioinem", "hicar\\b", "jabil", "techcombank", "nam a bank", "\\bacb\\b",
+	"honda", "yamaha", "suzuki", "\\bsirius\\b", "\\bjupiter\\b", "exciter", "vinfast",
+	"circle ?k\\b", "family ?mart", "ministop", "starbucks", "phúc long", "trung nguyên", "katinat", "\\bkfc\\b", "lotteria",
+	"jollibee", "mcdonald", "lotte ?mart", "\\baeon\\b", "coca[- ]?cola", "pepsi", "red ?bull", "bò húc",
+	"trà xanh (?:0|không) độ", "phở 24", "thế giới di động", "điện máy xanh", "grab ?(?:bike|car|food)", "shopee", "lazada",
+	"gojek",
+]
+const ALLOWED_IDS: Array[String] = ["monster", "indomie", "sting", "SevenElevenStore"]
+## File-name slugs (lower case, letters and digits only) that must not name a texture.
+const FORBIDDEN_SLUGS: Array[String] = ["seveneleven", "7eleven", "vinbus", "bachhoaxanh", "highlands", "winmart", "gs25",
+	"vincom", "monster", "indomie", "viettel", "passio", "circlek", "familymart", "ministop", "starbucks", "pepsi",
+	"cocacola", "redbull", "honda", "yamaha"]
+const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · D2", "Monster Energy", "MONSTER x2",
+	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "WinMart+", "GS25", "Bách Hóa XANH",
+	"TTTM Vincom", "Highlands Coffee", "Gong Cha", "Nhà thuốc Long Châu", "Pharmacity", "Decathlon", "Napoli Coffee",
+	"Co.op Food S3.02", "BreadTalk", "King Food Mart", "Mixui", "Thegioinem.com", "Hicar Thủ Đức", "Jabil Vietnam",
+	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike"]
+const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "VÈOBUS · D2 → VINHOMES", "Quái Thú",
+	"Chích Dâu", "Mì trộn Inđômì", "4G VIỆT TÈO", "Việt Tèo Post", "đồng hồ Táo Cắn Dở", "Phê Xỉu Coffee", "ThuaMart+",
+	"GS52", "Bách Hoá XANH LÈ", "TTTM VinMall", "VinMall Grand Park", "Lowlands Coffee", "Gong Trà", "Nhà thuốc Long Chầu",
+	"Pharmacitea", "Decathlón", "Napoly Coffee", "Cô Óp Food S3.02", "BreadTám", "Vua Food Mart", "Mì Xui", "Thế Giới Nằm",
+	"Vinhomes Grand Park", "The Beverly", "Trường Đại Học FPT", "HUTECH", "Masteri", "Sting", "Sting%d", "grab_item",
+	"Trà xanh Âm Độ", "Wave 7", "Saigon Hi-tech Park", "Apple Color Emoji"]
+
+var fails: Array[String] = []
+var _res: Array[RegEx] = []
+var _lit_re := RegEx.new()
+var _tscn_re := RegEx.new()
+
+
+func _check(ok: bool, msg: String) -> void:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL: " + msg)
+
+
+## The first forbidden pattern found in `t` ("" = clean).
+func _brand(t: String) -> String:
+	if ALLOWED_IDS.has(t):
+		return ""
+	var low: String = t.to_lower()
+	for i: int in _res.size():
+		if _res[i].search(low) != null:
+			return FORBIDDEN[i]
+	return ""
+
+
+## Emoji, dingbats, arrows-as-emoji, the open box, variation selectors and the ellipsis glyph (test_w7_look._symbols:
+## plain arrows U+2190..2193 are the game's key names and stay allowed).
+func _symbols(text: String) -> String:
+	var bad: String = ""
+	for i: int in range(text.length()):
+		var c: int = text.unicode_at(i)
+		if c >= 0x1F000 or (c >= 0x2600 and c <= 0x27BF) or (c >= 0x2B00 and c <= 0x2BFF) or (c >= 0x2300 and c <= 0x23FF) \
+				or c == 0x2423 or c == 0xFE0F or c == 0x2026:
+			bad += char(c)
+	return bad
+
+
+func _files(dir: String, ext: String, out: Array[String]) -> void:
+	for f: String in DirAccess.get_files_at(dir):
+		if f.ends_with(ext):
+			out.append(dir.path_join(f))
+	for d: String in DirAccess.get_directories_at(dir):
+		_files(dir.path_join(d), ext, out)
+
+
+func _initialize() -> void:
+	print("--- TEST no real brands (spec 18.4) ---")
+	for p: String in FORBIDDEN:
+		var re := RegEx.new()
+		_check(re.compile("(?i)" + p) == OK, "pattern compiles: " + p)
+		_res.append(re)
+	# comments first, so a quote inside a comment never opens a string; then triple-quoted, then plain strings
+	_lit_re.compile("#[^\\n]*|\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'")
+	_tscn_re.compile("(?m)^(?:text|placeholder_text|tooltip_text|title)\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+	# 0. the patterns on themselves
+	for s: String in POSITIVE:
+		_check(_brand(s) != "", "self-check: '%s' must be caught" % s)
+	for s: String in NEGATIVE:
+		_check(_brand(s) == "", "self-check: '%s' must pass (caught by '%s')" % [s, _brand(s)])
+	_check(_brand("monster") == "" and _brand("indomie") == "" and _brand("Monster") != "" and _brand("SevenElevenStore x") != "",
+		"only the exact id literals are allowed")
+	# A. string literals in scripts
+	var gds: Array[String] = []
+	_files("res://scripts", ".gd", gds)
+	var n_lit: int = 0
+	for path: String in gds:
+		var src: String = FileAccess.get_file_as_string(path)
+		for m: RegExMatch in _lit_re.search_all(src):
+			var tok: String = m.get_string()
+			if tok.begins_with("#"):
+				continue
+			var q: int = 3 if (tok.begins_with("\"\"\"") or tok.begins_with("'''")) else 1
+			var body: String = tok.substr(q, tok.length() - 2 * q)
+			n_lit += 1
+			var b: String = _brand(body)
+			if b != "":
+				var line: int = src.substr(0, m.get_start()).count("\n") + 1
+				_check(false, "%s:%d string '%s' names a real brand (%s)" % [path, line, body.left(80), b])
+	_check(gds.size() > 200 and n_lit > 10000, "scanned the scripts (%d files, %d literals)" % [gds.size(), n_lit])
+	# B + E. scene text values
+	var scenes: Array[String] = []
+	_files("res://scenes", ".tscn", scenes)
+	var n_txt: int = 0
+	var n_stage: int = 0
+	for path: String in scenes:
+		var src2: String = FileAccess.get_file_as_string(path)
+		if path.get_file().begins_with("Stage"):
+			n_stage += 1
+		for m2: RegExMatch in _tscn_re.search_all(src2):
+			var val: String = m2.get_string(1)
+			n_txt += 1
+			var b2: String = _brand(val)
+			if b2 != "":
+				_check(false, "%s text '%s' names a real brand (%s)" % [path, val.left(80), b2])
+			var sym: String = _symbols(val)
+			if sym != "":
+				_check(false, "%s text '%s' has emoji / symbol glyphs: %s" % [path, val.left(60).replace("\n", " "), sym])
+	_check(n_stage >= 6 and n_txt > 50, "scanned the scenes (%d files, %d stage scenes, %d text values)" % [scenes.size(), n_stage, n_txt])
+	# C. map display fields
+	var md: MapData = MapData.load_default()
+	_check(md != null, "mapdata.json loads")
+	var n_disp: int = 0
+	if md:
+		for group: Array in [md.pois(), md.areas(), md.buildings()]:
+			for e: Dictionary in group:
+				var disp: String = String(e.get("display", ""))
+				if disp == "":
+					continue
+				n_disp += 1
+				var b3: String = _brand(disp)
+				if b3 != "":
+					_check(false, "map display '%s' (OSM '%s') names a real brand (%s)" % [disp, String(e.get("name", "")), b3])
+		_check(n_disp > 100, "scanned the map displays (%d)" % n_disp)
+	# D. texture file names
+	var tex: PackedStringArray = DirAccess.get_files_at("res://assets/textures")
+	for f: String in tex:
+		if f.ends_with(".import"):
+			continue
+		var low: String = f.to_lower()
+		var slug: String = ""
+		for i: int in low.length():
+			var c: int = low.unicode_at(i)
+			if (c >= 97 and c <= 122) or (c >= 48 and c <= 57):
+				slug += char(c)
+		for bad: String in FORBIDDEN_SLUGS:
+			if slug.contains(bad):
+				_check(false, "texture file '%s' names a real brand (%s)" % [f, bad])
+	_check(tex.size() > 50, "scanned the texture folder (%d files)" % tex.size())
+	if fails.is_empty():
+		print("SUCCESS: NO REAL BRANDS (%d scripts / %d literals, %d scene texts, %d map displays, %d texture files)" % [gds.size(), n_lit, n_txt, n_disp, tex.size()])
+		quit(0)
+	else:
+		print("FAILED: %d problem(s)" % fails.size())
+		quit(1)
