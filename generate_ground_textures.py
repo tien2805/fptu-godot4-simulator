@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Calm ground texture for the Vice City art style (Wave 8 city, spec 14.4), drawn by code only (numpy + Pillow): no
+"""Calm ground texture for the Xavalo City art style (Wave 8 city, spec 14.4), drawn by code only (numpy + Pillow): no
 photo, no AI image, no download.
 
   city_ground_vice.png   512 x 512, one tile = 8 m x 8 m (64 px/m), tiles both ways: two flat tones of a dusty
-                         green in broad soft-edged patches and small drawn grass tufts. No noise grain: the old lawn
-                         photo-like texture repeated every 3.5 m and read as a busy carpet under the city. MapBuilder
+                         green in small soft-edged patches (about 1 m and 0.5 m, so they average out at distance and
+                         the 8 m repeat shows no grid from the air) and small drawn grass tufts spread evenly (one per
+                         jittered 0.5 m cell). No noise grain: the old lawn photo-like texture repeated every 3.5 m and
+                         read as a busy carpet under the city. MapBuilder
                          tints it per material and per ground set (GROUND_SETS: A dusty olive, B calm green).
 
 Writes the PNG and, when missing, its .import stub (importer="keep": the project loads it with FileAccess).
@@ -44,14 +46,17 @@ def periodic_field(size, cells, seed):
 
 
 def make_ground():
-    f = periodic_field(SIZE, 4, 5) * 0.7 + periodic_field(SIZE, 8, 6) * 0.3
+    f = periodic_field(SIZE, 8, 5) * 0.6 + periodic_field(SIZE, 16, 6) * 0.4   # no 4 x 4 lattice: one dark blob per tile
+                                                                              # survived the mips as an 8 m checker
     t = np.clip((f - 0.48) / 0.08, 0.0, 1.0)[..., None]          # two tones with a soft 0.6 m edge
     a = np.array(TONE_A, np.float32) * (1.0 - t) + np.array(TONE_B, np.float32) * t
     im = Image.fromarray(np.clip(np.round(a), 0, 255).astype(np.uint8), "RGB")
     d = ImageDraw.Draw(im)
     rng = random.Random(1986)
-    for _ in range(260):                                          # small tufts: 3 to 5 blades from one root
-        x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+    cell = SIZE / 16.0
+    for gi in range(16 * 16):                                     # small tufts, one per jittered 0.5 m cell: 3 to 5 blades
+        x = (gi % 16 + rng.uniform(0.15, 0.85)) * cell
+        y = (gi // 16 + rng.uniform(0.15, 0.85)) * cell
         col = TUFT_DARK if rng.random() < 0.65 else TUFT_LIGHT
         blades = rng.randint(3, 5)
         h = rng.uniform(5, 10)
