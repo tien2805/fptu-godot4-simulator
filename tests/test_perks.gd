@@ -129,6 +129,7 @@ func _reads() -> void:
 	_read_hack()
 	_read_combat()
 	_read_player_combat()
+	_read_stamina()
 	_read_mission()
 	_read_trace()
 	_own("")
@@ -302,6 +303,20 @@ func _read_player_combat() -> void:
 	c.revive(40.0)
 	_check(is_equal_approx(c.hp, 40.0), "PlayerCombat: revive(hp) still sets that hp")
 	c.free()
+
+
+func _read_stamina() -> void:
+	var p := ThirdPersonController.new()
+	p.horizontal_speed = 6.0
+	_own("")
+	p.stamina = 1.0
+	p._update_stamina(1.0, true)
+	var drain0: float = 1.0 - p.stamina
+	_own("perk.lop_hoc_3")
+	p.stamina = 1.0
+	p._update_stamina(1.0, true)
+	_check(is_equal_approx(1.0 - p.stamina, drain0 / 1.15), "ThirdPersonController: Lớp học 3, the sprint lasts 15 %% longer")
+	p.free()
 
 
 func _read_qte() -> void:

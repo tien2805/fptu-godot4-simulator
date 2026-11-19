@@ -437,14 +437,14 @@ func _play(clip: String, duration: float = -1.0) -> void:
 func _update_stamina(delta: float, sprinting_now: bool) -> void:
 	var s: float = stamina * STAMINA_MAX_S
 	if sprinting_now and horizontal_speed > 5.0:
-		s = maxf(0.0, s - STAMINA_DRAIN * delta)
+		s = maxf(0.0, s - STAMINA_DRAIN / Perks.mul("sprint_time") * delta)   # w9-allies: Lớp học 3, Trà sữa
 		_stamina_wait = STAMINA_REGEN_DELAY
 		if s <= 0.0:
 			_exhausted = true
 	else:
 		_stamina_wait = maxf(0.0, _stamina_wait - delta)
 		if _stamina_wait <= 0.0:
-			s = minf(STAMINA_MAX_S, s + STAMINA_REGEN * delta)
+			s = minf(STAMINA_MAX_S, s + STAMINA_REGEN * Perks.mul("stamina_regen") * delta)   # w9-allies: Nước mía
 	if _exhausted and s > STAMINA_RESUME * STAMINA_MAX_S:
 		_exhausted = false
 	stamina = s / STAMINA_MAX_S
