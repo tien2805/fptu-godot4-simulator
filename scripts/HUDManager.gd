@@ -9,7 +9,7 @@
 # The warm-up (spec 8.1): the clock starts at RoadManager.WARMUP_M; before that one prompt at a time, each cleared by
 # doing it (T_WARM: gas, a drift, a near miss; TrafficSpawner parks a bus and sends one slow oncoming bike there).
 # Medals: Đồng / Bạc / Vàng = B / A / S; the first Vàng pays GOLD_PAY Cóc Vàng once and unlocks the jacket colour
-# "Tay lái lụa" (Progress "jacket.tay_lai_lua", worn through PlayerBike._rider_opts).
+# "Tay lái lụa" (a SideRewards jacket opened by the feat, picked at once; the Tủ đồ lists it like the others).
 class_name HUDManager
 extends CanvasLayer
 
@@ -134,7 +134,7 @@ const RANK_A: float = 3000.0
 const RANK_B: float = 2000.0
 const GOLD_PAY: int = 300
 const GOLD_SOURCE: String = "stage.race_gold"
-const JACKET_ID: String = "jacket.tay_lai_lua"
+const JACKET_ID: String = "tay_lai_lua"
 ## The warm-up runs until the bike passes RoadManager.WARMUP_M; warm_step = the prompt shown (T_WARM index, 3 = all done).
 var warmup: bool = true
 var warm_step: int = -1
@@ -716,11 +716,12 @@ func _on_destination_reached() -> void:
 		victory_player.play()
 	GameFX.flash(Color("#2ECC71"), 0.4, 0.5)
 
-## The first Vàng: GOLD_PAY Cóc Vàng once (Progress.pay_once) and the jacket colour "Tay lái lụa" unlocked and worn.
+## The first Vàng: GOLD_PAY Cóc Vàng once (Progress.pay_once) and the jacket "Tay lái lụa" opened in the wardrobe
+## (SideRewards, the unlock file) and worn; the Tủ đồ can switch back to any other jacket.
 func _first_gold() -> void:
 	gold_paid = Progress.pay_once(GOLD_SOURCE, "S", {"S": GOLD_PAY}, "Huy chương Vàng Màn 1")
-	if Progress.unlock(JACKET_ID):
-		Progress.equip("jacket", JACKET_ID)
+	if SideRewards.open_item(JACKET_ID):
+		SideRewards.choose("jacket", JACKET_ID)
 
 
 func _make_story_recorder() -> void:
