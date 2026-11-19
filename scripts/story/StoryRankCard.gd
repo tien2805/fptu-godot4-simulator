@@ -7,6 +7,8 @@
 # It holds HOLD_S real seconds (Time ticks: a leftover slow motion never stretches it), skippable with [E], [Enter] or a
 # click on its release (a key held from before never skips it; see _input); it processes while the tree is paused.
 # closed fires once.
+# Fix round: presses in the first ARM_S seconds are swallowed without arming, so the attack click still going when the
+# fight is won does not close the card on its first frame.
 # Wave 7 (stream hud): the card waits for the player (HOLD_S 8 s, it was 2.5 s and closed before it could be read); it is
 # a framed panel over the dimmed world with the HUD layers moved away (HudSlots.curtain); it leads with "QUA MÔN!" whatever the letter, shows
 # the letter beside the criteria, then one line with what the next letter needs (StoryRank.next_hint); the cue of C is
@@ -34,6 +36,8 @@ const T_NEW_BEST: String = "Kỷ lục mới"
 const T_SKIP: String = "[E] / [Enter] tiếp tục"
 const CUE_DB: float = -6.0
 const MOUSE_ID: int = -1000              # the left button's id in _armed (keycodes are positive)
+## Presses in the first ARM_S seconds never arm a skip (the fight's last attack clicks run into the card).
+const ARM_S: float = 0.8
 
 static var skip_all: bool = DisplayServer.get_name() == "headless"
 static var _cue_streams: Dictionary = {}
@@ -201,9 +205,15 @@ func step(dt: float) -> void:
 		skip()
 
 
+## Seconds the card has shown: the wall clock, or the steps of a manual (test) card.
+func shown_s() -> float:
+	return maxf(float(Time.get_ticks_msec() - _t0_ms) / 1000.0, HOLD_S - hold_left)
+
+
 ## [E], [Enter] or a left click skip the card on the RELEASE of a press made while it shows: a key still held from before
 ## (a dialogue skipped with Enter) never closes it, and no key is left down for the gameplay or the next cinematic's
-## hold-to-skip. Those presses, echoes and releases are consumed while it shows.
+## hold-to-skip. Those presses, echoes and releases are consumed while it shows; a press in the first ARM_S seconds
+## does not count.
 func _input(event: InputEvent) -> void:
 	if not is_open:
 		return
@@ -226,7 +236,8 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	if down:
-		_armed[id] = true
+		if shown_s() >= ARM_S:
+			_armed[id] = true
 	elif _armed.has(id):
 		skip()
 

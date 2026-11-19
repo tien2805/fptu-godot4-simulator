@@ -182,6 +182,31 @@ func _rank_card() -> void:
 	await frames(3)
 	_check(probe.offset == Vector2.ZERO, "a freed card leaves no layer off screen (%s)" % probe.offset)
 	probe.queue_free()
+	# fix round: the attack clicks still going when the fight is won do not close the card on its first frame
+	var c3: StoryRankCard = StoryRankCard.make(ev, "x", "")
+	c3.manual = true
+	root.add_child(c3)
+	await frames(1)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	c3._input(click)
+	var up: InputEventMouseButton = click.duplicate()
+	up.pressed = false
+	c3._input(up)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_E
+	key.pressed = true
+	c3._input(key)
+	var key_up: InputEventKey = key.duplicate()
+	key_up.pressed = false
+	c3._input(key_up)
+	_check(c3.is_open, "a click and [E] in the first %.1f s do not close the card" % StoryRankCard.ARM_S)
+	c3.step(StoryRankCard.ARM_S + 0.05)
+	c3._input(click)
+	c3._input(up)
+	_check(not c3.is_open, "after %.1f s a click closes it" % StoryRankCard.ARM_S)
+	await frames(2)
 	_check(StoryRankCard.card_cue("C").get_length() <= StoryRankCard.card_cue("B").get_length() + 0.01, "C plays one plain note, no sagging pair")
 
 

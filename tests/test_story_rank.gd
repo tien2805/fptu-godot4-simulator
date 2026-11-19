@@ -254,6 +254,10 @@ func _part_c() -> void:
 	m2.rank_card._input(_key(KEY_ENTER, false))   # Enter held from before the card (a dialogue skip) is let go
 	_check(got2.is_empty() and m2.rank_card.is_open, "C: releasing a key pressed before the card does not skip it")
 	m2.rank_card._input(_key(KEY_E, true))
+	m2.rank_card._input(_key(KEY_E, false))
+	_check(got2.is_empty() and m2.rank_card.is_open, "C: [E] in the first %.1f s is ignored (the fight's last clicks)" % StoryRankCard.ARM_S)
+	m2.rank_card.step(StoryRankCard.ARM_S + 0.05)
+	m2.rank_card._input(_key(KEY_E, true))
 	_check(got2.is_empty() and m2.rank_card.is_open, "C: [E] down alone does not close the card yet (nothing leaks on the press)")
 	m2.rank_card._input(_key(KEY_E, false))
 	_check(got2.size() == 1 and String((got2[0] as Dictionary).get("rank", "")) != "", "C: [E] released closes the card and done follows (%s)" % str(got2))
