@@ -68,12 +68,25 @@ static func dmg_scale() -> float:
 
 
 ## T8: his tempo (Thường / Dễ): the pause between his patterns (the phase cooldown) and his recovery after one are scaled.
-const TEMPO_K: float = 0.7
+## Wave 8 (spec 16.6 / 17.1, the pressure lever after the last-third one): the phase marks and the input help took the
+## sloppy bot's Day 5 duel to 0.81 fails a run and Day 7's katana floor to 0.56-0.75 on Thường, and the last third
+## alone barely moved them (most fails come before 33 %), so Thường's tempo goes 0.7 -> 0.63 (he attacks about 10 %
+## more often all fight); the glints and Dễ are untouched.
+const TEMPO_K: float = 0.63
 const TEMPO_K_EASY: float = 1.0
 
 
 static func tempo_k() -> float:
 	return float(Difficulty.pick(TEMPO_K, TEMPO_K_EASY))
+
+
+## Wave 8 (spec 17.1, the boss lever): in his last phase (the last third of the bar) he attacks this much more often on
+## Thường (his recovery and the pause between his patterns / the rate); the glint (TELL_S) is never shorter. Dễ: 1.
+const LAST_THIRD_RATE: Vector2 = Vector2(1.1, 1.0)
+
+
+static func last_third_rate() -> float:
+	return float(Difficulty.pick(LAST_THIRD_RATE.x, LAST_THIRD_RATE.y))
 
 
 static func poise_s() -> float:

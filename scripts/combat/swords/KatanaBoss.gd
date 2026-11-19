@@ -18,7 +18,8 @@
 # W3 T6: with qte_armed (SwordDuel) 0 HP does not start the finale at once: he holds at 0 HP, frozen and invulnerable
 # (staged, St.IDLE), and emits `qte_reached` (qte_ready() is true); qte_pass() then plays the snap finale, qte_recover(frac)
 # gives him frac of his HP back and the duel goes on (the QTE comes again at the next 0).
-# Wave 8 (spec 17.1): resume_at(frac) = a retry from a phase mark (SwordDuel "phase_marks").
+# Wave 8 (spec 17.1): resume_at(frac) = a retry from a phase mark (SwordDuel "phase_marks"); in phase 3 (the last third)
+# his recovery and pauses are divided by SwordData.last_third_rate() (1.1 Thường, 1 Dễ), the glints untouched.
 class_name KatanaBoss
 extends MeleeEnemy
 
@@ -100,6 +101,8 @@ func _apply_phase(ph: int) -> void:
 	_speed_k = float(d["speed_k"])
 	_gap = float(d["gap"])
 	var tk: float = SwordData.tempo_k()   # T8: Thường presses harder between his patterns
+	if phase == SwordData.PHASES.size():
+		tk /= SwordData.last_third_rate()   # Wave 8: the last third attacks 10 % more often on Thường
 	var vals: Dictionary = {"speed": _base_speed * _speed_k, "circle_speed": _base_circle * _speed_k, "recover": float(d["recover"]) * tk,
 		"cooldown": (d["cooldown"] as Vector2) * tk, "block_chance": float(d["block_chance"])}
 	for k: String in vals.keys():

@@ -408,11 +408,14 @@ func _dark(tw: StoryTower) -> void:
 	var br: Array = m.pts.get("breakers", [])
 	tw.player.teleport(br[0], 0.0)
 	var n: int = 0
+	var rate0: float = m._rate()
 	while not m.restored[0] and n < int((m.hold_s() + 2.0) / DT) and m.state == "running":
 		tw.player.teleport(br[0], 0.0)
 		await _run(m, DT)
 		n += 1
 	_check(m.restored[0] and not m.restored[1] and m.cp_breakers[0], "the first breaker on: the checkpoint")
+	_check(is_equal_approx(rate0, 1.0) and is_equal_approx(m._rate(), MissionBossDark.LAST_RATE) and not m.gentle,
+		"Wave 8 lever: after the first breaker he comes %.1fx as often on Thường (%.2f before)" % [m._rate(), rate0])
 	m.hold_override = false
 	tw.player.teleport(m.pts["start"], 0.0)
 	m.fail(MissionBossDark.T_DOWN)

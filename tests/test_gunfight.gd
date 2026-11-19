@@ -579,7 +579,7 @@ func _ph_hp_lost(t: int) -> void:
 		_check(g.state_name() == "idle" and not g.has_token, "the gunman stands down (%s)" % g.state_name())
 		_check(combat.fight_active and not dir.locked_slots.is_empty(), "lost keeps the fight set up for the retry")
 		_check(fight.fail_wave == 0 and fight.fail_streak == 1, "the loss is counted for wave 1 (wave %d, streak %d)" % [fight.fail_wave, fight.fail_streak])
-		_check(fight.max_shooters == 4 and is_equal_approx(combat.regen_delay, 7.0), "Thường before the switch (cap %d, regen %.0f)" % [fight.max_shooters, combat.regen_delay])
+		_check(fight.max_shooters == GunData.DIFF_SHOOTERS.x and is_equal_approx(combat.regen_delay, 7.0), "Thường before the switch (cap %d, regen %.0f)" % [fight.max_shooters, combat.regen_delay])
 		Difficulty.set_easy(true)            # the owner switches to Dễ on the fail card
 		fight.retry()
 		_check(fight.state == "running" and not combat.is_down() and is_equal_approx(combat.hp, 100.0), "retry: running again with full HP")
@@ -1057,7 +1057,7 @@ func _ph_diff(t: int) -> void:
 	var easy: bool = int(aux.get("dpass", 0)) == 1
 	var tag: String = "Dễ" if easy else "Thường"
 	var want_tele: int = 27 if easy else 21
-	var want_cap: int = 3 if easy else 4
+	var want_cap: int = 3 if easy else 5   # Wave 8: Thường 4 -> 5
 	var want_regen: float = 3.0 if easy else 7.0
 	var rf: int = roundi(want_regen * 60.0)
 	if t == 1:

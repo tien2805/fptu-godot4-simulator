@@ -1,6 +1,6 @@
 # File: res://tests/test_basement_fire.gd
 # W3 Day 5 T4 (plan 2026-10-30-w3-day5.md, D5W-1): the burning server countdown (MissionHack in the StoryBasement scene,
-# no story running). Checks: the 90 s clock and the countdown text; breach 1 at 30 s and breach 2 at 60 s (BREACH_GUARDS on
+# no story running). Checks: the Thường clock (MissionHack.GAS_S, 81 s since Wave 8) and the countdown text; breach 1 at 30 s and breach 2 at 60 s (BREACH_GUARDS on
 # Thường, the preview cut, the guns); typing pauses with no decay and resumes at the desk; the fire stages at 60 / 30 /
 # 10 s left from a fixed emitter pool; a breach before [E] frees the desk ring; the gas at 0 stops the terminal (a completion
 # behind the fail card neither wins nor lights the room) and the retry state (Wave 8: back to the last cleared breach, at
@@ -89,9 +89,9 @@ func _process(_d: float) -> bool:
 				got_done = true
 				done_info = info)
 			h = m.hack
-			_check(m is MissionLairFight and is_equal_approx(m.time_left, 90.0) and m.phase == "typing", "MissionHack (a MissionLairFight): the 90 s clock")
+			_check(m is MissionLairFight and is_equal_approx(m.time_left, MissionHack.GAS_S.x) and is_equal_approx(MissionHack.GAS_S.x, 81.0) and m.phase == "typing", "MissionHack (a MissionLairFight): the 81 s clock on Thường")
 			_check(m.fire.stage == 0 and m.fire.emitting_count() == 1 and m.fire.fires.size() == 4 and m.fire.smokes.size() == 2, "fire stage 0 from a pool of 4 + 2 emitters")
-			_check(m.countdown_label.text.ends_with("01:30"), "the countdown on screen: %s" % m.countdown_label.text)
+			_check(m.countdown_label.text.ends_with("01:21"), "the countdown on screen: %s" % m.countdown_label.text)
 			_check(h.active and h.visible and not bs.player.controls_enabled and bs.weapons.current == WeaponData.Slot.UNARMED, "typing at the desk, guns away")
 			_next(2)
 		2:

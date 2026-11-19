@@ -14,7 +14,7 @@
 #       "force_loadout": true,                  # default: only the loadout + Tay không can be equipped
 #       "lock_funny": true,                     # default: rocket, dép, sầu riêng, loa locked (when force_loadout is false)
 #       "reserve": {WeaponData.Slot.PISTOL: 48, WeaponData.Slot.SHOTGUN: 12},   # spare rounds (default); -1 = unlimited
-#       "max_shooters": 4,                      # gunmen shooting at once (tokens); default GunData.max_shooters() (4 / 3, live)
+#       "max_shooters": 4,                      # gunmen shooting at once (tokens); default GunData.max_shooters() (5 / 3, live)
 #       "auto_checkpoint": true,                # every wave start is a checkpoint
 #       "start_alerted": false,                 # wave 1 starts alerted (seen while sneaking); later waves always do
 #       "bullet_time": true,                    # Wave 3: build fight.bullet_time (BulletTime: Space while aiming dives)

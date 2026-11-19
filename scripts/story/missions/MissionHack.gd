@@ -2,8 +2,8 @@
 # Day 5 typing battle (spec C-D8 beat 6) as the W3 burning server countdown (plan 2026-10-30-w3-day5.md T4, design D5W-1):
 # at the terminal in the server room the player wipes "Lọ Thần 9.0" in StoryHack (the Stage 6 typing engine's story mode)
 # while the room burns:
-#   - a COUNTDOWN_S (Thường 90 s, Dễ 105 s) countdown to the fire-suppression gas, big and red on its own layer; the fire
-#     grows in 4 stages at 90 / 60 / 30 / 10 s left (BasementFire: pooled CPUParticles3D fire and smoke, a flickering
+#   - a GAS_S (Thường 81 s, Dễ 105 s) countdown to the fire-suppression gas, big and red on its own layer; the fire
+#     grows in 4 stages at the start and at 60 / 30 / 10 s left (BasementFire: pooled CPUParticles3D fire and smoke, a flickering
 #     light) under the alarm SFX ("alarm_siren", synthesized);
 #   - guards breach at BREACH_AT (30 s and 60 s in; 3 / 2 guards Thường / Dễ) with a 0.6 s preview cut on the room's mouth:
 #     the terminal hides and typing pauses (StoryHack.paused: nothing falls, no decay), the player gets the guns (a GunFight
@@ -47,6 +47,10 @@ const BREACH_GUARDS: int = 3
 const BREACH_GUARDS_EASY: int = 2
 ## Wave 8 (spec 17.1): a retry from the checkpoint has at least this many seconds on the clock.
 const CP_MIN_S: float = 30.0
+## The countdown to the gas (Thường / Dễ). Wave 8 (spec 17.1, the first tuning lever): with the breach checkpoint the
+## sloppy bot failed 0.50 times a run on Thường (0.75 before), under the 1-3 band, so the gas comes 10 % sooner there
+## (90 -> 81 s: breach 2 at 21 s left); Dễ keeps 105 s.
+const GAS_S: Vector2 = Vector2(81.0, 105.0)
 
 var hack: StoryHack
 var core: Node3D
@@ -80,7 +84,7 @@ var resumes: int = 0
 
 func _start() -> void:
 	keep_top = false
-	countdown_s = float(Difficulty.pick(90.0, 105.0))
+	countdown_s = float(Difficulty.pick(GAS_S.x, GAS_S.y))
 	core = level.get("core") if level else null
 	if core:
 		_core_home = core.position
@@ -260,7 +264,7 @@ func _tick(dt: float) -> void:
 		_gas()
 
 
-## The fire stage for the seconds left (0 at 90 s, 1 from 60, 2 from 30, 3 from 10).
+## The fire stage for the seconds left (0 at the start, 1 from 60, 2 from 30, 3 from 10).
 static func fire_stage_of(left: float) -> int:
 	var s: int = 0
 	for v: float in FIRE_LEFT:

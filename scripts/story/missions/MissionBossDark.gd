@@ -12,6 +12,8 @@
 # when let go); both on = the power back, the lights on, Lọ runs to the roof: done {"staggers", "hits"}.
 # Down (the player's HP 0) = "TOANG!"; THỬ LẠI = power off again, Lọ back at his desk, HP full; the breakers off, except
 # (Wave 8, spec 17.1: the checkpoint after the first breaker) the ones already switched on stay on (cp_breakers).
+# Wave 8 (spec 17.1, the boss lever): after the first breaker he comes 10 % more often on Thường (LAST_RATE: the stalk
+# faster, the vanish shorter; the wind-up telegraph never shorter; not with "Giảm hù dọa", not on Dễ).
 # "Giảm hù dọa" (GameFX.reduce_scares): slower stalking, a longer telegraph, softer hits, no laugh, the gentle flashlight,
 # a softer crack, a smaller speaker pulse and a lighter blackout (LOOK_GENTLE: brighter ambient and fill).
 # T2 polish: the telegraph cracks the nearest vase still whole (one by one; the ones phase 1 broke are gone); every line he
@@ -37,6 +39,8 @@ const HIT_DMG: float = 50.0                # T5 (sim_day7): two missed dodges pu
 const HIT_DMG_EASY: float = 36.0
 const HIT_DMG_GENTLE: float = 22.0
 const VANISH_S: float = 1.0
+## Wave 8: his rate after the first breaker on Thường (see the header).
+const LAST_RATE: float = 1.1
 ## T5: he walks back in from the dark behind the beam, this far from the player (else the farthest corner).
 const BACK_M: float = 6.5
 const STAGGER_S: float = 1.1
@@ -291,7 +295,7 @@ func _tick_lo(dt: float) -> void:
 	match lo_state:
 		"stalk":
 			_face(dir)
-			lo.global_position += dir * (STALK_MS_GENTLE if gentle else STALK_MS) * dt
+			lo.global_position += dir * (STALK_MS_GENTLE if gentle else STALK_MS * _rate()) * dt
 			CharacterBuilder.set_speed(lo, STALK_MS)
 			if _lit(dt):
 				_stagger()
@@ -317,10 +321,17 @@ func _tick_lo(dt: float) -> void:
 			if lo_t >= STAGGER_S:
 				_vanish()
 		"vanish":
-			if lo_t >= VANISH_S:
+			if lo_t >= VANISH_S / _rate():
 				lo.visible = true
 				lo.global_position = _far_spot()
 				_go("stalk")
+
+
+## LAST_RATE once a breaker is on (Thường, not gentle), else 1.
+func _rate() -> float:
+	if gentle or not (restored[0] or restored[1]):
+		return 1.0
+	return float(Difficulty.pick(LAST_RATE, 1.0))
 
 
 func _go(s: String) -> void:

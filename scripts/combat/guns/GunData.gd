@@ -83,7 +83,9 @@ const MAX_SHOOTERS: int = 3              # the old cap (GunFight reads max_shoot
 # Thường, Dễ. The telegraph is never shortened for difficulty: Thường is harder because a shot that resolves on an exposed
 # player lands more often and hurts more, and HP waits longer to regenerate. -----
 const DIFF_TELEGRAPH_S: Vector2 = Vector2(0.35, 0.45)
-const DIFF_SHOOTERS: Vector2i = Vector2i(4, 3)
+## Wave 8 (spec 17.1, the gunfight lever): Thường 4 -> 5 (the retry checkpoints took the sloppy gun bot under one fail a
+## run); the setups that pass their own "max_shooters" (the Day 5 basement) keep theirs.
+const DIFF_SHOOTERS: Vector2i = Vector2i(5, 3)
 const DIFF_REGEN_DELAY: Vector2 = Vector2(7.0, 3.0)
 const DIFF_ACCURACY_K: Vector2 = Vector2(2.0, 0.8)
 const DIFF_GUNMAN_DMG: Vector2 = Vector2(16.0, 8.0)   # HP per gunman bullet (GUNMAN_DMG is the old flat value)
