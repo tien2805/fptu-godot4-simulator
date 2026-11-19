@@ -326,7 +326,15 @@ func _on_qte_reached() -> void:
 		_prev_cam = get_viewport().get_camera_3d()
 	qte_shots = 0
 	qte.start(qte_prompts, qte_window)
+	if combat:
+		combat.f_press_fn = _qte_f_press          # fix round S1: PlayerCombat swallows [F] in a fight; forward it here
 	qte_started.emit()
+
+
+## [F] while the QTE runs (PlayerCombat.f_press_fn): the same as [Q].
+func _qte_f_press() -> void:
+	if in_qte and qte and qte.active:
+		qte.press("q")
 
 
 ## While the QTE runs (and the tree is not paused): its slow motion for the prompts left, its camera current.
@@ -400,6 +408,8 @@ func _on_qte_missed() -> void:
 func _qte_exit() -> void:
 	if qte and qte.active:
 		qte.stop()
+	if combat and is_instance_valid(combat) and combat.f_press_fn == Callable(self, "_qte_f_press"):
+		combat.f_press_fn = Callable()
 	if not in_qte:
 		return
 	in_qte = false

@@ -325,11 +325,11 @@ func _c_keys(t: int) -> void:
 	elif t == 34:
 		var q2: SwordQTE = mark["qte"]
 		q2.start(SwordQTE.PROMPTS, 0.9)
-		var ev := InputEventKey.new()
-		ev.physical_keycode = KEY_F
-		ev.pressed = true
-		q2._unhandled_input(ev)
+		combat.fight_active = false            # nothing swallows [F] here: the QTE's own key map (in a duel: test_katana_qte)
+		_key(KEY_F, true)                      # fix round S1: a real event through the tree, not a direct _unhandled_input call
+		_key(KEY_F, false)
 		_check(q2.index == 1 and q2.results.size() == 1 and q2.results[0] == "hit", "C: the sword QTE's [Q] GẠT takes [F] too (index %d, %s)" % [q2.index, str(q2.results)])
+		combat.fight_active = true
 		q2.queue_free()
 		_finish()
 

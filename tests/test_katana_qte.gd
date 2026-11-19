@@ -8,6 +8,8 @@
 # Fix round: a mashed [Chuột trái] right after the QTE opens is ignored (grace), a wrong key after it costs WRONG_COST_S;
 # the pause menu freezes the window and the keys, and the slow motion comes back after it; through the real
 # PlayerCombat._strike the killing slash gets no last-KO orbit (the QTE keeps its slow motion and camera).
+# Wave 8 fix round (review S1): a real [F] press during the QTE (PlayerCombat swallows [F] in a fight) reaches the
+# "[Q] GẠT" prompt through PlayerCombat.f_press_fn, which the duel clears with the QTE.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_katana_qte.gd
 extends SceneTree
@@ -61,6 +63,16 @@ func _make_duel() -> void:
 
 func _zero() -> String:
 	return boss.take_strike({"kind": "slash1", "dmg": boss.hp + 1.0, "stagger": 0.0, "from": player.global_position})
+
+
+## A real key event through the tree (Input -> the viewport -> _input / _unhandled_input).
+func _key(code: Key, down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = down
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
 
 
 func _cam() -> Camera3D:
@@ -127,7 +139,13 @@ func _on_physics() -> void:
 			if t == 5:
 				_check(_zero() == "ko" and duel.in_qte and duel.qte_attempts == 2, "0 HP again: the QTE comes again")
 			if t == 15:
-				_check(duel.qte.press("q") == "hit" and duel.qte.index == 1 and duel.qte.label.text == "[Chuột trái] CHÉM", "[Q] in time: prompt 2 [Chuột trái] chém")
+				# fix round S1: a real [F] press through the tree. PlayerCombat swallows [F] in a fight (f_blocks), so it only
+				# reaches the QTE through the f_press_fn forward the duel sets while the QTE runs.
+				var fb: bool = combat.f_blocks() and combat.f_press_fn.is_valid()
+				_key(KEY_F, true)
+				_key(KEY_F, false)
+				_check(fb and duel.qte.index == 1 and duel.qte.results == ["hit"] and duel.qte.label.text == "[Chuột trái] CHÉM",
+					"[F] in time (a real key event; swallowed as the block key, forwarded): prompt 2 [Chuột trái] chém (index %d, %s)" % [duel.qte.index, str(duel.qte.results)])
 				_check(duel.qte_shots == 2 and _cam() == duel.qte_cam and _framed(), "shot 2 frames both fighters")
 				_check(int(duel.qte.frames_up[0]) == 10, "pressed 10 frames into the window (%s)" % str(duel.qte.frames_up))
 			if t == 25:
@@ -136,6 +154,7 @@ func _on_physics() -> void:
 				_check(duel.qte.press("e") == "hit", "[E]: passed")
 				_check(boss.st == MeleeEnemy.St.FINALE and boss.katana.broken and not duel.qte_clean, "a pass plays the snap finale; not clean on the second QTE")
 				_check(not duel.in_qte and _cam() == player.camera and player.controls_enabled, "the camera and the controls back after the pass")
+				_check(not combat.f_press_fn.is_valid(), "the [F] forward is cleared with the QTE")
 			if t > 30 and duel.state == "won" and not mark.has("won"):
 				mark["won"] = t
 			if mark.has("won") and t == int(mark["won"]) + 30:

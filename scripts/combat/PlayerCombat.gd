@@ -63,6 +63,9 @@ var player: ThirdPersonController
 var weapons: WeaponDirector
 var targets_fn: Callable
 var blocked_fn: Callable
+## Wave 8 fix round (review S1): called on every [F] press that _input swallows as the second block key (while
+## f_blocks()). SwordDuel sets it while its QTE runs, so [F] still reaches the QTE's "[Q] GẠT" prompt.
+var f_press_fn: Callable
 var hud: CombatHUD
 var fx: WeaponFX
 var pose: CombatPose
@@ -1433,6 +1436,8 @@ func _input(event: InputEvent) -> void:
 		return
 	var k: InputEventKey = event
 	if k.physical_keycode == KEY_F and f_blocks():
+		if k.pressed and not k.echo and f_press_fn.is_valid():
+			f_press_fn.call()                    # fix round S1: the swallowed press still reaches a running QTE
 		get_viewport().set_input_as_handled()   # Wave 8: the second block key; no "no bike in a fight" hint per press
 		return
 	if not k.pressed or k.echo or k.physical_keycode != KEY_E or player == null:
