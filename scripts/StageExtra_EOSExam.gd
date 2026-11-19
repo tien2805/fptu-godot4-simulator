@@ -2,7 +2,7 @@
 # EXTRA: GIÁM THỊ COI THI EOS BẮT TOOL CHEAT (90s, 16 máy, 6 thánh tool random, cần bắt 5)
 #   - Đi tuần [WASD] hoặc xem CCTV top-down [C].
 #   - Thánh tool chỉ lộ "tell" trong cửa sổ ngắn: Alt+Tab lộ liễu (0-30s), điện thoại sáng gầm bàn (25s+),
-#     tai nghe bluetooth / Apple Watch (50s+, cửa sổ 0.85s). Sinh viên ngay thẳng cũng vươn vai, gãi đầu.
+#     tai nghe bluetooth / đồng hồ Táo Cắn Dở (50s+, cửa sổ 0.85s). Sinh viên ngay thẳng cũng vươn vai, gãi đầu.
 #   - [F] chụp bằng chứng đúng lúc tell đang diễn ra (tối đa 8 ảnh; trong CCTV: rê chuột vào máy rồi [F] hoặc bấm chuột
 #     trái). [E] soi máy -> đối chiếu Quy chế thi -> chỉ lập biên bản được khi có bằng chứng của đúng máy. Ép biên bản không
 #     bằng chứng: trừ Uy tín.
@@ -51,7 +51,7 @@ const TELL_INFO: Dictionary = {
 	Tell.ALT_TAB: {"name": "Alt+Tab giấu tài liệu", "rule": "Điều 1: Mở ứng dụng ngoài EOS", "dur": 1.5, "gap": [5.0, 8.0], "start": 0.0},
 	Tell.PHONE: {"name": "Điện thoại sáng dưới gầm bàn", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 1.2, "gap": [6.0, 9.0], "start": 25.0},
 	Tell.EARBUD: {"name": "Tai nghe bluetooth nhận đáp án", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0},
-	Tell.WATCH: {"name": "Apple Watch hiện đáp án", "rule": "Điều 3: Thiết bị thông minh đeo tay", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0}
+	Tell.WATCH: {"name": "Đồng hồ Táo Cắn Dở hiện đáp án", "rule": "Điều 3: Thiết bị thông minh đeo tay", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0}
 }
 const NAMES: Array[String] = ["Tuấn", "Linh", "Khoa", "My", "Đạt", "Trang", "Huy", "Ngân", "Phúc", "Vy", "Long", "Hà", "Quân", "Thảo", "Bảo", "Nhi"]
 

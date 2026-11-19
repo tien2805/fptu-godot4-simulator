@@ -7,7 +7,7 @@
 #                                                     opts.traffic_lamps = true → đèn pha / hậu dùng chung traffic_lamp()
 #   traffic_lamp(kind), set_traffic_lamps(on)        đèn xe giao thông dùng chung, bật ban đêm (OB-D6); build_car / build_bus luôn dùng
 #   build_scooter_parts(root, front, rear, handlebar) lắp chi tiết vào các pivot có sẵn (PlayerBike.tscn)
-#   build_bus(parent, is_fbus)                        xe buýt F-Bus / VinBus (thân bo, dải kính + trụ, cửa, gương, đèn, 6 bánh)
+#   build_bus(parent, is_fbus)                        xe buýt F-Bus / VèoBus (thân bo, dải kính + trụ, cửa, gương, đèn, 6 bánh)
 #   build_car(parent, paint, baked)                   ô tô con hatchback (xe chạy FreeRoam), mặt trước -Z
 #   build_training_dummy(parent, mat)                 nộm gỗ Vovinam (thân, 3 tay, chân, đệm đầu da, đế)
 #   build_tree(parent, pos, m, scale, seed)           cây tán rộng: thân cong, rễ bạnh, cành, 8–10 khối lá
@@ -402,7 +402,7 @@ static func build_bus(parent: Node3D, is_fbus: bool, baked: bool = true) -> Node
 		CharacterBuilder._box(root, Vector3(1.27, 1.75, z), Vector3(0.02, 1.0, 1.05), glass)
 		CharacterBuilder._box(root, Vector3(1.275, 1.35, z), Vector3(0.015, 2.2, 0.04), dark)
 	# dải trang trí + tên xe hai bên (texture vẽ bằng code)
-	var side_tex: String = "prop_bus_side_fbus.png" if is_fbus else "prop_bus_side_vinbus.png"
+	var side_tex: String = "prop_bus_side_fbus.png" if is_fbus else "prop_bus_side_veobus.png"
 	var side_mat: StandardMaterial3D = _textured("bus_side_" + ("f" if is_fbus else "v"), col, side_tex, "", 0.45, 0.05, 1.0)
 	side_mat.uv1_triplanar = false
 	for sx: float in [-1.0, 1.0]:

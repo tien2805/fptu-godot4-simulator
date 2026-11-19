@@ -1,10 +1,10 @@
 # File: res://scripts/Stage5_Canteen.gd
-# MÀN 5: CĂN TIN ĐẠI CHIẾN & 7-ELEVEN
+# MÀN 5: CĂN TIN ĐẠI CHIẾN & CÓC MART 24H
 #   Pha 1 (60s) – Bưng khay kiểu Overcooked: lấy khay ở quầy [E], luồn qua biển người áo cam đi cắt ngang
 #            tới bàn bạn đang vẫy, giao [E]. Va NPC -> khay nghiêng; đứng yên giữ [SPACE] để cân lại;
 #            nghiêng tới mép = đổ cơm, quay lại quầy lấy khay mới. Giao 2 đơn (đơn 2 đông hơn).
-#   Pha 2 (35s) – 7-Eleven combo puzzle: KÉO THẢ (hoặc double-click) món vào giỏ trong ngân sách
-#            ngẫu nhiên 30k/40k/50k, đạt Năng lượng ≥60 & Tinh thần ≥40. Monster/cà phê/bánh bao mua
+#   Pha 2 (35s) – Cóc Mart 24h combo puzzle: KÉO THẢ (hoặc double-click) món vào giỏ trong ngân sách
+#            ngẫu nhiên 30k/40k/50k, đạt Năng lượng ≥60 & Tinh thần ≥40. Quái Thú/cà phê/bánh bao mua
 #            được lưu vào inventory dùng ở màn khác.
 class_name Stage5_Canteen
 extends Node3D
@@ -53,15 +53,15 @@ const ORDERS: Array = [
 ]
 
 # Giá được cân để: 30k có ĐÚNG 1 lời giải (mì + bánh bao + sting + trà), 40k thoải mái hơn,
-# 50k mới đủ tiền Monster (18k) = phần thưởng mang sang màn khác.
+# 50k mới đủ tiền Quái Thú (18k) = phần thưởng mang sang màn khác.
 const SHOP_ITEMS: Array = [
 	# W7: no emoji icons (the UI rule: plain labels)
-	{"id": "indomie", "name": "Mì trộn Indomie", "price": 10, "energy": 30, "sanity": 0},
+	{"id": "indomie", "name": "Mì trộn Inđômì", "price": 10, "energy": 30, "sanity": 0},
 	{"id": "banh_bao", "name": "Bánh bao trứng cút", "price": 8, "energy": 20, "sanity": 0},
 	{"id": "xucxich", "name": "Xúc xích nướng", "price": 5, "energy": 10, "sanity": 0},
-	{"id": "monster", "name": "Monster Energy", "price": 18, "energy": 0, "sanity": 40},
-	{"id": "sting", "name": "Sting dâu", "price": 7, "energy": 0, "sanity": 20},
-	{"id": "tra", "name": "Trà xanh 0 độ", "price": 5, "energy": 0, "sanity": 10},
+	{"id": "monster", "name": "Tăng lực Quái Thú", "price": 18, "energy": 0, "sanity": 40},
+	{"id": "sting", "name": "Chích Dâu", "price": 7, "energy": 0, "sanity": 20},
+	{"id": "tra", "name": "Trà xanh Âm Độ", "price": 5, "energy": 0, "sanity": 10},
 	{"id": "coffee", "name": "Cà phê lon", "price": 10, "energy": -5, "sanity": 30},
 	{"id": "keo", "name": "Kẹo cao su", "price": 2, "energy": 4, "sanity": 0}
 ]
@@ -158,7 +158,7 @@ func _ready() -> void:
 # 3D
 # ===========================================================================
 func _apply_7eleven_sign() -> void:
-	var path: String = "res://assets/textures/seven_eleven_sign.png"
+	var path: String = "res://assets/textures/coc_mart_sign.png"
 	if FileAccess.file_exists(path):
 		var img: Image = GameFX.load_image_any(path)
 		if img:
@@ -185,7 +185,7 @@ func _build_hall() -> void:
 	hall.add_child(floor_body)
 
 	# CAMPUS THẬT: căn tin = tầng trệt MỞ của cánh trước (module 3 + 4, trụ link giữa thành cột lớn),
-	# hiên ăn ngoài trời trải ra sân trong; quầy cô Ba & 7-Eleven nằm sâu phía D1.
+	# hiên ăn ngoài trời trải ra sân trong; quầy cô Ba & Cóc Mart nằm sâu phía D1.
 	var cmat: Dictionary = FPTUCampusBuilder.make_materials()
 	var cc: Vector3 = FPTUCampusBuilder.canteen_center()
 	var world := Node3D.new()
@@ -269,12 +269,12 @@ func _build_hall() -> void:
 	menu.material_override = cmat["orange"]
 	menu.position = Vector3(-8.0, 2.85, -9.2)
 	hall.add_child(menu)
-	# 7-ELEVEN: hộp trắng viền sọc cam/xanh/đỏ, mặt kính, kệ hàng đầy đồ
+	# CÓC MART 24H: hộp trắng viền sọc xanh ngọc / hồng / xanh ngọc (màu biển hiệu hư cấu), mặt kính, kệ hàng đầy đồ
 	var store: CSGBox3D = hall.get_node("SevenElevenStore")
 	var mat_store := StandardMaterial3D.new()
 	mat_store.albedo_color = Color("#F4F6F7")
 	store.material = mat_store
-	var stripe_cols: Array = [Color("#F37021"), Color("#2ECC71"), Color("#E74C3C")]
+	var stripe_cols: Array = [Color("#00B2AA"), Color("#FF54A0"), Color("#00B2AA")]
 	for i: int in range(3):
 		var stripe := MeshInstance3D.new()
 		var sm := BoxMesh.new()
@@ -359,10 +359,10 @@ func _build_hall() -> void:
 	cook.rotation.y = PI
 	hall.add_child(cook)
 	var lbl2 := Label3D.new()
-	lbl2.text = "7-ELEVEN CAMPUS – [E] VÀO MUA COMBO"
+	lbl2.text = "CÓC MART 24H – [E] VÀO MUA COMBO"
 	lbl2.font_size = 22
 	lbl2.outline_size = 8
-	lbl2.modulate = Color("#2ECC71")
+	lbl2.modulate = Color("#FFF3FA")
 	lbl2.position = Vector3(8.0, 2.95, -6.0)
 	hall.add_child(lbl2)
 	# Nhóm đứng tụ tập (chướng ngại cứng) tại điểm nghẽn – 3 người thật quay mặt vào nhau tán gẫu
@@ -574,7 +574,7 @@ func _interact() -> void:
 			if player.global_position.distance_to(SHOP_FRONT) < 3.0:
 				_open_shop()
 			else:
-				_say("Đi tới 7-Eleven (bên phải) rồi bấm [E]!", GameFX.FPT_GREEN)
+				_say("Đi tới Cóc Mart (bên phải) rồi bấm [E]!", GameFX.FPT_GREEN)
 
 # ===========================================================================
 # PHA 1
@@ -722,7 +722,7 @@ func _process(delta: float) -> void:
 			time_left -= delta
 			shop_timer_bar.value = time_left / SHOP_TIME * 100.0
 			if time_left <= 0.0:
-				_fail_stage("HẾT GIỜ! Thu ngân 7-Eleven: 'Em ơi 13:00 vào lớp rồi, tính tiền chưa?' – combo không kịp mua.")
+				_fail_stage("HẾT GIỜ! Thu ngân Cóc Mart: 'Em ơi 13:00 vào lớp rồi, tính tiền chưa?' – combo không kịp mua.")
 
 func _process_walk(delta: float) -> void:
 	var dir := Vector3.ZERO
@@ -814,15 +814,15 @@ func _update_camera(delta: float) -> void:
 	camera.look_at(look, Vector3.UP)
 
 # ===========================================================================
-# PHA 2: 7-ELEVEN
+# PHA 2: CÓC MART 24H
 # ===========================================================================
 func _start_to_shop() -> void:
 	phase = Phase.TO_SHOP
 	time_left = maxf(time_left, 20.0)
-	mission_label.text = "ĐÃ GIAO 2 ĐƠN! GHÉ 7-ELEVEN (BÊN PHẢI) BẤM [E] MUA COMBO CỨU SINH CHO ĐÊM CAPSTONE"
+	mission_label.text = "ĐÃ GIAO 2 ĐƠN! GHÉ CÓC MART (BÊN PHẢI) BẤM [E] MUA COMBO CỨU SINH CHO ĐÊM CAPSTONE"
 	mission_label.add_theme_color_override("font_color", Color("#2ECC71"))
 	balance_panel.visible = false
-	_say("Đi tới 7-Eleven bên phải rồi bấm [E]", GameFX.FPT_GREEN)
+	_say("Đi tới Cóc Mart bên phải rồi bấm [E]", GameFX.FPT_GREEN)
 	friend_label.text = "Cảm ơn nha! Tối nay nhớ merge code!"
 
 func _open_shop() -> void:
@@ -834,13 +834,13 @@ func _open_shop() -> void:
 	_build_shop_ui()
 	shop_panel.visible = true
 	GameFX.play_sfx("cash", -2.0)
-	mission_label.text = "7-ELEVEN: KÉO THẢ (hoặc double-click) MÓN VÀO GIỎ – NGÂN SÁCH %dk · CẦN NĂNG LƯỢNG ≥%d & TINH THẦN ≥%d" % [budget, TARGET_ENERGY, TARGET_SANITY]
+	mission_label.text = "CÓC MART: KÉO THẢ (hoặc double-click) MÓN VÀO GIỎ – NGÂN SÁCH %dk · CẦN NĂNG LƯỢNG ≥%d & TINH THẦN ≥%d" % [budget, TARGET_ENERGY, TARGET_SANITY]
 
 func _build_shop_ui() -> void:
 	for c: Node in [buy_noodles_btn, buy_drink_btn, finish_shop_btn]:
 		c.visible = false
 	shop_panel.custom_minimum_size = Vector2(960, 560)
-	shop_title.text = "7-ELEVEN FPTU CAMPUS – NGÂN SÁCH %dk · 35 GIÂY" % budget
+	shop_title.text = "CÓC MART 24H FPTU – NGÂN SÁCH %dk · 35 GIÂY" % budget
 	shop_timer_bar = GameFX.make_bar(100.0, Color("#E74C3C"), 10)
 	shop_vbox.add_child(shop_timer_bar)
 	var hint := GameFX.make_label("Mục tiêu: NĂNG LƯỢNG ≥ %d và TINH THẦN ≥ %d, không vượt %dk." % [TARGET_ENERGY, TARGET_SANITY, budget], 14, Color("#BDC3C7"))
@@ -988,10 +988,10 @@ func _complete_stage() -> void:
 	})
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
-	var inv_txt: String = "Monster x%d · Cà phê x%d · Bánh bao x%d" % [StageManager.item_count("monster"), StageManager.item_count("coffee"), StageManager.item_count("banh_bao")]
-	modal_title.text = "NO NÊ CĂN TIN & NẠP ĐẦY PIN 7-ELEVEN! RANK %s" % rank
+	var inv_txt: String = "Quái Thú x%d · Cà phê x%d · Bánh bao x%d" % [StageManager.item_count("monster"), StageManager.item_count("coffee"), StageManager.item_count("banh_bao")]
+	modal_title.text = "NO NÊ CĂN TIN & NẠP ĐẦY PIN CÓC MART! RANK %s" % rank
 	modal_title.modulate = Color("#2ECC71")
-	modal_sub.text = "Giao 2 đơn · đổ cơm %d lần · va %d người.\nCombo 7-Eleven: %d món (năng lượng %d, tinh thần %d), còn dư %dk.\nTúi đồ mang sang màn khác: %s\nĐiểm %d (căn tin %d + 7-Eleven %d)" % [
+	modal_sub.text = "Giao 2 đơn · đổ cơm %d lần · va %d người.\nCombo Cóc Mart: %d món (năng lượng %d, tinh thần %d), còn dư %dk.\nTúi đồ mang sang màn khác: %s\nĐiểm %d (căn tin %d + Cóc Mart %d)" % [
 		spills, bumps, basket.size(), _basket_total("energy"), _basket_total("sanity"), money_left, inv_txt, score, serve_score, shop_score
 	]
 	modal_overlay.visible = true

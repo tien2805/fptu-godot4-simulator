@@ -6,11 +6,11 @@
 #
 #   Pha 1 (55s): rẽ phải từ D1 vào cổng bãi xe, dừng trước barie quét thẻ [E] với bác bảo vệ, barie mở, chạy dọc
 #                làn xe mép Tây lô (~100 m) tới dải bãi xe máy có mái dọc mép sau, tranh ô đỗ với xe NPC,
-#                đỗ thẳng & dừng hẳn, có thể lùi [S], còi [H] doạ xe NPC. Máy bán nước sau lưng toà nhà có Monster:
+#                đỗ thẳng & dừng hẳn, có thể lùi [S], còi [H] doạ xe NPC. Máy bán nước sau lưng toà nhà có Quái Thú:
 #                rẽ vào lấy tốn vài giây (risk/reward cho pha 2).
 #   Pha 2 (48s): AUTO-RUNNER 3D theo Path3D xuyên campus: bãi xe -> lối đi bộ qua dãy A -> lối vào sau (tầng trệt
 #                cánh sau) -> sân trong (vòng qua hồ sen) -> sảnh chính -> sân trước -> CẦU THANG NGOÀI TRỜI 3 đợt
-#                -> cửa Lab 402 (lầu 4, cánh phải). [A/D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Monster.
+#                -> cửa Lab 402 (lầu 4, cánh phải). [A/D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú.
 class_name Stage2_Parking
 extends Node3D
 
@@ -222,7 +222,7 @@ func _refresh_monster_label() -> void:
 	if not monster_label:
 		return
 	var n: int = StageManager.item_count("monster")
-	monster_label.text = "[A/D] LÀN · [SPACE] NHẢY · [S] TRƯỢT · [SHIFT] SPRINT · [Q] MONSTER x%d" % n
+	monster_label.text = "[A/D] LÀN · [SPACE] NHẢY · [S] TRƯỢT · [SHIFT] SPRINT · [Q] QUÁI THÚ x%d" % n
 
 # ===========================================================================
 # DỰNG THẾ GIỚI: CAMPUS THẬT (CÙNG BUILDER MÀN 1) + ĐƯỜNG D1 + HUTECH
@@ -475,7 +475,7 @@ func _build_monster_machine() -> void:
 	light.material_override = m["lamp"]
 	light.position = Vector3(0.0, 1.95, -0.03)
 	kiosk.add_child(light)
-	var tex: Texture2D = FPTUCampusBuilder.load_texture("seven_eleven_sign.png")
+	var tex: Texture2D = FPTUCampusBuilder.load_texture("coc_mart_sign.png")
 	if tex:
 		var sign := MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -508,7 +508,7 @@ func _build_monster_machine() -> void:
 	monster_can.add_child(can)
 
 	var lbl := Label3D.new()
-	lbl.text = "MÁY BÁN NƯỚC SAU TOÀ NHÀ: MONSTER MIỄN PHÍ CHO SV ĐI SỚM\nRẼ XE VÀO LẤY (MẤT VÀI GIÂY) · DÙNG [Q] KHI CHẠY BỘ"
+	lbl.text = "MÁY BÁN NƯỚC SAU TOÀ NHÀ: QUÁI THÚ MIỄN PHÍ CHO SV ĐI SỚM\nRẼ XE VÀO LẤY (MẤT VÀI GIÂY) · DÙNG [Q] KHI CHẠY BỘ"
 	lbl.font_size = 22
 	lbl.outline_size = 8
 	lbl.modulate = Color("#2ECC71")
@@ -534,7 +534,7 @@ func _on_monster_area_entered(body: Node3D) -> void:
 	_refresh_monster_label()
 	GameFX.play_sfx("cash")
 	GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
-	GameFX.popup("ĐÃ LẤY MONSTER! (Bấm [Q] khi chạy bộ lên Lab 402)", GameFX.FPT_GREEN, 28, 1.4)
+	GameFX.popup("ĐÃ LẤY QUÁI THÚ! (Bấm [Q] khi chạy bộ lên Lab 402)", GameFX.FPT_GREEN, 28, 1.4)
 	if monster_can:
 		var tw := create_tween()
 		tw.tween_property(monster_can, "scale", Vector3(0.01, 0.01, 0.01), 0.3)
@@ -595,7 +595,7 @@ func _build_route() -> void:
 	run_length = run_curve.get_baked_length()
 
 	checkpoints = [
-		{"progress": run_curve.get_closest_offset(pts[cp_back]), "text": "LỐI VÀO SAU – CĂN TIN E2A & 7-ELEVEN. XUYÊN QUA SÂN TRONG!", "done": false},
+		{"progress": run_curve.get_closest_offset(pts[cp_back]), "text": "LỐI VÀO SAU – CĂN TIN E2A & CÓC MART. XUYÊN QUA SÂN TRONG!", "done": false},
 		{"progress": run_curve.get_closest_offset(pts[cp_lobby]), "text": "SẢNH THÔNG TẦNG CÁNH PHẢI – VÀO CỬA KÍNH, CẦU THANG NGAY TRƯỚC MẶT!", "done": false},
 		{"progress": run_curve.get_closest_offset(pts[cp_stair]), "text": "CẦU THANG TRONG NHÀ – 105 BẬC LÊN LAB 402! BỨT TỐC!", "done": false}
 	]
@@ -867,7 +867,7 @@ func _start_phase_2_stairs_climb() -> void:
 	_spawn_obstacles()
 	GameFX.flash(Color.WHITE, 0.6, 0.5)
 	GameFX.play_sfx("whoosh")
-	_say("[A/D] ĐỔI LÀN · [SPACE] NHẢY QUA XE ĐẨY/VŨNG NƯỚC · [S] TRƯỢT DƯỚI BĂNG RÔN · [SHIFT] SPRINT · [Q] MONSTER", GameFX.ui_accent(), 5.0)
+	_say("[A/D] ĐỔI LÀN · [SPACE] NHẢY QUA XE ĐẨY/VŨNG NƯỚC · [S] TRƯỢT DƯỚI BĂNG RÔN · [SHIFT] SPRINT · [Q] QUÁI THÚ", GameFX.ui_accent(), 5.0)
 
 func _spawn_runner() -> void:
 	runner_body = Node3D.new()
@@ -1169,7 +1169,7 @@ func _trigger_exhausted() -> void:
 	exhausted_timer = 2.5
 	heart_sfx_timer = 0.0
 	GameFX.set_vignette(0.85, Color(0.9, 0.08, 0.08), 2.0)
-	GameFX.popup("HỤT HƠI! CHẠY CHẬM LẠI 2.5s... (Monster: [Q])", GameFX.FPT_RED, 28, 1.6)
+	GameFX.popup("HỤT HƠI! CHẠY CHẬM LẠI 2.5s... (Quái Thú: [Q])", GameFX.FPT_RED, 28, 1.6)
 	GameFX.shake(0.3)
 
 func _try_drink_monster() -> void:
@@ -1180,11 +1180,11 @@ func _try_drink_monster() -> void:
 		GameFX.clear_vignette()
 		GameFX.play_sfx("cash")
 		GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
-		GameFX.popup("MONSTER! +100% THỂ LỰC, 3s SPRINT MIỄN PHÍ!", GameFX.FPT_GREEN, 30, 1.4)
+		GameFX.popup("QUÁI THÚ! +100% THỂ LỰC, 3s SPRINT MIỄN PHÍ!", GameFX.FPT_GREEN, 30, 1.4)
 		_refresh_monster_label()
 	else:
 		GameFX.play_sfx("error", -6.0)
-		GameFX.popup("KHÔNG CÓ MONSTER! (Lần sau ghé máy bán nước sau toà nhà / 7-Eleven Màn 5)", Color("#BDC3C7"), 22, 1.2)
+		GameFX.popup("KHÔNG CÓ QUÁI THÚ! (Lần sau ghé máy bán nước sau toà nhà / Cóc Mart Màn 5)", Color("#BDC3C7"), 22, 1.2)
 
 func _update_runner_transform(delta: float, sprinting: bool) -> void:
 	var fr: Dictionary = _path_frame(run_progress)

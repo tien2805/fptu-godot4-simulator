@@ -44,8 +44,8 @@ var stage_info: Dictionary = {
 		"desc": "Rhythm 3 vòng nhanh dần, combo x4, hít đất nếu sai, rồi chuỗi 5 bước thi triển Đòn chân kẹp cổ số 21!"
 	},
 	StageID.STAGE_5_CANTEEN: {
-		"title": "MÀN 5: [11:30 AM] CĂN TIN ĐẠI CHIẾN & 7-ELEVEN",
-		"desc": "Bưng khay luồn qua biển người áo cam tới bàn bạn, rồi kéo thả combo 7-Eleven trong ngân sách!"
+		"title": "MÀN 5: [11:30 AM] CĂN TIN ĐẠI CHIẾN & CÓC MART 24H",
+		"desc": "Bưng khay luồn qua biển người áo cam tới bàn bạn, rồi kéo thả combo Cóc Mart trong ngân sách!"
 	},
 	StageID.STAGE_6_CAPSTONE: {
 		"title": "MÀN 6: [23:00 PM] BOSS FIGHT: CUỘC CHIẾN ĐỒ ÁN CAPSTONE 23:59",
@@ -61,17 +61,17 @@ const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 ## Bảng phím dùng chung cho menu chính và menu tạm dừng: phím của cốt truyện và thế giới mở trước, bảy màn học cũ sau
 ## (trước đây bảng mở ra ở các màn học cũ, phím cốt truyện nằm dưới mép cuộn).
 const CONTROLS_GUIDE: Array = [
-	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở 7-Eleven (Màn 5) dùng được ở Màn 2, 3"],
+	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở Cóc Mart (Màn 5) dùng được ở Màn 2, 3"],
 	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm"],
 	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · [E] hạ gục / quật / nhặt đồ"],
 	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
-	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Monster"],
+	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
 	["Màn 4 – Vovinam", "[←][→][↑][↓][SPACE] theo nốt (hoặc A D W S) · hít đất mash [SPACE] · finisher: giữ [W], [SPACE], [←][→] luân phiên, [SPACE], [↓]"],
-	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào 7-Eleven · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
+	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
 	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
 	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]
 ]
@@ -143,7 +143,7 @@ signal wallet_changed(total: int, delta: int)
 const RANK_COINS: Dictionary = {"S": 50, "A": 30, "B": 20, "C": 10}
 
 # ----- Trạng thái xuyên màn -----
-## Vật phẩm mang theo giữa các màn (mua ở 7-Eleven, nhặt ở bãi xe...)
+## Vật phẩm mang theo giữa các màn (mua ở Cóc Mart, nhặt ở bãi xe...)
 var inventory: Dictionary = {"monster": 0, "coffee": 0, "banh_bao": 0}
 ## Kết quả từng màn: stage_id -> {"result": "win"/"fail", "score": int, "rank": "S", "detail": String}
 var run_stats: Dictionary = {}
@@ -768,7 +768,7 @@ func _transition_quip(from_stage: int, to_stage: int) -> String:
 	if result == "win" and rank == "S":
 		return ["Quá mượt. Giảng viên còn chưa tới, ngồi ghế đầu luôn.", "Rank S! Cóc Vàng gật gù nhìn bạn.", "Đỉnh. Nhóm chat đã có người xin vía."][randi() % 3]
 	if result == "win":
-		return ["Qua được rồi, thở cái đã. Tiết sau còn gắt hơn.", "Xong việc, vẫn còn kịp mua ly Passio.", "Ổn áp. Không ai cần biết vừa run tay thế nào."][randi() % 3]
+		return ["Qua được rồi, thở cái đã. Tiết sau còn gắt hơn.", "Xong việc, vẫn còn kịp mua ly Phê Xỉu.", "Ổn áp. Không ai cần biết vừa run tay thế nào."][randi() % 3]
 	if result == "fail":
 		return ["Thôi kệ, ngày còn dài. Lần sau nhớ đặt báo thức sớm hơn.", "Fail nhẹ. Đời sinh viên ai chẳng có vài slot như thế.", "Không sao, retake là một phần của tuổi trẻ."][randi() % 3]
 	if to_stage == StageID.STAGE_6_CAPSTONE:
@@ -1105,7 +1105,7 @@ func _create_stage_select_ui() -> void:
 	header_hbox.add_child(quick_close)
 
 	var sub := Label.new()
-	sub.text = "Chọn chơi ngay bất kỳ màn nào trong hành trình ngày học của sinh viên FPTU (phím [M] hoặc [ESC] để đóng). Vật phẩm mua ở 7-Eleven được mang sang các màn khác!"
+	sub.text = "Chọn chơi ngay bất kỳ màn nào trong hành trình ngày học của sinh viên FPTU (phím [M] hoặc [ESC] để đóng). Vật phẩm mua ở Cóc Mart được mang sang các màn khác!"
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", Color("#BDC3C7"))
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

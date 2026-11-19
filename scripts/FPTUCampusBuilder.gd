@@ -1291,11 +1291,13 @@ static func _build_gate(root: Node3D, m: Dictionary, u: float, is_main: bool, s:
 		_col_box(root, Vector3(bu, 1.3, 1.2), Vector3(11.0, 2.6, 1.0))
 		_label(root, Vector3(bu, 1.45, 0.66), "TRƯỜNG ĐẠI HỌC FPT\nTP. HỒ CHÍ MINH", 30, Color.WHITE, 180.0)
 		_label(root, Vector3(bu, 0.45, 0.66), "LÔ E2A-7 · ĐƯỜNG D1 · KHU CÔNG NGHỆ CAO", 13, Color.WHITE, 180.0)
-		var mat_map := _tex_mat("fptu_campus_map_billboard.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-		_box(root, Vector3(u + s * 33.0, 2.0, 2.4), Vector3(5.6, 3.2, 0.25), mat_map)
-		_label(root, Vector3(u + s * 33.0, 3.9, 2.25), "SƠ ĐỒ KHUÔN VIÊN FPTU (ẢNH CHỤP THỰC TẾ)", 14, Color("#F37021"), 180.0)
+		# sơ đồ vẽ bằng code (generate_textures.py), không ảnh chụp có người; khung trơn, tranh dán mặt đường D1
+		var mat_map := _tex_mat("fptu_campus_map_board.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+		_box(root, Vector3(u + s * 33.0, 2.0, 2.4), Vector3(5.6, 3.2, 0.25), m["white"])
+		_quad(root, Vector3(u + s * 33.0, 2.0, 2.265), Vector2(5.4, 3.0), mat_map, 180.0)
+		_label(root, Vector3(u + s * 33.0, 3.9, 2.25), "SƠ ĐỒ KHUÔN VIÊN FPTU", 14, Color("#F37021"), 180.0)
 	else:
-		_label(root, Vector3(u, 3.3, -0.3), "🅿 CỔNG BÃI XE D1 – SINH VIÊN QUÉT THẺ", 22, Color.WHITE, 180.0)
+		_label(root, Vector3(u, 3.3, -0.3), "CỔNG BÃI XE D1 – SINH VIÊN QUÉT THẺ", 22, Color.WHITE, 180.0)
 	var bx: float = u + s * 9.5
 	_box(root, Vector3(bx, 1.6, 4.5), Vector3(3.2, 3.2, 3.0), m["white"])
 	_col_box(root, Vector3(bx, 1.6, 4.5), Vector3(3.2, 3.2, 3.0))
@@ -1391,26 +1393,28 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var bu: float = back_gap_u()
 	_label(root, Vector3(lu, FLOOR_H + 1.6, RING_V0 - 0.5), "SẢNH TRỐNG ĐỒNG – TRƯỜNG ĐẠI HỌC FPT TP.HCM", 24, Color.WHITE, 180.0)
 	_label(root, Vector3(lu, FLOOR_H + 1.6, RING_V0 + LONG_D + 0.5), "SẢNH TRỐNG ĐỒNG", 24, Color.WHITE, 0.0)
-	_label(root, Vector3(bu, FLOOR_H + 1.6, RING_V1 + 0.5), "LỐI VÀO SAU – CĂN TIN E2A & 7-ELEVEN", 22, Color.WHITE, 0.0)
-	var mat_hall := _tex_mat("fptu_campus_hall_atrium.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(lu + 9.5, 2.2, RING_V0 + LONG_D + 0.6), Vector3(9.0, 3.2, 0.2), mat_hall)
-	_label(root, Vector3(lu + 9.5, 4.2, RING_V0 + LONG_D + 0.8), "ATRIUM HALL (ẢNH CHỤP THỰC TẾ)", 13, Color.WHITE)
-	var mat_se := _tex_mat("seven_eleven_sign.png", Color("#2ECC71"), false, Vector3.ONE, 0.5)
+	_label(root, Vector3(bu, FLOOR_H + 1.6, RING_V1 + 0.5), "LỐI VÀO SAU – CĂN TIN E2A & CÓC MART 24H", 22, Color.WHITE, 0.0)
+	# bảng hội trường: tranh vẽ bằng code (generate_textures.py), không ảnh người thật; khung trơn, tranh dán mặt sân
+	var mat_hall := _tex_mat("fptu_atrium_hall_board.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(lu + 9.5, 2.2, RING_V0 + LONG_D + 0.6), Vector3(9.0, 3.2, 0.2), m["white"])
+	_quad(root, Vector3(lu + 9.5, 2.2, RING_V0 + LONG_D + 0.71), Vector2(8.8, 3.0), mat_hall)
+	_label(root, Vector3(lu + 9.5, 4.2, RING_V0 + LONG_D + 0.8), "ATRIUM HALL", 13, Color.WHITE)
+	var mat_se := _tex_mat("coc_mart_sign.png", Color("#FF54A0"), false, Vector3.ONE, 0.5)
 	mat_se.emission_enabled = true
 	mat_se.emission = Color(0.6, 0.6, 0.6)
 	mat_se.emission_texture = mat_se.albedo_texture
 	var v_back_face: float = RING_V1 + 0.25
 	_quad(root, Vector3(bu - 12.0, 3.0, v_back_face), Vector2(7.0, 1.4), mat_se, 0.0)
-	_label(root, Vector3(bu - 12.0, 4.1, v_back_face + 0.1), "7-ELEVEN FPTU CAMPUS · CANTEEN E2A", 16, Color.WHITE, 0.0)
+	_label(root, Vector3(bu - 12.0, 4.1, v_back_face + 0.1), "CÓC MART 24H · CANTEEN E2A", 16, Color.WHITE, 0.0)
 	_box(root, Vector3(bu - 12.0, 1.3, RING_V1 + 0.08), Vector3(5.0, 2.4, 0.12), m["glass"])
-	# Passio Coffee – kiosk nhỏ trong nửa cỏ của sân trong, gần hồ
+	# Phê Xỉu Coffee – kiosk nhỏ trong nửa cỏ của sân trong, gần hồ
 	var court: Rect2 = ring_courtyard_rect()
 	var ck := Vector3(court.position.x + court.size.x * 0.5 + 32.0, 0.0, court.position.y + 10.0)
 	_box(root, ck + Vector3(0.0, 1.6, 0.0), Vector3(7.0, 3.2, 5.0), m["white"])
 	_col_box(root, ck + Vector3(0.0, 1.6, 0.0), Vector3(7.0, 3.2, 5.0))
 	_box(root, ck + Vector3(0.0, 1.2, 2.55), Vector3(5.0, 2.0, 0.1), m["glass"])
 	_box(root, ck + Vector3(0.0, 3.5, 0.0), Vector3(7.6, 0.3, 5.6), m["roof"])
-	_label(root, ck + Vector3(0.0, 4.2, 2.6), "PASSIO COFFEE FPT", 20, Color("#E67E22"), 0.0)
+	_label(root, ck + Vector3(0.0, 4.2, 2.6), "PHÊ XỈU COFFEE", 20, Color("#E67E22"), 0.0)
 
 	_build_atrium_stair(root, m)
 
@@ -1481,11 +1485,12 @@ static func _build_external_stair(root: Node3D, m: Dictionary) -> void:
 	_box(root, Vector3(door.x, st.y + 1.7, RING_V0 - 0.05), Vector3(3.2, 3.4, 0.14), _mat(Color("#2ECC71"), 0.4, 0.0, 0.9))
 	_box(root, Vector3(door.x, st.y + 3.9, RING_V0 - 0.05), Vector3(4.6, 0.6, 0.16), m["orange"])
 	_label(root, Vector3(door.x, st.y + 4.8, RING_V0 - 0.25), "PHÒNG LAB 402 – KỸ THUẬT PHẦN MỀM\n[FAP SLOT 1 – 07:30 AM]", 24, Color.WHITE, 180.0)
-	var mat_hall := _tex_mat("fptu_campus_hall_atrium.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(door.x + 4.8, st.y + 1.7, RING_V0 - 0.02), Vector3(4.0, 2.6, 0.16), mat_hall)
-	_label(root, Vector3(door.x + 4.8, st.y + 3.3, RING_V0 - 0.2), "ATRIUM HALL FPTU (ẢNH CHỤP THỰC TẾ)", 12, Color.WHITE, 180.0)
+	var mat_hall := _tex_mat("fptu_atrium_hall_board.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(door.x + 4.8, st.y + 1.7, RING_V0 - 0.02), Vector3(4.0, 2.6, 0.16), m["white"])
+	_quad(root, Vector3(door.x + 4.8, st.y + 1.7, RING_V0 - 0.11), Vector2(3.8, 2.4), mat_hall, 180.0)
+	_label(root, Vector3(door.x + 4.8, st.y + 3.3, RING_V0 - 0.2), "ATRIUM HALL FPTU", 12, Color.WHITE, 180.0)
 	var sf: Vector3 = prof[0]
-	_label(root, Vector3(sf.x - 2.0, 2.6, STAIR_V - 2.6), "⬆ CẦU THANG NGOÀI TRỜI → LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 180.0)
+	_label(root, Vector3(sf.x - 2.0, 2.6, STAIR_V - 2.6), "CẦU THANG NGOÀI TRỜI → LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 180.0)
 
 static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	var u0: float = RING_U0 + SIDE_D
@@ -1517,7 +1522,7 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 		_cyl(root, lp, 0.6, 0.6, 0.05, m["leaf2"])
 		if i % 3 == 0:
 			_sphere(root, lp + Vector3(0.0, 0.25, 0.0), 0.2, _mat(Color("#FF9FF3"), 0.8))
-	# Cây trong nửa cỏ (toạ độ tương đối với tâm sân / hai mép, tránh hồ sen, lối đi sau và kiosk Passio)
+	# Cây trong nửa cỏ (toạ độ tương đối với tâm sân / hai mép, tránh hồ sen, lối đi sau và kiosk Phê Xỉu)
 	var tree_pts: Array = [
 		Vector2(mid_u + 4.0, v0 + 15.0), Vector2(mid_u + 39.0, v0 + 4.0), Vector2(mid_u + 43.0, v1 - 5.0),
 		Vector2(mid_u + 33.0, v1 - 4.5), Vector2(mid_u + 4.0, v1 - 4.0), Vector2(mid_u + 36.0, v0 + 13.0), Vector2(mid_u + 45.0, cv + 3.0)
@@ -1536,12 +1541,15 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	for sx: float in [-1.0, 1.0]:
 		_sphere(root, toad + Vector3(sx * 0.5, 3.7, 1.2), 0.2, m["dark"])
 	_label(root, toad + Vector3(0.0, 4.6, 0.0), "LINH VẬT CÓC VÀNG FPTU", 22, Color("#FFD32A"), 0.0, true)
-	var mat_vtn := _tex_mat("fptu_vtn_architecture_plaque.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(u0 + 10.0, 1.8, v0 + 2.5), Vector3(2.4, 2.4, 0.15), mat_vtn)
-	_label(root, Vector3(u0 + 10.0, 3.4, v0 + 2.6), "VTN ARCHITECTS – KTS VÕ TRỌNG NGHĨA", 15, Color("#2ECC71"))
-	var mat_stu := _tex_mat("fptu_student_activities_billboard.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(u1 - 12.0, 2.0, v0 + 2.5), Vector3(3.6, 2.4, 0.15), mat_stu)
-	_label(root, Vector3(u1 - 12.0, 3.5, v0 + 2.6), "HOẠT ĐỘNG SINH VIÊN FPTU (ẢNH CHỤP THẬT)", 14, Color("#F37021"))
+	# bảng kiến trúc + bảng CLB: tranh vẽ bằng code (generate_textures.py), không ảnh người thật; khung trơn, tranh dán mặt sân
+	var mat_arch := _tex_mat("fptu_green_arch_plaque.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(u0 + 10.0, 1.8, v0 + 2.5), Vector3(2.4, 2.4, 0.15), m["white"])
+	_quad(root, Vector3(u0 + 10.0, 1.8, v0 + 2.58), Vector2(2.2, 2.2), mat_arch)
+	_label(root, Vector3(u0 + 10.0, 3.4, v0 + 2.6), "KIẾN TRÚC XANH · CAMPUS FPTU", 15, Color("#2ECC71"))
+	var mat_stu := _tex_mat("fptu_student_life_poster.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(u1 - 12.0, 2.0, v0 + 2.5), Vector3(3.6, 2.4, 0.15), m["white"])
+	_quad(root, Vector3(u1 - 12.0, 2.0, v0 + 2.58), Vector2(3.4, 2.2), mat_stu)
+	_label(root, Vector3(u1 - 12.0, 3.5, v0 + 2.6), "HOẠT ĐỘNG SINH VIÊN FPTU", 14, Color("#F37021"))
 	for i: int in range(4):
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.3, v1 - 3.0), Vector3(1.8, 0.1, 0.5), m["granite"])
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.12, v1 - 3.0), Vector3(1.6, 0.24, 0.4), m["granite"])
@@ -2003,7 +2011,7 @@ static func _build_atrium_stair(root: Node3D, m: Dictionary) -> void:
 	_box(root, Vector3(door.x, st.y + 3.9, door.z + 0.26), Vector3(4.6, 0.6, 0.16), m["orange"])
 	_label(root, Vector3(door.x, st.y + 4.8, door.z + 0.45), "PHÒNG LAB 402 – KỸ THUẬT PHẦN MỀM\n[FAP SLOT 1 – 07:30 AM]", 24, Color.WHITE, 0.0)
 	var sf: Vector3 = prof[0]
-	_label(root, Vector3(sf.x, 3.2, sf.z + 2.5), "⬆ SẢNH THÔNG TẦNG – CẦU THANG LÊN LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 0.0)
+	_label(root, Vector3(sf.x, 3.2, sf.z + 2.5), "SẢNH THÔNG TẦNG – CẦU THANG LÊN LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 0.0)
 
 ## Đĩa phẳng có UV phẳng (mặt trống đồng).
 static func _disc_mesh(radius: float, segments: int = 48) -> ArrayMesh:
@@ -2068,7 +2076,7 @@ static func _build_lobby_trong_dong(wing: Node3D, xc: float, zc: float, depth_f:
 		_box(wing, Vector3(ex, 2.6, wall_z0 + 0.31), Vector3(0.5, 0.18, 0.04), _mat(Color("#FF5722"), 0.3, 0.0, 1.0))
 	_label(wing, Vector3(xc - 3.9, 1.9, wall_z0 + 0.32), "G", 48, Color("#F1C40F"), 0.0)
 	_box(wing, Vector3(xc + 2.7, 1.0, wall_z0 + 0.3), Vector3(0.9, 0.9, 0.06), m["board"])
-	var photos: Array = ["fptu_campus_hall_atrium.png", "fptu_student_activities_billboard.png", "fptu_vtn_architecture_plaque.png", "fptu_campus_map_billboard.png"]
+	var photos: Array = ["fptu_atrium_hall_board.png", "fptu_student_life_poster.png", "fptu_green_arch_plaque.png", "fptu_campus_map_board.png"]
 	for i: int in range(photos.size()):
 		var pm: StandardMaterial3D = _tex_mat(String(photos[i]), Color("#DDDDDD"), false, Vector3.ONE, 0.6)
 		var px: float = xc - half_d + 1.8 + float(i) * 3.0

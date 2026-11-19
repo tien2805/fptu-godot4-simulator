@@ -187,7 +187,7 @@ theme_override_constants/separation = 12
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "💻 [LEADER CODER]
+text = "[LEADER CODER]
 Clean Architecture
 (-420 HP Sát thương)"
 
@@ -195,7 +195,7 @@ Clean Architecture
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "🎨 [FRONTEND DEV]
+text = "[FRONTEND DEV]
 CSS Flexbox Shield
 (Hồi 200 HP Team)"
 
@@ -203,7 +203,7 @@ CSS Flexbox Shield
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "📑 [TESTER QA]
+text = "[TESTER QA]
 Ném Tài Liệu SRS
 (Choáng Boss 1 hiệp)"
 
@@ -211,7 +211,7 @@ Ném Tài Liệu SRS
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "📞 [BẠN SEEN KO REP]
+text = "[BẠN SEEN KO REP]
 Gọi Dậy Nộp Code
 (Buff 1.5x Dmg sau)"
 

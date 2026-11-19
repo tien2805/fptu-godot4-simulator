@@ -259,7 +259,7 @@ horizontal_alignment = 1
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "TIẾP TỤC MÀN 5: CĂN TIN & 7-ELEVEN"
+text = "TIẾP TỤC MÀN 5: CĂN TIN & CÓC MART"
 
 [node name="RetryButton" type="Button" parent="HUD/ModalOverlay/Center/Card/Margin/VBox"]
 custom_minimum_size = Vector2(0, 44)

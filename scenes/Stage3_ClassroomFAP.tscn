@@ -162,7 +162,7 @@ value = 20.0
 custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "NHẤP CÀ PHÊ 7-ELEVEN (-28% BUỒN NGỦ)"
+text = "NHẤP CÀ PHÊ CÓC MART (-28% BUỒN NGỦ)"
 
 [node name="CenterModals" type="CenterContainer" parent="HUD"]
 anchors_preset = 15
@@ -203,7 +203,7 @@ horizontal_alignment = 1
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
-text = "BẬT 4G VIETTEL/VINA TỐC ĐỘ CAO (CỨU FAP)"
+text = "BẬT 4G VIỆT TÈO TỐC ĐỘ CAO (CỨU FAP)"
 
 [node name="CodeInput" type="LineEdit" parent="HUD/CenterModals/FAPModal/Margin/VBox"]
 custom_minimum_size = Vector2(0, 44)
