@@ -14,9 +14,11 @@
 #      or a flash line (KHÁM PHÁ CAMPUS) from CLIP_LINES by the weapon in hand; the likes go to the stat clip_likes.
 #   4. Horns: RoamTraffic.blocked (a vehicle waited RoamTraffic.BLOCKED_S behind the player or the bike): "Tránh ra coi!"
 #      over it, once per HONK_GAP_S in the scene (stream sound plays the horn on the same signal).
-#   5. Escape: WantedDirector.cleared after at least one star and no bust: the card "CẮT ĐUÔI THÀNH CÔNG" and
-#      Payouts.ESCAPE_PER_STAR per peak star (Progress.earn), at most once per Payouts.ESCAPE_GAP_S; the stat escapes.
-#      WantedDirector.busted: the stat busts.
+#   5. Escape: WantedDirector.escaped (the stars ran out on their own; never WantedDirector.clear(), which a mission
+#      start or community service calls) with no bust and not busy(): the card "CẮT ĐUÔI THÀNH CÔNG" and
+#      Payouts.ESCAPE_PER_STAR per peak star (Progress.earn), at most once per Payouts.ESCAPE_GAP_S of the game's clock
+#      (a static timestamp, so a FreeRoam rebuild does not reset it); the stat escapes. WantedDirector.busted: the stat
+#      busts.
 # Silent in a cinematic, a mission hold (HudSlots.quiet) and a story mission. No allocation in _process. The random rolls
 # use rng (seeded; tests set it). No GameFX / StageManager / StoryDirector identifiers here.
 class_name Reactions
@@ -84,7 +86,8 @@ var _honk_left: float = 0.0
 var _card_left: float = 0.0
 var _peak: int = 0
 var _was_busted: bool = false
-var _escape_t: float = -100000.0
+static var _escape_at: float = -100000.0   # now_s() of the last paid escape (static: survives FreeRoam rebuilds)
+static var _skew_s: float = 0.0             # advance() moves the static clock too (tests)
 var _ray: PhysicsRayQueryParameters3D = null
 
 
@@ -111,6 +114,8 @@ func setup(opts: Dictionary) -> void:
 	if wanted != null:
 		wanted.connect("stars_changed", _on_stars_changed)
 		wanted.connect("cleared", _on_cleared)
+		if wanted.has_signal("escaped"):
+			wanted.connect("escaped", _on_escaped)
 		wanted.connect("busted", _on_busted)
 	if traffic != null and traffic.has_signal("blocked"):
 		traffic.connect("blocked", _on_blocked)
@@ -126,7 +131,8 @@ func _process(delta: float) -> void:
 			honk_label.visible = false
 	if _card_left > 0.0:
 		_card_left -= delta
-		if _card_left <= 0.0 and popup != null:
+		if (_card_left <= 0.0 or HudSlots.quiet()) and popup != null:
+			_card_left = 0.0
 			popup.visible = false
 	_t_watch -= delta
 	if _t_watch <= 0.0:
@@ -141,6 +147,12 @@ func _process(delta: float) -> void:
 ## Tests move the clock instead of waiting.
 func advance(secs: float) -> void:
 	_clock += secs
+	_skew_s += secs
+
+
+## The clock of the escape cap: the game's run time in seconds (plus what tests advanced).
+static func now_s() -> float:
+	return float(Time.get_ticks_msec()) * 0.001 + _skew_s
 
 
 func busy() -> bool:
@@ -459,21 +471,27 @@ func _on_busted(_catcher: String = "") -> void:
 	Progress.add_stat("busts", 1.0)
 
 
-## The escape: pays ESCAPE_PER_STAR per peak star once per ESCAPE_GAP_S, shows the card. Returns the Cóc Vàng paid.
-func _on_cleared() -> int:
-	var peak: int = _peak
-	var busted: bool = _was_busted
+## Any end of the stars (an escape or clear()): forgets the peak and the bust. Pays nothing (see _on_escaped).
+func _on_cleared() -> void:
 	_peak = 0
 	_was_busted = false
-	if peak <= 0 or busted:
+
+
+## The escape (WantedDirector.escaped, sent before cleared): pays ESCAPE_PER_STAR per peak star once per ESCAPE_GAP_S,
+## shows the card. Nothing after a bust or while busy() (a cinematic, a mission hold, a story mission). Returns the
+## Cóc Vàng paid.
+func _on_escaped(peak: int = 0) -> int:
+	var pk: int = maxi(peak, _peak)
+	if pk <= 0 or _was_busted or busy():
 		return 0
-	if _clock - _escape_t < Payouts.ESCAPE_GAP_S:
+	if now_s() - _escape_at < Payouts.ESCAPE_GAP_S:
 		return 0
-	_escape_t = _clock
-	var cv: int = Payouts.ESCAPE_PER_STAR * peak
+	_escape_at = now_s()
+	var cv: int = Payouts.ESCAPE_PER_STAR * pk
 	Progress.add_stat("escapes", 1.0)
 	Progress.earn(cv, "cắt đuôi")
-	var text: String = (T_ESCAPE % Payouts.ESCAPE_PER_STAR) + "\n" + (T_ESCAPE_PAY % [cv, peak])
+	var text: String = (T_ESCAPE % Payouts.ESCAPE_PER_STAR) + "
+" + (T_ESCAPE_PAY % [cv, pk])
 	cards.append(text)
 	_show_card(text)
 	return cv

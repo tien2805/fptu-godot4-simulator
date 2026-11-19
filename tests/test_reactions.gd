@@ -43,6 +43,13 @@ class StubSpawner extends Node:
 		_bubble.free()
 
 
+class StubRoam extends Node3D:
+	var mission: bool = false
+
+	func story_mission_active() -> bool:
+		return mission
+
+
 class StubWeapons extends Node:
 	var current: int = 0
 
@@ -50,6 +57,7 @@ class StubWeapons extends Node:
 class StubWanted extends Node:
 	signal stars_changed(stars: int)
 	signal cleared
+	signal escaped(peak: int)
 	signal busted(catcher: String)
 	var stars: int = 0
 	var seen: bool = false
@@ -289,18 +297,51 @@ func _run() -> void:
 	wd.emit_signal("stars_changed", 1)
 	wd.emit_signal("stars_changed", 3)
 	wd.emit_signal("stars_changed", 0)
+	wd.emit_signal("cleared")          # WantedDirector.clear() (a lair fight starting): no escaped signal
+	_check(int(sm.get("wallet")) == w0 and Progress.stat("escapes") == 0.0 and r.cards.is_empty(),
+		"clear() (a mission start with stars) pays nothing and shows no card")
+	var sr := StubRoam.new()
+	arena.add_child(sr)
+	sr.mission = true
+	r.roam = sr
+	wd.emit_signal("stars_changed", 2)
+	wd.emit_signal("stars_changed", 0)
+	wd.emit_signal("escaped", 2)
+	wd.emit_signal("cleared")
+	_check(int(sm.get("wallet")) == w0 and Progress.stat("escapes") == 0.0, "an escape during a story mission (busy) pays nothing")
+	r.roam = null
+	wd.emit_signal("stars_changed", 1)
+	wd.emit_signal("stars_changed", 3)
+	wd.emit_signal("stars_changed", 0)
+	wd.emit_signal("escaped", 3)
 	wd.emit_signal("cleared")
 	_check(int(sm.get("wallet")) == w0 + 120 and Progress.stat("escapes") == 1.0 and r.cards.size() == 1
-		and r.cards[0].begins_with("CẮT ĐUÔI THÀNH CÔNG · +40 Cóc Vàng mỗi sao"), "an escape from 3 stars pays 120 and shows the card")
+		and r.cards[0].begins_with("CẮT ĐUÔI THÀNH CÔNG · +40 Cóc Vàng mỗi sao"), "a real escape from 3 stars pays 120 and shows the card")
 	wd.emit_signal("stars_changed", 2)
+	wd.emit_signal("escaped", 2)
 	wd.emit_signal("cleared")
 	_check(int(sm.get("wallet")) == w0 + 120 and Progress.stat("escapes") == 1.0, "at most once per 5 minutes")
+	# a FreeRoam rebuild makes a new Reactions: the cap still holds (static timestamp)
+	var wd2 := StubWanted.new()
+	arena.add_child(wd2)
+	var r3 := Reactions.new()
+	arena.add_child(r3)
+	r3.set_process(false)
+	r3.setup({"wanted": wd2, "seed": 3})
+	wd2.emit_signal("stars_changed", 2)
+	wd2.emit_signal("stars_changed", 0)
+	wd2.emit_signal("escaped", 2)
+	wd2.emit_signal("cleared")
+	_check(int(sm.get("wallet")) == w0 + 120 and Progress.stat("escapes") == 1.0,
+		"the 5-minute cap survives a new Reactions (a FreeRoam rebuild)")
 	r.advance(301.0)
 	wd.emit_signal("stars_changed", 2)
 	wd.emit_signal("busted", "guard")
 	wd.emit_signal("cleared")
 	_check(int(sm.get("wallet")) == w0 + 120 and Progress.stat("busts") == 1.0, "a bust pays nothing and counts in busts")
 	wd.emit_signal("stars_changed", 1)
+	wd.emit_signal("stars_changed", 0)
+	wd.emit_signal("escaped", 1)
 	wd.emit_signal("cleared")
 	_check(int(sm.get("wallet")) == w0 + 160 and Progress.stat("escapes") == 2.0, "the next escape after 5 minutes pays 40")
 	arena.queue_free()

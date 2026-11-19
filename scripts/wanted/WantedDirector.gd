@@ -19,6 +19,9 @@ extends Node3D
 
 signal stars_changed(stars: int)
 signal cleared
+## The stars ran out on their own (the player lost the police): peak = the most stars since the last 0. Never sent by
+## clear() (a mission start, community service, tests) or after a bust.
+signal escaped(peak: int)
 signal busted(catcher: String)
 signal service_started(on_campus: bool)
 
@@ -52,6 +55,8 @@ const BUSTED_TIMELINE: String = "res://scripts/cine/timelines/wanted_busted.gd"
 
 var heat: float = 0.0
 var stars: int = 0
+var peak_stars: int = 0                  # the most stars since the level was last 0
+var last_clear: String = ""             # "escape" (the stars ran out) or "clear" (clear()), set before cleared
 var state: String = "free"
 var player: ThirdPersonController
 var roam: Node
@@ -296,10 +301,15 @@ func _drop_star() -> void:
 	seen_t = 0.0
 	_on_stars_changed()
 	if stars == 0:
+		var pk: int = peak_stars
+		peak_stars = 0
+		last_clear = "escape"
+		escaped.emit(pk)
 		cleared.emit()
 
 
 func _on_stars_changed() -> void:
+	peak_stars = maxi(peak_stars, stars)
 	if stars == 0:
 		three_star_t = 0.0
 		second_wave = false
@@ -375,6 +385,8 @@ func clear() -> void:
 	seen_t = 0.0
 	_on_stars_changed()                      # also resets the second wave and releases the bikes
 	_update_search()
+	peak_stars = 0
+	last_clear = "clear"
 	cleared.emit()
 
 
