@@ -17,7 +17,10 @@
 #       next_rank_need], ...]: one per criterion, next_rank_need = what the next letter needs on that line, "" = nothing),
 #       optional "title" (the card's sub title), "detail" (the record line), "caught" (a fail by being caught: "BỊ BẮT"),
 #       "tip" (a fail's one-line tip), "host" (the stage node: the card is its child and goes with it), "next" (Callable:
-#       the free mode's "MÀN TIẾP"), "retry" (Callable: replaces the scene reload).
+#       the free mode's "MÀN TIẾP"), "retry" (Callable: replaces the scene reload), "headline" (replaces the
+#       headline outside the story: Màn 1's "PRESENT!" / "ABSENT!").
+#       Retry: info "retry" when given, else the host's shell_retry() when it has one (Màn 3: start_session() again in
+#       place, no reload of the campus), else a reload of the stage scene.
 #       It reports through StageManager.report_stage_result (result["shell"] = true: the old card of _apply_result_card is
 #       skipped), then shows the story's rank card (StoryRankCard): the headline (StageManager.result_banner_title), the
 #       letter, one line per criterion, what the next letter needs, the Cóc Vàng line, and in a class "Lên cấp N", the
@@ -254,6 +257,8 @@ static func finish(stage_id: int, info: Dictionary) -> StoryRankCard:
 		if mode != "story" and sm.has_method("_hide_roam_return"):
 			sm.call("_hide_roam_return")     # the card has its own VỀ CAMPUS
 	var headline: String = String(sm.call("result_banner_title", result)) if sm != null else ("QUA MÔN!" if won else "TRƯỢT MÔN")
+	if mode != "story" and String(info.get("headline", "")) != "":
+		headline = String(info["headline"])
 	var title: String = String(info.get("title", ""))
 	if cid != "":
 		title = T_LEVEL_TITLE % [String(CLASS_NAME.get(cid, cid)), lvl, MAX_LEVEL]
@@ -302,7 +307,10 @@ static func _actions(stage_id: int, mode: String, won: bool, result: Dictionary,
 	var host: Node = info.get("host", null)
 	var retry_fn: Callable = info.get("retry", Callable())
 	if not retry_fn.is_valid():
-		retry_fn = func() -> void: retry(host)
+		if host != null and is_instance_valid(host) and host.has_method("shell_retry"):
+			retry_fn = func() -> void: host.call("shell_retry")      # in place: no scene reload
+		else:
+			retry_fn = func() -> void: retry(host)
 	var out: Array = []
 	if mode == "class":
 		var c: Dictionary = context()

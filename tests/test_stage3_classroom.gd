@@ -537,8 +537,11 @@ func _test_card() -> void:
 	_check(texts.contains("Kiên nhẫn của cô còn: 3/3"), "card: the patience line (%s)" % texts)
 	_check(texts.contains("Yêu cầu đạt: 10/10"), "card: requests passed")
 	_check(texts.contains("[Enter] MÀN TIẾP"), "card: next stage action")
-	if is_instance_valid(StageShell.last_card):
-		StageShell.last_card.queue_free()
+	# [R] replays in place: the same stage node, a fresh session, no scene reload
+	var before: int = st.get_instance_id()
+	_check(is_instance_valid(StageShell.last_card) and StageShell.last_card.run_action("R"), "card: [R] runs")
+	_check(st.get_instance_id() == before and not st.is_stage_ended and st.phase == int(K["Phase"]["INTRO"]) and st.lives == st.max_lives and st.req_i == -1, "card: [R] restarts the session in place")
+	await process_frame
 	# all answers wrong: fails at zero patience
 	_session(1, false, 78)
 	for i: int in st.queue.size():

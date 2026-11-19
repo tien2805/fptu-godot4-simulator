@@ -837,6 +837,20 @@ func _show_card(ok: bool, rank: String, score: int) -> void:
 		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_4_VOVINAM)})
 
 
+## StageShell's retry ([R] / THỬ LẠI): the session again in place (the campus, the room and the cast stay built).
+func shell_retry() -> void:
+	StageManager.typing_mode = true
+	_cleanup_request()
+	if code_label3d:
+		code_label3d.text = ""
+	if msg_panel:
+		msg_panel.visible = false
+	if camera:
+		camera.transform = cam_home
+		camera.fov = cam_fov
+	start_session()
+
+
 ## Shots: jump to a request of verb `v` now ("boss" = the roll call), after restarting at level `lv` when > 0.
 func shot_request(v: String, lv: int = 0) -> void:
 	if lv > 0:
