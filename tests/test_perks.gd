@@ -29,9 +29,93 @@ func _neutral(tag: String) -> void:
 		_check(Perks.add(k) == 0.0 and Perks.mul(k) == 1.0 and not Perks.on(k), "%s: %s reads neutral" % [tag, k])
 
 
+## w9-allies: every key of the shipped table, by the kind its read line uses. A multiplier stays inside the cap; an
+## additive key is checked against its base (BASES) unless it is an exception (EXEMPT: a story timer, money, a radius,
+## a count). A stream that adds a key adds it here.
+const MUL_KEYS: Array[String] = ["sprint_time", "stealth_detect", "typing_short_dmg", "typing_time", "focus_refill",
+	"food_heal", "buff_time", "photo_steady", "service_time", "wanted_search", "stall_price", "qte_window", "class_pay",
+	"wanted_lose", "garage_price"]
+const ADD_KEYS: Dictionary = {"finisher_dmg": 35.0, "counter_window": 0.3, "throw_dmg": 14.0, "max_hp": 100.0,
+	"hack_time": 90.0}
+const EXEMPT_ADD: Array[String] = ["class_bonus_cv", "collect_radar_m", "revive_per_day", "class_free_miss",
+	"choice_time", "typo_shield"]
+const ON_KEYS: Array[String] = ["finisher_21", "card_radar", "class_retake", "stealth_radar", "wanted_radar",
+	"campus_star1_safe", "dog_follow", "bike_summon"]
+
+
+## The shipped table (w9-allies): 27 rows, metadata on each, every key classified and inside the cap; nothing owned =
+## neutral; one owned source = its values, read back through the kind of its key.
+func _shipped_table() -> void:
+	var t: Dictionary = Perks.TABLE
+	var classes: int = 0
+	var allies: int = 0
+	for src: Variant in t.keys():
+		var s: String = String(src)
+		classes += 1 if s.begins_with("perk.") else 0
+		allies += 1 if s.begins_with("ally.") else 0
+		var row: Dictionary = t[src]
+		for m: String in Perks.META:
+			_check(row.get(m) is String and String(row[m]) != "", "%s has its %s" % [s, m])
+			var txt: String = String(row.get(m, ""))
+			_check(not txt.contains("…") and not _has_emoji(txt), "%s %s: no ellipsis character, no emoji" % [s, m])
+		for k: Variant in row.keys():
+			var key: String = String(k)
+			if key in Perks.META:
+				continue
+			var v: Variant = row[k]
+			if key in MUL_KEYS:
+				_check(float(v) >= 1.0 - Perks.CAP - 1e-6 and float(v) <= 1.0 + Perks.CAP + 1e-6, "%s.%s x%.2f inside the cap" % [s, key, float(v)])
+			elif ADD_KEYS.has(key):
+				_check(float(v) <= float(ADD_KEYS[key]) * Perks.CAP + 1e-6, "%s.%s +%.2f is at most 15 %% of %.2f" % [s, key, float(v), float(ADD_KEYS[key])])
+			elif key in ON_KEYS:
+				_check(v is bool and bool(v), "%s.%s is a switch" % [s, key])
+			else:
+				_check(key in EXEMPT_ADD, "%s.%s is a key the test knows (MUL_KEYS / ADD_KEYS / ON_KEYS / EXEMPT_ADD)" % [s, key])
+	_check(classes == 15, "the fifteen class perks (%d)" % classes)
+	_check(allies == 12, "the twelve ally abilities (%d)" % allies)
+	_check(Perks.describe("ally.phuc_1") == "Mối ruột (Phúc bậc 1): đồ ăn vỉa hè rẻ hơn 15 %", "describe: name (from): line (%s)" % Perks.describe("ally.phuc_1"))
+	_check(Perks.describe("buff.x") == "buff.x", "describe: an unknown source reads as its id")
+	Perks.enabled = true
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("perks_shipped.cfg")
+	for key: String in MUL_KEYS:
+		_check(Perks.mul(key) == 1.0, "nothing owned: mul %s neutral" % key)
+	for key2: Variant in ADD_KEYS.keys():
+		_check(Perks.add(String(key2)) == 0.0, "nothing owned: add %s neutral" % key2)
+	for key3: String in ON_KEYS:
+		_check(not Perks.on(key3), "nothing owned: on %s off" % key3)
+	for src2: Variant in t.keys():
+		Progress.reset_for_test()
+		Progress.path = TmpUser.file("perks_shipped.cfg")
+		Progress.unlock(String(src2), true)
+		var row2: Dictionary = t[src2]
+		for k2: Variant in row2.keys():
+			var key4: String = String(k2)
+			if key4 in Perks.META:
+				continue
+			var v2: Variant = row2[k2]
+			if key4 in MUL_KEYS:
+				_check(is_equal_approx(Perks.mul(key4), float(v2)), "%s owned: mul %s = %.2f" % [src2, key4, Perks.mul(key4)])
+			elif key4 in ON_KEYS:
+				_check(Perks.on(key4), "%s owned: on %s" % [src2, key4])
+			else:
+				_check(is_equal_approx(Perks.add(key4), float(v2)), "%s owned: add %s = %.2f" % [src2, key4, Perks.add(key4)])
+	Progress.reset_for_test()
+	Perks.enabled = false
+
+
+static func _has_emoji(s: String) -> bool:
+	for i: int in s.length():
+		var c: int = s.unicode_at(i)
+		if c >= 0x1F000 or (c >= 0x2600 and c <= 0x27BF):
+			return true
+	return false
+
+
 func _run() -> void:
 	_check(not Perks.enabled, "headless: Perks.enabled is false by default")
-	_check(Perks.TABLE.is_empty(), "the shipped table is empty in Wave 8")
+	_shipped_table()
+	Perks.table = {}   # the mechanism on an empty table, as in Wave 8
 	_neutral("off")
 	Perks.enabled = true
 	_neutral("on, empty table")
