@@ -13,7 +13,9 @@
 #   D the counter: the window is 0.3 s on Thường and 0.4 s on Dễ (data and behaviour); the gold cue lands on the attacker
 #     as the window opens, with one rising tick, and goes off when the hit resolves; of two attackers the one that lands
 #     first is gold, then the other (with [Q] held through the first counter); a held block also counters a second
-#     attacker 0.05 s later (it used to be a free hit); behind the camera the cue is a gold edge marker. The cue never lies
+#     attacker 0.05 s later (it used to be a free hit); behind the camera the cue is a gold edge marker. With the player
+#     between the camera and the attacker the "[Q]" stands beside the gold ring, clear of the player's head; the amber
+#     ring keeps its minimum size at 25 m and the gold one is the bigger. The cue never lies
 #     (fix round, review item 2): no cue in a flinch, in a jab whose cancel point comes after the hit, with [Q] held from
 #     too early, or before [Q] has re-armed; [Q] pressed in those cases does not counter, and where the cue shows it does.
 #   E gun handling: the mouse look is scaled x0.67 at full aim (FOV 50 against 70) and not at all without aim; taking
@@ -520,6 +522,15 @@ func _d_window(t: int) -> void:
 				_check(e.cue_on and combat.cue_ticks == int(mark["ticks"]) + 1, "... the attacker glows gold, one tick")
 			else:
 				_check(eta > win - 1.5 / 60.0 or is_inf(eta), "round %d: no cue before the window (%.3f s to the hit)" % [ri, eta])
+		if ri == 0 and not mark.has("key") and combat.hud.cue_shown and combat.hud.cue_ring_r > 0.0:
+			mark["key"] = true                   # the player stands between the camera and the attacker (review item 13)
+			var cam: Camera3D = player.get_viewport().get_camera_3d()
+			var ph: Vector2 = cam.unproject_position(player.global_position + Vector3(0.0, CombatHUD.RING_Y, 0.0))
+			var ra: Vector2 = cam.unproject_position(e.global_position + Vector3(0.0, CombatHUD.RING_Y, 0.0))
+			var pr: float = (cam.unproject_position(player.global_position + Vector3(0.0, CombatHUD.RING_Y, 0.0) + cam.global_transform.basis.x * 0.3) - ph).length()
+			var key: Vector2 = combat.hud.cue_key_at
+			_check(absf(ra.x - ph.x) < pr, "test setup: the attacker's ring is over the player's head on screen (%.0f px apart)" % absf(ra.x - ph.x))
+			_check((key - ph).length() >= pr + CombatHUD.KEY_GAP - 0.5 and (key - ra).length() <= 2.0 * (combat.hud.cue_ring_r + CombatHUD.KEY_GAP + pr), "the [Q] stands beside the gold ring, clear of the player's head (%.0f px from it, head %.0f px; %.0f px from the ring)" % [(key - ph).length(), pr, (key - ra).length()])
 		if not mark.has("pressed") and eta <= float(rd[1]) + 1e-4:
 			mark["pressed"] = true
 			combat.block_override = true
@@ -527,6 +538,8 @@ func _d_window(t: int) -> void:
 			mark["done"] = k
 			_check(e.results.back() == String(rd[2]), "round %d (%s, block pressed %.2f s before the hit): %s (got %s)" % [ri, "Dễ" if bool(rd[0]) else "Thường", float(rd[1]), String(rd[2]), e.results.back()])
 			_check(mark.has("cue_at") == bool(rd[3]) and not mark.has("lied"), "round %d: %s (%s)" % [ri, "the cue showed before the hit" if bool(rd[3]) else "no cue: [Q] held from 0.37 s cannot counter", str(mark.get("lied", ""))])
+			if ri == 0:
+				_check(mark.has("key"), "round 0: the HUD drew the gold ring on screen and placed its [Q]")
 			_check(is_equal_approx(combat.hp, 100.0), "no damage")
 	if mark.has("done") and k == int(mark["done"]) + 3:
 		_check(combat.cue_enemy == null and not e.cue_on, "round %d: the cue goes off when the hit has resolved" % ri)
@@ -570,11 +583,17 @@ func _d_two(t: int) -> void:
 			_check(combat.cue_enemy != e3 and not e3.cue_on, "in the flinch the second attacker is not gold (%.3f s to its hit)" % e3.light_eta())
 		if combat.cue_enemy == e and e3.incoming() == 1:
 			mark["rings"] = maxi(int(mark["rings"]), combat.hud.light_rings)
+			if combat.hud.light_ring_r > 0.0:
+				mark["amber_r"] = combat.hud.light_ring_r
 			_check(not e3.cue_on, "the later attacker is not gold while the first still is")
 	if t == 120:
 		_check(mark["order"] == ["e"] and int(mark["fl"]) >= 3, "two attackers, no block: the cue is on the first only; the second lands in the flinch (%s, %d frames)" % [str(mark["order"]), int(mark["fl"])])
 		_check(not bool(mark["both"]) and combat.cue_ticks == int(mark["ticks"]) + 1, "never two gold attackers; one tick (%d)" % (combat.cue_ticks - int(mark["ticks"])))
 		_check(int(mark["rings"]) == 1 and combat.hud.visible, "the HUD rings the other light attack in amber meanwhile (%d)" % int(mark["rings"]))
+		var cam: Camera3D = player.get_viewport().get_camera_3d()
+		var far3: Vector3 = cam.global_position - cam.global_transform.basis.z * 25.0
+		var far_r: float = CombatHUD.ring_px(cam, far3, cam.unproject_position(far3), CombatHUD.LIGHT_RING_M, CombatHUD.LIGHT_RING_MIN)
+		_check(float(mark.get("amber_r", 0.0)) >= CombatHUD.LIGHT_RING_MIN and is_equal_approx(far_r, CombatHUD.LIGHT_RING_MIN) and CombatHUD.CUE_RING_MIN > CombatHUD.LIGHT_RING_MIN and CombatHUD.CUE_RING_M > CombatHUD.LIGHT_RING_M, "the amber ring is at least %.0f px (%.1f px here, %.1f px at 25 m); the gold one is always the bigger" % [CombatHUD.LIGHT_RING_MIN, float(mark.get("amber_r", 0.0)), far_r])
 		_check(combat.cue_enemy == null and not e.cue_on and not e3.cue_on, "no cue left when both have resolved")
 		combat.god = false
 		_next("d_double")
