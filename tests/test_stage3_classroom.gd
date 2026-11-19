@@ -192,6 +192,17 @@ func _test_verbs() -> void:
 	_tick_s(0.1)
 	_key(KEY_SPACE)
 	_check(st.lives == 2, "nod: two off-beat nods fail")
+	# nod: the drum and the dots fall on the targets (count-in at 0, dot k at k beats), a press on dot 1 is good
+	_force("nod")
+	_run_until(func() -> bool: return st.drum_at.size() >= 5 or st.phase != REQ, 6.0)
+	var drum_ok: bool = st.drum_at.size() == 5
+	for k: int in st.drum_at.size():
+		drum_ok = drum_ok and st.drum_at[k] >= float(k) * bl - 0.0001 and st.drum_at[k] <= float(k) * bl + DT + 0.0001
+	_check(drum_ok, "nod: drums on the beat targets (%s, beat %.3f)" % [str(st.drum_at), bl])
+	_force("nod")
+	_run_until(func() -> bool: return st.drum_at.size() >= 2, 3.0)
+	_key(KEY_SPACE)
+	_check(int(st.cur["good"]) == 1 and int(st.cur["bad"]) == 0, "nod: a press when dot 1 lights is on the beat")
 	# hide before the turn / too late
 	_force("hide")
 	_key(KEY_F)
@@ -338,14 +349,8 @@ class Bot:
 			key = k
 			b = {"next": react, "done": false, "seen": -1.0}
 			if v == "nod":
-				var bl: float = st._beat_len()
-				var at: Array[float] = []
-				for i: int in range(1, 5):
-					var e: float = rng.randfn(0.0, nod_sd)
-					if rng.randf() < wrong:
-						e += 0.3 if rng.randf() < 0.5 else -0.3
-					at.append(float(i) * bl + e)
-				b["at"] = at
+				b["at"] = []
+				b["heard"] = 0
 			if v == "boss" and (c["msg"] as Array).size() > 0:
 				b["next"] = react + 0.6       # finding the friend's message among the decoys
 			if v == "answer":
@@ -389,7 +394,19 @@ class Bot:
 						b["next"] = t + type_s
 					_press(ch.unicode_at(0))
 			"nod":
+				# by ear: every drum it hears (the count-in, then dots 1 to 3) plans a press one beat later (the level's
+				# tempo), with the bot's timing noise; it never reads the stage's beat targets
 				var at: Array = b["at"]
+				var drums: PackedFloat32Array = st.drum_at
+				while int(b["heard"]) < drums.size():
+					var heard: float = drums[int(b["heard"])]
+					b["heard"] = int(b["heard"]) + 1
+					if int(b["heard"]) > 4:
+						continue
+					var e: float = rng.randfn(0.0, nod_sd)
+					if rng.randf() < wrong:
+						e += 0.3 if rng.randf() < 0.5 else -0.3
+					at.append(heard + st._beat_len() + e)
 				while not at.is_empty() and t >= float(at[0]):
 					at.pop_front()
 					_press(KEY_SPACE)

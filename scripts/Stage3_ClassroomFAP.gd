@@ -181,6 +181,8 @@ var msg_panel: PanelContainer
 var msg_label: Label
 var eat_bar: ProgressBar
 var _last_beat: int = -1
+## The current part's drum times (its own clock, cur["t"]): tests and the sloppy bot's ears.
+var drum_at: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -355,6 +357,8 @@ func _part_dur(v: String) -> float:
 ## The state of one part: what the verb needs, drawn once.
 func _start_part(v: String) -> void:
 	cur = {"verb": v, "t": 0.0, "dur": _part_dur(v), "dont": bool(req.get("dont", false))}
+	_last_beat = -1                   # every part counts its own drum (a nod inside a combo starts on its count-in)
+	drum_at.clear()
 	var d: float = float(cur["dur"])
 	match v:
 		"code", "relay":
@@ -425,12 +429,14 @@ func _tick_request(delta: float) -> void:
 	cur["t"] = float(cur["t"]) + delta
 	var t: float = float(cur["t"])
 	var v: String = String(cur["verb"])
-	# the drum: four beats over the request's window
-	var bl: float = float(req["dur"]) / 4.0
-	var beat: int = int(float(req["t"]) / bl)
-	if beat != _last_beat and beat < 4:
+	# the drum, per part. GẬT ĐẦU: on its own beat grid, the count-in at 0 and dot k exactly on target k (k * beat);
+	# every other verb: four beats over the part's time.
+	var nod: bool = v == "nod"
+	var bl: float = _beat_len() if nod else float(cur["dur"]) / 4.0
+	var beat: int = int((t + 0.0001) / bl)
+	if beat != _last_beat and beat <= (4 if nod else 3):
 		_last_beat = beat
-		_drum(beat)
+		_drum(beat, nod)
 	if bool(cur["dont"]):
 		if t >= float(cur["dur"]):
 			_pass_part()
@@ -1007,12 +1013,16 @@ func _tick_aisle(delta: float) -> void:
 		gaze_mat.albedo_color = Color(1.0, 0.15, 0.2, 0.42) if gaze_state == "on" else (Color(1.0, 0.55, 0.1, 0.32) if gaze_state == "tell" else Color(1.0, 0.85, 0.3, 0.18))
 
 
-func _drum(beat: int) -> void:
+## One drum beat of the current part: `beat` 0.. of its grid. For GẬT ĐẦU beat 0 is the count-in (no dot) and beat k
+## lights dot k on target k; for the other verbs beat k lights dot k + 1. drum_at keeps the part's drum times.
+func _drum(beat: int, nod: bool) -> void:
+	drum_at.append(float(cur["t"]))
 	if sim:
 		return
-	GameFX.play_sfx("drum", -4.0 if beat == 0 else -7.0, 1.0 if beat < 3 else 1.2)
+	var dot: int = beat - 1 if nod else beat
+	GameFX.play_sfx("drum", -9.0 if dot < 0 else (-4.0 if dot == 0 else -7.0), 1.0 if dot < 3 else 1.2)
 	for i: int in count_dots.size():
-		count_dots[i].add_theme_color_override("font_color", Color("#FFD23F") if i == beat else Color(1, 1, 1, 0.35))
+		count_dots[i].add_theme_color_override("font_color", Color("#FFD23F") if i == dot else Color(1, 1, 1, 0.35))
 
 
 func _nod() -> void:
