@@ -354,7 +354,8 @@ func can_be_attacked() -> bool:
 
 
 ## Back on the feet with full (or the given) HP: state, queue, block and slow motion cleared.
-func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
+func revive(hp_v: float = INF) -> void:
+	max_hp = CombatData.PLAYER_HP + minf(Perks.add("max_hp"), CombatData.PLAYER_HP * Perks.CAP)   # w9-allies: Căn tin 5, Cơm tấm (at the fight's start)
 	hp = clampf(hp_v, 1.0, max_hp)
 	state = St.IDLE
 	state_t = 0.0
@@ -389,7 +390,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
-		hp = minf(max_hp, hp + CombatData.REGEN_RATE * delta)
+		hp = minf(max_hp, hp + CombatData.REGEN_RATE * Perks.mul("regen_rate") * delta)   # w9-allies: Bánh mì
 		hp_changed.emit(hp)
 	var blocked: bool = blocked_fn.is_valid() and bool(blocked_fn.call())   # once per frame
 	var can: bool = _can_act(blocked)
@@ -609,7 +610,7 @@ func _move_pose(m: Dictionary) -> void:
 ## Hit frame: enemies first (the heavy kick hits every one in its arc; a light move the strike target if it is still in
 ## reach, else the nearest in front), else the nearest pedestrian / officer in the Phase W unarmed cone, else a swish.
 func _resolve_hit() -> void:
-	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]), "stagger": float(move["stagger"]),
+	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]) * Perks.mul("melee_dmg"), "stagger": float(move["stagger"]),
 		"push": float(move.get("push", 0.3)), "breaks_block": bool(move.get("breaks_block", false)), "from": player.global_position}
 	var pp: Vector3 = player.global_position
 	var fwd: Vector3 = player.facing_dir()
@@ -868,7 +869,7 @@ func _counter(attacker: Node3D) -> void:
 
 func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = false) -> void:
 	if not god:
-		hp = maxf(0.0, hp - dmg)
+		hp = maxf(0.0, hp - dmg * Perks.mul("dmg_taken"))   # w9-allies: Bún bò
 	since_damage = 0.0
 	hp_changed.emit(hp)
 	queued = ""
@@ -1001,7 +1002,7 @@ func _start_finisher(e: Node3D) -> void:
 	blocking = false
 	hit_done = false
 	_fin_target = e
-	_fin_kind = "throw" if finishers % 2 == 0 else "sweep"
+	_fin_kind = "21" if Perks.on("finisher_21") and is_last(e) else ("throw" if finishers % 2 == 0 else "sweep")   # w9-allies: Vovinam 5, the leg scissor 21 (a kick clip)
 	finishers += 1
 	_face(e)
 	_chase_left = CombatData.LUNGE_MAX
@@ -1021,6 +1022,7 @@ func _finishing() -> void:
 		hit_done = true
 		if _fin_target != null and is_instance_valid(_fin_target):
 			var r: String = String(_fin_target.call("take_finisher", _fin_kind, player.global_position))
+			if r == "knockdown" and Perks.add("finisher_dmg") > 0.0 and "hp" in _fin_target: _fin_target.set("hp", maxf(1.0, float(_fin_target.get("hp")) - minf(Perks.add("finisher_dmg"), CombatData.FINISHER_DMG * Perks.CAP)))   # w9-allies: Vovinam 1
 			_log("finisher", _fin_target, r)
 			var at: Vector3 = _fin_target.global_position + Vector3(0.0, 1.0, 0.0)
 			_cue("impact_heavy", at, 2.0)
@@ -1034,7 +1036,7 @@ func _finishing() -> void:
 			else:
 				_slowmo()
 			if hud:
-				hud.popup(CombatData.T_FINISHED, CombatHUD.GOLD)
+				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else CombatData.T_FINISHED, CombatHUD.GOLD)
 	if state_t >= CombatData.FINISHER_S:
 		_fin_target = null
 		_last_end = _t
@@ -1109,6 +1111,7 @@ func _throwing() -> void:
 			if d.length_squared() < 0.01:
 				d = player.facing_dir()
 			var r: String = String(_throw_target.call("take_throw", d, player.global_position))
+			if r == "thrown" and Perks.add("throw_dmg") > 0.0 and "hp" in _throw_target: _throw_target.set("hp", maxf(1.0, float(_throw_target.get("hp")) - minf(Perks.add("throw_dmg"), CombatData.THROW_DMG * Perks.CAP)))   # w9-allies: Vovinam 5
 			_log("throw", _throw_target, r)
 			var at: Vector3 = _throw_target.global_position + Vector3(0.0, 1.1, 0.0)
 			_cue("impact_heavy", at, 0.0)

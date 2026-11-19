@@ -128,6 +128,7 @@ func _reads() -> void:
 	_read_qte()
 	_read_hack()
 	_read_combat()
+	_read_player_combat()
 	_read_mission()
 	_read_trace()
 	_own("")
@@ -284,6 +285,23 @@ func _read_combat() -> void:
 	var pb: float = CombatData.perfect_block_s()
 	_own("perk.vovinam_3")
 	_check(is_equal_approx(CombatData.perfect_block_s(), pb + 0.04), "CombatData: Vovinam 3 widens the counter window (%.3f from %.3f)" % [CombatData.perfect_block_s(), pb])
+
+
+func _read_player_combat() -> void:
+	var c := PlayerCombat.new()
+	_own("")
+	c.revive()
+	_check(is_equal_approx(c.max_hp, CombatData.PLAYER_HP) and is_equal_approx(c.hp, CombatData.PLAYER_HP), "PlayerCombat: 100 HP with nothing owned")
+	_own("perk.can_tin_5")
+	c.revive()
+	_check(is_equal_approx(c.max_hp, 115.0) and is_equal_approx(c.hp, 115.0), "PlayerCombat: Căn tin 5, a fight starts at 115 HP (%.0f)" % c.max_hp)
+	Perks.hold("buff.test_com_tam", {"max_hp": 10.0})
+	c.revive()
+	_check(is_equal_approx(c.max_hp, 115.0), "PlayerCombat: max_hp stacks only to the 15 %% cap (%.0f)" % c.max_hp)
+	Perks.release("buff.test_com_tam")
+	c.revive(40.0)
+	_check(is_equal_approx(c.hp, 40.0), "PlayerCombat: revive(hp) still sets that hp")
+	c.free()
 
 
 func _read_qte() -> void:
