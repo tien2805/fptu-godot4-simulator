@@ -1249,3 +1249,21 @@ func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float =
 					return true
 	print("  no city bus in the scene")
 	return false
+
+
+## W8 city: prints the render counters of the frame just drawn (the F3 overlay's draw calls), for a before / after table.
+func op_perf(s: Dictionary) -> void:
+	print("  PERF %s draw_calls %d objects %d primitives %d" % [String(s.get("id", "")),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
+
+
+## W8 city: picks a look-switch set ("night", "A" | "B" | "C") or ("ground", "A" | "B") through LookSwitch.pick, loaded
+## by path so the tool still compiles in a checkout without it. Never saved (the shots run in memory only).
+func op_look(_s: Dictionary, kind: String, set_id: String) -> bool:
+	var ls: Script = load("res://scripts/look/LookSwitch.gd") as Script if ResourceLoader.exists("res://scripts/look/LookSwitch.gd") else null
+	if ls == null:
+		print("  look: no LookSwitch")
+		return false
+	return bool(ls.call("pick", kind, set_id, false))
