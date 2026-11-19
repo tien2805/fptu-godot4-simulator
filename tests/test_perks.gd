@@ -8,6 +8,7 @@
 extends SceneTree
 
 const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+const StubDirector: Script = preload("res://tests/support/ally_director.gd")
 
 var fails: Array[String] = []
 var _own_n: int = 0
@@ -126,6 +127,12 @@ func _reads() -> void:
 	_read_choice()
 	_read_qte()
 	_read_hack()
+	_read_mission()
+	_read_trace()
+	_own("")
+	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT), "MissionSneak: the patrol sight as tuned with nothing owned")
+	_own("perk.lop_hoc_5")
+	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT * 0.85) and is_equal_approx(MissionSneak.patrol_sight(10.0), 8.5), "MissionSneak: Lớp học 5, guards see 15 %% less far")
 	_own("")
 	var hp0: float = MissionTowerTyping.load_hp()
 	_own("perk.do_an_3")
@@ -167,6 +174,108 @@ func _read_hack() -> void:
 	h.type_char("#")
 	_check(h.combo == 0, "StoryHack: only one")
 	h.queue_free()
+
+
+## A stand-in host (the members StoryMission and StealthTrace read) built from source: no FreeRoam needed.
+func _fake_roam() -> Node3D:
+	var gs := GDScript.new()
+	gs.source_code = "extends Node3D
+var combat: PlayerCombat = null
+var mounted: bool = false
+var blip_sources: Array[Node] = []
+"
+	gs.reload()
+	var r: Node3D = Node3D.new()
+	r.set_script(gs)
+	root.add_child(r)
+	return r
+
+
+func _read_mission() -> void:
+	var r: Node3D = _fake_roam()
+	var c := PlayerCombat.new()
+	r.set("combat", c)
+	r.add_child(c)
+	var d: Node = StubDirector.new()
+	root.add_child(d)
+	d.set("day", 3)
+	_own("")
+	var m := StoryMission.new()
+	m.setup(r, {"id": "perks_test"}, {"manual": true, "director": d})
+	r.add_child(m)
+	m.begin()
+	c.hp = 0.0
+	c.state = PlayerCombat.St.DOWN
+	c.down.emit()
+	_check(m.revives == 0 and c.is_down(), "StoryMission: a knock-out stays a knock-out without Chí cốt")
+	m.abort()
+	_own("ally.phuc_3")
+	var m2 := StoryMission.new()
+	m2.setup(r, {"id": "perks_test"}, {"manual": true, "director": d})
+	r.add_child(m2)
+	m2.begin()
+	c.down.emit()
+	_check(m2.revives == 1 and not c.is_down() and is_equal_approx(c.hp, StoryMission.REVIVE_HP) and m2.stats["fails"] == 1, "StoryMission: Chí cốt pulls the hero up with 40 HP and counts a fail")
+	_check(m2.state == "running" and int(d.get("week")["revive_day"]) == 3, "StoryMission: the mission goes on; today's revive is used")
+	c.state = PlayerCombat.St.DOWN
+	c.down.emit()
+	_check(m2.revives == 1 and c.is_down(), "StoryMission: once per story day")
+	m2.abort()
+	d.set("day", 4)
+	var m3 := StoryMission.new()
+	m3.setup(r, {"id": "perks_test"}, {"manual": true, "director": d})
+	r.add_child(m3)
+	m3.begin()
+	c.down.emit()
+	_check(m3.revives == 1, "StoryMission: a new day, a new revive")
+	m3.abort()
+	_check(not c.down.is_connected(m3._on_player_down), "StoryMission: the hook goes with the mission")
+	d.queue_free()
+	r.queue_free()
+
+
+func _read_trace() -> void:
+	var r: Node3D = _fake_roam()
+	var gs := GDScript.new()
+	gs.source_code = "extends StoryMission
+var gl: Array = []
+func stealth_guards() -> Array:
+	return gl
+"
+	gs.reload()
+	var g1 := Node3D.new()
+	var g2 := Node3D.new()
+	r.add_child(g1)
+	r.add_child(g2)
+	g1.position = Vector3(5.0, 0.0, 0.0)
+	g2.position = Vector3(30.0, 0.0, 0.0)
+	_own("")
+	var m: StoryMission = StoryMission.new()
+	m.set_script(gs)
+	m.set("gl", [g1, g2])
+	m.setup(r, {"id": "perks_test"}, {"manual": true})
+	r.add_child(m)
+	m.begin()
+	_check(m.find_child("StealthTrace", false, false) == null, "StealthTrace: no trace without Trace")
+	m.abort()
+	_own("ally.duy_1")
+	var m2: StoryMission = StoryMission.new()
+	m2.set_script(gs)
+	m2.set("gl", [g1, g2])
+	m2.setup(r, {"id": "perks_test"}, {"manual": true})
+	r.add_child(m2)
+	m2.begin()
+	var t: StealthTrace = m2.find_child("StealthTrace", false, false) as StealthTrace
+	if _check(t != null, "StealthTrace: Trace on a stealth mission"):
+		t.focus = r
+		t.check()
+		_check(t.shown() == 1 and (r.get("blip_sources") as Array).has(t) and t.blips().size() == 2, "StealthTrace: the near guard marked through walls, both on the radar")
+		g2.position = Vector3(12.0, 0.0, 0.0)
+		t.check()
+		_check(t.shown() == 2, "StealthTrace: a guard walking within 20 m gets his marker")
+		m2.abort()
+		_check(t.blips().is_empty(), "StealthTrace: nothing once the mission is over")
+	r.queue_free()
 
 
 func _read_qte() -> void:
