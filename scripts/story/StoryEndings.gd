@@ -6,7 +6,10 @@
 #   file exists, else its in-engine fallback timeline of the same name (the ai_intro pattern).
 #   A = end_a then ai_true_end; F = ending A plus the scholarship scene end_f; C = end_c (Day 5, beat d5_end_c, unchanged).
 # summary(state, ranks) -> {"ending", "title", "choices": [[label, value]], "evidence": [[id, name, found]], "ranks":
-#   [[title, letter]]}: plain Vietnamese, no emoji; a missing evidence piece reads MISSING_LINE.
+#   [[title, letter]], "why", "scholarship"}: plain Vietnamese, no emoji; a missing evidence piece reads MISSING_LINE.
+# why(x, state): the "Vì sao" line under the title (spec 17.4), scholarship(state): ending A's HỌC BỔNG block (the week
+#   stream's StoryDirector.f_rule_text() once it is in, else the old rule of the three S ranks). hint(x) and REWIND_TO: the
+#   KẾT THÚC tab's line for a locked ending after the first finished story and the beat "TUA TỚI ĐÓ" rewinds to.
 class_name StoryEndings
 extends RefCounted
 
@@ -24,7 +27,7 @@ const ENDINGS: Dictionary = {
 	"E": {"title": "Kết E: Còn cái nịt", "slots": ["end_e"],
 		"line": "Chưa đủ bằng chứng. Bị đuổi học, còn đúng cái nịt."},
 	"F": {"title": "Kết F: Học thật, đậu thật", "slots": ["end_a", "ai_true_end", "end_f"],
-		"line": "Kết A, thêm hạng S ở cả ba màn học. Mr.T trao học bổng."},
+		"line": "Minh oan trọn vẹn, học thật, đậu thật. Mr.T trao học bổng."},
 }
 const MISSING_LINE: String = "Chưa tìm thấy"
 const NO_RANK: String = "-"
@@ -34,6 +37,32 @@ const CHOICE_ROWS: Array = [
 	["bribe", "Lựa chọn 3: túi tiền của Thị Lọ", {"take": "Nhận tiền", "refuse": "Từ chối"}],
 ]
 const NOT_ASKED: String = "Chưa tới"
+
+## Spec 17.4: why the ending happened, one line each (D has two cases, A adds the HỌC BỔNG block).
+const WHY: Dictionary = {
+	"A": "Vì bạn có đủ 7 bằng chứng, bao che cho Phúc, từ chối Za Mẫn và từ chối vali.",
+	"B": "Vì bạn đã báo Phúc cho Mr.T ở Ngày 1.",
+	"C": "Vì bạn nhận lời Za Mẫn ở Ngày 5.",
+	"D_bribe": "Vì đã nhận vali của Thị Lọ, sổ cái bị loại khỏi hồ sơ.",
+	"D_short": "Vì chỉ có %d/7 bằng chứng. Còn thiếu: %s.",
+	"E": "Vì chỉ có %d/7 bằng chứng, chưa đủ 4 món để phản bác.",
+	"F": "Vì minh oan trọn vẹn và GPA tuần đạt 3,2: học bổng.",
+	"F_legacy": "Vì minh oan trọn vẹn và đạt hạng S ở cả ba màn học: học bổng.",
+}
+const D_ALSO_BRIBE: String = " Lại còn nhận vali của Thị Lọ."
+const SCHOLARSHIP_LEGACY: String = "HỌC BỔNG: cần hạng S ở cả ba màn học, đang có %d/3"
+## Spec 17.4: a locked ending's hint in the KẾT THÚC tab after the first finished story.
+const HINTS: Dictionary = {
+	"A": "Kết A: đủ 7 bằng chứng, bao che cho Phúc, từ chối cả hai lời mời",
+	"B": "Kết B: thử lựa chọn khác ở Ngày 1",
+	"C": "Kết C: thử nhận lời ở Ngày 5",
+	"D": "Kết D: thiếu vài bằng chứng, hoặc nhận vali ở Ngày 6",
+	"E": "Kết E: tới Ngày 7 với dưới 4 bằng chứng",
+	"F": "Kết F: như Kết A, và đi học đủ 4 buổi trong tuần với GPA từ 3,2",
+}
+const HINT_F_LEGACY: String = "Kết F: như Kết A, và hạng S ở cả ba màn học"
+## The deciding beat each hint's "TUA TỚI ĐÓ" rewinds to (E has none: it is reached by not finding things).
+const REWIND_TO: Dictionary = {"A": "d1_choice", "B": "d1_choice", "C": "d5_choice", "D": "d6_choice", "F": "d1_free"}
 
 
 static func has(x: String) -> bool:
@@ -88,7 +117,76 @@ static func summary(x: String, state: Dictionary, ranks: Dictionary) -> Dictiona
 		var letter: String = String(ranks.get(String(bid), ""))
 		rk.append(["Ngày %d · %s" % [int(b.get("day", 0)), t], letter if letter != "" else NO_RANK])
 	return {"ending": x, "title": title(x), "line": line(x), "choices": choices, "evidence": ev, "ranks": rk,
-		"found": ev.filter(func(e: Array) -> bool: return bool(e[2])).size()}
+		"found": ev.filter(func(e: Array) -> bool: return bool(e[2])).size(), "why": why(x, state),
+		"scholarship": scholarship(state) if x == "A" else ""}
+
+
+static func _found(state: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var have: Variant = state.get("evidence", [])
+	if have is Array:
+		for id: String in StoryMissions.EVIDENCE_IDS:
+			if id in (have as Array):
+				out.append(id)
+	return out
+
+
+## The week stream's scholarship rule is in (StoryDirector.f_rule_text(), spec 7.5), and this run is not a migrated
+## version 1 save on the old rule.
+static func _week_rule(state: Dictionary = {}) -> bool:
+	if bool(state.get("legacy_f", false)):
+		return false
+	var sd: Node = StoryUtil.director()
+	return sd != null and sd.has_method("f_rule_text")
+
+
+## Spec 17.4: the "Vì sao" line for ending x reached from state {evidence, choices}.
+static func why(x: String, state: Dictionary) -> String:
+	var found: Array[String] = _found(state)
+	var ch: Dictionary = state.get("choices", {}) if state.get("choices", {}) is Dictionary else {}
+	var bribe: bool = String(ch.get("bribe", "")) == "take"
+	match x:
+		"D":
+			if found.size() >= 7:
+				return String(WHY["D_bribe"])
+			var miss: PackedStringArray = PackedStringArray()
+			for id: String in StoryMissions.EVIDENCE_IDS:
+				if not (id in found):
+					miss.append(StoryMissions.evidence_name(id))
+			return String(WHY["D_short"]) % [found.size(), ", ".join(miss)] + (D_ALSO_BRIBE if bribe else "")
+		"E":
+			return String(WHY["E"]) % found.size()
+		"F":
+			return String(WHY["F"] if _week_rule(state) else WHY["F_legacy"])
+		_:
+			return String(WHY.get(x, ""))
+
+
+## Ending A's HỌC BỔNG block: how far the run was from F. The week stream's line when it is in, else the old rule.
+static func scholarship(state: Dictionary) -> String:
+	if _week_rule(state):
+		return String(StoryUtil.director().call("f_rule_text"))
+	var ranks: Dictionary = state.get("study_ranks", {}) if state.get("study_ranks", {}) is Dictionary else {}
+	var n: int = 0
+	for sid: int in [3, 6, 7]:
+		if String(ranks.get(sid, ranks.get(str(sid), ""))) == "S":
+			n += 1
+	return SCHOLARSHIP_LEGACY % n
+
+
+## The beat "TUA TỚI ĐÓ" rewinds to for ending x ("" for E). F's d1_free comes with the week stream: before it, d1_choice.
+static func rewind_to(x: String) -> String:
+	var id: String = String(REWIND_TO.get(x, ""))
+	if id != "" and StoryMissions.beat(id).is_empty():
+		return "d1_choice" if x == "F" else ""
+	return id
+
+
+## The KẾT THÚC tab's hint for a locked ending x (F follows the rule in force).
+static func hint(x: String) -> String:
+	if x == "F" and not _week_rule():
+		return HINT_F_LEGACY
+	return String(HINTS.get(x, ""))
 
 
 ## Lùm Văn Lọ for the ending cinematics: StoryCast's look when the Day 7 stream adds one ("van_lo"), else this one (story

@@ -11,8 +11,11 @@
 #   H. the hearing "Phiên kỷ luật" (plan 2026-11-17-w9-hearing.md T2) opens before the first slot of every auto ending over
 #      the paused world (no pause menu), shows the case's count (StoryHearing.expected), the letter does not move, then the
 #      ending's slots play unchanged;
-#   E. the KẾT THÚC tab of CHỌN CẢNH: a reached ending is a row ("Kết A: ..."), the others "???"; picking A replays end_a
-#      then ai_true_end in StoryGalleryPlayer and comes back to the KẾT THÚC tab, the story save untouched.
+#   E. the KẾT THÚC tab of CHỌN CẢNH: a reached ending is a row ("Kết A: ..."), the others "???" before any finished story
+#      and their hint after it (spec 17.4), with "TUA TỚI ĐÓ" (Rewind_X) when the deciding beat has a snapshot; picking A
+#      replays end_a then ai_true_end in StoryGalleryPlayer and comes back to the KẾT THÚC tab, the story save untouched;
+#   W. why this ending (plan 2026-11-17-w9-hearing.md T3): every StoryEndings.why line, the HỌC BỔNG block on A, the
+#      summary's Why and Scholarship labels, the hints and rewind targets.
 # Run:  godot --headless --path . --script tests/test_story_endings.gd
 extends SceneTree
 
@@ -139,6 +142,51 @@ func _part_a() -> void:
 	card.confirm()
 	_check(int(closed[0]) == 1 and not card.is_open, "summary closes once")
 	card.queue_free()
+	_why_lines()
+
+
+## W: every why line (spec 17.4), the HỌC BỔNG block, the hints, the rewind targets, the summary's labels.
+func _why_lines() -> void:
+	var ok3: Dictionary = {"phuc": "cover", "zaman_offer": "refuse", "bribe": "refuse"}
+	var week: bool = sd.has_method("f_rule_text")
+	var five: Array = ["E1", "E2", "E3", "E4", "E6"]
+	_check(StoryEndings.why("A", {"evidence": ALL7, "choices": ok3}) == "Vì bạn có đủ 7 bằng chứng, bao che cho Phúc, từ chối Za Mẫn và từ chối vali.", "why A")
+	_check(StoryEndings.why("B", {"evidence": ALL7, "choices": {"phuc": "report"}}) == "Vì bạn đã báo Phúc cho Mr.T ở Ngày 1.", "why B")
+	_check(StoryEndings.why("C", {"evidence": [], "choices": {"zaman_offer": "accept"}}) == "Vì bạn nhận lời Za Mẫn ở Ngày 5.", "why C")
+	_check(StoryEndings.why("D", {"evidence": ALL7, "choices": {"bribe": "take"}}) == "Vì đã nhận vali của Thị Lọ, sổ cái bị loại khỏi hồ sơ.", "why D, the bribe")
+	var short: String = StoryEndings.why("D", {"evidence": five, "choices": ok3})
+	_check(short == "Vì chỉ có 5/7 bằng chứng. Còn thiếu: %s, %s." % [StoryMissions.evidence_name("E5"), StoryMissions.evidence_name("E7")],
+		"why D, evidence short, the missing names (%s)" % short)
+	_check(StoryEndings.why("D", {"evidence": five, "choices": {"bribe": "take"}}).ends_with(StoryEndings.D_ALSO_BRIBE), "why D, short and the bribe: both said")
+	_check(StoryEndings.why("E", {"evidence": ["E1", "E6"], "choices": ok3}) == "Vì chỉ có 2/7 bằng chứng, chưa đủ 4 món để phản bác.", "why E")
+	var want_f: String = String(StoryEndings.WHY["F"]) if week else String(StoryEndings.WHY["F_legacy"])
+	_check(StoryEndings.why("F", {"evidence": ALL7, "choices": ok3}) == want_f, "why F, the rule in force")
+	for x: String in StoryEndings.IDS:
+		var w: String = StoryEndings.why(x, {"evidence": ["E1"], "choices": {}})
+		_check(w.begins_with("Vì ") and _clean(w), "why %s: a plain line (%s)" % [x, w])
+		_check(StoryEndings.hint(x).begins_with("Kết %s: " % x) and _clean(StoryEndings.hint(x)), "hint %s: plain, names its ending" % x)
+	_check(StoryEndings.rewind_to("A") == "d1_choice" and StoryEndings.rewind_to("B") == "d1_choice" and StoryEndings.rewind_to("C") == "d5_choice"
+		and StoryEndings.rewind_to("D") == "d6_choice" and StoryEndings.rewind_to("E") == "", "rewind targets (spec 17.4)")
+	_check(StoryEndings.rewind_to("F") == ("d1_choice" if StoryMissions.beat("d1_free").is_empty() else "d1_free"), "F rewinds to d1_free once it exists")
+	var sch: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "study_ranks": {"3": "S", "6": "A"}})
+	var want_sch: String = String(sd.call("f_rule_text")) if week else StoryEndings.SCHOLARSHIP_LEGACY % 1
+	_check(sch == want_sch and sch.begins_with("HỌC BỔNG") and _clean(sch), "the HỌC BỔNG block (%s)" % sch)
+	_check(String(StoryEndings.summary("B", {"evidence": ALL7, "choices": {"phuc": "report"}}, {}).get("scholarship", "x")) == "", "no HỌC BỔNG block off ending A")
+	var c1 := StoryEndSummary.new()
+	root.add_child(c1)
+	c1.show_for("A", {"evidence": ALL7, "choices": ok3, "study_ranks": {}}, {})
+	var why: Label = c1.find_child("Why", true, false) as Label
+	var block: Label = c1.find_child("Scholarship", true, false) as Label
+	_check(why != null and why.text == String(StoryEndings.WHY["A"]) and why.get_index() == 1, "summary: the Vì sao line right under the title")
+	_check(block != null and block.text == StoryEndings.scholarship({"evidence": ALL7, "study_ranks": {}}), "summary: the HỌC BỔNG block on A")
+	for t: String in c1.texts():
+		_check(_clean(t), "summary A text without emoji: %s" % t)
+	c1.queue_free()
+	var c2 := StoryEndSummary.new()
+	root.add_child(c2)
+	c2.show_for("E", {"evidence": ["E1"], "choices": {}}, {})
+	_check(c2.find_child("Scholarship", true, false) == null, "summary: no HỌC BỔNG block on E")
+	c2.queue_free()
 
 
 func _set_state(x: String) -> void:
@@ -426,8 +474,34 @@ func _gallery_tab() -> void:
 	_check(a != null and not a.disabled and a.text == StoryEndings.title("A") and a.text.count("Kết A") == 1 and _clean(a.text), "E: ending A reached (%s)" % (a.text if a else "none"))
 	for x: String in ["B", "C", "D", "E", "F"]:
 		var b: Button = cs.row_button(x)
-		_check(b != null and b.disabled and b.text == "???", "E: ending %s not reached reads ???" % x)
+		_check(b != null and b.disabled and b.text == StoryEndings.hint(x), "E: after a finished story, ending %s reads its hint (%s)" % [x, b.text if b else "none"])
+		var to: String = StoryEndings.rewind_to(x)
+		var rw: Node = cs.list_box.find_child("Rewind_" + x, true, false)
+		_check((rw != null) == (to != "" and not StoryChapters.snapshot(to).is_empty()), "E: %s's TUA TỚI ĐÓ only with a snapshot of %s" % [x, to])
+	_check(cs.list_box.find_child("Rewind_E", true, false) == null and cs.list_box.find_child("Rewind_A", true, false) == null, "E: no rewind for E or a reached ending")
 	_check(not cs.empty_label.visible, "E: no empty line with an ending reached")
+	# a snapshot of d5_choice: C's row gets its TUA TỚI ĐÓ, which asks to rewind to d5_choice
+	StoryChapters.save_snapshots({"d5_choice": {"step": "d5_choice", "day": 5, "active": true}})
+	cs.show_tab("endings")
+	var rc: Button = cs.list_box.find_child("Rewind_C", true, false) as Button
+	_check(rc != null and rc.text == ChapterSelect.T_REWIND_TO and not rc.disabled and cs.row_button("C") != null
+		and cs.list_box.get_child_count() == StoryEndings.IDS.size(), "E: C's TUA TỚI ĐÓ with the d5_choice snapshot")
+	if rc:
+		rc.pressed.emit()
+		_check(cs.confirm_dim.visible and String(cs.get("_pending")) == "d5_choice"
+			and cs.confirm_title.text == ChapterSelect.rewind_question(String(StoryMissions.beat("d5_choice")["title"])), "E: TUA TỚI ĐÓ asks to rewind to d5_choice")
+		cs.close_confirm()
+	# before any finished story: ??? as before, no rewind
+	var u3: String = "user://test_story_endings_unlocks3_%d.cfg" % OS.get_process_id()
+	StoryChapters.unlocks_path = u3
+	cs.show_tab("endings")
+	for x2: String in ["B", "C", "F"]:
+		var b2: Button = cs.row_button(x2)
+		_check(b2 != null and b2.text == "???" and cs.list_box.find_child("Rewind_" + x2, true, false) == null, "E: no finished story yet, %s reads ???" % x2)
+	StoryChapters.unlocks_path = TMP_U2
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(u3))
+	cs.show_tab("endings")
+	a = cs.row_button("A")
 	if a == null:
 		return
 	a.pressed.emit()

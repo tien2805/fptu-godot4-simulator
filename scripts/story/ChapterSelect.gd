@@ -24,6 +24,7 @@ const PINK := Color("#FF4FA3")
 const CYAN := Color("#3FF2FF")
 const MUTED := Color("#7F8C8D")
 const TEXT := Color("#F4F5F6")
+const T_REWIND_TO: String = "TUA TỚI ĐÓ"   # w9-hearing: a locked ending's rewind to its deciding beat (spec 17.4)
 const REWIND_NOTE: String = "Tiến độ hiện tại được lưu lại, có thể quay về."
 const RESTORE_TITLE: String = "Quay về tiến độ trước khi tua?"
 const RESTORE_NOTE: String = "Tiến độ chơi từ lúc tua tới giờ sẽ được thay bằng bản lưu trước khi tua."
@@ -282,31 +283,59 @@ func _row(r: Dictionary) -> Button:
 
 func row_button(id: String) -> Button:
 	var pre: String = {"chapters": "Chapter_", "gallery": "Cine_", "endings": "Ending_"}.get(tab, "Chapter_")
-	return list_box.get_node_or_null(pre + id) as Button
+	return list_box.find_child(pre + id, true, false) as Button   # a hinted ending row sits in an HBox with its rewind
 
 
-## KẾT THÚC: one row per ending ("Kết A: <tên>" + its line when reached, "???" otherwise), no day headers.
+## KẾT THÚC: one row per ending ("Kết A: <tên>" + its line when reached, "???" otherwise), no day headers. After the first
+## finished story a locked ending shows its hint (StoryEndings.hint, spec 17.4) and, when the deciding beat has a
+## snapshot, a "TUA TỚI ĐÓ" button (Rewind_X) that asks to rewind there (the existing rewind with its backup).
 func _show_endings() -> void:
 	var first: Button = null
 	var any: bool = false
+	var hints: bool = not StoryChapters.reached_endings().is_empty()
 	for r: Dictionary in StoryChapters.endings():
 		var on: bool = bool(r["unlocked"])
+		var x: String = String(r["id"])
 		any = any or on
-		var b: Button = _button(ending_row_text(r) if on else "???", GameFXScript.FPT_YELLOW)
-		b.name = "Ending_" + String(r["id"])
+		var b: Button = _button(ending_row_text(r) if on else (StoryEndings.hint(x) if hints else "???"), GameFXScript.FPT_YELLOW)
+		b.name = "Ending_" + x
 		b.disabled = not on
 		if on:
-			b.pressed.connect(play_ending.bind(String(r["id"])))
+			b.pressed.connect(play_ending.bind(x))
 			if first == null:
 				first = b
 		else:
 			b.focus_mode = Control.FOCUS_NONE
-		list_box.add_child(b)
+		var to: String = StoryEndings.rewind_to(x) if hints and not on else ""
+		if to == "" or StoryChapters.snapshot(to).is_empty():
+			list_box.add_child(b)
+			continue
+		var hb := HBoxContainer.new()
+		hb.name = "EndingRow_" + x
+		hb.add_theme_constant_override("separation", 8)
+		list_box.add_child(hb)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(b)
+		var rw: Button = _button(T_REWIND_TO, PINK)
+		rw.name = "Rewind_" + x
+		rw.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rw.custom_minimum_size = Vector2(170, 40)
+		rw.pressed.connect(ask_rewind.bind(to))
+		hb.add_child(rw)
+		if first == null:
+			first = rw
 	empty_label.visible = not any
 	empty_label.text = "Chưa mở kết thúc nào. Chơi hết cốt truyện để mở."
 	restore_btn.visible = StoryChapters.has_backup(_director())
 	var focus: Button = first if first else (tab_buttons[tab] as Button)
-	focus.call_deferred("grab_focus")
+	_focus_later(focus)
+
+
+## Focus next frame, unless the tab was rebuilt again meanwhile (the row left the tree).
+func _focus_later(c: Control) -> void:
+	(func() -> void:
+		if is_instance_valid(c) and c.is_inside_tree():
+			c.grab_focus()).call_deferred()
 
 
 ## The title already reads "Kết X: ..." (StoryEndings.ENDINGS), so the row shows it alone.
