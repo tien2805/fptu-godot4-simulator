@@ -63,8 +63,10 @@ var edge_dir := PackedVector2Array()
 var edge_kind := PackedInt32Array()
 var boss_bar: Control
 var boss_shown: bool = false
-## Wave 7: the key line's rows (control_rows) and the height one extra row adds to the HP panel.
-const CTL_ROW_H: float = 14.0
+## Wave 7: the key line's rows (control_rows) and the height one extra row adds to the HP panel; fix round: 13 px text
+## (it was 11 px, under the readable floor).
+const CTL_FONT: int = 13
+const CTL_ROW_H: float = 16.0
 var _ctl_src: String = "<unset>"
 var _ctl_rows: PackedStringArray = PackedStringArray()
 
@@ -139,7 +141,7 @@ static func font() -> Font:
 	return _vice_font
 
 
-## The key line as one row, or two when it does not fit the HP panel at 11 px (split at the " · " nearest the middle).
+## The key line as one row, or two when it does not fit the HP panel at CTL_FONT px (split at the " · " nearest the middle).
 ## Cached: the text changes only when the fight's control set does.
 func control_rows(text: String) -> PackedStringArray:
 	if text == _ctl_src:
@@ -147,7 +149,7 @@ func control_rows(text: String) -> PackedStringArray:
 	_ctl_src = text
 	_ctl_rows = PackedStringArray([text])
 	var f: Font = ThemeDB.fallback_font
-	if f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > BAR_SIZE.x - 24.0:
+	if f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CTL_FONT).x > BAR_SIZE.x - 24.0:
 		var parts: PackedStringArray = text.split(" · ")
 		var best: int = -1
 		var best_d: float = INF
@@ -285,7 +287,7 @@ class HPBar extends Control:
 			# Wave 7: a key line too long for the panel goes on two rows (the unarmed line was cut off after "ném,")
 			var rows: PackedStringArray = hud.control_rows(c.controls_text)
 			for i: int in rows.size():
-				_text(ThemeDB.fallback_font, Vector2(12.0, 49.0 + CombatHUD.CTL_ROW_H * float(i)), rows[i], 11, Color(0.85, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, size.x - 24.0)
+				_text(ThemeDB.fallback_font, Vector2(12.0, 50.0 + CombatHUD.CTL_ROW_H * float(i)), rows[i], CombatHUD.CTL_FONT, Color(0.85, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, size.x - 24.0)
 
 	func _text(f: Font, pos: Vector2, s: String, sz: int, col: Color, align: HorizontalAlignment, w: float) -> void:
 		draw_string_outline(f, pos, s, align, w, sz, 4, CombatHUD.INK)

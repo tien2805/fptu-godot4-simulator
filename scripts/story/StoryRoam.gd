@@ -86,6 +86,7 @@ var _audio_wait: float = 0.0
 var _marker_info: Dictionary = {}   # beat id -> {"kind", "title"} (hint_text without a beat lookup per tick)
 var _toasts: Array[Array] = []        # queued [text, cue] while a toast is showing
 var _won_id: String = ""              # the beat its win completed under the rank card (StoryMission.won)
+var _toast_cur: Array = []             # the [text, cue] on the toast now
 var toast_typer: StoryRadio = null    # Q5: a phone text types out with the sender's voice (UI bus)
 ## Wave 7 (stream hud): guidance to the story marker drawn on the HUD. `guide` (OffscreenMarkers on the story UI layer)
 ## puts an arrow with the marker's title and its metres on the screen edge while the marker is off screen (a small diamond
@@ -334,6 +335,7 @@ func _make_marker(id: String, pos: Vector3, title: String, _kind: String) -> Nod
 		l.outline_modulate = Color(0.1, 0.02, 0.1, 0.95)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = Vector3(0.0, float(pair[3]), 0.0)
+		MapBuilder.as_world_label(l)   # fix round: hidden under the open map (and in cinematics) like the world names
 		root.add_child(l)
 	return root
 
@@ -563,6 +565,7 @@ func toast(text: String, cue: String = "phone_buzz") -> void:
 		return
 	toast_label.text = text
 	toast_panel.visible = true
+	_toast_cur = [text, cue]
 	_type_toast(text, cue)
 	_toast_t = maxf(TOAST_S, toast_typer.min_secs())
 	if cue != "" and roam.is_inside_tree():
@@ -1096,6 +1099,11 @@ func start_mission(b: Dictionary) -> bool:
 	mission_beat = b
 	mission_node = m
 	_obj_t = 0.0                      # Wave 7: the free-roam objective bar never stays under a mission HUD
+	if toast_panel.visible:           # fix round: nor a toast begun before it (a phone text comes back after the mission)
+		if _toast_cur.size() == 2 and String(_toast_cur[1]) == "phone_buzz" and _toast_t > 0.0:
+			_toasts.push_front(_toast_cur)
+		toast_panel.visible = false
+		_toast_t = 0.0
 	objective_panel.visible = false
 	_clear_markers()
 	roam.add_child(m)

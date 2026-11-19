@@ -158,6 +158,8 @@ var world_labels: WorldLabels
 var _hint_mode: String = ""
 var _hint_mode_shown: String = ""
 var _hint_age: float = 0.0
+var _strip_src: String = "<unset>"     # strip_lines cache: the last text and its lines
+var _strip_out: String = ""
 var _probe_capsule: CapsuleShape3D
 ## Lưới an toàn dưới kênh: chỗ khô cuối cùng (chân người / bánh xe đang chạm sàn khô), thời gian đã ở dưới nước.
 var _last_dry: Vector3 = Vector3.ZERO
@@ -1357,6 +1359,35 @@ func _hint_text() -> String:
 	return base
 
 
+## Fix round: a key list too wide for the strip goes on lines broken only at a " · " (the label's own wrap broke between
+## a key and its label: "[F]" at the end of a line, "xe máy" on the next). Cached per text.
+func strip_lines(text: String) -> String:
+	if text == _strip_src:
+		return _strip_out
+	_strip_src = text
+	_strip_out = text
+	if hint_label == null or not text.contains(" · "):
+		return text
+	var f: Font = hint_label.get_theme_font("font")
+	var fs: int = hint_label.get_theme_font_size("font_size")
+	var w: float = (hint_label.size.x if hint_label.size.x > 100.0 else HINT_W - 32.0) - 8.0
+	if f == null or f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= w:
+		return text
+	var lines: PackedStringArray = PackedStringArray()
+	var cur: String = ""
+	for item: String in text.split(" · "):
+		var next: String = item if cur == "" else cur + " · " + item
+		if cur != "" and f.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			lines.append(cur)
+			cur = item
+		else:
+			cur = next
+	if cur != "":
+		lines.append(cur)
+	_strip_out = "\n".join(lines)
+	return _strip_out
+
+
 ## Wave 7: the strip's text, and its fade (a plain key list goes after HINT_STAY_S and returns on a mode change).
 func _refresh_hint() -> void:
 	var text: String = _hint_text()
@@ -1365,7 +1396,7 @@ func _refresh_hint() -> void:
 		_hint_age = 0.0
 		if _hint_mode == "mount":
 			text = _hint_text()
-	hint_label.text = text
+	hint_label.text = strip_lines(text)
 	var plain: bool = _hint_mode == "foot" or _hint_mode == "far" or _hint_mode == "ride" or _hint_mode == "mission"
 	var a: float = clampf((HINT_STAY_S + HINT_FADE_S - _hint_age) / HINT_FADE_S, 0.0, 1.0) if plain else 1.0
 	var panel: Control = hint_label.get_parent() as Control

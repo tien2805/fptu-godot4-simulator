@@ -315,11 +315,15 @@ func _card_holds_win() -> void:
 	var roam: Node3D = ops.get("roam")
 	var sr: StoryRoam = ops.get("sr")
 	await create_timer(0.5).timeout
+	sr._toasts.clear()
+	sr.toast("Linh: Cẩn thận nha.")             # fix round: a toast begun before the mission
 	if sr.mission_node == null:
 		sr.start_mission(StoryMissions.beat("d1_brawl"))
 	await frames(3)
 	var m: StoryMission = sr.mission_node
 	_check(m != null and m.state == "running", "the brawl runs")
+	_check(not sr.toast_panel.visible and sr._toasts.size() == 1 and String(sr._toasts[0][0]).begins_with("Linh"), "a toast begun before the mission is cleared when it starts, the text waits for after (%d queued)" % sr._toasts.size())
+	_check(CombatHUD.CTL_FONT >= 13, "the HP panel's key line is at least 13 px (%d)" % CombatHUD.CTL_FONT)
 	if m == null:
 		await ops.call("close_session")
 		return
@@ -470,6 +474,13 @@ func _story_roam() -> void:
 	roam.set("_hint_mode_shown", "")
 	await create_timer(0.5).timeout
 	_check(panel.is_visible_in_tree() and hint.text.contains("[WASD]"), "the key list shows after a mode change (%s)" % hint.text.left(30))
+	# fix round: the strip breaks only between items, never inside "[F] xe máy"
+	var lines_ok: bool = true
+	var hf: Font = hint.get_theme_font("font")
+	var hfs: int = hint.get_theme_font_size("font_size")
+	for line: String in hint.text.split("\n"):
+		lines_ok = lines_ok and hf.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x <= hint.size.x
+	_check(lines_ok and hint.text.contains("[F] xe máy"), "the key strip breaks only at a separator, each line fits (%s)" % hint.text.c_escape())
 	roam.set("_hint_age", stay_s + 0.2)
 	await create_timer(0.5).timeout
 	_check(not panel.visible or not hint.text.contains("[WASD]"), "the key list is gone after %.0f s (%s)" % [stay_s, hint.text.left(30)])
@@ -503,8 +514,11 @@ func _story_roam() -> void:
 	var sizes_ok: bool = true
 	var ranges_ok: bool = true
 	var n_bld: int = 0
+	var odd: Array[String] = []
 	for l: Variant in labels:
 		var l3: Label3D = l
+		if l3.get_parent().has_meta("beat"):
+			continue                            # a story marker's title and [E] (in the group only to hide with it)
 		var em: float = l3.pixel_size * float(l3.font_size)
 		if l3.font_size == 48:                  # a building name: about 1.3 m, from 15 m to 90 m, fading at both ends
 			n_bld += 1
@@ -512,12 +526,18 @@ func _story_roam() -> void:
 			ranges_ok = ranges_ok and absf(l3.visibility_range_begin - 15.0) < 3.0 and absf(l3.visibility_range_end - 90.0) < 10.0 \
 				and l3.visibility_range_begin_margin > 0.0 and l3.visibility_range_end_margin > 0.0 \
 				and l3.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		else:                                   # a POI sign: street furniture, small
-			sizes_ok = sizes_ok and em <= 0.5
-	_check(n_bld > 0 and sizes_ok, "building names about 1.3 m tall, POI signs small (%d building names)" % n_bld)
+			if not (em > 1.1 and em < 1.5):
+				odd.append("%s %.2f" % [l3.get_path(), em])
+		elif em > 0.5:                          # a POI sign: street furniture, small
+			odd.append("%s %.2f" % [l3.get_path(), em])
+	sizes_ok = odd.is_empty()
+	_check(n_bld > 0 and sizes_ok, "building names about 1.3 m tall, POI signs small (%d building names; %s)" % [n_bld, str(odd.slice(0, 4))])
 	_check(ranges_ok, "building names show from about 15 m to 90 m and fade at both ends")
 	roam.call("toggle_map")
 	_check(not (labels[0] as Node3D).visible, "the map hides the world name labels at once")
+	var mk: Node3D = sr.markers.get(step, null)
+	var mk_label: Label3D = mk.get_node_or_null("Title") as Label3D if mk else null
+	_check(mk_label != null and not mk_label.visible, "the open map hides the story marker's labels too")
 	var late := MapBuilder.as_world_label(Label3D.new())
 	_check(not late.visible, "a name label built while the map is open starts hidden")
 	late.free()
