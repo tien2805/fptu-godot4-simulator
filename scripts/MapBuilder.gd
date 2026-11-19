@@ -2027,6 +2027,7 @@ static func roam_ground_material() -> StandardMaterial3D:
 	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	grass.albedo_color = _ground_tint("roam")
 	grass.set_meta("ground_key", "roam")
+	_roam_grounds = _roam_grounds.filter(func(w: WeakRef) -> bool: return w.get_ref() != null)   # one per live plane
 	_roam_grounds.append(weakref(grass))
 	return grass
 
@@ -3050,6 +3051,8 @@ static func _mat_for_style(style: String) -> StandardMaterial3D:
 	if s == "shophouse":
 		m.vertex_color_use_as_albedo = true   # the per-building tint (header "SHOPHOUSE ATLAS")
 		m.vertex_color_is_srgb = true
+		if vice_ground():
+			ViceStyle.preload_shutters()   # decoded at build time, not on the first switch to night during play
 	m.set_meta("facade_style", s)   # ViceStyle: night window lights find facade materials by this tag, not by the cache
 	_style_mats[style] = m
 	return m

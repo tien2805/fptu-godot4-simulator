@@ -394,8 +394,7 @@ static func _shutters(mat: BaseMaterial3D, style: String, night: bool) -> void:
 	if style != "shophouse":
 		return
 	if night:
-		if not _window_tex.has("shophouse_shut"):
-			_window_tex["shophouse_shut"] = FPTUCampusBuilder.load_texture("city_shophouse_facade_shut.png")
+		preload_shutters()
 		var shut: Texture2D = _window_tex["shophouse_shut"]
 		if shut == null:
 			return
@@ -405,6 +404,13 @@ static func _shutters(mat: BaseMaterial3D, style: String, night: bool) -> void:
 	elif mat.has_meta("vice_day_albedo"):
 		mat.albedo_texture = mat.get_meta("vice_day_albedo")
 		mat.remove_meta("vice_day_albedo")
+
+
+## Loads the shut shophouse atlas once (2048 x 1024 with mips): MapBuilder calls it when it makes the shophouse material,
+## so the first night does not decode it during play.
+static func preload_shutters() -> void:
+	if not _window_tex.has("shophouse_shut"):
+		_window_tex["shophouse_shut"] = FPTUCampusBuilder.load_texture("city_shophouse_facade_shut.png")
 
 
 ## Night energy of a facade style at full night (LOOKS night "windows" = 1): sign_energy or window_energy.
