@@ -47,12 +47,18 @@ func _start() -> void:
 	_fresh_run()
 
 
+## The typing load. w9-allies: the 08:00 clock is the whole tower's, so Đồ án 3 (Perks typing_time, x1.08) lightens the
+## load by the same factor instead of stretching the clock.
+static func load_hp() -> float:
+	return StoryHack.MAX_HP * float(Difficulty.pick(LOAD, LOAD_EASY)) / Perks.mul("typing_time")
+
+
 func _fresh_run() -> void:
 	if pts.has("spot"):
 		teleport_player(pts["spot"], float(pts.get("spot_yaw", 0.0)))
 	if player:
 		player.controls_enabled = false
-	hack.hp_max = StoryHack.MAX_HP * float(Difficulty.pick(LOAD, LOAD_EASY))
+	hack.hp_max = load_hp()
 	hack.pace = float(Difficulty.pick(PACE, PACE_EASY))
 	hack.start(int(opts.get("seed", 7)) + retries)
 
