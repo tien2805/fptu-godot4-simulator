@@ -59,7 +59,7 @@ func _buses() -> void:
 	for b: String in ["Voice", "World"]:
 		_check(AudioServer.get_bus_index(b) > AudioServer.get_bus_index("SFX"), "%s comes after SFX (a send goes left)" % b)
 	var lim: AudioEffect = _effect("World", "AudioEffectHardLimiter")
-	_check(lim != null and float(lim.get("ceiling_db")) <= -1.0, "World has its own limiter (%s)" % (str(lim.get("ceiling_db")) if lim else "none"))
+	_check(lim != null and float(lim.get("ceiling_db")) <= -3.99, "World has its own limiter at -4 dB (%s)" % (str(lim.get("ceiling_db")) if lim else "none"))
 	var comp: AudioEffectCompressor = _effect("MusicBed", "AudioEffectCompressor") as AudioEffectCompressor
 	_check(comp != null and comp.sidechain == &"Voice" and comp.threshold == MusicDirector.SIDECHAIN_THRESHOLD_DB and comp.ratio == MusicDirector.SIDECHAIN_RATIO,
 		"MusicBed has a compressor side-chained to Voice")

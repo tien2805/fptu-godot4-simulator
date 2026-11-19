@@ -288,7 +288,7 @@ func save_settings() -> void:
 # Wave 8 (spec 15.8, the mix core): Voice -> SFX (the cinematic and radio voice blips; MusicBed's compressor listens to it),
 # World -> SFX with its own limiter (every gameplay pool through WeaponAudio.bus()), MusicBed -> Music (every music player).
 # Voice and World follow the "Hiệu ứng" slider (they send to SFX).
-const WORLD_CEILING_DB: float = -1.5
+const WORLD_CEILING_DB: float = -4.0   # Wave 8 fix round: well under Master's -0.3, so stacked hits never pump the music
 func _setup_audio_buses() -> void:
 	for name: String in ["Music", "SFX", "UI"]:
 		if AudioServer.get_bus_index(name) == -1:
