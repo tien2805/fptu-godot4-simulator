@@ -1026,7 +1026,7 @@ func _result_card_box() -> VBoxContainer:
 ## Tiêu đề lớn của thẻ kết quả (phong cách vice): thắng "QUA MÔN!", thua vì bị bắt "BỊ BẮT", thua "TRƯỢT MÔN".
 static func result_banner_title(result: Dictionary) -> String:
 	if result.has("story"):   # story beat (story spec 7): "QUA MÔN! Uy tín +" / "TOANG!"
-		return "QUA MÔN! Uy tín +" if String(result["story"]) == "win" else "TOANG!"
+		return "QUA MÔN!" if String(result["story"]) == "win" else "TOANG!"
 	if result.get("result", "") == "win":
 		return "QUA MÔN!"
 	if bool(result.get("caught", false)):

@@ -104,7 +104,7 @@ func _process(_d: float) -> bool:
 			_check(layer != null and layer.visible and (btns["continue"] as Button).visible and not (btns["retry"] as Button).visible, "story card: TIẾP TỤC CỐT TRUYỆN")
 			_check((sd.get("result_title") as Label).text == "QUA MÔN!", "story win title (w8-world: \"Uy tín +N %\" only when the percentage rose)")
 			var r: Dictionary = (sm.get("run_stats") as Dictionary).get(7, {})
-			_check(String(r.get("story", "")) == "win" and String(sm.call("result_banner_title", r)) == "QUA MÔN! Uy tín +", "banner title QUA MÔN! Uy tín +")
+			_check(String(r.get("story", "")) == "win" and String(sm.call("result_banner_title", r)) == "QUA MÔN!", "banner title QUA MÔN! (as StoryDirector's card)")
 			phase = 4
 			frames = 0
 		4:
