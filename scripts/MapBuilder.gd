@@ -165,9 +165,11 @@ const SHOP_ATLAS_PX: Vector2 = Vector2(2048.0, 1024.0)
 ## A shophouse edge is a front when a carriageway lies within this reach along its outward normal.
 const SHOP_FRONT_REACH_M: float = 14.0
 const SHOP_FRONT_MIN_M: float = 2.5
-## Per-building pastel tints of the near-white plaster (sRGB vertex colours).
-const SHOP_TINTS: Array[Color] = [Color(1.0, 0.86, 0.9), Color(0.84, 0.97, 0.9), Color(1.0, 0.89, 0.78),
-	Color(0.9, 0.86, 1.0), Color(1.0, 0.97, 0.8), Color(0.84, 0.93, 1.0)]
+## Per-building pastel tints of the near-white plaster (sRGB vertex colours), the colours of Vietnamese tube houses:
+## cream, mint, pale yellow, salmon, sky blue, lilac. About 20-45 % off white: the day grade washes out anything weaker
+## and pushes green up (a yellow with G = R renders lime).
+const SHOP_TINTS: Array[Color] = [Color(1.0, 0.87, 0.72), Color(0.74, 0.94, 0.82), Color(1.0, 0.86, 0.52),
+	Color(1.0, 0.76, 0.66), Color(0.74, 0.88, 1.0), Color(0.86, 0.78, 1.0)]
 const FOOTWAY_MIN_W: float = 1.5
 const FOOTWAY_MAX_W: float = 2.5
 const TANK_R: float = 0.45
