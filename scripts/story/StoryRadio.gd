@@ -103,6 +103,9 @@ func type_text(lbl: Label, h: String, b: String, tl: String = "", v: String = ""
 		DialogueVoice.warm([v])
 	cps = float(DialogueVoice.profile(v if v != "" else "generic")["cps"])
 	if label:
+		# fix round: shape the full text and only hide the untyped glyphs, so the label (and the HUD slot around it) has
+		# its final size from the first letter: no stack below or beside it jumps while the line types
+		label.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 		label.text = head + body + tail
 	_apply()
 

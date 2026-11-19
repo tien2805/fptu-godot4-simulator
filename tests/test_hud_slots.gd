@@ -10,6 +10,8 @@
 #   6. a freed control leaves its slot; a viewport resize lays out again (1280x720 -> 1280x800, the 16:10 design size
 #      under the "expand" aspect);
 #   7. nothing is laid out when nothing changed (layouts counter).
+#   8. fix round: a typed radio line (StoryRadio) has its final height from the first letter, so the claims beside it do
+#      not move while it types; a stack taller than the screen stays on the screen (every push is clamped).
 # Run:  godot --headless --path . --script tests/test_hud_slots.gd
 extends SceneTree
 
@@ -179,6 +181,51 @@ func _process(_d: float) -> bool:
 			if frames < 10:
 				return false
 			_check(HudSlots.instance().layouts == count_mark, "no layout while nothing changes (%d -> %d)" % [count_mark, HudSlots.instance().layouts])
+			# 8. a typed radio line keeps its height; a long prompt beside it does not jump
+			var panel := PanelContainer.new()
+			panel.name = "radio"
+			layer.add_child(panel)
+			panel.custom_minimum_size = Vector2(560, 0)
+			var lbl := Label.new()
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			panel.add_child(lbl)
+			HudSlots.claim(panel, HudSlots.BOTTOM_LEFT, 1, {"fit": true})
+			boxes["radio"] = panel
+			_box("prompt", Vector2(600, 30), HudSlots.BOTTOM_CENTER, 5)
+			var typer := StoryRadio.new("UI")
+			root.add_child(typer)
+			boxes["typer"] = typer
+			typer.type_text(lbl, "Linh: ", "Bên trái có hai bảo vệ đang đi tuần, đợi họ quay lưng rồi mới chạy qua dãy tủ server thứ ba, đừng để đèn pin rọi trúng.")
+			typer.step(0.05)
+			phase = 10
+			frames = 0
+		10:
+			if frames < 3:
+				return false
+			count_mark = int(_r("radio").size.y * 1000.0 + _r("prompt").position.y)
+			(boxes["typer"] as StoryRadio).step(60.0)
+			_check((boxes["typer"] as StoryRadio).done(), "the line has typed out")
+			phase = 11
+			frames = 0
+		11:
+			if frames < 3:
+				return false
+			var now: int = int(_r("radio").size.y * 1000.0 + _r("prompt").position.y)
+			_check(now == count_mark and _r("radio").size.y > 40.0, "the radio has its final height from the first letter and the prompt does not move (%d -> %d, %s)" % [count_mark, now, _r("radio")])
+			# a stack taller than the screen: every claim stays on it
+			for i: int in range(4):
+				_box("tall%d" % i, Vector2(500, 260), HudSlots.BOTTOM_CENTER, 10 + i)
+			phase = 12
+			frames = 0
+		12:
+			if frames < 3:
+				return false
+			var screen := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+			var out: Array[String] = []
+			for i: int in range(4):
+				if not screen.grow(0.5).encloses(_r("tall%d" % i)):
+					out.append("tall%d %s" % [i, _r("tall%d" % i)])
+			_check(out.is_empty(), "a stack taller than the screen stays on it (%s)" % str(out))
 			HudSlots.reset()
 			if fails == 0:
 				print("✅ SUCCESS: HUD SLOTS STACK, PUSH PAST EACH OTHER, GO QUIET FOR A MISSION AND FOLLOW RESIZES")

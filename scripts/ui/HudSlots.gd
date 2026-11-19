@@ -24,6 +24,8 @@
 # become top-left. World-anchored drawing (enemy tags, edge arrows) and centre popups are not slot items.
 # The design viewport is 1280x720 (stretch canvas_items): columns of up to 300 px left and right of a 620 px centre fit
 # without pushing.
+# Fix round: a pushed claim is clamped to the screen (it may then overlap, which problems() reports, but it never leaves
+# the screen), and a claim the push loop cannot settle in MAX_PUSH steps is logged in debug builds.
 class_name HudSlots
 extends Node
 
@@ -35,6 +37,7 @@ const BOTTOM: float = 24.0
 const GAP: float = 6.0
 const MIN_PX: float = 2.0
 const CURTAIN_SHIFT := Vector2(0.0, 100000.0)
+const MAX_PUSH: int = 32
 
 class Claim:
 	var c: Control
@@ -356,13 +359,19 @@ func layout() -> void:
 		var r := Rect2(Vector2(x, cursor if top else cursor - s.y), s)
 		var guard: int = 0
 		var moved: bool = true
-		while moved and guard < 32:
+		while moved and guard < MAX_PUSH:
 			moved = false
 			guard += 1
 			for p: Rect2 in _placed:
 				if r.grow(GAP - 0.01).intersects(p):
 					r.position.y = p.end.y + GAP if top else p.position.y - GAP - s.y
 					moved = true
+		if moved and OS.is_debug_build():
+			push_warning("HudSlots: %s not settled after %d pushes (%s)" % [k.c.get_path(), MAX_PUSH, r])
+		# every push stays on the screen (a crowded stack overlaps at the edge rather than leave it)
+		if _vp != Vector2.ZERO:
+			r.position.x = clampf(r.position.x, 0.0, maxf(_vp.x - s.x, 0.0))
+			r.position.y = clampf(r.position.y, 0.0, maxf(_vp.y - s.y, 0.0))
 		if k.fit and k.c.size != s:
 			k.c.size = s
 		if k.c.global_position != r.position:
