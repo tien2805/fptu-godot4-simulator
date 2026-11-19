@@ -1249,3 +1249,55 @@ func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float =
 					return true
 	print("  no city bus in the scene")
 	return false
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# W9 hearing: the disciplinary hearing, the end summary, the KẾT THÚC tab with hints
+# ---------------------------------------------------------------------------------------------------------------
+## The hearing (StoryHearing) for a sample state (evidence ids, the bribe taken or not), stepped by hand: every claim
+## the state can refute is answered right until claim `upto` (0-based) comes up; then `present` shows its right card
+## (the BÁC BỎ! stamp), and the scene runs `secs` more (claim 7 with the bribe: the photo, then the struck card).
+func op_hearing(_s: Dictionary, evidence: Array, bribe: bool, upto: int, present: bool = false, secs: float = 0.3) -> bool:
+	var st: Dictionary = {"evidence": evidence, "choices": {"bribe": "take" if bribe else "refuse"}}
+	var h: StoryHearing = StoryHearing.open(t.root, st, {"manual": true, "audio": false})
+	extras.append(h)
+	var k: int = 0
+	while h.phase != "done" and not (h.index == upto and h.phase in ["claim", "photo"]) and k < 9000:
+		if h.phase == "claim" and h.can_break(h.index) and h.t > StoryHearing.ARM_S:
+			h.present(String((StoryHearing.CLAIMS[h.index] as Dictionary)["id"]))
+		h.step(DT)
+		k += 1
+	if not (h.phase in ["claim", "photo"]):
+		print("  hearing: claim %d never came up (%s)" % [upto, h.phase])
+		return false
+	if present:
+		while h.t <= StoryHearing.ARM_S:
+			h.step(DT)
+		if not h.present(String((StoryHearing.CLAIMS[upto] as Dictionary)["id"])):
+			print("  hearing: claim %d cannot be refuted" % upto)
+			return false
+	for i: int in range(int(secs / DT)):
+		h.step(DT)
+	print("  hearing at claim %d, phase %s, refuted %d" % [h.index, h.phase, h.refuted])
+	return h.phase != "done"
+
+
+## The end summary (StoryEndSummary) of ending x for a sample state, over the current scene.
+func op_end_summary(_s: Dictionary, x: String, evidence: Array, choices: Dictionary, study: Dictionary = {}, ranks: Dictionary = {}) -> bool:
+	var sum := StoryEndSummary.new()
+	t.root.add_child(sum)
+	extras.append(sum)
+	sum.show_for(x, {"evidence": evidence, "choices": choices, "study_ranks": study}, ranks)
+	return sum.is_open
+
+
+## Endings reached (this run's temp unlock file), then ChapterSelect's KẾT THÚC tab rebuilt: the hints and TUA TỚI ĐÓ.
+func op_endings_tab(_s: Dictionary, reached: Array) -> bool:
+	for x: Variant in reached:
+		StoryChapters.record_ending(String(x))
+	var cs: Variant = t.scene
+	if not (cs is Node) or not (cs as Node).has_method("show_tab"):
+		print("  endings: no chapter select")
+		return false
+	(cs as Node).call("show_tab", "endings")
+	return true
