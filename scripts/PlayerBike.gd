@@ -27,6 +27,7 @@
 # The drift slide: with the lane clamp off, the travel direction lags the nose by up to SLIDE_MAX_DEG while drifting
 # (blended back at SLIDE_BLEND per second, twice that once the drift ends), so the bike visibly slides (slide_yaw);
 # road-path stages (the lane clamp on) keep the old drift.
+# boost_for(sec): a short boost on the slipstream path (RideFeel's chain of 5, spec 16.2); boost_left().
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -139,6 +140,8 @@ var current_speed_ms: float = 0.0
 var steer_curve: PackedVector2Array = PackedVector2Array()
 ## Wave 8: the drift slide, the travel direction minus the nose (rad, + = to the left of the nose).
 var slide_yaw: float = 0.0
+## Wave 8: seconds left of a boost_for() boost.
+var boost_t: float = 0.0
 ## Wave 2: a hard speed cap applied in the physics step after every boost (RoadSetPieces' flood water; INF = none).
 var speed_cap: float = INF
 ## Wave 2: physics frame of the last counted crash per collider (one crash per collider per CRASH_COOLDOWN_S).
@@ -766,6 +769,20 @@ func speed_profile() -> Dictionary:
 	return d
 
 
+## A short boost on the slipstream path (top speed slipstream_max_ms, the slipstream's thrust) for `sec` seconds.
+func boost_for(sec: float) -> void:
+	if parked:
+		return
+	boost_t = maxf(boost_t, sec)
+	add_camera_shake(0.18)
+	if boost_player and boost_player.stream and boost_player.is_inside_tree():
+		boost_player.play()
+
+
+func boost_left() -> float:
+	return boost_t
+
+
 ## Turn rate (rad/s) at full lock at `speed_ms`, before the drift, rain and duck multipliers.
 func turn_rate_for(speed_ms: float) -> float:
 	var v: float = absf(speed_ms)
@@ -1280,6 +1297,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	drift_boost_timer = maxf(0.0, drift_boost_timer - delta)
+	boost_t = maxf(0.0, boost_t - delta)
 	if near_miss_chain_timer > 0.0:
 		near_miss_chain_timer -= delta
 		if near_miss_chain_timer <= 0.0:
@@ -1320,7 +1338,8 @@ func _physics_process(delta: float) -> void:
 		elif brake_input <= 0.1:
 			gas_input = 1.0
 
-	var target_top_speed: float = slipstream_max_ms if is_slipstream_boosting else max_speed_ms
+	var slip_on: bool = is_slipstream_boosting or boost_t > 0.0
+	var target_top_speed: float = slipstream_max_ms if slip_on else max_speed_ms
 	if drift_boost_timer > 0.0:
 		target_top_speed += drift_boost_bonus_ms
 	if nitro_left > 0.0:
@@ -1328,7 +1347,7 @@ func _physics_process(delta: float) -> void:
 
 	if gas_input > 0.0:
 		var boost_mult: float = 1.0
-		if is_slipstream_boosting:
+		if slip_on:
 			boost_mult = 1.45
 		if drift_boost_timer > 0.0:
 			boost_mult *= 1.6
@@ -1432,7 +1451,7 @@ func _physics_process(delta: float) -> void:
 	_update_audio_dynamics(delta, gas_input, brake_input)
 	_update_chase_camera(delta, speed_factor)
 
-	emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, is_slipstream_boosting or drift_boost_timer > 0.0)
+	emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, slip_on or drift_boost_timer > 0.0)
 
 func _set_drifting(active: bool) -> void:
 	if active == is_drifting:
@@ -1611,6 +1630,7 @@ func _perform_road_respawn(closest_offset: float) -> void:
 	_set_drifting(false)
 	drift_boost_timer = 0.0
 	slide_yaw = 0.0
+	boost_t = 0.0
 	_end_nitro()
 	_coast_cap = 0.0
 	respawn_invulnerable_timer = 1.5

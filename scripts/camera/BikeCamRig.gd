@@ -139,7 +139,7 @@ func update(delta: float, _speed_factor: float) -> void:
 		bas = bas * Basis.from_euler(d.rot * (PI / 180.0))
 	cam.global_basis = bas.orthonormalized()
 	# FOV
-	var boost: bool = b.is_slipstream_boosting or b.drift_boost_timer > 0.0
+	var boost: bool = b.is_slipstream_boosting or b.drift_boost_timer > 0.0 or b.boost_t > 0.0
 	var target_fov: float = CameraRules.bike_fov(u, b.nitro_left > 0.0, boost) + CameraRules.BIKE_COMBAT_FOV * combat_k
 	if b.nitro_left > 0.0:
 		target_fov += PlayerBike.NITRO_FOV_PUNCH * (b._nitro_punch / PlayerBike.NITRO_PUNCH_S)
@@ -152,7 +152,7 @@ func update(delta: float, _speed_factor: float) -> void:
 	if b.camera_shake_trauma > 0.0:
 		b.camera_shake_trauma = maxf(b.camera_shake_trauma - CameraRules.BIKE_TRAUMA_DECAY * dt, 0.0)
 	var k: float = b.camera_shake_trauma * b.camera_shake_trauma
-	var amp: float = (CameraRules.BIKE_TRAUMA_M * k + CameraRules.BIKE_ROAD_SHAKE * u * u) * UserPrefs.shake
+	var amp: float = (CameraRules.BIKE_TRAUMA_M * k + CameraRules.bike_road_shake(b.current_speed_ms, u)) * UserPrefs.shake
 	cam.h_offset = CameraRules.shake_noise(_clock, 10) * amp + d.off.x
 	cam.v_offset = CameraRules.shake_noise(_clock, 11) * amp + d.off.y
 	_snap = false
