@@ -1233,3 +1233,19 @@ func op_layers(_s: Dictionary) -> void:
 				if c is CanvasItem and (c as CanvasItem).visible:
 					kids.append("%s:%s" % [c.name, c.get_class()])
 			print("    layer %d %s [%s]" % [cl.layer, str(cl.get_path()), ", ".join(kids).substr(0, 160)])
+
+
+## W8 brands: the camera on the first city bus (not the F-Bus) of a Màn 1 TrafficSpawner, off (right, up, forward of
+## the bus), look height h. The bus is the one that pulls out of the stop at the start (TrafficSpawner._spawn_buses).
+func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float = 1.6, fov: float = 55.0) -> bool:
+	var root: Node = t.current_scene
+	if root == null:
+		return false
+	for n: Node in root.find_children("*", "Node3D", true, false):
+		if n is TrafficSpawner:
+			for a: Variant in (n as TrafficSpawner).active_buses:
+				if a != null and a.body is Node3D and is_instance_valid(a.body) and float(a.speed_ms) < 14.0:
+					_track(s, a.body as Node3D, off, h, fov)
+					return true
+	print("  no city bus in the scene")
+	return false
