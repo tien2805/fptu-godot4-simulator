@@ -640,6 +640,17 @@ func _create_quit_confirm(parent: Control) -> void:
 	no.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	no.pressed.connect(cancel_quit)
 	hb.add_child(no)
+	# the two buttons own the keyboard focus while the question is up: every arrow and Tab goes to the other one, never
+	# to the pause menu buttons behind the dim
+	for pair: Array in [[yes, "../QuitStay"], [no, "../QuitYes"]]:
+		var b: Button = pair[0]
+		var other := NodePath(String(pair[1]))
+		b.focus_neighbor_left = other
+		b.focus_neighbor_right = other
+		b.focus_neighbor_top = other
+		b.focus_neighbor_bottom = other
+		b.focus_next = other
+		b.focus_previous = other
 
 func _pause_button(text: String) -> Button:
 	var b := Button.new()

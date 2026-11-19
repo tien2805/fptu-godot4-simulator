@@ -261,6 +261,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey:
 		var k: InputEventKey = event
 		if trigger_key != KEY_NONE and k.physical_keycode == trigger_key and not k.echo:
+			if k.pressed and not _pressing and (k.ctrl_pressed or k.shift_pressed):
+				return   # Ctrl+Tab / Shift+Tab is the hub's key (StageManager): with Tab as the wheel key it still opens the hub
 			if k.pressed:
 				press()
 			else:

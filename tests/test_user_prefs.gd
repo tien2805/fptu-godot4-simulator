@@ -114,6 +114,29 @@ func _run() -> void:
 	ev.pressed = false
 	w._input(ev)
 	_check(not bool(w.get("_pressing")), "weapon wheel: releasing the key ends the hold")
+	# with Tab as the wheel key, Ctrl+Tab and Shift+Tab stay the hub's key (StageManager): the wheel lets them through
+	UserPrefs.wheel_key = KEY_TAB
+	for mod: String in ["ctrl", "shift"]:
+		ev = InputEventKey.new()
+		ev.physical_keycode = KEY_TAB
+		ev.pressed = true
+		ev.ctrl_pressed = mod == "ctrl"
+		ev.shift_pressed = mod == "shift"
+		w._input(ev)
+		_check(not bool(w.get("_pressing")), "weapon wheel: %s+Tab does not start the hold (it opens the hub)" % mod.capitalize())
+		ev = InputEventKey.new()
+		ev.physical_keycode = KEY_TAB
+		ev.pressed = false
+		w._input(ev)
+	ev = InputEventKey.new()
+	ev.physical_keycode = KEY_TAB
+	ev.pressed = true
+	w._input(ev)
+	_check(bool(w.get("_pressing")), "weapon wheel: Tab alone still starts the hold")
+	ev = InputEventKey.new()
+	ev.physical_keycode = KEY_TAB
+	ev.pressed = false
+	w._input(ev)
 	UserPrefs.wheel_key = KEY_NONE
 	ev = InputEventKey.new()
 	ev.physical_keycode = KEY_TAB

@@ -25,7 +25,8 @@
 #     paths and files planted in the launcher's throwaway user://, each mode is forced in turn: the blocked modes read
 #     nothing and write nothing (settings, story save, progress, chapter files), the allowed ones do;
 #   - rewinds: every rewind and restore drops a dated copy; a second rewind does not overwrite the backup of the real
-#     progress; a restore brings the real progress back;
+#     progress; a restore brings the real progress back; the folder keeps the newest 30 dated copies and never prunes
+#     a .corrupt_ file;
 #   - the main menu shows each notice once per run, with TIẾP TỤC for a recovered save and without it otherwise.
 # Every file is a temp file outside user://. The "ConfigFile parse error" lines in the log are the broken files (expected).
 # Run:  bash tools/gdtest.sh tests/test_save_safety.gd
@@ -371,7 +372,26 @@ func _rewinds() -> void:
 	_check(_files(bdir, "story_save_").size() == 3, "restore: the rewound state was kept as a dated copy too")
 	for f2: String in _files(bdir, "story_save_"):
 		_check(not (sd.call("read_save", bdir + "/" + f2) as Dictionary).is_empty(), "the dated copy %s is a readable save" % f2)
+	# the folder keeps the newest KEEP_DATED copies; a set-aside file and anything else in it are never pruned
+	for i: int in range(StoryChapters.KEEP_DATED):
+		_write(bdir + "/story_save_20000101_%06d_d0_exam_rewind.cfg" % i, "old")
+	_write(bdir + "/story_save.cfg.corrupt_20000101_000000", "damaged")
+	_write(bdir + "/notes.txt", "mine")
 	_check(StoryChapters.rewind(sd, "d1_corridor"), "rewind 3")
+	var kept: PackedStringArray = _files(bdir, "story_save_")
+	var dated: PackedStringArray = PackedStringArray()
+	var mine: int = 0
+	for f3: String in kept:
+		if f3.ends_with(".cfg"):
+			dated.append(f3)
+			if not f3.begins_with("story_save_2000"):
+				mine += 1
+	_check(dated.size() == StoryChapters.KEEP_DATED and mine == 4, "dated copies: the newest %d stay, the 4 of this run among them (%d, %d)" % [StoryChapters.KEEP_DATED, dated.size(), mine])
+	_check(not FileAccess.file_exists(bdir + "/story_save_20000101_000003_d0_exam_rewind.cfg") and FileAccess.file_exists(bdir + "/story_save_20000101_000004_d0_exam_rewind.cfg"),
+		"dated copies: the oldest ones go first")
+	_check(FileAccess.file_exists(bdir + "/story_save.cfg.corrupt_20000101_000000") and FileAccess.file_exists(bdir + "/notes.txt"), "dated copies: a .corrupt_ file and other files are never pruned")
+	_rm(bdir + "/story_save.cfg.corrupt_20000101_000000")
+	_rm(bdir + "/notes.txt")
 	_walk_to("d1_choice")
 	StoryChapters.rewind(sd, "d0_exam")
 	_check(String((sd.call("read_save", StoryChapters.backup_path) as Dictionary).get("step", "")) == real_step, "rewind from an earlier point: the further backup stays")

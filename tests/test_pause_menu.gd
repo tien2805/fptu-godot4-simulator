@@ -136,6 +136,17 @@ func _run() -> void:
 	_check(confirm.visible and not bool(sm.get("last_quit")) and int(sd.get("saves")) == saves0, "THOÁT GAME asks first: nothing saved or closed yet")
 	var focus: Control = root.gui_get_focus_owner()
 	_check(focus != null and focus.name == "QuitStay", "the safe answer has the focus (%s)" % str(focus))
+	var qy: Button = confirm.find_child("QuitYes", true, false) as Button
+	var qs: Button = confirm.find_child("QuitStay", true, false) as Button
+	var trapped: bool = qy != null and qs != null
+	for pair: Array in [[qy, qs], [qs, qy]]:
+		if not trapped:
+			break
+		var b: Control = pair[0]
+		for side: Side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+			trapped = trapped and b.find_valid_focus_neighbor(side) == pair[1]
+		trapped = trapped and b.find_next_valid_focus() == pair[1] and b.find_prev_valid_focus() == pair[1]
+	_check(trapped, "the question's two buttons keep the keyboard focus: every arrow and Tab goes to the other one")
 	_key(KEY_ESCAPE)
 	_check(not confirm.visible and bool(sm.call("is_paused")), "Esc on the question goes back to the pause menu")
 	(layer.find_child("PauseQuit", true, false) as Button).pressed.emit()

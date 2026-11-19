@@ -27,6 +27,8 @@ const BACKUP_PATH: String = "user://story_save_before_rewind.cfg"
 const REAL_SAVE_PATH: String = "user://story_save.cfg"
 ## Dated copies of the save, one per rewind / restore: story_save_<date>_<beat>_<why>.cfg.
 const BACKUPS_DIR: String = "user://story_backups"
+## How many dated copies the folder keeps (prune_dated).
+const KEEP_DATED: int = 30
 ## Beat kinds listed in the chapter select (day starts are the dN_morning cine beats, choice beats are cine beats).
 ## Phase C: "lair" (a task inside the basement scene; its snapshot resumes at the marker that launches the scene).
 const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair"]
@@ -385,7 +387,25 @@ static func keep_dated_copy(save: String, state: Dictionary, why: String) -> Str
 	while FileAccess.file_exists(dest):
 		n += 1
 		dest = "%s_%d.cfg" % [base, n]
-	return dest if SaveFile.copy(save, dest) else ""
+	if not SaveFile.copy(save, dest):
+		return ""
+	prune_dated(dir)
+	return dest
+
+
+## The newest KEEP_DATED dated copies stay in `dir`; older story_save_*.cfg files there are removed (every rewind and
+## restore adds one, so the folder grew without end). Only those: a file set aside as damaged (.corrupt_*, .other_*)
+## or anything else in the folder is never touched. The names start with the stamp, so name order is age order.
+static func prune_dated(dir: String) -> void:
+	var names: PackedStringArray = PackedStringArray()
+	for f: String in DirAccess.get_files_at(dir):
+		if f.begins_with("story_save_") and f.ends_with(".cfg"):
+			names.append(f)
+	if names.size() <= KEEP_DATED:
+		return
+	names.sort()
+	for i: int in range(names.size() - KEEP_DATED):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + "/" + names[i]))
 
 
 ## Rewinds to beat `id`: the current save is kept (a dated copy, and the "before rewind" backup unless that already

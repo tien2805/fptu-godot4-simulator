@@ -222,6 +222,43 @@ func _process(_d: float) -> bool:
 				_fail("thanh độ nhạy chuột không đổi UserPrefs.mouse_sens")
 				return true
 			sens.value = 1.0
+			# kéo chuột: áp dụng ngay từng nấc nhưng chỉ ghi settings.cfg một lần, khi thả (drag_ended)
+			cfg.load(TMP_SETTINGS)
+			var sens_file0: float = float(cfg.get_value("controls", "mouse_sens", -1.0))
+			sens.drag_started.emit()
+			sens.value = 1.7
+			sens.value = 1.8
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(UserPrefs.mouse_sens, 1.8) or not is_equal_approx(float(cfg.get_value("controls", "mouse_sens", -1.0)), sens_file0):
+				_fail("kéo thanh độ nhạy: phải áp dụng ngay nhưng chưa ghi file (%.2f, file %.2f)" % [UserPrefs.mouse_sens, float(cfg.get_value("controls", "mouse_sens", -1.0))])
+				return true
+			sens.drag_ended.emit(true)
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(cfg.get_value("controls", "mouse_sens", -1.0)), 1.8):
+				_fail("thả thanh độ nhạy: phải ghi settings.cfg")
+				return true
+			var vm: HSlider = sp.find_child("VolumeMusic", true, false) as HSlider
+			var vm0: float = vm.value
+			vm.drag_started.emit()
+			vm.value = 0.3
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(fx.call("get_volume", "Music")), 0.3) or is_equal_approx(float(cfg.get_value("audio", "vol_music", -1.0)), 0.3):
+				_fail("kéo thanh Nhạc: phải áp dụng ngay nhưng chưa ghi file")
+				return true
+			vm.drag_ended.emit(true)
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(cfg.get_value("audio", "vol_music", -1.0)), 0.3):
+				_fail("thả thanh Nhạc: phải ghi settings.cfg")
+				return true
+			vm.value = vm0
+			sens.value = 1.0
+			var shake_hint: bool = false
+			for lb: Node in sp.find_children("*", "Label", true, false):
+				if (lb as Label).text.contains("trừ cảnh phim"):
+					shake_hint = true
+			if not shake_hint:
+				_fail("gợi ý Rung màn hình phải nói rõ: trừ cảnh phim")
+				return true
 			view.call("show_tab", "controls")
 			print("  bảng cài đặt bốn thẻ: phong cách %s <-> %s áp lại menu, giới hạn khung hình + độ nhạy chuột lưu OK" % [orig, other])
 		24:

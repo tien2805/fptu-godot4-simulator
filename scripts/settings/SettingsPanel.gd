@@ -169,14 +169,14 @@ func _build_display(page: VBoxContainer) -> void:
 		func(on: bool) -> void: fx.call("set_option", "vsync", on))
 	_slider_row(page, "RenderScaleSlider", "Độ phân giải 3D", GFX.RENDER_SCALE_MIN, 1.0, 0.05, "giảm để nhẹ máy, chữ và HUD vẫn nét",
 		func() -> float: return float(fx.get("render_scale")),
-		func(v: float) -> void: fx.call("set_option", "render_scale", v))
+		func(v: float, keep: bool) -> void: fx.call("set_option", "render_scale", v, keep))
 	build_style_rows(fx, page)
 
 
 func _build_controls(page: VBoxContainer, guide: Array) -> void:
 	_slider_row(page, "MouseSensSlider", "Độ nhạy chuột", UserPrefs.SENS_MIN, UserPrefs.SENS_MAX, 0.05, "",
 		func() -> float: return UserPrefs.mouse_sens,
-		func(v: float) -> void: fx.call("set_option", "mouse_sens", v))
+		func(v: float, keep: bool) -> void: fx.call("set_option", "mouse_sens", v, keep))
 	_check_row(page, "InvertYCheck", "Đảo trục dọc", "kéo chuột xuống để nhìn lên",
 		func() -> bool: return UserPrefs.invert_y,
 		func(on: bool) -> void: fx.call("set_option", "invert_y", on))
@@ -208,12 +208,12 @@ func _build_controls(page: VBoxContainer, guide: Array) -> void:
 
 func _build_gameplay(page: VBoxContainer) -> void:
 	build_story_rows(fx, page)
-	_slider_row(page, "ShakeSlider", "Rung màn hình", 0.0, 1.0, 0.05, "0% = tắt hẳn rung và giật camera",
+	_slider_row(page, "ShakeSlider", "Rung màn hình", 0.0, 1.0, 0.05, "0% = tắt hẳn rung và giật camera, trừ cảnh phim",
 		func() -> float: return UserPrefs.shake,
-		func(v: float) -> void: fx.call("set_option", "shake", v))
+		func(v: float, keep: bool) -> void: fx.call("set_option", "shake", v, keep))
 	_slider_row(page, "FlashSlider", "Chớp sáng", 0.0, 1.0, 0.05, "0% = tắt hẳn chớp sáng toàn màn hình",
 		func() -> float: return UserPrefs.flash,
-		func(v: float) -> void: fx.call("set_option", "flash", v))
+		func(v: float, keep: bool) -> void: fx.call("set_option", "flash", v, keep))
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +272,9 @@ func _check_row(page: Control, node_name: String, text: String, hint: String, ge
 	return cb
 
 
-## Label, slider, the value in percent, hint. getter -> float; setter(v).
+## Label, slider, the value in percent, hint. getter -> float; setter(v, keep): keep = write settings.cfg now. A mouse
+## drag applies every step at once but writes the file once, on drag_ended (a drag used to write it on every step);
+## a key press or a wheel step writes at once.
 func _slider_row(page: Control, node_name: String, text: String, lo: float, hi: float, step: float, hint: String, getter: Callable, setter: Callable) -> HSlider:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -296,8 +298,14 @@ func _slider_row(page: Control, node_name: String, text: String, lo: float, hi: 
 	var show: Callable = func(v: float) -> void: pct.text = "%d%%" % int(round(v * 100.0))
 	slider.set_value_no_signal(float(getter.call()) if fx else hi)
 	show.call(slider.value)
+	var drag: Array[bool] = [false]
+	slider.drag_started.connect(func() -> void: drag[0] = true)
+	slider.drag_ended.connect(func(changed: bool) -> void:
+		drag[0] = false
+		if changed:
+			setter.call(slider.value, true))
 	slider.value_changed.connect(func(v: float) -> void:
-		setter.call(v)
+		setter.call(v, not drag[0])
 		show.call(v)
 		_tick(1.0 + (v - lo) / maxf(hi - lo, 0.001) * 0.5))
 	_syncs.append(func() -> void:
@@ -496,7 +504,8 @@ static func build_story_rows(gfx: Node, parent: Control) -> void:
 		gfx.call("play_ui", "tick", -10.0, 1.3))
 
 
-## The four volume sliders (Tổng, Nhạc, Hiệu ứng, Giao diện), named Volume<Bus>.
+## The four volume sliders (Tổng, Nhạc, Hiệu ứng, Giao diện), named Volume<Bus>. Like _slider_row: a drag writes
+## settings.cfg once, on drag_ended.
 static func build_audio_rows(gfx: Node, parent: Control) -> void:
 	var names: Dictionary = {"Master": "Tổng", "Music": "Nhạc", "SFX": "Hiệu ứng", "UI": "Giao diện"}
 	for b: String in GFX.AUDIO_BUSES:
@@ -521,7 +530,13 @@ static func build_audio_rows(gfx: Node, parent: Control) -> void:
 		row.add_child(pct)
 		if gfx == null:
 			continue
+		var drag: Array[bool] = [false]
+		slider.drag_started.connect(func() -> void: drag[0] = true)
+		slider.drag_ended.connect(func(changed: bool) -> void:
+			drag[0] = false
+			if changed:
+				gfx.call("set_volume", b, slider.value, true))
 		slider.value_changed.connect(func(v: float) -> void:
-			gfx.call("set_volume", b, v)
+			gfx.call("set_volume", b, v, not drag[0])
 			pct.text = "%d%%" % int(round(v * 100.0))
 			gfx.call("play_ui", "tick", -12.0, 1.0 + v * 0.5))
