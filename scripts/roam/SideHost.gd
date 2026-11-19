@@ -61,6 +61,7 @@ func _build() -> void:
 	activities.activity_started.connect(_on_started)
 	_add_yield()
 	SidePage.ensure()   # the phone's "Việc phụ" (tab 5)
+	ProfilePage.ensure()   # the phone's "Hồ sơ" (tab 8), its groups and the milestone hook
 
 
 ## Interact yields [E] to a side spot in KHÁM PHÁ CAMPUS (in story mode Interact reads StoryRoam's side_activities).

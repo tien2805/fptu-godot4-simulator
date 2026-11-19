@@ -3,7 +3,7 @@
 # Extra stage, the protagonist model replaces the proctor (badge "{name} · GIÁM THỊ PHỤ"), Mr.T (role mr_t, lecturer)
 # stands at the front desk, a replay recorder tracks the protagonist and the six cheaters; the fifth confiscation marks the
 # blow, plays the seg_d0_exam replay (the game pauses), then reports: StoryDirector completes d0_exam (E1, next beat,
-# autosave), the card gets "QUA MÔN! Uy tín +" and the story buttons replace the stage's own; a fail gets "TOANG!" with
+# autosave), the card gets "QUA MÔN!" (w8-world: plus "Uy tín +N %" when the result raised the completion) and the story buttons replace the stage's own; a fail gets "TOANG!" with
 # THỬ LẠI (same context) + VỀ THẾ GIỚI MỞ. Outside the story the Extra stage is unchanged, and the Stage 1 bike rider is the
 # protagonist only in the story.
 # Run:  godot --headless --path . --script tests/test_story_stages.gd
@@ -102,7 +102,7 @@ func _process(_d: float) -> bool:
 			var layer: CanvasLayer = sd.get("result_layer")
 			var btns: Dictionary = sd.get("result_buttons")
 			_check(layer != null and layer.visible and (btns["continue"] as Button).visible and not (btns["retry"] as Button).visible, "story card: TIẾP TỤC CỐT TRUYỆN")
-			_check((sd.get("result_title") as Label).text == "QUA MÔN! Uy tín +", "story win title")
+			_check((sd.get("result_title") as Label).text == "QUA MÔN!", "story win title (w8-world: \"Uy tín +N %\" only when the percentage rose)")
 			var r: Dictionary = (sm.get("run_stats") as Dictionary).get(7, {})
 			_check(String(r.get("story", "")) == "win" and String(sm.call("result_banner_title", r)) == "QUA MÔN! Uy tín +", "banner title QUA MÔN! Uy tín +")
 			phase = 4

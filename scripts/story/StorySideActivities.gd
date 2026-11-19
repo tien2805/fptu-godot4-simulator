@@ -305,6 +305,7 @@ func _on_done(id: String, res: Dictionary) -> void:
 	last_pay = Payouts.pay_side(id, String(res.get("rank", "C")))   # w8-world (spec 3.2): the side activity pays
 	if last_pay > 0:
 		line += " · +%d Cóc Vàng" % last_pay
+	ProfilePage.check_milestones()   # a first record may pass a completion milestone (spec 4.2)
 	_toast(line, "success_fanfare")
 	if not opened.is_empty():
 		_toast("Mở khóa trong Tủ đồ: %s" % ", ".join(PackedStringArray(opened)), "")
