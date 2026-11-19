@@ -65,6 +65,7 @@ var cine_player: CinePlayer = null
 var director: Node
 var mission_node: StoryMission = null
 var mission_beat: Dictionary = {}
+var _won_id: String = ""              # the beat its win completed under the rank card (StoryMission.won)
 var fail_ui: StoryFail
 var env: WorldEnvironment
 var ui: CanvasLayer
@@ -210,23 +211,23 @@ func _build_ui() -> void:
 	add_child(ui)
 	objective_label = Label.new()
 	objective_label.name = "Objective"
-	objective_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	objective_label.offset_left = 26.0
-	objective_label.offset_top = 92.0
-	objective_label.custom_minimum_size = Vector2(440.0, 0.0)
+	# Wave 7 (stream hud): the objective and the hint are HudSlots claims (the top-left column, 300 px wide so it clears
+	# the top-centre panels; the bottom-centre stack), no fixed pixels
+	objective_label.custom_minimum_size = Vector2(ViceHUD.STORY_W, 0.0)
 	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	objective_label.add_theme_font_size_override("font_size", 15)
+	objective_label.add_theme_font_size_override("font_size", 16)
 	objective_label.add_theme_color_override("font_color", Color("#FFF1D6"))
 	objective_label.add_theme_color_override("font_outline_color", Color(0.06, 0.03, 0.02, 0.95))
-	objective_label.add_theme_constant_override("outline_size", 4)
-	ui.add_child(objective_label)
+	objective_label.add_theme_constant_override("outline_size", 5)
+	var plate := PanelContainer.new()        # the same dark plate as the free-roam objective: readable on any wall
+	plate.name = "ObjectivePlate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", ViceHUD.plate_style())
+	ui.add_child(plate)
+	plate.add_child(objective_label)
+	HudSlots.claim(plate, HudSlots.TOP_LEFT, 2, {"fit": true})
 	hint_label = Label.new()
 	hint_label.name = "Hint"
-	hint_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hint_label.offset_left = -400.0
-	hint_label.offset_right = 400.0
-	hint_label.offset_top = -120.0
-	hint_label.offset_bottom = -90.0
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_font_size_override("font_size", 18)
 	hint_label.add_theme_color_override("font_color", Color("#FFE66D"))
@@ -234,6 +235,7 @@ func _build_ui() -> void:
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.visible = false
 	ui.add_child(hint_label)
+	HudSlots.claim(hint_label, HudSlots.BOTTOM_CENTER, 4, {"fit": true})
 
 
 func _clock_visible() -> bool:
@@ -344,13 +346,19 @@ func dismount_bike() -> bool:
 # Runner
 # ---------------------------------------------------------------------------
 func _on_step(_id: String) -> void:
+	if mission_node != null:
+		return   # fix round: a won mission's rank card holds; its step change runs when the card closes (_complete_once)
 	if not busy:
 		_run_t = 0.05
 
 
 func _on_objective(text: String) -> void:
 	if objective_label:
-		objective_label.text = text
+		# Wave 7 (stream hud): inside the lair the beat's "objective_in" line replaces the free-roam objective ("go to
+		# the pink pillar, press [E]"), which was still shown all through the first task of a lair
+		var b: Variant = director.call("beat") if director else {}
+		objective_label.text = String((b as Dictionary).get("objective_in", text)) if b is Dictionary else text
+		(objective_label.get_parent() as Control).visible = objective_label.text != ""
 
 
 func _process(delta: float) -> void:
@@ -431,7 +439,9 @@ func start_mission(b: Dictionary) -> bool:
 	add_child(m)
 	m.setup(self, b, o)
 	m.done.connect(_on_mission_done.bind(b), CONNECT_ONE_SHOT)
+	m.won.connect(_on_mission_won.bind(b), CONNECT_ONE_SHOT)
 	m.failed.connect(_on_mission_failed)
+	_won_id = ""
 	m.begin()
 	_music(String(LAIR_MUSIC.get(task, "")))
 	return true
@@ -449,10 +459,29 @@ func _on_mission_done(_info: Dictionary, b: Dictionary) -> void:
 			connect("cinematic_finished", func(_s: String, _k: bool) -> void:
 				busy = false
 				_run_t = 0.05, CONNECT_ONE_SHOT)
-			director.call("complete_step", String(b["id"]))
+			_complete_once(b)
 			return
 	busy = false
-	director.call("complete_step", String(b["id"]))
+	_complete_once(b)
+
+
+## Fix round: the win while the rank card holds `done`: the beat completes (autosave) now, so quitting or going to the
+## menu under the card keeps it. _on_step waits while the mission node is there; the rest runs when the card closes.
+func _on_mission_won(_info: Dictionary, b: Dictionary) -> void:
+	if director == null:
+		return
+	_won_id = String(b["id"])
+	director.call("complete_step", _won_id)
+
+
+## Completes beat b, unless its win already did under the rank card: then the step change it held is run now.
+func _complete_once(b: Dictionary) -> void:
+	var id: String = String(b["id"])
+	if _won_id == id:
+		_won_id = ""
+		_on_step(String(director.get("step")))
+		return
+	director.call("complete_step", id)
 
 
 func _on_mission_failed(title: String, reason: String) -> void:
@@ -462,7 +491,8 @@ func _on_mission_failed(title: String, reason: String) -> void:
 		add_child(fail_ui)
 		fail_ui.retry_pressed.connect(retry_mission)
 		fail_ui.leave_pressed.connect(abort_mission)
-	fail_ui.show_fail(title, reason)
+		fail_ui.easy_pressed.connect(restart_mission)
+	fail_ui.show_fail(title, reason, mission_node)   # Wave 7: the mission's tip, and Chế độ Dễ from the third fail
 
 
 func retry_mission() -> void:
@@ -478,6 +508,22 @@ func retry_mission() -> void:
 	if graced:
 		graces += 1
 		mission_node.radio(T_GRACE_LINE, T_GRACE_DICH, 4.0)
+
+## CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI: the task starts again from its beat, the path a fresh start takes, so it builds
+## with the Dễ values (retry() keeps what a mission read at its start). The earlier tries still count in its rank.
+func restart_mission() -> void:
+	if fail_ui:
+		fail_ui.visible = false
+	var b: Dictionary = mission_beat
+	if b.is_empty() or mission_node == null or not is_instance_valid(mission_node):
+		return
+	var c: Dictionary = mission_node.carry()
+	_free_mission()
+	busy = false
+	if start_mission(b):   # start_mission gives the Day 7 clock its grace, as a retry does
+		mission_node.carry_over(c)
+	else:
+		_leave()
 
 
 func abort_mission() -> void:
@@ -566,6 +612,10 @@ func _cine_black(p: CinePlayer, tl: CineTimeline) -> void:
 		if n is Node and is_instance_valid(n) and "visible" in n:
 			_cine_saved["vis"][n] = n.visible
 			n.visible = false
+	# W7 look: the look preset's cinematic values first (LookPresets "cine": the light the cinematics were staged in), then
+	# the timeline's own factors on top; the values to put back are the ones under the factors
+	LookPresets.set_cine(self, true)
+	_cine_saved["env"] = [env.environment.tonemap_exposure, env.environment.ambient_light_energy]
 	env.environment.tonemap_exposure *= float(tl.stage.get("exposure", 1.0))
 	env.environment.ambient_light_energy *= float(tl.stage.get("ambient", 1.0))
 	level.hide_for_cine(true, tl.slot)          # the real pieces the timeline brings itself (under the black frame)
@@ -589,6 +639,7 @@ func _on_cine_finished(skipped: bool, slot: String) -> void:
 	if ev.size() == 2:
 		env.environment.tonemap_exposure = float(ev[0])
 		env.environment.ambient_light_energy = float(ev[1])
+	LookPresets.set_cine(self, false)   # W7 look: back to the gameplay values of the look
 	_cine_saved = {}
 	if is_inside_tree():
 		get_tree().paused = false

@@ -2,7 +2,8 @@
 # The protagonist's phone in story free roam ([P], spec A2-D7): a vice-styled panel on the right with three tabs
 #   "Tin nhắn"   one thread per sender (Mr.T, Phúc, Anh Duy, Số lạ: only senders who wrote); showing a thread marks it read,
 #   "Bằng chứng" E1-E7, a slot not owned yet reads "???",
-#   "Nhiệm vụ"   day, objective, days left;
+#   "Nhiệm vụ"   day, objective, days left; w7-travel: the xe ôm button ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed
+#                beat) while a story marker is up: disabled with the reason when StoryTravel.skip_state() refuses;
 #   "Tủ đồ"      (w4-endings T5e) the S-rank count and the helmet / jacket colours it unlocks (SideRewards); a tap picks one.
 # While open, player movement / camera input are blocked (block_target.controls_enabled, like the map) and the mouse is
 # free; the game is not paused. [P] or [Esc] closes it (handled in _input, before StageManager's pause key).
@@ -35,6 +36,8 @@ var _controls_was: bool = true
 var _mouse_was: int = Input.MOUSE_MODE_VISIBLE
 ## FreeRoam (optional): close() gives the player controls back unless riding (review A2-R2).
 var roam: Node = null
+## w7-travel: StoryTravel (set by its setup): the "Nhiệm vụ" tab offers the xe ôm.
+var travel: StoryTravel = null
 
 
 func setup(sd: Node, block: Object = null, roam_node: Node = null) -> void:
@@ -235,9 +238,36 @@ func refresh() -> void:
 				list.add_child(_label(t, 16, Color("#8F84A8") if locked else CYAN, false))
 		2:
 			list.add_child(_label(mission_text(), 16, Color("#F4F1FF"), false))
+			_fill_ride()
 		3:
 			_fill_wardrobe()
 	_refresh_tabs()
+
+
+## w7-travel: the xe ôm to the story marker (none while no marker is up: a mission runs, a cinematic beat).
+func _fill_ride() -> void:
+	if travel == null or not is_instance_valid(travel):
+		return
+	var st: Dictionary = travel.skip_state()
+	if String(st["id"]) == "":
+		return
+	var b := Button.new()
+	b.name = "RideButton"
+	b.text = StoryTravel.button_text(st)
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = not bool(st["ok"])
+	b.custom_minimum_size = Vector2(0.0, 40.0)
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_color_override("font_color", CYAN)
+	b.pressed.connect(_ride)
+	list.add_child(b)
+	list.add_child(_label(StoryTravel.T_BTN_NOTE if bool(st["ok"]) else String(st["reason"]), 13, Color("#B8A9D9"), false))
+
+
+func _ride() -> void:
+	close()
+	if travel != null and is_instance_valid(travel):
+		travel.call_ride()
 
 
 ## "Tủ đồ": the S-rank count, then the helmets and the jackets (locked: "??? · cần N hạng S"); a tap on an open one picks it.

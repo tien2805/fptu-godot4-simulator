@@ -1,8 +1,12 @@
 # File: res://scripts/story/StoryIntroCards.gd
 # 2D cards over the ai_intro fallback cinematic (spec A2-D10), all drawn in code, timed on the CinePlayer's REAL time r:
-#   1.4-5.0   the email "Phòng Khảo thí: Quyết định đình chỉ thi" on a phone screen, its body typed out over 1.5-2.8
-#             (then it holds 1.2 s for reading before the stamp);
-#   4.0       a huge red "TOANG!" stamp slams onto it (scale 3 -> 1 in 0.18 s, tilted) and stays until 5.0;
+#   1.4-5.0   the email "Phòng Khảo thí: Quyết định đình chỉ thi" on a phone screen, its body typed out over 1.5-2.2
+#             (then it holds 1.8 s for reading before the stamp);
+#   4.0       a huge red "TOANG!" stamp slams onto the TOP of the card (scale 3 -> 1 in 0.18 s, tilted) and stays until
+#             5.0. Wave 7: the stamp used to land on the middle of the card 1.2 s after the body was typed, so the about
+#             150 characters could not be read. The cinematic's times are fixed (shots, lines and the owner's video kit
+#             follow them), so the body is typed faster and the stamp lands over the header (STAMP_BAND), clear of the
+#             body: the body stays readable from 2.2 to 5.0 (2.8 s);
 #   4.9-8.0   Mr.T's text "Thầy tin em. Tìm bằng chứng đi.";
 #   8.6-13.0  the countdown "CÒN N NGÀY" flips 10 -> 7 (lands on 7 at 10.0) and holds;
 #   13.4-20   the title card "TOOL ĐEN" / "7 ngày minh oan".
@@ -14,7 +18,10 @@ extends CanvasLayer
 
 const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 const EMAIL := [1.4, 5.0]
-const TYPE := [1.5, 2.8]   # the email body types out, then holds until the stamp (STAMP_AT)
+const TYPE := [1.5, 2.2]   # the email body types out, then holds until the stamp (STAMP_AT)
+## The stamp is centred in the band from the top of the screen down to this fraction: over the card's header lines,
+## above the body text (the card is centred on the screen).
+const STAMP_BAND: float = 0.66
 const STAMP_AT: float = 4.0
 const STAMP_SLAM: float = 0.18
 const TEXT := [4.9, 8.0]
@@ -125,7 +132,7 @@ func _build() -> void:
 	email_body = _lbl(StoryUtil.fmt("Sinh viên {name} bị đình chỉ thi môn EOS do nghi vấn mang thiết bị gian lận (kính thông minh) vào phòng 311. Hội đồng kỷ luật họp sau 7 ngày."), 15, Color("#2A1C3C"), false, true)
 	email_body.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING   # the box keeps its size while it types
 	ev.add_child(email_body)
-	var c2: CenterContainer = _centered(Vector2.ZERO)
+	var c2: CenterContainer = _centered(Vector2.ZERO, STAMP_BAND)
 	stamp = _lbl("TOANG!", 120, RED, true)
 	stamp.name = "Stamp"
 	stamp.add_theme_color_override("font_outline_color", Color("#5A0008"))

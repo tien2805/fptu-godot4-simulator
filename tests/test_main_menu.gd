@@ -10,15 +10,20 @@
 # Chạy:  godot --headless --path . --script tests/test_main_menu.gd
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
 var menu: Node
 var frames: int = 0
 var started: bool = false
+var panel_size: Vector2 = Vector2.ZERO
 var sm: Node
 var fx: Node
 var sd: Node
 var TMP_SAVE: String = "user://test_main_menu_story_%d.cfg" % OS.get_process_id()
 var TMP_UNLOCKS: String = "user://test_main_menu_unlocks_%d.cfg" % OS.get_process_id()
 var TMP_CHAPTERS: String = "user://test_main_menu_chapters_%d.cfg" % OS.get_process_id()
+## GameFX.settings_path during the test: never the owner's settings.cfg.
+var TMP_SETTINGS: String = TmpUser.file("settings.cfg")
 
 func _initialize() -> void:
 	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
@@ -30,6 +35,7 @@ func _initialize() -> void:
 	sm = root.get_node("StageManager")
 	fx = root.get_node("GameFX")
 	sd = root.get_node("StoryDirector")
+	fx.set("settings_path", TMP_SETTINGS)
 	sd.set("save_path", TMP_SAVE)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP_SAVE))
 	StoryChapters.unlocks_path = TMP_UNLOCKS   # chapter select records on temp files too
@@ -45,6 +51,7 @@ func _initialize() -> void:
 
 func _fail(msg: String) -> void:
 	print("❌ FAILED: ", msg)
+	TmpUser.cleanup()
 	quit(1)
 
 func _process(_d: float) -> bool:
@@ -101,25 +108,46 @@ func _process(_d: float) -> bool:
 			if int(fx.get("visual_quality")) != 1:
 				_fail("visual_quality không đổi")
 				return true
-			if not FileAccess.file_exists("user://settings.cfg"):
+			if not FileAccess.file_exists(TMP_SETTINGS):
 				_fail("settings.cfg chưa được lưu")
 				return true
 			menu.call("_set_quality", 2)
 			print("  đổi mức đồ hoạ + lưu settings OK")
 			menu.call("_show_settings")
 		23:
-			# Bảng cài đặt: hàng phong cách đồ hoạ (Vice City / Cổ điển) + vệt sáng + gợi ý, nằm gọn trong viewport
+			# Bảng cài đặt bốn thẻ (Wave 7): gọn trong viewport, hàng phong cách đồ hoạ + gợi ý, không còn "Vệt sáng"
 			var sp: Control = menu.get("settings_panel")
+			var view: Node = menu.get("settings_view")
 			var vp2: Rect2 = root.get_visible_rect()
 			if not vp2.grow(1.0).encloses(sp.get_global_rect()):
 				_fail("bảng cài đặt tràn khỏi viewport: %s" % str(sp.get_global_rect()))
 				return true
-			var opt: OptionButton = sp.find_child("ArtStyleOption", true, false) as OptionButton
-			var trails: CheckButton = sp.find_child("TrailsCheck", true, false) as CheckButton
-			var hint: Label = sp.find_child("ArtStyleHint", true, false) as Label
-			if opt == null or trails == null or hint == null:
-				_fail("bảng cài đặt thiếu hàng phong cách đồ hoạ / vệt sáng / gợi ý")
+			for tab: String in ["display", "audio", "controls", "gameplay"]:
+				if sp.find_child("Tab_" + tab, true, false) == null or sp.find_child("Page_" + tab, true, false) == null:
+					_fail("bảng cài đặt thiếu thẻ " + tab)
+					return true
+			if not (sp.find_child("Page_display", true, false) as Control).visible:
+				_fail("bảng cài đặt phải mở ở thẻ Hiển thị")
 				return true
+			var opt: OptionButton = sp.find_child("ArtStyleOption", true, false) as OptionButton
+			var hint: Label = sp.find_child("ArtStyleHint", true, false) as Label
+			if opt == null or hint == null:
+				_fail("bảng cài đặt thiếu hàng phong cách đồ hoạ / gợi ý")
+				return true
+			if sp.find_child("TrailsCheck", true, false) != null:
+				_fail("ô Vệt sáng (không có tác dụng) phải bị bỏ")
+				return true
+			for nm: String in ["FullscreenCheck", "AspectCheck", "FrameCapOption", "VSyncCheck", "RenderScaleSlider", "RimLightCheck", "MouseSensSlider", "InvertYCheck", "WheelKeyOption", "ShakeSlider", "FlashSlider", "VolumeMusic"]:
+				if sp.find_child(nm, true, false) == null:
+					_fail("bảng cài đặt thiếu " + nm)
+					return true
+			# thẻ Lối chơi giữ Chế độ Dễ và hai ô hù dọa
+			var page_play: Node = sp.find_child("Page_gameplay", true, false)
+			for nm2: String in ["EasyModeCheck", "ReduceScaresCheck", "RandomScaresCheck"]:
+				if page_play.find_child(nm2, true, false) == null:
+					_fail("thẻ Lối chơi thiếu " + nm2)
+					return true
+			panel_size = sp.size
 			var scares: CheckButton = sp.find_child("ReduceScaresCheck", true, false) as CheckButton
 			if scares == null or scares.text != "Giảm hù dọa":
 				_fail("bảng cài đặt thiếu ô Giảm hù dọa (A2-D14)")
@@ -135,8 +163,8 @@ func _process(_d: float) -> bool:
 			if opt.item_count != 2 or opt.get_item_text(0) != "Vice City" or opt.get_item_text(1) != "Cổ điển":
 				_fail("OptionButton phong cách phải có 'Vice City' / 'Cổ điển'")
 				return true
-			if trails.text != "Vệt sáng (trails)" or not hint.text.contains("Cổ điển áp dụng đầy đủ khi vào lại màn"):
-				_fail("nhãn vệt sáng / gợi ý sai: %s | %s" % [trails.text, hint.text])
+			if not hint.text.contains("Cổ điển áp dụng đầy đủ khi vào lại màn"):
+				_fail("gợi ý phong cách sai: %s" % hint.text)
 				return true
 			# Đổi phong cách qua UI rồi đổi lại (settings.cfg của người chơi giữ nguyên lựa chọn cũ)
 			var orig: String = String(fx.get("art_style"))
@@ -172,23 +200,83 @@ func _process(_d: float) -> bool:
 						_fail("vice: nút mức đồ hoạ còn quảng cáo tính năng cổ điển: %s" % mb.text)
 						return true
 				print("  %s: quality buttons %s" % [st, " | ".join(PackedStringArray([(sp.find_child("QualityButton0", true, false) as Button).text.replace("\n", " · "), (sp.find_child("QualityButton2", true, false) as Button).text.replace("\n", " · ")]))])
-			var orig_trails: bool = bool(fx.get("trails_enabled"))
-			trails.button_pressed = not orig_trails
-			if bool(fx.get("trails_enabled")) == orig_trails:
-				_fail("CheckButton vệt sáng không đổi GameFX.trails_enabled")
-				return true
-			trails.button_pressed = orig_trails
 			var cfg := ConfigFile.new()
-			cfg.load("user://settings.cfg")
-			if String(cfg.get_value("video", "art_style", "")) != orig or bool(cfg.get_value("video", "trails", not orig_trails)) != orig_trails:
-				_fail("settings.cfg không lưu video/art_style + video/trails")
+			cfg.load(TMP_SETTINGS)
+			if String(cfg.get_value("video", "art_style", "")) != orig:
+				_fail("settings.cfg không lưu video/art_style")
+				return true
+			# một thiết lập mới qua UI: giới hạn khung hình 120 rồi trả về 60, lưu vào file
+			var cap: OptionButton = sp.find_child("FrameCapOption", true, false) as OptionButton
+			for want: int in [120, 60]:
+				for i: int in range(cap.item_count):
+					if int(cap.get_item_metadata(i)) == want:
+						cap.select(i)
+						cap.item_selected.emit(i)
+				cfg.load(TMP_SETTINGS)
+				if int(fx.get("frame_cap")) != want or int(cfg.get_value("video", "frame_cap", -1)) != want:
+					_fail("chọn giới hạn %d khung hình không đổi / không lưu GameFX.frame_cap" % want)
+					return true
+			var cap_hint: Label = sp.find_child("FrameCapOptionHint", true, false) as Label
+			if cap_hint == null or cap_hint.text != SettingsPanel.frame_cap_hint(SettingsPanel.screen_hz(), int(fx.get("frame_cap"))):
+				_fail("gợi ý giới hạn khung hình phải theo màn hình (%s)" % (cap_hint.text if cap_hint else "không có"))
+				return true
+			var sens: HSlider = sp.find_child("MouseSensSlider", true, false) as HSlider
+			sens.value = 1.5
+			if not is_equal_approx(UserPrefs.mouse_sens, 1.5):
+				_fail("thanh độ nhạy chuột không đổi UserPrefs.mouse_sens")
+				return true
+			sens.value = 1.0
+			# kéo chuột: áp dụng ngay từng nấc nhưng chỉ ghi settings.cfg một lần, khi thả (drag_ended)
+			cfg.load(TMP_SETTINGS)
+			var sens_file0: float = float(cfg.get_value("controls", "mouse_sens", -1.0))
+			sens.drag_started.emit()
+			sens.value = 1.7
+			sens.value = 1.8
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(UserPrefs.mouse_sens, 1.8) or not is_equal_approx(float(cfg.get_value("controls", "mouse_sens", -1.0)), sens_file0):
+				_fail("kéo thanh độ nhạy: phải áp dụng ngay nhưng chưa ghi file (%.2f, file %.2f)" % [UserPrefs.mouse_sens, float(cfg.get_value("controls", "mouse_sens", -1.0))])
+				return true
+			sens.drag_ended.emit(true)
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(cfg.get_value("controls", "mouse_sens", -1.0)), 1.8):
+				_fail("thả thanh độ nhạy: phải ghi settings.cfg")
+				return true
+			var vm: HSlider = sp.find_child("VolumeMusic", true, false) as HSlider
+			var vm0: float = vm.value
+			vm.drag_started.emit()
+			vm.value = 0.3
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(fx.call("get_volume", "Music")), 0.3) or is_equal_approx(float(cfg.get_value("audio", "vol_music", -1.0)), 0.3):
+				_fail("kéo thanh Nhạc: phải áp dụng ngay nhưng chưa ghi file")
+				return true
+			vm.drag_ended.emit(true)
+			cfg.load(TMP_SETTINGS)
+			if not is_equal_approx(float(cfg.get_value("audio", "vol_music", -1.0)), 0.3):
+				_fail("thả thanh Nhạc: phải ghi settings.cfg")
+				return true
+			vm.value = vm0
+			sens.value = 1.0
+			var shake_hint: bool = false
+			for lb: Node in sp.find_children("*", "Label", true, false):
+				if (lb as Label).text.contains("trừ cảnh phim"):
+					shake_hint = true
+			if not shake_hint:
+				_fail("gợi ý Rung màn hình phải nói rõ: trừ cảnh phim")
+				return true
+			view.call("show_tab", "controls")
+			print("  bảng cài đặt bốn thẻ: phong cách %s <-> %s áp lại menu, giới hạn khung hình + độ nhạy chuột lưu OK" % [orig, other])
+		24:
+			# đổi thẻ: bảng giữ nguyên kích thước (các trang cuộn trong một chiều cao cố định) và vẫn gọn trong viewport
+			var sp4: Control = menu.get("settings_panel")
+			if not sp4.size.is_equal_approx(panel_size) or not root.get_visible_rect().grow(1.0).encloses(sp4.get_global_rect()):
+				_fail("đổi thẻ làm bảng cài đặt đổi kích thước / tràn viewport: %s (trước %s)" % [str(sp4.get_global_rect()), str(panel_size)])
 				return true
 			menu.call("_hide_modals")
-			print("  bảng cài đặt: phong cách %s <-> %s áp lại menu, vệt sáng lưu, gọn trong viewport OK" % [orig, other])
+			print("  bảng cài đặt giữ kích thước %s khi đổi thẻ OK" % str(panel_size))
 		25:
 			# Menu tạm dừng mở hộp cài đặt (có thêm hàng phong cách) vẫn nằm gọn trong màn 720 px
 			sm.call("pause_game")
-			(sm.get("pause_settings_box") as Control).visible = true
+			sm.call("open_pause_tab", "controls")
 		27:
 			var box: Control = sm.get("pause_settings_box")
 			var card: Node = box
@@ -263,6 +351,7 @@ func _process(_d: float) -> bool:
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 			StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
 			StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
+			TmpUser.cleanup()
 			print("✅ SUCCESS: MAIN MENU → GUIDE/SETTINGS WORK, CONTINUE ONLY WITH A SAVE, NEW STORY OPENS THE CREATOR")
 			quit(0)
 			return true

@@ -1,0 +1,2 @@
+# Shell launchers must keep LF line endings on Windows checkouts (bash stops on a CR)
+*.sh text eol=lf

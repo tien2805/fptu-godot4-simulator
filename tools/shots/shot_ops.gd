@@ -597,6 +597,28 @@ func op_mount(_s: Dictionary) -> void:
 	await t.frames(20)
 
 
+## w7-travel: the free-roam loading card over the current view (RoamLoading), and its release.
+func op_loading_card(_s: Dictionary, story: bool = true) -> void:
+	RoamLoading.show_card(t, story)
+
+
+func op_loading_done(_s: Dictionary) -> void:
+	RoamLoading.release()
+
+
+## w7-travel: one key event handed to a node's _unhandled_input (path as in "call"), e.g. ["key_event", "sr.travel", "T", true].
+func op_key_event(_s: Dictionary, path: String, key: String, down: bool) -> bool:
+	var o: Variant = obj(path)
+	if o == null or not (o is Node):
+		print("  key_event: no %s" % path)
+		return false
+	var k := InputEventKey.new()
+	k.physical_keycode = OS.find_keycode_from_string(key)
+	k.pressed = down
+	(o as Node).call("_unhandled_input", k)
+	return true
+
+
 func op_free_extras(_s: Dictionary) -> void:
 	for n: Variant in extras:
 		if is_instance_valid(n):
@@ -910,6 +932,26 @@ func op_cine(s: Dictionary, slot: String, at_id: String = "", time: Variant = 1.
 			print("  no timeline %s" % slot)
 			return false
 		cp = roam.call("play_cinematic", tl, {"manual": true, "music": false})
+	if cp == null:
+		print("  cinematic %s did not start" % slot)
+		return false
+	await t.frames(2)
+	return await op_cine_to(s, time)
+
+
+## Starts timeline `slot` in the loaded lair scene itself (StoryBasement / StoryCanal / StoryTower.play_cinematic: the
+## host's own exposure / ambient handling, its look preset) and steps it to `time`.
+func op_cine_host(s: Dictionary, slot: String, time: Variant = 1.0) -> bool:
+	var h: Node = _cine_host()
+	if h == null or not h.has_method("play_cinematic"):
+		print("  no cinematic host for %s" % slot)
+		return false
+	await op_cine_finish(s)
+	var tl: CineTimeline = CineTimeline.load_slot(slot)
+	if tl == null:
+		print("  no timeline %s" % slot)
+		return false
+	var cp: Variant = h.call("play_cinematic", tl, {"manual": true, "music": false, "fade": false})
 	if cp == null:
 		print("  cinematic %s did not start" % slot)
 		return false

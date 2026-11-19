@@ -10,6 +10,9 @@
 #   howls for HOWL_S, armoured (hits hurt, never interrupt), then fights on with the "howl" buff: multipliers of speed,
 #   damage, wind-up, recovery, cooldown, +1 chain) and FINALE (a scripted boss finale: not hostile, not defeated, no AI;
 #   the subclass ends it with a knockout: KatanaBoss's broken katana).
+#   Wave 7 (plan 2026-11-17-w7-input.md): light_eta() = seconds until a light hit lands; PlayerCombat lights the gold
+#   counter cue (set_counter_cue: a gold body overlay, the HUD's gold ring with "[Q]") on the attacker whose light hit lands
+#   first inside the counter window. Red (flash) stays "roll", gold is "block now".
 #   Stats "glow" (Sói Xám): LED eyes (the body's "LedEye*" meshes, else two built on the head) light up from the start of
 #   every wind-up / telegraph until the impact: the tell of each attack.
 # The attack token (MeleeFight.request_token / release_token) is held from ENGAGE to the start of RECOVER, so at most
@@ -69,6 +72,8 @@ var attack_kind: String = "light"
 var chain_left: int = 0
 var hit_done: bool = false
 var flash_on: bool = false
+## Wave 7: the gold counter cue (PlayerCombat lights it on one attacker at a time while its light hit can be countered).
+var cue_on: bool = false
 var yaw: float = 0.0
 var push_v: Vector3 = Vector3.ZERO
 ## Results of this enemy's attacks on the player ("hit", "blocked", "perfect", "dodged", "ignored", "miss"; last 32).
@@ -113,6 +118,7 @@ var howls: int = 0
 var staged: bool = false
 var _marks := PackedFloat32Array()
 static var _flash_mat: StandardMaterial3D = null
+static var _cue_mat: StandardMaterial3D = null
 ## Q2 feel: the last directional reaction ("react_front_head", "react_l_body", ...), slams, throws, the KO tumble.
 var last_reaction: String = ""
 var reactions: int = 0
@@ -319,6 +325,23 @@ func incoming() -> int:
 	return 0
 
 
+## Wave 7 counter cue: seconds until this enemy's blockable (light) hit lands, INF when none is on its way. The wind-up
+## counts from its first frame; a telegraphed heavy never does (red: roll).
+func light_eta() -> float:
+	if attack_kind != "light":
+		return INF
+	if st == St.WINDUP:
+		return maxf(st_len - st_t, 0.0) + _next_hit_t()
+	if st == St.ATTACK and not hit_done:
+		return maxf(_hit_t - st_t, 0.0)
+	return INF
+
+
+## The swing's time from its start to its impact, for a wind-up that has not started it yet (KatanaBoss: its step's).
+func _next_hit_t() -> float:
+	return float(CombatData.ENEMY_LIGHT["hit"])
+
+
 # ---------------------------------------------------------------------------
 # FRAME
 # ---------------------------------------------------------------------------
@@ -511,7 +534,7 @@ func _circle(delta: float, p: Node3D, dist: float) -> Vector3:
 			pose.set_pose(guard_pose)
 	if _think_t <= 0.0:
 		var th: Vector2 = stats["think"]
-		_think_t = _rng.randf_range(th.x, th.y)
+		_think_t = _rng.randf_range(th.x, th.y) * _tempo_k()   # Wave 7: Thường thinks faster
 		if _rng.randf() < 0.2:
 			_circle_dir = -_circle_dir
 		if ai and _cool_t <= 0.0 and combat.can_be_attacked() and _request_token():
@@ -604,7 +627,7 @@ func _to_idle_state() -> void:
 	_release_token()
 	if st == St.RECOVER:
 		var cd: Vector2 = stats["cooldown"]
-		_cool_t = _rng.randf_range(cd.x, cd.y)
+		_cool_t = _rng.randf_range(cd.x, cd.y) * _tempo_k()    # Wave 7: ... and comes back sooner
 	_forced = false
 	if not ai:
 		_enter(St.HOLD)
@@ -613,7 +636,12 @@ func _to_idle_state() -> void:
 
 
 func _choose_attack() -> void:
-	attack_kind = "heavy" if _rng.randf() < float(stats["heavy_chance"]) else "light"
+	# Wave 7: on Thường the rank and file throw more red heavies (CombatData.HEAVY_MIX). Not a boss (his telegraphed
+	# heavies are his openings, his chains are his pressure), and not where a fight says so (stats "heavy_mix": false).
+	var hc: float = float(stats["heavy_chance"])
+	if not bool(stats.get("boss", false)) and bool(stats.get("heavy_mix", true)):
+		hc = CombatData.heavy_chance(hc)
+	attack_kind = "heavy" if _rng.randf() < hc else "light"
 	chain_left = int(stats["chain"]) - 1 if attack_kind == "light" else 0
 	_begin_attack()
 
@@ -624,6 +652,13 @@ func _begin_attack() -> void:
 		_enter(St.TELEGRAPH)
 	else:
 		_enter(St.WINDUP, float(stats["windup"]))
+
+
+## Wave 7: the factor on this enemy's think and cooldown times: the fight's own value (stats "tempo"), else the
+## difficulty's (CombatData.pressure_k(): Thường presses harder). Bosses included (the sims were tuned with it); only the
+## heavy mix of _choose_attack skips them.
+func _tempo_k() -> float:
+	return float(stats["tempo"]) if stats.has("tempo") else CombatData.pressure_k()
 
 
 ## Tests / scripted beats: attack now ("light", "heavy" or "combo": the archetype's whole light chain), without a token.
@@ -1195,13 +1230,40 @@ func _set_flash(on: bool) -> void:
 	if on == flash_on:
 		return
 	flash_on = on
-	if _flash_mat == null:
-		_flash_mat = StandardMaterial3D.new()
-		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_flash_mat.albedo_color = Color(0.95, 0.08, 0.05, 0.7)
-		_flash_mat.set_meta("vice_done", true)
+	_apply_overlay()
+
+
+## Wave 7: the gold counter cue on (or off) this attacker's body. PlayerCombat owns it (cue_enemy); the red flash of a
+## telegraphed heavy wins over it.
+func set_counter_cue(on: bool) -> void:
+	if on == cue_on:
+		return
+	cue_on = on
+	_apply_overlay()
+
+
+## The body's additive overlay: red while a heavy is telegraphed, else gold while the counter cue is on, else none (the Q3
+## rim lives on shell meshes, so it is not touched).
+func _apply_overlay() -> void:
+	var m: StandardMaterial3D = null
+	if flash_on:
+		if _flash_mat == null:
+			_flash_mat = _overlay_mat(Color(0.95, 0.08, 0.05, 0.7))
+		m = _flash_mat
+	elif cue_on:
+		if _cue_mat == null:
+			_cue_mat = _overlay_mat(Color(Readability.PROMPT, 0.6))   # Q3 colours: yellow = a prompt
+		m = _cue_mat
 	for mi: MeshInstance3D in _meshes:
 		if is_instance_valid(mi):
-			mi.material_overlay = _flash_mat if on else null
+			mi.material_overlay = m
+
+
+static func _overlay_mat(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = col
+	m.set_meta("vice_done", true)
+	return m

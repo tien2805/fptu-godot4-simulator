@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_free_roam.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_free_roam.gd
 # Chụp ảnh kiểm tra thế giới mở (plan Task 5). Cần cửa sổ render, KHÔNG --headless:
 #   godot --path . --script tests/preview_free_roam.gd

@@ -192,6 +192,21 @@ func _process(_d: float) -> bool:
 					vis += int((lv.cells[k] as Node3D).visible)
 				_check(vis == 1 and (lv.cells[f] as Node3D).visible and lv.cover_root == lv.cells[f], "show_floor(%s): only that cell" % f)
 				_check(absf(lv.floor_xf(f).origin.x - LairTower.CELL_X * float(LairTower.FLOORS.find(f))) < 0.01, "%s sits at its own CELL_X" % f)
+			# W7 look: the blackout hall stays black. No corridor light reaches the hall, and with the power off the only
+			# lights that can touch it are the ones that were there before (the dim red floor glow)
+			_check(lv.corridor_lights.size() == 3, "three laser-corridor lights (got %d)" % lv.corridor_lights.size())
+			for cl: OmniLight3D in lv.corridor_lights:
+				_check(cl.position.z - cl.omni_range >= LairTower.CORR_Z0 + LairTower.CORR_LIGHT_GAP - 0.01 and not cl.shadow_enabled,
+					"a corridor light at z %.1f (range %.1f) reaches the blackout hall" % [cl.position.z, cl.omni_range])
+			lv.set_power(false)
+			var hall_energy: float = 0.0
+			for ln: Node in (lv.cells["gallery"] as Node3D).find_children("*", "OmniLight3D", true, false):
+				var ol: OmniLight3D = ln as OmniLight3D
+				var lz2: float = (lv.cells["gallery"] as Node3D).to_local(ol.global_position).z
+				if ol.visible and lz2 - ol.omni_range < LairTower.CORR_Z0:
+					hall_energy += ol.light_energy
+			_check(hall_energy <= 0.3, "blackout: lights of energy %.2f in total still reach the hall with the power off (want 0.3 or less)" % hall_energy)
+			lv.set_power(true)
 			var space: PhysicsDirectSpaceState3D = lv.get_world_3d().direct_space_state
 			for task: String in LairTower.TASK_FLOOR.keys():
 				var f: String = LairTower.floor_of(task)

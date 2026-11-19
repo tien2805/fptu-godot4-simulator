@@ -10,6 +10,7 @@ extends RefCounted
 
 # ----- cover -----
 const COVER_ENTER_R: float = 1.5         # hold Ctrl this close to a cover slot to take it
+const COVER_SLIDE_S: float = 0.15        # Wave 7: the player slides into the slot over this long (it was one frame)
 const COVER_MAX_H: float = 1.4           # a box this low (top above its floor) is low cover
 const COVER_MIN_H: float = 0.9           # lower boxes do not stop a bullet aimed at a crouched body
 const SLOT_STEP: float = 1.1             # slots along a box face
@@ -147,7 +148,8 @@ const T_HP: String = "Máu"
 const T_LEFT: String = "Địch còn %d"
 const T_WAVE: String = "Đợt %d/%d"
 const T_WAVE_POP: String = "Đợt %d"
-const T_COVER_PROMPT: String = "[Ctrl] nấp"
+const T_COVER_PROMPT: String = "[Ctrl] nấp · [Space] lăn né"
+const T_ROLL_PROMPT: String = "[Space] lăn né"   # Wave 7: the combat roll with a gun (shown in the open, not aiming)
 const T_IN_COVER: String = "[Chuột phải] nhô ra bắn · thả [Ctrl] để rời chỗ nấp"
 const T_LOCKED: String = "Khoá"
 const T_NO_AMMO: String = "Hết đạn, tìm hộp đạn"

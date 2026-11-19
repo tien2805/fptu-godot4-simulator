@@ -88,6 +88,10 @@ func _initialize() -> void:
 		def_style = OS.get_environment("SHOTS_STYLE")
 	if OS.get_environment("SHOTS_MAX_S") != "":
 		max_s = float(OS.get_environment("SHOTS_MAX_S"))
+	# SHOTS_ASPECT=expand: the "expand" stretch aspect for this run only (a 16:10 window then shows 1280x800 design
+	# pixels instead of the 16:9 picture with bars): to check HUD layouts on a 1920x1200 panel
+	if OS.get_environment("SHOTS_ASPECT") == "expand":
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	shots = _select()
 	if OS.get_environment("SHOTS_LIST") == "1":
 		for s: Dictionary in Table.SHOTS:
@@ -251,6 +255,14 @@ func _apply_render(s: Dictionary) -> void:
 	fx.call("_apply_global_quality")
 	if String(fx.get("art_style")) != style:
 		fx.call("set_art_style", style, false)
+	# SHOTS_ASPECT=expand | keep: the stretch aspect for this run (default: the game's default), in memory only
+	var aspect: String = OS.get_environment("SHOTS_ASPECT")
+	if aspect != "" and fx.has_method("set_option"):
+		fx.call("set_option", "aspect_expand", aspect == "expand", false)
+	# SHOTS_SCALE=0.5 .. 1.0: the 3D render scale (the "Độ phân giải 3D" setting), in memory only
+	var scale: String = OS.get_environment("SHOTS_SCALE")
+	if scale != "" and fx.has_method("set_option"):
+		fx.call("set_option", "render_scale", float(scale), false)
 
 
 func _close_session() -> void:

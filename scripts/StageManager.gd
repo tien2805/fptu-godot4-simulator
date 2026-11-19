@@ -53,26 +53,27 @@ var stage_info: Dictionary = {
 	},
 	StageID.STAGE_EXTRA_EOS: {
 		"title": "EXTRA: [08:00 AM] GIÁM THỊ COI THI EOS BẮT TOOL CHEAT",
-		"desc": "Đi tuần hoặc xem CCTV [C], chụp bằng chứng [S] đúng lúc, lập biên bản 5 thánh tool mà không bắt oan!"
+		"desc": "Đi tuần hoặc xem CCTV [C], chụp bằng chứng [F] đúng lúc, lập biên bản 5 thánh tool mà không bắt oan!"
 	}
 }
 
 const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
-## Bảng phím dùng chung cho menu chính và menu tạm dừng
+## Bảng phím dùng chung cho menu chính và menu tạm dừng: phím của cốt truyện và thế giới mở trước, bảy màn học cũ sau
+## (trước đây bảng mở ra ở các màn học cũ, phím cốt truyện nằm dưới mép cuộn).
 const CONTROLS_GUIDE: Array = [
-	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · Vật phẩm mua ở 7-Eleven (Màn 5) dùng được ở Màn 2, 3"],
+	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở 7-Eleven (Màn 5) dùng được ở Màn 2, 3"],
+	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm"],
+	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · [E] hạ gục / quật / nhặt đồ"],
+	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
+	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
+	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
 	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Monster"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
 	["Màn 4 – Vovinam", "[←][→][↑][↓][SPACE] theo nốt (hoặc A D W S) · hít đất mash [SPACE] · finisher: giữ [W], [SPACE], [←][→] luân phiên, [SPACE], [↓]"],
 	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào 7-Eleven · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
 	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
-	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [S] chụp bằng chứng · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"],
-	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa: vòng vũ khí · giữ [B]: vòng biểu cảm"],
-	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · [E] hạ gục / quật / nhặt đồ"],
-	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] khi ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
-	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
-	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"]
+	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]
 ]
 var pause_layer: CanvasLayer
 # Thẻ chuyển cảnh giữa các màn
@@ -87,12 +88,27 @@ var transition_active: bool = false
 var _transition_target: int = -1
 var _transition_tween: Tween
 const TRANSITION_SECONDS: float = 3.0
-var pause_settings_box: VBoxContainer
-## Bảng phím trong menu tạm dừng: VBox nằm trong pause_controls_scroll (cao tối đa PAUSE_CONTROLS_MAX_H) để nút
-## "VỀ MENU CHÍNH" không bị đẩy khỏi màn 720 px khi bảng phím mở.
-var pause_controls_box: VBoxContainer
+## The shared four-tab settings panel (scripts/settings/SettingsPanel.gd), always shown at the right of the pause card.
+var pause_settings_box: SettingsPanel
+## The scroll of the panel's "Điều khiển" tab: the key guide lives there (open_pause_tab("controls") shows it).
 var pause_controls_scroll: ScrollContainer
-const PAUSE_CONTROLS_MAX_H: float = 260.0
+## Height of every settings page (they scroll inside it): the pause card has one size whatever is open, so it always
+## fits the 720 px screen.
+const PAUSE_CONTROLS_MAX_H: float = SettingsPanel.PAGE_H
+var pause_card: PanelContainer
+## "Thoát game?" confirm over the pause card (THOÁT GAME no longer quits at once).
+var pause_confirm: Control
+## Input.mouse_mode when the pause began: resume puts a captured mouse back, so the first click of a fight is not spent
+## on recapturing it (attacks only register while the mouse is captured).
+var _pause_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
+## true when the last resume put the mouse capture back (tests: headless has no real mouse mode).
+var mouse_restored: bool = false
+## Pause when the window loses focus. Off when the game runs a --script (tests, the screenshot tool, previews): those
+## windows never have the focus and must keep running.
+var focus_pause: bool = true
+## false (tests): quit_game records last_quit instead of closing the game.
+var quit_enabled: bool = true
+var last_quit: bool = false
 var pause_resume_btn: Button
 var pause_quality_buttons: Array[Button] = []
 const PROGRESS_PATH: String = "user://progress.cfg"
@@ -143,6 +159,7 @@ func _ready() -> void:
 	_create_roam_return_ui()
 	get_tree().node_added.connect(_on_node_added)
 	_restyle_ui.call_deferred()
+	focus_pause = not SaveFile.scripted()
 
 ## Nút "Chơi lại" của các màn dùng get_tree().reload_current_scene() (không qua change_stage): khi một cảnh gốc mới
 ## vào cây (cùng phép thử GameFX._on_node_added) thì ẩn lớp "VỀ CAMPUS" của lượt trước. return_to_roam giữ nguyên
@@ -171,6 +188,7 @@ func go_to_main_menu(scene: String = MAIN_MENU_SCENE) -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	PerfOverlay.mark("scene change: " + scene.get_file())   # the hitch log names what was loading
 	get_tree().change_scene_to_file(scene)
 
 ## Pause menu "CHỌN CẢNH" in story mode: leave the story like VỀ MENU CHÍNH (autosave of the player's spot), then the
@@ -213,7 +231,11 @@ func go_to_roam() -> void:
 	if transition_active:
 		_finish_transition_silent()
 	current_stage = StageID.FREE_ROAM
-	get_tree().change_scene_to_file(stage_scenes[StageID.FREE_ROAM])
+	# w7-travel: FreeRoam builds for seconds on the main thread: a loading card with one tip goes up first (RoamLoading
+	# draws it, then changes scene; FreeRoam releases it once the world is built)
+	PerfOverlay.mark("scene change: free roam (world build)")
+	var sd: Node = get_node_or_null("/root/StoryDirector")
+	RoamLoading.enter(get_tree(), stage_scenes[StageID.FREE_ROAM], sd != null and bool(sd.get("active")))
 
 func _finish_transition_silent() -> void:
 	transition_active = false
@@ -250,12 +272,33 @@ func _hide_roam_return() -> void:
 	if roam_return_layer:
 		roam_return_layer.visible = false
 
-## `path` khác PROGRESS_PATH: test headless dùng file tạm. File không có / hỏng -> kỷ lục rỗng, ví 0.
+## What went wrong with progress.cfg, in Vietnamese, for the main menu to show once ("" = nothing).
+var progress_notice: String = ""
+
+func take_progress_notice() -> String:
+	var t: String = progress_notice
+	progress_notice = ""
+	return t
+
+## `path` khác PROGRESS_PATH: test headless dùng file tạm. File không có -> kỷ lục rỗng, ví 0. File hỏng: đọc bản sao lưu
+## (.bak) nếu có; đọc không đổi gì trên đĩa (SaveFile.read), file hỏng được cất sang một bên ở lần ghi tới.
+## progress_notice báo cho người chơi.
 func load_progress(path: String = PROGRESS_PATH) -> void:
 	best_stats.clear()
 	wallet = 0
-	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
+	_progress_unread = false
+	if path == PROGRESS_PATH and not SaveFile.user_files_ok():
+		return   # a test or a tool: the player's records do not exist for it
+	var r: Dictionary = SaveFile.read(path)
+	_progress_unread = String(r["state"]) == "locked"
+	if _progress_unread:
+		progress_notice = "Không mở được file kỷ lục và ví Cóc Vàng (%s) lúc này: một chương trình khác đang giữ file.\nGame không đổi gì trong file; kỷ lục và Cóc Vàng của lần chơi này được cộng vào khi file mở lại được." % path.get_file()
+	if String(r["state"]) == "recovered" and bool(r["damaged"]):
+		progress_notice = "File kỷ lục và ví Cóc Vàng (%s) bị lỗi. Game đang dùng bản sao lưu gần nhất.\nFile lỗi không bị xoá: lần lưu tới, game cất nó sang một bên." % path.get_file()
+	elif String(r["state"]) == "corrupt":
+		progress_notice = "File kỷ lục và ví Cóc Vàng (%s) bị lỗi và không đọc được, kỷ lục bắt đầu lại từ đầu.\nFile lỗi không bị xoá: lần lưu tới, game cất nó sang một bên." % path.get_file()
+	var cfg: ConfigFile = r["cfg"]
+	if cfg == null:
 		return
 	for sid: int in stage_scenes.keys():
 		var sec: String = "stage_%d" % sid
@@ -266,9 +309,38 @@ func load_progress(path: String = PROGRESS_PATH) -> void:
 			}
 	wallet = maxi(0, int(cfg.get_value("roam", "wallet", 0)))
 
+## true while the last load_progress could not open the file (held by another program): what is in memory is then only
+## this session's, so save_progress first reads the file again and adds the session to it, and writes nothing while
+## the file stays unreadable (it never replaces records it could not read).
+var _progress_unread: bool = false
+
+func _merge_unread_progress(path: String) -> bool:
+	var session_wallet: int = wallet
+	var session_stats: Dictionary = best_stats.duplicate(true)
+	load_progress(path)
+	progress_notice = ""
+	var readable: bool = not _progress_unread
+	if readable:
+		wallet += session_wallet
+		for sid: Variant in session_stats.keys():
+			var s: Dictionary = session_stats[sid]
+			var b: Dictionary = best_stats.get(sid, {"score": 0, "rank": "", "wins": 0, "plays": 0})
+			b["plays"] = int(b.get("plays", 0)) + int(s.get("plays", 0))
+			b["wins"] = int(b.get("wins", 0)) + int(s.get("wins", 0))
+			if int(s.get("score", 0)) >= int(b.get("score", 0)) and int(s.get("wins", 0)) > 0:
+				b["score"] = int(s.get("score", 0))
+				b["rank"] = String(s.get("rank", ""))
+			best_stats[sid] = b
+	else:
+		wallet = session_wallet
+		best_stats = session_stats
+	return readable
+
 func save_progress(path: String = PROGRESS_PATH) -> void:
-	if DisplayServer.get_name() == "headless" and path == PROGRESS_PATH:
-		return # bot test headless không được ghi đè kỷ lục thật của người chơi (test ví ghi file tạm qua `path`)
+	if path == PROGRESS_PATH and not SaveFile.user_files_ok():
+		return # bot, test và tool không được ghi đè kỷ lục thật của người chơi (test ví ghi file tạm qua `path`)
+	if _progress_unread and not _merge_unread_progress(path):
+		return
 	var cfg := ConfigFile.new()
 	for sid: int in best_stats.keys():
 		var b: Dictionary = best_stats[sid]
@@ -278,7 +350,7 @@ func save_progress(path: String = PROGRESS_PATH) -> void:
 		cfg.set_value(sec, "wins", int(b.get("wins", 0)))
 		cfg.set_value(sec, "plays", int(b.get("plays", 0)))
 	cfg.set_value("roam", "wallet", wallet)
-	cfg.save(path)
+	SaveFile.write(cfg, path)   # temp file, then rename; the previous good file stays as .bak
 
 ## Nhận `amount` Cóc Vàng (<= 0: bỏ qua). `reason` chỉ để ghi log / mở rộng sau. Lưu đĩa ngay.
 func earn(amount: int, reason: String = "") -> void:
@@ -332,6 +404,9 @@ func _input(event: InputEvent) -> void:
 				toggle_stage_select()
 		elif event.physical_keycode == KEY_ESCAPE and modal_layer and modal_layer.visible:
 			modal_layer.visible = false
+		elif event.physical_keycode == KEY_ESCAPE and pause_confirm and pause_confirm.visible:
+			cancel_quit()   # Esc on "Thoát game?" goes back to the pause menu, not to the game
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode == KEY_ESCAPE and _can_pause():
 			toggle_pause()
 			get_viewport().set_input_as_handled()
@@ -360,14 +435,16 @@ func toggle_pause() -> void:
 func pause_game() -> void:
 	if pause_layer == null or pause_layer.visible:
 		return
+	_pause_mouse_mode = Input.mouse_mode
+	mouse_restored = false
 	pause_layer.visible = true
-	pause_settings_box.visible = false
-	pause_controls_scroll.visible = false
+	if pause_confirm:
+		pause_confirm.visible = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 0.8)
-	_refresh_pause_quality()
-	GameFX.sync_style_settings(pause_settings_box)
+	pause_settings_box.show_tab("display")
+	pause_settings_box.sync()
 	if pause_hub_btn:
 		var sd: Node = get_node_or_null("/root/StoryDirector")
 		pause_hub_btn.visible = sd == null or not bool(sd.get("active"))   # no stage picking in the middle of the story
@@ -375,13 +452,74 @@ func pause_game() -> void:
 			pause_chapters_btn.visible = not pause_hub_btn.visible
 	pause_resume_btn.call_deferred("grab_focus")
 
-func resume_game() -> void:
+## restore_mouse: put a mouse that was captured when the pause began back (as StoryFail does: no recapture click, which
+## would also throw a punch). The buttons that leave the scene or open a mouse-driven window pass false.
+func resume_game(restore_mouse: bool = true) -> void:
 	if pause_layer == null or not pause_layer.visible:
 		return
 	pause_layer.visible = false
+	if pause_confirm:
+		pause_confirm.visible = false
 	get_tree().paused = false
+	if restore_mouse and _pause_mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		mouse_restored = true
+	_pause_mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 1.1)
 
+## THOÁT GAME in the pause menu: asks first ("Ở LẠI" has the focus).
+func ask_quit() -> void:
+	if pause_confirm == null:
+		quit_game()
+		return
+	pause_confirm.visible = true
+	GameFX.play_ui("pop", -6.0, 0.9)
+	var stay: Button = pause_confirm.find_child("QuitStay", true, false) as Button
+	if stay:
+		stay.call_deferred("grab_focus")
+
+func cancel_quit() -> void:
+	if pause_confirm:
+		pause_confirm.visible = false
+	if pause_resume_btn and is_paused():
+		pause_resume_btn.call_deferred("grab_focus")
+
+## The story position and progress are saved before the game closes, as VỀ MENU CHÍNH does (A2-D2). Also on the window's
+## close button and Alt+F4 (NOTIFICATION_WM_CLOSE_REQUEST).
+func autosave_before_quit() -> void:
+	var sd: Node = get_node_or_null("/root/StoryDirector")
+	if sd and bool(sd.get("active")):
+		sd.call("on_leave_to_menu")
+
+## Every quit button goes through here: autosave, then close.
+func quit_game() -> void:
+	autosave_before_quit()
+	last_quit = true
+	if quit_enabled:
+		get_tree().quit()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		autosave_before_quit()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_on_focus_lost()
+
+## The window lost focus (Alt+Tab, a notification): pause, when a pause is possible and nothing else holds the game.
+func _on_focus_lost() -> void:
+	if not focus_pause or not is_inside_tree() or get_tree().paused or is_paused():
+		return
+	if (modal_layer and modal_layer.visible) or not _can_pause():
+		return
+	pause_game()
+
+## Shows a tab of the settings panel in the pause card: "display", "audio", "controls" (with the key guide), "gameplay".
+func open_pause_tab(id: String) -> void:
+	if pause_settings_box:
+		pause_settings_box.show_tab(id)
+
+## The pause card: two columns of one fixed size. Left: the title and the buttons. Right: the settings panel (its pages
+## scroll inside a fixed height). Nothing opens downward any more, so the card never grows past the screen (before, the
+## settings block and the key list unfolded under their buttons and pushed the card off a 720 px screen).
 func _create_pause_ui() -> void:
 	pause_layer = CanvasLayer.new()
 	pause_layer.layer = 118
@@ -396,109 +534,126 @@ func _create_pause_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(620, 0)
+	card.name = "PauseCard"
 	card.add_theme_stylebox_override("panel", GameFX.make_panel_style(GameFX.UI_DEFAULT, Color(0.05, 0.07, 0.12, 0.97), 12))
 	center.add_child(card)
+	pause_card = card
 	var margin := MarginContainer.new()
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 24)
+		margin.add_theme_constant_override(side, 20)
 	card.add_child(margin)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 20)
+	margin.add_child(cols)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
-	margin.add_child(vb)
+	vb.name = "Buttons"
+	vb.custom_minimum_size = Vector2(300, 0)
+	vb.add_theme_constant_override("separation", 9)
+	cols.add_child(vb)
 	pause_title = GameFX.make_label("TẠM DỪNG", 26, GameFX.ui_accent())
 	vb.add_child(pause_title)
-	var sub: Label = GameFX.make_label("Thời gian trong game đã dừng. Giảng viên vẫn chưa điểm danh... tranh thủ đi.", 13, Color("#BDC3C7"))
+	var sub: Label = GameFX.make_label("Thời gian trong game đã dừng.", 13, Color("#BDC3C7"))
 	vb.add_child(sub)
 
 	pause_resume_btn = _pause_button("TIẾP TỤC  [ESC]")
 	pause_resume_btn.pressed.connect(resume_game)
 	vb.add_child(pause_resume_btn)
-	var settings_btn: Button = _pause_button("CÀI ĐẶT (đồ hoạ · âm lượng)")
-	settings_btn.pressed.connect(func() -> void:
-		pause_settings_box.visible = not pause_settings_box.visible
-		pause_controls_scroll.visible = false)
+	var settings_btn: Button = _pause_button("CÀI ĐẶT")
+	settings_btn.name = "PauseSettings"
+	settings_btn.pressed.connect(open_pause_tab.bind("display"))
 	vb.add_child(settings_btn)
-	pause_settings_box = VBoxContainer.new()
-	pause_settings_box.add_theme_constant_override("separation", 8)
-	pause_settings_box.visible = false
-	vb.add_child(pause_settings_box)
-	var qrow := HBoxContainer.new()
-	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	qrow.add_theme_constant_override("separation", 8)
-	pause_settings_box.add_child(qrow)
-	pause_quality_buttons.clear()
-	for q: int in range(3):
-		var qb: Button = _pause_button(_pause_quality_text(q))
-		qb.name = "PauseQuality%d" % q
-		qb.custom_minimum_size = Vector2(170, 48)
-		qb.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		qb.add_theme_font_size_override("font_size", 13)
-		qb.pressed.connect(func() -> void:
-			GameFX.set_visual_quality(q)
-			var cs: Node = get_tree().current_scene
-			if cs:
-				GameFX.upgrade_scene_visuals(cs, String(cs.get_meta("visual_preset", "morning")))
-			_refresh_pause_quality()
-			GameFX.play_ui("pop", -6.0))
-		qrow.add_child(qb)
-		pause_quality_buttons.append(qb)
-	# Phong cách đồ hoạ (Vice City / Cổ điển) + vệt sáng: đổi là áp lại preset ánh sáng của màn đang chơi, không nạp lại;
-	# chú thích nút mức đồ hoạ theo phong cách mới
-	GameFX.build_style_settings(pause_settings_box)
-	GameFX.art_style_changed.connect(_on_art_style_changed)
-	GameFX.build_audio_settings(pause_settings_box)
-	GameFX.build_story_settings(pause_settings_box, true)   # "Giảm hù dọa" (A2-D14) in the style row: card stays < 720 px
-
 	var controls_btn: Button = _pause_button("ĐIỀU KHIỂN")
-	controls_btn.pressed.connect(func() -> void:
-		pause_controls_scroll.visible = not pause_controls_scroll.visible
-		pause_settings_box.visible = false)
+	controls_btn.name = "PauseControls"
+	controls_btn.pressed.connect(open_pause_tab.bind("controls"))
 	vb.add_child(controls_btn)
-	# Bảng phím (9 dòng) cuộn trong khung cao tối đa PAUSE_CONTROLS_MAX_H như danh sách Campaign Hub
-	pause_controls_scroll = ScrollContainer.new()
-	pause_controls_scroll.name = "ControlsScroll"
-	pause_controls_scroll.custom_minimum_size = Vector2(0, PAUSE_CONTROLS_MAX_H)
-	pause_controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pause_controls_scroll.visible = false
-	vb.add_child(pause_controls_scroll)
-	pause_controls_box = VBoxContainer.new()
-	pause_controls_box.add_theme_constant_override("separation", 4)
-	pause_controls_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pause_controls_scroll.add_child(pause_controls_box)
-	for ln: Array in CONTROLS_GUIDE:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		pause_controls_box.add_child(row)
-		var k: Label = GameFX.make_label(String(ln[0]), 12, Color("#F1C40F"), HORIZONTAL_ALIGNMENT_LEFT)
-		k.custom_minimum_size = Vector2(150, 0)
-		k.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.add_child(k)
-		var d: Label = GameFX.make_label(String(ln[1]), 11, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(d)
-
-	var hub_btn: Button = _pause_button("CHỌN MÀN KHÁC (Campaign Hub)")
+	var hub_btn: Button = _pause_button("CHỌN MÀN KHÁC")
 	hub_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		open_stage_select())
 	vb.add_child(hub_btn)
 	pause_hub_btn = hub_btn
-	pause_chapters_btn = _pause_button("CHỌN CẢNH (tua lại · xem lại phim)")
+	pause_chapters_btn = _pause_button("CHỌN CẢNH")
 	pause_chapters_btn.name = "PauseChapters"
 	pause_chapters_btn.visible = false
 	pause_chapters_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		go_to_chapter_select())
 	vb.add_child(pause_chapters_btn)
 	var menu_btn: Button = _pause_button("VỀ MENU CHÍNH")
 	menu_btn.pressed.connect(func() -> void:
-		resume_game()
+		resume_game(false)
 		go_to_main_menu())
 	vb.add_child(menu_btn)
 	var quit_btn: Button = _pause_button("THOÁT GAME")
-	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	quit_btn.name = "PauseQuit"
+	quit_btn.pressed.connect(ask_quit)
 	vb.add_child(quit_btn)
+
+	cols.add_child(VSeparator.new())
+	# The settings panel: quality tier, display, audio, controls (with the key guide), gameplay. Changing the quality
+	# tier or the art style re-applies the lighting preset of the scene being played, without reloading it.
+	pause_settings_box = SettingsPanel.new()
+	pause_settings_box.name = "PauseSettingsPanel"
+	pause_settings_box.build(CONTROLS_GUIDE)
+	cols.add_child(pause_settings_box)
+	pause_controls_scroll = pause_settings_box.guide_scroll
+	pause_quality_buttons = pause_settings_box.quality_buttons
+	GameFX.art_style_changed.connect(_on_art_style_changed)
+	_create_quit_confirm(dim)
+
+## "Thoát game?" over the pause card: a dim that blocks the card, a small panel, THOÁT GAME / Ở LẠI.
+func _create_quit_confirm(parent: Control) -> void:
+	var shade := ColorRect.new()
+	shade.name = "QuitConfirm"
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.02, 0.03, 0.06, 0.72)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	parent.add_child(shade)
+	pause_confirm = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.add_theme_stylebox_override("panel", GameFX.make_panel_style(Color("#E74C3C"), Color(0.05, 0.07, 0.12, 0.98), 12))
+	center.add_child(panel)
+	var m := MarginContainer.new()
+	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		m.add_theme_constant_override(side, 22)
+	panel.add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	m.add_child(v)
+	v.add_child(GameFX.make_label("Thoát game?", 24, Color("#E74C3C")))
+	v.add_child(GameFX.make_label("Vị trí và tiến độ cốt truyện được lưu lại trước khi thoát.", 13, Color("#BDC3C7")))
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 12)
+	v.add_child(hb)
+	var yes: Button = _pause_button("THOÁT GAME")
+	yes.name = "QuitYes"
+	yes.custom_minimum_size = Vector2(190, 44)
+	yes.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	yes.pressed.connect(quit_game)
+	hb.add_child(yes)
+	var no: Button = _pause_button("Ở LẠI")
+	no.name = "QuitStay"
+	no.custom_minimum_size = Vector2(190, 44)
+	no.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	no.pressed.connect(cancel_quit)
+	hb.add_child(no)
+	# the two buttons own the keyboard focus while the question is up: every arrow and Tab goes to the other one, never
+	# to the pause menu buttons behind the dim
+	for pair: Array in [[yes, "../QuitStay"], [no, "../QuitYes"]]:
+		var b: Button = pair[0]
+		var other := NodePath(String(pair[1]))
+		b.focus_neighbor_left = other
+		b.focus_neighbor_right = other
+		b.focus_neighbor_top = other
+		b.focus_neighbor_bottom = other
+		b.focus_next = other
+		b.focus_previous = other
 
 func _pause_button(text: String) -> Button:
 	var b := Button.new()
@@ -515,11 +670,6 @@ func _pause_button(text: String) -> Button:
 	b.mouse_entered.connect(func() -> void: GameFX.play_ui("tick", -12.0, 1.4))
 	return b
 
-## Chữ trên nút mức đồ hoạ q của menu tạm dừng theo phong cách hiện tại: "Thấp\nbóng cơ bản"...
-func _pause_quality_text(q: int) -> String:
-	var cap: PackedStringArray = GameFX.quality_caption(q)
-	return "%s\n%s" % [["Thấp", "Trung bình", "Cao"][q], cap[1]]
-
 func _on_art_style_changed(_style: String) -> void:
 	_restyle_ui()
 
@@ -535,7 +685,8 @@ func _restyle_ui() -> void:
 	if hub_title:
 		hub_title.add_theme_color_override("font_color", GameFX.ui_accent())
 	_style_transition()
-	_refresh_pause_quality()
+	if pause_settings_box:
+		pause_settings_box.sync()
 
 ## Thẻ chuyển cảnh: vice = đồng hồ chữ nghiêng vàng pastel, dải gradient pastel, tên màn hồng, nền tím than; classic =
 ## như cũ (đồng hồ vàng, tên màn cam, nền xanh đen).
@@ -557,13 +708,6 @@ func _style_transition() -> void:
 	if dim:
 		var base: Color = Color(0.04, 0.02, 0.09) if vice else Color(0.02, 0.03, 0.06)
 		dim.color = Color(base.r, base.g, base.b, dim.color.a)
-
-func _refresh_pause_quality() -> void:
-	for q: int in range(pause_quality_buttons.size()):
-		var b: Button = pause_quality_buttons[q]
-		b.text = _pause_quality_text(q)
-		var active: bool = q == GameFX.visual_quality
-		b.add_theme_color_override("font_color", Color("#F1C40F") if active else Color("#F4F5F6"))
 
 # ---------------------------------------------------------------------------
 # CHUYỂN MÀN
@@ -593,6 +737,7 @@ func change_stage(stage_id: int, from_roam: bool = false) -> void:
 	# Headless (bot test) hoặc chưa có cảnh: chuyển thẳng
 	if DisplayServer.get_name() == "headless" or transition_layer == null:
 		current_stage = stage_id
+		PerfOverlay.mark("scene change: " + String(stage_scenes[stage_id]).get_file())
 		get_tree().change_scene_to_file(stage_scenes[stage_id])
 		return
 	_begin_transition(stage_id)
@@ -669,6 +814,7 @@ func _finish_transition() -> void:
 	transition_active = false
 	if _transition_tween and _transition_tween.is_valid():
 		_transition_tween.kill()
+	PerfOverlay.mark("scene change: " + String(stage_scenes[_transition_target]).get_file())
 	get_tree().change_scene_to_file(stage_scenes[_transition_target])
 	var dim: ColorRect = transition_layer.get_node("Dim")
 	var tw := create_tween()
@@ -953,7 +1099,7 @@ func _create_stage_select_ui() -> void:
 	hub_title = title
 
 	var quick_close := Button.new()
-	quick_close.text = " ✖ [ESC] "
+	quick_close.text = " ĐÓNG [ESC] "   # W7 look: no symbol on the button
 	quick_close.add_theme_font_size_override("font_size", 16)
 	quick_close.pressed.connect(toggle_stage_select)
 	header_hbox.add_child(quick_close)

@@ -28,8 +28,14 @@ const HEAVY: Dictionary = {"id": "heavy", "clip": "kick", "from": 0.1, "hit_at":
 const COUNTER: Dictionary = {"id": "counter", "clip": "punch", "from": 0.4, "hit_at": 0.57, "dur": 0.4, "hit": 0.06, "dmg": 12.0, "stagger": 45.0,
 	"push": 0.8, "stun": 0.6}
 const SPEED_CAP: Dictionary = {"light": 0.8, "heavy": 0.4, "counter": 0.4, "finisher": 0.0, "hitstun": 0.4, "block": 1.2, "down": 0.0}
-const PERFECT_BLOCK_S: float = 0.2       # block pressed at most this long before the hit lands
-const BLOCK_REARM_S: float = 0.35        # Q must have been up this long for a press to arm the perfect window (no mashing)
+## The perfect block (counter) window: block pressed at most this long before the hit lands. Wave 7 (plan
+## 2026-11-17-w7-input.md): 0.3 s on Thường and 0.4 s on Dễ (it was 0.2 s for both, on a 0.38-0.45 s tell with no cue);
+## read it through perfect_block_s(). The gold counter cue opens with this window (PlayerCombat.cue_enemy).
+const PERFECT_BLOCK_S: float = 0.3
+const PERFECT_BLOCK_EASY_S: float = 0.4
+## Q must have been up this long for a press to arm the perfect window (no mashing). Wave 7 fix round (review item 7):
+## 0.25 -> 0.3 s, as long as the Thường window, so tapping Q in a rhythm does not counter light hits without reading them.
+const BLOCK_REARM_S: float = 0.3
 const HITSTUN_S: float = 0.35
 const HEAVY_KNOCK_POWER: float = 3.0     # an unblockable heavy knocks the player down (ThirdPersonController.knock_down)
 const DODGE_HOSTILE_M: float = 6.0       # Space dodge-rolls when a hostile is this close (jumps otherwise)
@@ -37,6 +43,13 @@ const DODGE_S: float = 0.5
 const DODGE_SPEED: float = 6.5
 const DODGE_IFRAMES: float = 0.35
 const DODGE_COOLDOWN: float = 0.15       # after the roll ends
+const DODGE_COOLDOWN_ARMED: float = 0.35 # ... with a weapon in the hand (Wave 7: chained rolls are no shield in a gunfight)
+## Wave 7 input rules (plan 2026-11-17-w7-input.md): a press the state cannot take yet is kept this long and comes out on
+## the first frame that can take it (an attack: after a roll, a flinch, a finisher or a throw; a roll: also after the
+## cooldown and on landing). The roll waits longer because its wait includes the cooldown and the whole flinch (HITSTUN_S
+## plus a frame or two: a dodge pressed on the frame of the hit still rolls out of the flinch).
+const INPUT_BUFFER_S: float = 0.2
+const DODGE_BUFFER_S: float = 0.4
 const LOCK_RANGE: float = 7.0
 const LOCK_HALF_DEG: float = 75.0
 const LOCK_CLOSE: float = 2.5            # fallback: anyone this close, any direction
@@ -76,6 +89,16 @@ const ENEMY_RADIUS: float = 0.3
 const ENEMY_HEIGHT: float = 1.7
 const SEPARATION_M: float = 1.3
 const KO_STARS_S: float = 5.0
+## Wave 7 balance (plan 2026-11-17-w7-input.md T5). The input fixes (the kept roll, the 0.3 s counter window, the guard
+## held through a counter-strike) make the player's defence more reliable: with them the sloppy bot's fails on Thường fell
+## under the 1-3 band in every melee fight. The answer is enemy pressure, not undoing the fixes: on Thường every melee
+## enemy takes less time between its attacks (its think interval and its cooldown after an attack x PRESSURE.x). Dễ keeps
+## the old times (PRESSURE.y = 1). MeleeEnemy reads pressure_k() where it rolls those two times.
+const PRESSURE: Vector2 = Vector2(0.8, 1.0)   # Thường, Dễ
+## ... and its attacks are red heavies more often (heavy_chance x HEAVY_MIX.x, at most HEAVY_MIX_CAP): the counter cue makes
+## light attacks easy to answer, a heavy still needs the roll.
+const HEAVY_MIX: Vector2 = Vector2(1.5, 1.0)  # Thường, Dễ
+const HEAVY_MIX_CAP: float = 0.55
 const ENEMY_LIGHT: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_LIGHT_ALT: Dictionary = {"clip": "punch_l", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_HEAVY: Dictionary = {"clip": "kick", "from": 0.15, "hit_at": 0.5, "dur": 0.6, "hit": 0.2}
@@ -133,6 +156,7 @@ const ARMOR_PUSH: float = 1.1            # a heavy hit (the staff thrust) on an 
 # ----- texts (plain, Vietnamese) -----
 const T_HP: String = "Máu"
 const T_COUNTER: String = "PHẢN ĐÒN"
+const T_COUNTER_KEY: String = "[Q]"      # over the attacker while the counter window is open (key glyph: a control hint)
 const T_FINISHER_PROMPT: String = "[E] Hạ gục"
 const T_FINISHED: String = "HẠ GỤC"
 const T_GUARD_BREAK: String = "PHÁ THẾ THỦ"
@@ -161,6 +185,22 @@ const UPPER_JOINTS: Array[String] = ["torso", "head", "shoulder_l", "shoulder_r"
 static var _pose_cache: Dictionary = {}
 static var _howl_scratch: Dictionary = {}
 static var _react_scratch: Dictionary = {}
+
+
+## The factor on the melee enemies' time between attacks for the current difficulty (see PRESSURE).
+static func pressure_k() -> float:
+	return float(Difficulty.pick(PRESSURE.x, PRESSURE.y))
+
+
+## An archetype's heavy_chance on the current difficulty (see HEAVY_MIX).
+static func heavy_chance(base: float) -> float:
+	var k: float = float(Difficulty.pick(HEAVY_MIX.x, HEAVY_MIX.y))
+	return base if k <= 1.0 else minf(base * k, maxf(base, HEAVY_MIX_CAP))
+
+
+## The perfect-block window of the current difficulty (Thường 0.3 s, Dễ 0.4 s).
+static func perfect_block_s() -> float:
+	return float(Difficulty.pick(PERFECT_BLOCK_S, PERFECT_BLOCK_EASY_S))
 
 
 static func archetype(id: String) -> Dictionary:

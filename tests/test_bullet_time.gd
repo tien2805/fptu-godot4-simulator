@@ -183,10 +183,15 @@ func _ph_a_setup(t: int) -> void:
 		dir.aim_override = false
 	elif t == 40:
 		_check(fight.hud.prompt_text != BulletTime.T_PROMPT, "A: no prompt without aiming")
-		player.jump_override = true          # Space without aiming: a plain jump
+		aux["roll_at"] = [player.global_position, player.yaw, player.pitch]
+		player.jump_override = true          # Space without aiming: the combat roll (Wave 7 input rules; a plain jump before)
 	elif t == 42:
-		_check(player.move_state == "JUMP" or player.move_state == "AIR", "A: Space without aiming still jumps (%s)" % player.move_state)
+		_check(player.move_state == "LAND_ROLL" and fight.combat.state == PlayerCombat.St.DODGE, "A: Space without aiming is the combat roll, not a jump (%s)" % player.move_state)
 		_check(bt.state == "idle" and is_equal_approx(bt.focus, 100.0), "A: ... and costs no focus")
+		var at: Array = aux["roll_at"]       # back on the spot the rest of this part was laid out for
+		player.teleport(at[0], float(at[1]))
+		player.pitch = float(at[2])
+		player._update_camera(true)
 	elif t == 100:
 		# shots per real second outside the dive: fire held 72 frames
 		dir.aim_override = true

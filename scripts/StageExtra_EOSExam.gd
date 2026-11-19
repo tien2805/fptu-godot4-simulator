@@ -3,9 +3,14 @@
 #   - Đi tuần [WASD] hoặc xem CCTV top-down [C].
 #   - Thánh tool chỉ lộ "tell" trong cửa sổ ngắn: Alt+Tab lộ liễu (0-30s), điện thoại sáng gầm bàn (25s+),
 #     tai nghe bluetooth / Apple Watch (50s+, cửa sổ 0.85s). Sinh viên ngay thẳng cũng vươn vai, gãi đầu.
-#   - [S] chụp bằng chứng đúng lúc tell đang diễn ra (tối đa 8 ảnh). [E] soi máy -> đối chiếu Quy chế thi
-#     -> chỉ lập biên bản được khi có bằng chứng của đúng máy. Ép biên bản không bằng chứng: trừ Uy tín.
+#   - [F] chụp bằng chứng đúng lúc tell đang diễn ra (tối đa 8 ảnh; trong CCTV: rê chuột vào máy rồi [F] hoặc bấm chuột
+#     trái). [E] soi máy -> đối chiếu Quy chế thi -> chỉ lập biên bản được khi có bằng chứng của đúng máy. Ép biên bản không
+#     bằng chứng: trừ Uy tín.
 #   - Uy tín ≤ 0 = bị Phòng Khảo thí đình chỉ. Bắt đủ 5 = thắng, xếp hạng theo điểm & uy tín.
+# Wave 7 (plan 2026-11-17-w7-input.md): the photo has its own key. It was on [S], which also walks backwards, so stepping
+# back near a desk burned one of the 8 photos. Now [S] only walks; [F] takes the photo (PHOTO_KEY), and in the CCTV view a
+# left click on the hovered desk does too. "Chế độ Dễ" (Difficulty): every tell lasts 30 % longer (tell_scale) and there
+# are 10 photos (max_photos); Thường is unchanged.
 class_name StageExtra_EOSExam
 extends Node3D
 
@@ -36,6 +41,11 @@ enum Tell { NONE, ALT_TAB, PHONE, EARBUD, WATCH }
 const STAGE_TIME: float = 90.0
 const NEED_CAUGHT: int = 5
 const MAX_PHOTOS: int = 8
+const MAX_PHOTOS_EASY: int = 10
+const TELL_SCALE_EASY: float = 1.3
+## The photo key (Wave 7: its own key, not the walk-back key) and its glyph in every prompt.
+const PHOTO_KEY: Key = KEY_F
+const T_PHOTO: String = "[F]"
 const INSPECT_RANGE: float = 3.2
 const TELL_INFO: Dictionary = {
 	Tell.ALT_TAB: {"name": "Alt+Tab giấu tài liệu", "rule": "Điều 1: Mở ứng dụng ngoài EOS", "dur": 1.5, "gap": [5.0, 8.0], "start": 0.0},
@@ -93,6 +103,16 @@ var glint_star: MeshInstance3D
 var glint_cues: Array[String] = []
 var cam_yaw: float = PI # yaw camera đang bám (PI = nhìn về phía bảng / cửa sổ D1)
 
+## Photos for the whole exam: 8 on Thường, 10 on Dễ.
+static func max_photos() -> int:
+	return int(Difficulty.pick(MAX_PHOTOS, MAX_PHOTOS_EASY))
+
+
+## How long a tell stays visible, as a factor: 1 on Thường, 1.3 on Dễ.
+static func tell_scale() -> float:
+	return float(Difficulty.pick(1.0, TELL_SCALE_EASY))
+
+
 ## Vật liệu riêng (có alpha) cho thân & đầu giám thị để camera lại gần thì mờ dần.
 func _setup_proctor_materials() -> void:
 	# Giám thị = CharacterBuilder "proctor" (sơ mi trắng, cà vạt, thẻ, kính). CSG BodyMesh/HeadMesh cũ ẩn đi.
@@ -146,9 +166,9 @@ func _ready() -> void:
 	_update_hud()
 	if story:
 		_setup_story()
-		GameFX.popup(StoryUtil.fmt("Mr.T nhờ {name} làm giám thị phụ – chụp bằng chứng giúp thầy. [S] chụp · [E] lập biên bản · [C] CCTV"), GameFX.FPT_YELLOW, 24, 4.0)
+		GameFX.popup(StoryUtil.fmt("Mr.T nhờ {name} làm giám thị phụ – chụp bằng chứng giúp thầy. %s chụp · [E] lập biên bản · [C] CCTV" % T_PHOTO), GameFX.FPT_YELLOW, 24, 4.0)
 	else:
-		GameFX.popup("08:00 – GIỜ THI EOS BẮT ĐẦU. QUAN SÁT → [S] CHỤP BẰNG CHỨNG → [E] LẬP BIÊN BẢN. [C] XEM CCTV", GameFX.FPT_YELLOW, 24, 3.5)
+		GameFX.popup("08:00 – GIỜ THI EOS BẮT ĐẦU. QUAN SÁT → %s CHỤP BẰNG CHỨNG → [E] LẬP BIÊN BẢN. [C] XEM CCTV" % T_PHOTO, GameFX.FPT_YELLOW, 24, 3.5)
 
 ## Story: Mr.T (the fictional lecturer, role mr_t) at the front desk by the board, facing the class; the replay recorder.
 func _setup_story() -> void:
@@ -228,6 +248,7 @@ func _start_glint() -> void:
 	glint_cues.append("dun_dun_duun")
 	if StoryAudio.ready_for(["dun_dun_duun"]):
 		var sp := AudioStreamPlayer.new()
+		sp.bus = "SFX"   # on the "Hiệu ứng" slider (it played on Master)
 		sp.stream = StoryAudio.stream_once("dun_dun_duun")
 		sp.volume_db = StoryAudio.cue_db("dun_dun_duun") - 2.0
 		add_child(sp)
@@ -498,19 +519,19 @@ func _build_cctv() -> void:
 
 func _build_hud_extras() -> void:
 	cctv_panel = GameFX.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(300, 0), 90, Color("#E74C3C"))
-	cctv_label = GameFX.make_label("● REC  CCTV PHÒNG 311 – CAM 01\n08:00:00  ·  rê chuột vào máy, [S] chụp · [E] soi", 14, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT)
+	cctv_label = GameFX.make_label(_cctv_text(0), 14, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT)
 	cctv_panel.add_child(cctv_label)
 	cctv_panel.visible = false
 
 	evidence_panel = GameFX.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(300, 0), 90, GameFX.FPT_YELLOW)
 	var vb := VBoxContainer.new()
 	evidence_panel.add_child(vb)
-	vb.add_child(GameFX.make_label("SỔ BẰNG CHỨNG (0/8 ảnh)", 15, GameFX.FPT_YELLOW))
-	evidence_label = GameFX.make_label("(chưa có) – bấm [S] khi thấy hành vi đáng ngờ", 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
+	vb.add_child(GameFX.make_label("SỔ BẰNG CHỨNG (0/%d ảnh)" % max_photos(), 15, GameFX.FPT_YELLOW))
+	evidence_label = GameFX.make_label(_no_evidence_text(), 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
 	vb.add_child(evidence_label)
 
 	var hint_panel: PanelContainer = GameFX.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24, Color("#BDC3C7"))
-	hint_label = GameFX.make_label("[WASD] đi tuần · [C] CCTV · [S] chụp bằng chứng · [E] soi máy & lập biên bản · Bắt oan = -35 uy tín", 13, Color("#BDC3C7"))
+	hint_label = GameFX.make_label("[WASD] đi tuần · [C] CCTV · %s chụp bằng chứng · [E] soi máy & lập biên bản · Bắt oan = -35 uy tín" % T_PHOTO, 13, Color("#BDC3C7"))
 	hint_panel.add_child(hint_label)
 
 	force_btn = Button.new()
@@ -521,18 +542,34 @@ func _build_hud_extras() -> void:
 	inspect_vbox.add_child(force_btn)
 	inspect_vbox.move_child(force_btn, inspect_vbox.get_child_count() - 2)
 
+## The CCTV panel's two lines at exam second `secs`.
+func _cctv_text(secs: int) -> String:
+	return "● REC  CCTV PHÒNG 311 – CAM 01\n08:%02d:%02d  ·  rê chuột vào máy, %s hoặc chuột trái chụp · [E] soi" % [secs / 60, secs % 60, T_PHOTO]
+
+
+func _no_evidence_text() -> String:
+	return "(chưa có) – bấm %s khi thấy hành vi đáng ngờ" % T_PHOTO
+
+
 func _update_hud() -> void:
-	count_label.text = "THÁNH TOOL: %d / %d · ẢNH %d/%d · UY TÍN %d · ĐIỂM %d" % [caught, NEED_CAUGHT, photos_used, MAX_PHOTOS, reputation, score]
+	count_label.text = "THÁNH TOOL: %d / %d · ẢNH %d/%d · UY TÍN %d · ĐIỂM %d" % [caught, NEED_CAUGHT, photos_used, max_photos(), reputation, score]
 	var kid: Node = evidence_panel.get_child(0).get_child(0)
 	if kid is Label:
-		(kid as Label).text = "SỔ BẰNG CHỨNG (%d/%d ảnh)" % [photos_used, MAX_PHOTOS]
-	evidence_label.text = "\n".join(evidence_log) if not evidence_log.is_empty() else "(chưa có) – bấm [S] khi thấy hành vi đáng ngờ"
+		(kid as Label).text = "SỔ BẰNG CHỨNG (%d/%d ảnh)" % [photos_used, max_photos()]
+	evidence_label.text = "\n".join(evidence_log) if not evidence_log.is_empty() else _no_evidence_text()
 
 # ===========================================================================
 # INPUT
 # ===========================================================================
 func _input(event: InputEvent) -> void:
 	if is_stage_ended or story_finishing or glint_state == "push":
+		return
+	if event is InputEventMouseButton:
+		# Wave 7: in the CCTV view (the mouse is the pointer there) a left click on the hovered desk takes the photo. On foot
+		# a click does nothing: a click that only brings the window back must not cost a photo.
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and is_cctv and cctv_hover_idx != -1 and not inspect_panel.visible:
+			_take_photo(cctv_hover_idx)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():
 		var key: int = event.physical_keycode
@@ -547,7 +584,7 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_C:
 				_toggle_cctv()
-			KEY_S:
+			PHOTO_KEY:                           # Wave 7: [F]; [S] only walks now
 				if not is_cctv or cctv_hover_idx != -1:
 					_take_photo(_target_station_idx())
 			KEY_E:
@@ -579,7 +616,7 @@ func _process(delta: float) -> void:
 	var secs: int = int(elapsed)
 	timer_label.text = "08:%02d:%02d · còn %ds" % [secs / 60, secs % 60, int(ceil(maxf(0.0, time_left)))]
 	if cctv_panel.visible:
-		cctv_label.text = "● REC  CCTV PHÒNG 311 – CAM 01\n08:%02d:%02d  ·  rê chuột vào máy, [S] chụp · [E] soi" % [secs / 60, secs % 60]
+		cctv_label.text = _cctv_text(secs)
 
 	_update_tells(delta, elapsed)
 	_update_decoys(delta)
@@ -672,7 +709,7 @@ func _update_proximity() -> void:
 		else:
 			var st: Dictionary = stations[best]
 			prompt_panel.visible = true
-			prompt_label.text = "MÁY %02d (%s) – [S] CHỤP BẰNG CHỨNG · [E] SOI & LẬP BIÊN BẢN%s" % [best + 1, st["name"], (" · ĐÃ ĐÌNH CHỈ" if st["booked"] else "")]
+			prompt_label.text = "MÁY %02d (%s) – %s CHỤP BẰNG CHỨNG · [E] SOI & LẬP BIÊN BẢN%s" % [best + 1, st["name"], T_PHOTO, (" · ĐÃ ĐÌNH CHỈ" if st["booked"] else "")]
 
 func _update_cctv_hover() -> void:
 	var mouse: Vector2 = get_viewport().get_mouse_position()
@@ -692,7 +729,7 @@ func _update_cctv_hover() -> void:
 	if best != -1:
 		cctv_marker.global_position = (stations[best]["node"] as Node3D).global_position + Vector3(0, 0.2, 0.3)
 		prompt_panel.visible = true
-		prompt_label.text = "CCTV → MÁY %02d (%s): [S] CHỤP · [E] SOI" % [best + 1, stations[best]["name"]]
+		prompt_label.text = "CCTV → MÁY %02d (%s): %s / CHUỘT TRÁI CHỤP · [E] SOI" % [best + 1, stations[best]["name"], T_PHOTO]
 	else:
 		prompt_panel.visible = false
 
@@ -728,7 +765,7 @@ func _update_tells(delta: float, elapsed: float) -> void:
 				st["next_tell"] = elapsed + randf_range(float(gap[0]), float(gap[1]))
 		elif elapsed >= float(st["next_tell"]) and elapsed >= float(info["start"]):
 			st["tell_active"] = true
-			st["tell_left"] = float(info["dur"])
+			st["tell_left"] = float(info["dur"]) * tell_scale()   # Dễ: the tell stays 30 % longer
 			_set_tell_visual(st, true)
 
 func _set_tell_visual(st: Dictionary, on: bool) -> void:
@@ -799,8 +836,8 @@ func _take_photo(idx: int) -> void:
 	if idx == -1:
 		GameFX.popup("Chụp gì vậy? Lại gần một máy đã!", Color("#BDC3C7"), 20, 0.8)
 		return
-	if photos_used >= MAX_PHOTOS:
-		GameFX.popup("HẾT 8 ẢNH! Dùng bằng chứng đã có thôi.", GameFX.FPT_RED, 22, 1.0)
+	if photos_used >= max_photos():
+		GameFX.popup("HẾT %d ẢNH! Dùng bằng chứng đã có thôi." % max_photos(), GameFX.FPT_RED, 22, 1.0)
 		GameFX.play_sfx("error", -6.0)
 		return
 	photos_used += 1
@@ -928,7 +965,7 @@ func _complete_stage() -> void:
 	modal_title.text = "DANH HIỆU 'GIÁM THỊ CÔNG LÝ FPTU' – RANK %s" % rank
 	modal_title.modulate = Color("#2ECC71")
 	modal_sub.text = "Bắt đúng %d thánh tool trong %ds · bắt oan %d · dùng %d/%d ảnh · uy tín còn %d.\nQuy trình chuẩn: quan sát → chụp bằng chứng → đối chiếu quy chế → lập biên bản.\nTổng điểm %d. Kỷ cương phòng thi EOS được giữ vững!" % [
-		caught, int(STAGE_TIME - time_left), wrong_books, photos_used, MAX_PHOTOS, reputation, total
+		caught, int(STAGE_TIME - time_left), wrong_books, photos_used, max_photos(), reputation, total
 	]
 	modal_overlay.visible = true
 	modal_overlay.modulate.a = 0.0

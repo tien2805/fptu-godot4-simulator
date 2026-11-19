@@ -12,10 +12,11 @@ ra kẻ đứng sau "tool đen" và tự minh oan. Truyện vui, nhiều meme, c
 | CHỌN CẢNH | tua truyện về một cảnh đã chơi, hoặc xem lại phim (mục 4) |
 | KHÁM PHÁ CAMPUS | chơi tự do không cốt truyện, vào các màn học (đua xe, Roll call FAP, Vovinam, căn tin, Capstone, coi thi EOS) |
 | HƯỚNG DẪN ĐIỀU KHIỂN | bảng phím của các màn học và thế giới mở |
-| CÀI ĐẶT ĐỒ HOẠ | chất lượng, toàn màn hình, phong cách hình, "Giảm hù dọa", "Hù dọa ngẫu nhiên", "Chế độ Dễ" |
+| CÀI ĐẶT | bốn thẻ: Hiển thị, Âm thanh, Điều khiển, Lối chơi (mục 5) |
 
-Trong lúc chơi: **[Esc]** mở menu tạm dừng (cài đặt, CHỌN CẢNH, về menu chính). Trong cảnh phim, **giữ [Esc] hoặc [Enter]**
-khoảng nửa giây để bỏ qua.
+Trong lúc chơi: **[Esc]** mở menu tạm dừng (bên trái là các nút, bên phải là cài đặt và bảng phím; THOÁT GAME hỏi lại và
+tự lưu vị trí trước khi thoát). Game cũng tự tạm dừng khi bạn chuyển sang cửa sổ khác. Trong cảnh phim, **giữ [Esc] hoặc
+[Enter]** khoảng nửa giây để bỏ qua. **[F3]** bật / tắt bảng đo khung hình (FPS, thời gian mỗi khung hình, 1% thấp).
 
 ## 2. Điều khiển
 
@@ -29,8 +30,12 @@ khoảng nửa giây để bỏ qua.
 | [F] | lên / xuống xe máy |
 | [E] | tương tác: vào nhiệm vụ ở cột sáng, nhặt đồ, mở cửa, đi ngủ (kết thúc ngày) |
 | [M] | bản đồ |
-| [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm |
-| Giữ chuột giữa | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh |
+| [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm (có nút gọi xe ôm, cuối ngày là "Gọi xe về BE6") |
+| Giữ [T] | (cốt truyện) gọi xe ôm chở thẳng tới cột hồng của nhiệm vụ. Miễn phí. Chỉ tới được nơi bạn đã từng tới (kể cả tới trong một nhiệm vụ); không gọi được khi đang bị truy nã hoặc đang làm nhiệm vụ |
+| Giữ chuột giữa hoặc giữ [Tab] | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh. Đổi phím trong Cài đặt, thẻ Điều khiển |
+
+Tìm đường trong cốt truyện: **cột sáng hồng** cao trên trời là nơi câu chuyện tiếp tục; **vạch xanh** trên mặt đường,
+trên radar và trên bản đồ [M] dẫn bạn tới đó. Đang chạy xe vào cột hồng thì bấm **[E]** để xuống xe và nhận nhiệm vụ luôn.
 
 Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 
@@ -40,11 +45,15 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 |---|---|
 | Chuột trái | đấm liên hoàn (3 đòn) |
 | Chuột phải | đá tạt: trúng mọi kẻ trước mặt, phá thế đỡ |
-| Giữ [Q] | đỡ đòn. Đỡ đúng lúc đòn sắp trúng = **PHẢN ĐÒN** tự động |
-| [Space] | lăn né (né được cả đòn nặng) |
+| Giữ [Q] | đỡ đòn. Bấm [Q] lúc kẻ địch **sáng vàng** và hiện chữ [Q] trên đầu = **PHẢN ĐÒN** tự động |
+| [Space] | lăn né (né được cả đòn nặng). Bấm hơi sớm cũng được: game nhớ phím và lăn ngay khi có thể |
 | [E] | hạ gục kẻ đang choáng; quật kẻ đang đỡ hoặc loạng choạng; nhặt ghế, khay, mũ bảo hiểm dưới đất |
 
-Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Thua thì bấm THỬ LẠI, đánh lại từ đợt đang dở.
+Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Sáng **vàng** kèm tiếng "tích" là đòn thường sắp trúng: bấm
+[Q] ngay để phản đòn (mỗi lúc chỉ một kẻ sáng vàng: kẻ sẽ đánh trúng trước). Màu vàng chỉ hiện khi bấm [Q] lúc đó còn
+kịp phản đòn: không hiện khi đang bị đánh choáng, đang lăn, đang giữa cú đấm, hay khi đã giữ [Q] từ quá sớm (thả ra rồi
+bấm lại). Bấm chuột lúc đang lăn hoặc đang bị đánh
+trúng thì đòn vẫn ra ngay sau đó. Thua thì bấm THỬ LẠI, đánh lại từ đợt đang dở.
 
 ### Xe máy
 
@@ -75,6 +84,7 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 | Chuột trái | bắn |
 | [R] | thay đạn (hết đạn thì tự thay) |
 | [Ctrl] | nấp sau vật cản gần nhất; ngắm là nhô lên |
+| [Space] | lăn né (đạn không trúng lúc đang lăn; lăn xong mới bắn tiếp được) |
 | [Space] khi đang ngắm | lao người, thời gian chậm lại (khi thanh tập trung đủ) |
 | Giữ [X] | đứng im khi game nhắc "ĐỨNG IM!" |
 
@@ -99,6 +109,17 @@ Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM.
 | Chuột trái | ném thùng từ xe nâng |
 | [E] (ở chân thang) | leo lên cần cẩu; trong cabin [E] thả hàng, [F] leo xuống |
 
+### Coi thi (Ngày 0)
+
+| Phím | Làm gì |
+|---|---|
+| [W][A][S][D] | đi tuần |
+| [C] | bật / tắt CCTV |
+| [F] | chụp bằng chứng lúc thí sinh đang gian lận (trong CCTV: rê chuột vào máy rồi bấm [F] hoặc chuột trái) |
+| [E] | soi máy, lập biên bản |
+
+Chế độ Dễ: có 10 ảnh thay vì 8, dấu hiệu gian lận hiện lâu hơn.
+
 ### Lén lút và ban đêm
 
 | Phím | Làm gì |
@@ -109,7 +130,9 @@ Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM.
 | [E] | trốn vào tủ, gầm bàn; [E] lần nữa để ra |
 | [Q] hoặc chuột phải | giơ điện thoại chụp ảnh (khi rình), [E] chụp |
 
-Mỗi nhiệm vụ luôn ghi mục tiêu ở góc màn hình và hiện phím cần bấm khi tới lúc.
+Mỗi nhiệm vụ luôn ghi mục tiêu ở góc màn hình và hiện phím cần bấm khi tới lúc. Lúc đi tự do, mục tiêu nằm ở góc
+trên bên trái kèm khoảng cách tới cột hồng ("Cách 320 m"), và có mũi tên ở mép màn hình chỉ về phía cột khi nó nằm ngoài
+khung nhìn. Dòng phím ở đáy tự ẩn sau vài giây và hiện lại khi bạn lên xe, xuống xe hoặc tới gần một cột.
 
 ## 3. Bảy ngày
 
@@ -127,8 +150,9 @@ bạn chạy tự do giữa các nhiệm vụ: cột sáng trên bản đồ là
 | 6 | một quán trà sữa và con kênh ban đêm |
 | 7 | ngày thi: lên đến đỉnh tòa tháp |
 
-Sau mỗi nhiệm vụ có **thẻ hạng S / A / B / C** (thời gian, máu mất, số lần thử lại, mục tiêu phụ). Hạng không chặn truyện,
-chỉ để khoe và để chơi lại cho đẹp.
+Sau mỗi nhiệm vụ có **thẻ hạng S / A / B / C** (thời gian, máu mất, số lần thử lại, mục tiêu phụ). Thẻ chờ bạn bấm [E]
+hoặc [Enter] (tự đóng sau 8 giây) và ghi luôn cần gì để lên hạng kế tiếp. Hạng không chặn truyện, chỉ để khoe và để
+chơi lại cho đẹp. Thua thì thẻ "TOANG!" luôn kèm một mẹo cho nhiệm vụ đó.
 
 Khi đi tự do trong cốt truyện còn có việc phụ: đua drift đêm, chạy giao hàng, đấu võ Vovinam, hạ gục đối thủ, có phần
 thưởng đi kèm.
@@ -143,13 +167,30 @@ Ba thẻ:
 - **KẾT THÚC:** các kết bạn đã xem.
 - Cảnh chưa chơi hiện "???" ("Chơi tới cảnh này một lần để mở").
 
-## 5. Độ khó và "Giảm hù dọa"
+## 5. Cài đặt: độ khó, "Giảm hù dọa", khung hình, chuột
 
-Trong CÀI ĐẶT ĐỒ HOẠ (menu chính hoặc menu tạm dừng):
+CÀI ĐẶT (menu chính hoặc menu tạm dừng) có bốn thẻ. Mọi thay đổi áp dụng ngay và được lưu.
 
+**Hiển thị**
+
+- **Mức đồ hoạ** Thấp / Trung bình / Cao. Mức Thấp giờ nhẹ hơn hẳn (bóng đổ đơn giản, không khử răng cưa).
+- **Lấp đầy màn hình:** bỏ hai viền đen trên màn 16:10 (ví dụ 1920x1200) và màn siêu rộng.
+- **Giới hạn khung hình:** mặc định 60. Nhân vật và xe chuyển động theo nhịp 60 lần mỗi giây, nên ở 60 khung hình mỗi
+  giây chuyển động đều nhất; trên màn 144 Hz để "Không giới hạn" có thể thấy hình hơi giật dù FPS cao. Có 30 / 120 /
+  144 / Không giới hạn để thử. Màn 144 Hz không chia hết cho 60: nếu ở 60 vẫn thấy hơi giật, thử đặt màn hình trong
+  Windows về 120 Hz (hoặc 60 Hz), hoặc tắt V-Sync. Bảng đo [F3] ghi tần số màn hình đang dùng.
+- **V-Sync:** chống xé hình. **Độ phân giải 3D** 50-100%: giảm để máy nhẹ hơn, chữ và HUD vẫn nét.
+
+**Điều khiển**
+
+- **Độ nhạy chuột**, **Đảo trục dọc**, **Phím vòng vũ khí** (Tab, V, G hoặc chỉ dùng chuột giữa), và bảng phím.
+
+**Lối chơi**
+
+- **Rung màn hình** và **Chớp sáng** 0-100%: 0% là tắt hẳn rung camera / chớp sáng toàn màn hình.
 - **Chế độ Dễ:** đánh nhau, đua xe, đấu súng nhẹ tay hơn. Mặc định là **Thường**, khá khó: lần đầu thua 1-3 lần ở một
   nhiệm vụ là bình thường. Đổi lúc nào cũng được; đổi giữa một trận đang đánh thì độ khó mới áp dụng từ lần thử lại
-  sau, riêng các trận đánh tay không của cốt truyện thì từ nhiệm vụ sau.
+  sau. Thua một nhiệm vụ tới lần thứ ba thì thẻ "TOANG!" có thêm nút chuyển sang Chế độ Dễ rồi thử lại luôn.
 - **Giảm hù dọa:** bỏ tiếng rít và đèn chớp, cảnh hù không giật, cuộc gọi 3 giờ sáng không rung, âm thanh kinh dị nhỏ hơn.
   Áp dụng cho mọi cảnh hù trong truyện.
 - **Hù dọa ngẫu nhiên:** bật / tắt các cảnh hù bất ngờ khi đi tự do.

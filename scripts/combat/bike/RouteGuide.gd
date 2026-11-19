@@ -24,6 +24,13 @@
 #     the turn passes (turn_passes, turn_announced: shown at least TURN_ANNOUNCE_M before the turn).
 # The owner calls setup(), set_active(on) (chevrons, HUD, radar), set_hud_visible(on) (e.g. under a cinematic card) and
 # sets metrics_on. No allocation per frame: the HUD texts are rebuilt only when their number changes.
+# Free roam (plan 2026-11-17-w7-travel.md T2, StoryTravel's GPS line to the story marker): setup opt "pos_fn" (a Callable
+# returning the tracked body's position: the player on foot or the bike; without it the bike is tracked as before),
+# "turns": false (no turn list, so no turn panel: find_turns walks the whole path, too much for a 5 km route that is
+# replaced on every re-route), "chev_scale" (Vector2: the chevrons wider (x) and longer along the road (y) than the
+# CHEV_W x CHEV_L of a chase), "chev_near" / "chev_full" (where the line starts ahead of the body and is fully lit,
+# instead of CHEV_NEAR / CHEV_FULL), "chev_energy" (instead of CHEV_ENERGY), and set_path(path, end_s) (a new route on the same guide: the chevron pool, the HUD and
+# the radar hookup are kept).
 class_name RouteGuide
 extends Node3D
 
@@ -78,6 +85,15 @@ var bike: PlayerBike
 var roam: Node = null
 var s_fn: Callable
 var floor_fn: Callable
+## Free roam: the tracked body's position (the player on foot or the bike); not set = the bike.
+var pos_fn: Callable
+var turns_on: bool = true
+## Chevron size factor: x across the road, y along it (free roam; 1, 1 = the chase's chevrons).
+var chev_scale: Vector2 = Vector2.ONE
+var _chev_basis: Basis = Basis.IDENTITY
+## Where the line starts ahead of the tracked body and from where it is fully lit (free roam starts it closer).
+var chev_near: float = CHEV_NEAR
+var chev_full: float = CHEV_FULL
 var end_s: float = 0.0
 var targets: Array = []
 var boss: Node3D = null
@@ -144,9 +160,13 @@ var _retry_cd: float = 0.0
 # HUD
 var hud: CanvasLayer
 var _draw: Control
+## Wave 7: the turn panel's place in the top-left HudSlots stack (the overlay draws the panel at its rect).
+var turn_slot: Control
 var _blips: Array[Dictionary] = []
 var _blip_t: float = 0.0
 var _radar: Object = null
+## The route this guide put on the radar (empty = none): _radar_route(false) takes only that one off.
+var _radar_pts := PackedVector2Array()
 
 const SHADER: String = """
 shader_type spatial;
@@ -167,7 +187,12 @@ func setup(opts: Dictionary) -> void:
 	roam = opts.get("roam", null)
 	s_fn = opts.get("s_fn", Callable())
 	floor_fn = opts.get("floor_fn", Callable())
-	_path_y = path != null and path.has_method("has_y") and bool(path.call("has_y"))
+	pos_fn = opts.get("pos_fn", Callable())
+	turns_on = bool(opts.get("turns", true))
+	chev_scale = opts.get("chev_scale", Vector2.ONE)
+	_chev_basis = Basis.from_scale(Vector3(chev_scale.x, 1.0, chev_scale.y))
+	chev_near = float(opts.get("chev_near", CHEV_NEAR))
+	chev_full = maxf(chev_near + 0.5, float(opts.get("chev_full", CHEV_FULL)))
 	targets = opts.get("targets", [])
 	boss = opts.get("boss", null)
 	if opts.has("occlude_rids"):
@@ -177,21 +202,47 @@ func setup(opts: Dictionary) -> void:
 		for r: Variant in opts["occlude_rids"]:
 			ex.append(r)
 		_occl_q.exclude = ex
+	_build_chevrons()
+	if opts.has("chev_energy"):
+		_mat.set_shader_parameter("energy", float(opts["chev_energy"]))
+	_build_hud()
+	for i: int in MAX_BLIPS:
+		_blips.append({"pos": Vector2.ZERO, "color": RED, "r": 6.0, "on": false})
+	_reset_path(float(opts.get("end_s", -1.0)))
+	set_active(false)
+
+
+## A new path on the same guide (free roam: the route to the marker changed). The turn list and the chevron floors start
+## over; while active the radar gets the new route. p = null leaves the guide with nothing to show.
+func set_path(p: Object, end: float = -1.0) -> void:
+	path = p
+	_reset_path(end)
+	if active:
+		_radar_route(path != null)
+
+
+func _reset_path(end: float) -> void:
+	_path_y = path != null and path.has_method("has_y") and bool(path.call("has_y"))
 	var plen: float = float(path.get("length")) if path else 0.0
-	end_s = minf(float(opts.get("end_s", plen)), plen) if float(opts.get("end_s", -1.0)) >= 0.0 else plen
-	turns = find_turns(path, end_s) if path else []
+	end_s = minf(end, plen) if end >= 0.0 else plen
+	turns = find_turns(path, end_s) if path and turns_on else []
 	turn_shown.resize(turns.size())
 	turn_shown.fill(-1.0)
+	turn_i = 0
+	turn_visible = false
+	_turn_key = -1
+	_then_key = -1
+	_turn_dist_n = -1
 	var n_slots: int = int(end_s / CHEV_STEP) + 2
 	_hy.resize(n_slots)
 	_hy.fill(NAN)
 	_try.resize(n_slots)
 	_try.fill(0)
-	_build_chevrons()
-	_build_hud()
-	for i: int in MAX_BLIPS:
-		_blips.append({"pos": Vector2.ZERO, "color": RED, "r": 6.0, "on": false})
-	set_active(false)
+	_prev_s = -1.0
+	lit = 0
+	if mm:
+		for i: int in CHEV_N:
+			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 
 
 func _ready() -> void:
@@ -329,7 +380,7 @@ static func texts() -> Array[String]:
 # PER FRAME
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
-	if path == null or bike == null or not is_instance_valid(bike):
+	if path == null or not (pos_fn.is_valid() or (bike != null and is_instance_valid(bike))):
 		return
 	_s = float(s_fn.call()) if s_fn.is_valid() else -1.0
 	if not active:
@@ -345,6 +396,8 @@ func _physics_process(delta: float) -> void:
 		_blip_t = 1.0 / BLIP_HZ
 		_radar_blips()
 	if hud and hud.visible and _draw:
+		if turn_slot.visible != turn_visible:
+			turn_slot.visible = turn_visible
 		_draw.queue_redraw()
 	_prev_s = _s
 
@@ -399,9 +452,16 @@ func _count_pass(i: int) -> void:
 	turn_shown[i] = -1.0
 
 
+## The tracked body's position: pos_fn when given (free roam, on foot or on the bike), else the bike.
+func _ref_pos() -> Vector3:
+	if pos_fn.is_valid():
+		return pos_fn.call()
+	return bike.global_position
+
+
 func _tick_chevrons() -> void:
-	var fy: float = bike.global_position.y + 0.13
-	var k0: int = int(ceil((_s + CHEV_NEAR) / CHEV_STEP))
+	var fy: float = _ref_pos().y + 0.13
+	var k0: int = int(ceil((_s + chev_near) / CHEV_STEP))
 	var rays: int = 0
 	lit = 0
 	lit_near = INF
@@ -416,7 +476,7 @@ func _tick_chevrons() -> void:
 				rays += 1
 				_cast(k, cs, fy)
 			if not is_nan(_hy[k]):
-				a = CHEV_ALPHA * smoothstep(CHEV_NEAR, CHEV_FULL, dist) * (1.0 - smoothstep(CHEV_FADE, CHEV_FAR, dist))
+				a = CHEV_ALPHA * smoothstep(chev_near, chev_full, dist) * (1.0 - smoothstep(CHEV_FADE, CHEV_FAR, dist))
 		if a <= 0.01:
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 			continue
@@ -425,7 +485,7 @@ func _tick_chevrons() -> void:
 		var pitch: float = 0.0
 		if k > 0 and k + 1 < _hy.size() and not is_nan(_hy[k - 1]) and not is_nan(_hy[k + 1]):
 			pitch = atan2(_hy[k + 1] - _hy[k - 1], 2.0 * CHEV_STEP)
-		var b := Basis(Vector3.UP, atan2(-tg.x, -tg.y)) * Basis(Vector3.RIGHT, pitch)
+		var b := Basis(Vector3.UP, atan2(-tg.x, -tg.y)) * Basis(Vector3.RIGHT, pitch) * _chev_basis
 		mm.set_instance_transform(i, Transform3D(b, Vector3(p.x, _hy[k] + CHEV_Y, p.y)))
 		mm.set_instance_color(i, Color(fmod(cs / 30.0, 1.0), 0.0, 0.0, a))
 		lit += 1
@@ -467,7 +527,7 @@ func _tick_targets(delta: float) -> void:
 		return
 	var vs: Vector2 = vp.get_visible_rect().size
 	var screen := Rect2(Vector2.ZERO, vs).grow(-12.0)
-	var bp: Vector3 = bike.global_position
+	var bp: Vector3 = _ref_pos()
 	for v: Variant in targets:
 		if not is_instance_valid(v):
 			continue
@@ -572,11 +632,17 @@ func _radar_route(on: bool) -> void:
 			s += 10.0
 		pts.append(path.call("point", end_s))
 		r.set("guide_route", pts)
+		_radar_pts = pts
 	else:
-		r.set("guide_route", PackedVector2Array())
+		# Only what this guide put up comes down: with two guides alive (the free-roam line of StoryTravel and a side
+		# activity's), the one switching off must not wipe the route the other has just set.
+		if not _radar_pts.is_empty() and r.get("guide_route") == _radar_pts:
+			r.set("guide_route", PackedVector2Array())
+		_radar_pts = PackedVector2Array()
 		for b: Dictionary in _blips:
 			b["on"] = false
-		r.set("extra_blips", _blips)
+		if r.get("extra_blips") == _blips:
+			r.set("extra_blips", _blips)
 
 
 func _radar_blips() -> void:
@@ -675,6 +741,17 @@ func _build_hud() -> void:
 	_draw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(_draw)
+	# Wave 7 (stream hud): the turn panel has no fixed position; an empty Control of its size holds its place in the
+	# top-left HudSlots stack (under the objective), and the overlay draws the panel at that rect.
+	turn_slot = Control.new()
+	turn_slot.name = "TurnSlot"
+	turn_slot.custom_minimum_size = PANEL_SIZE
+	turn_slot.size = PANEL_SIZE
+	turn_slot.position = PANEL_POS
+	turn_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	turn_slot.visible = false
+	hud.add_child(turn_slot)
+	HudSlots.claim(turn_slot, HudSlots.TOP_LEFT, 5)
 
 
 func _exit_tree() -> void:
@@ -725,7 +802,7 @@ class Overlay extends Control:
 
 	func _turn_panel(f: Font) -> void:
 		var ps: Vector2 = RouteGuide.PANEL_SIZE
-		var r := Rect2(RouteGuide.PANEL_POS, ps)
+		var r := Rect2(guide.turn_slot.position, ps)
 		draw_rect(r, Color(0.03, 0.02, 0.08, 0.72))
 		draw_rect(r, Color(RouteGuide.CHEV_COL, 0.95), false, 3.0)
 		# the bent arrow (left part of the panel)

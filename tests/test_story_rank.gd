@@ -9,7 +9,7 @@
 #      letter.
 #   C  The results card (StoryRankCard): off by default on a headless run; a manual run shows it without holding `done`
 #      (info gains "rank"); a real run holds `done` until the card closes ([E] released after a press it saw: a key held
-#      from before does not skip it; or the 2.5 s hold on real time); the card's
+#      from before does not skip it; or the 8 s hold on real time, Wave 7: it was 2.5 s); the card's
 #      letter, criteria lines and "Kỷ lục" text are plain (no emoji, no star glyphs); skip_all = no card, no hold.
 #   D  Save and rewind (temp files only): StoryDirector.record_rank keeps the better letter, the save carries "ranks", an
 #      old save loads with none, an edited save cannot add junk, the chapter unlock file mirrors the best ranks and only
@@ -254,6 +254,10 @@ func _part_c() -> void:
 	m2.rank_card._input(_key(KEY_ENTER, false))   # Enter held from before the card (a dialogue skip) is let go
 	_check(got2.is_empty() and m2.rank_card.is_open, "C: releasing a key pressed before the card does not skip it")
 	m2.rank_card._input(_key(KEY_E, true))
+	m2.rank_card._input(_key(KEY_E, false))
+	_check(got2.is_empty() and m2.rank_card.is_open, "C: [E] in the first %.1f s is ignored (the fight's last clicks)" % StoryRankCard.ARM_S)
+	m2.rank_card.step(StoryRankCard.ARM_S + 0.05)
+	m2.rank_card._input(_key(KEY_E, true))
 	_check(got2.is_empty() and m2.rank_card.is_open, "C: [E] down alone does not close the card yet (nothing leaks on the press)")
 	m2.rank_card._input(_key(KEY_E, false))
 	_check(got2.size() == 1 and String((got2[0] as Dictionary).get("rank", "")) != "", "C: [E] released closes the card and done follows (%s)" % str(got2))
@@ -269,7 +273,10 @@ func _part_c() -> void:
 	_check(got3.is_empty(), "C: still held after 1.2 s")
 	while Time.get_ticks_msec() - w0 < 2800:
 		await process_frame
-	_check(got3.size() == 1, "C: done follows the 2.5 s hold on its own")
+	_check(got3.is_empty(), "C: Wave 7: the card no longer closes itself after 2.5 s (it waits for the player)")
+	while Time.get_ticks_msec() - w0 < int(StoryRankCard.HOLD_S * 1000.0) + 300:
+		await process_frame
+	_check(got3.size() == 1, "C: done follows the %.0f s hold on its own" % StoryRankCard.HOLD_S)
 	(r3[0] as Node).queue_free()
 	# best text
 	var c4: StoryRankCard = StoryRankCard.make({"letter": "B", "lines": []}, "x", "A")

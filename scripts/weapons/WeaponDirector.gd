@@ -23,6 +23,10 @@
 # the camera director, else GameFX.shake); the muzzle flash lights one frame and impacts leave bullet holes (WeaponFX);
 # every hit on a person shows the HUD hit marker with its tick (red with a second tick on a knockout: WeaponHUD.hit_marker,
 # ImpactAudio hit_tick / ko_tick); a bullet / pellet knockout is a finisher-tier Impact (freeze, sting).
+# Wave 7 input rules (plan 2026-11-17-w7-input.md): during a combat roll (PlayerCombat's dodge with a weapon in the hand:
+# the controller's LAND_ROLL while unarmed_owner.is_dodging()) nothing aims or fires; a fire press made in the roll is kept
+# CombatData.INPUT_BUFFER_S and leaves as one shot on the first frame after it. An ordinary landing roll (free roam, a
+# jump from a height) keeps aim and fire as before (fix round, review item 8).
 # Wave 3 bullet time (plan 2026-10-30-w3-shared.md T4): while `real_time` is set (BulletTime, only while its dive owns the
 # time scale) the fire cooldown and the reload count real seconds, so the shots per real second stay the same in the dive.
 class_name WeaponDirector
@@ -92,6 +96,7 @@ var sonic: SonicCone = null
 var loa_heat_acc: float = 0.0            # seconds of loa blasting toward the next +1 heat (kept across presses)
 var held_hide: Dictionary = {}           # reason -> true: the hand prop is hidden ("emote", "service")
 var _need_release: bool = true           # the fire button must be up once before an edge counts
+var _fire_buf_t: float = -99.0           # Wave 7: game time of a fire press made during a roll (-99 = none)
 var _was_captured: bool = false
 var unarmed_owner: Object = null         # Phase B PlayerCombat: owns the unarmed slot (moves, aim off)
 var reserve: PackedInt32Array = PackedInt32Array()   # Phase C: spare rounds per slot (-1 or missing = unlimited)
@@ -242,7 +247,9 @@ func _physics_process(delta: float) -> void:
 	var blocked: bool = is_blocked() or not player.visible
 	var wheel_open: bool = wheel != null and wheel.is_open()
 	var own: bool = unarmed_owner != null and current == WeaponData.Slot.UNARMED
-	aiming = not own and not blocked and not wheel_open and _aim_input() and not player.is_knocked_down()
+	# Wave 7: a combat roll neither aims nor fires (a click in it waits); a landing roll is not one (asked only in a roll)
+	var rolling: bool = player.move_state == "LAND_ROLL" and is_instance_valid(unarmed_owner) and bool(unarmed_owner.call("is_dodging"))
+	aiming = not own and not blocked and not wheel_open and _aim_input() and not player.is_knocked_down() and not rolling
 	player.aiming = aiming
 	if hud:
 		hud.set_aim(aiming, 4.0 if aiming else 14.0)
@@ -258,10 +265,19 @@ func _physics_process(delta: float) -> void:
 	var fire: bool = can and raw and not _need_release
 	var edge: bool = fire and not _fire_prev
 	_fire_prev = fire
+	var kept: bool = false
+	if rolling:
+		if edge:
+			_fire_buf_t = _t                 # the shot leaves when the roll ends, if that is within INPUT_BUFFER_S
+		fire = false
+		edge = false
+	elif _fire_buf_t > -90.0:
+		kept = can and _t - _fire_buf_t <= CombatData.INPUT_BUFFER_S + 1e-4
+		_fire_buf_t = -99.0
 	_tick_held(delta, fire)
 	if not blocked and _reload_input():
 		start_reload()
-	if not own and fire and (edge or bool(WeaponData.SLOTS[current]["auto"])) and cooldown <= 0.0001 and reload_left <= 0.0:
+	if not own and ((fire and (edge or bool(WeaponData.SLOTS[current]["auto"]))) or kept) and cooldown <= 0.0001 and reload_left <= 0.0:
 		try_fire()
 	_tick_pending()
 	_apply_held_vis()

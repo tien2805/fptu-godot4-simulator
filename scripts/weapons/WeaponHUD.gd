@@ -1,7 +1,8 @@
 # File: res://scripts/weapons/WeaponHUD.gd
 # Phase W on-foot weapon HUD:
-#   - a widget under the top-right HUD column (WIDGET_TOP px, below the ViceHUD clock / money / stars): the code-drawn icon of
-#     the equipped weapon, its name, the ammo "12 / ∞" (or "Đang nạp…") and a small "[Chuột giữa] vũ khí" hint;
+#   - a widget in the top-right HudSlots stack (below the ViceHUD clock / money / stars and the Day 7 clock, wherever they
+#     end; Wave 7: no fixed pixel row any more): the code-drawn icon of the equipped weapon, its name, the ammo "12 / ∞" (or
+#     "Đang nạp…") and a small "[Chuột giữa] vũ khí" hint; hidden while a mission keeps the player unarmed;
 #   - a crosshair at the screen centre while aiming (gap = spread);
 #   - a short toast with the weapon name when the mouse wheel cycles.
 # Plain custom-drawn Controls (no PanelContainer), vice italic font in vice style (GameFX.vice_font through preload), FPT
@@ -43,14 +44,14 @@ func _ready() -> void:
 	var w := Widget.new()
 	w.name = "WeaponWidget"
 	w.hud = self
-	w.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	w.offset_left = -WIDGET_RIGHT - WIDGET_SIZE.x
-	w.offset_right = -WIDGET_RIGHT
-	w.offset_top = WIDGET_TOP
-	w.offset_bottom = WIDGET_TOP + WIDGET_SIZE.y
+	w.custom_minimum_size = WIDGET_SIZE
+	w.size = WIDGET_SIZE
 	w.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(w)
 	widget = w
+	# Wave 7: the box is a HudSlots claim in the top-right stack (under the clock / money column, the stars and the
+	# Day 7 clock, above the phone toast); nothing has a fixed pixel position any more.
+	HudSlots.claim(w, HudSlots.TOP_RIGHT, 10)
 	var c := Crosshair.new()
 	c.name = "Crosshair"
 	c.hud = self
@@ -65,11 +66,6 @@ func _ready() -> void:
 	crosshair = c
 	toast_label = Label.new()
 	toast_label.name = "Toast"
-	toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	toast_label.offset_left = -200.0
-	toast_label.offset_right = 200.0
-	toast_label.offset_top = 96.0
-	toast_label.offset_bottom = 132.0
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.add_theme_font_size_override("font_size", 26)
 	toast_label.add_theme_color_override("font_outline_color", INK)
@@ -77,6 +73,7 @@ func _ready() -> void:
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_label.visible = false
 	add_child(toast_label)
+	HudSlots.claim(toast_label, HudSlots.TOP_CENTER, 5, {"fit": true})   # under whatever the top centre shows
 	var hm := HitMarker.new()
 	hm.name = "HitMarker"
 	hm.hud = self
@@ -142,6 +139,11 @@ func hit_marker(ko: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	# Wave 7: no "Tay không" box while a mission keeps the player unarmed (the wheel is locked, a duel uses its own
+	# weapon): the box shows in free roam and whenever a real weapon is out
+	var want: bool = slot != WeaponData.Slot.UNARMED or not HudSlots.quiet()
+	if widget.visible != want:
+		widget.visible = want
 	if marker_left > 0.0:
 		marker_left -= delta
 		if marker:
@@ -167,7 +169,8 @@ class Widget extends Control:
 		WeaponIcons.draw(self, hud.slot, Vector2(36.0, size.y * 0.5), 48.0, Color("#F4F1FF"), Color(0.08, 0.05, 0.15, 0.95))
 		_text(f, Vector2(72.0, 24.0), WeaponData.name_of(hud.slot), 19, Color.WHITE)
 		_text(f, Vector2(72.0, 47.0), "Đang nạp..." if hud.reloading else hud.ammo, 18, acc)
-		_text(ThemeDB.fallback_font, Vector2(72.0, 64.0), "[Chuột giữa] vũ khí", 11, Color(0.85, 0.85, 0.9))
+		var key: String = "[Chuột giữa]/[%s]" % UserPrefs.wheel_key_label() if UserPrefs.wheel_key != KEY_NONE else "[Chuột giữa]"
+		_text(ThemeDB.fallback_font, Vector2(72.0, 64.0), key + " vũ khí", 11, Color(0.85, 0.85, 0.9))   # the key set in Cài đặt
 
 	func _text(f: Font, pos: Vector2, s: String, sz: int, col: Color) -> void:
 		draw_string_outline(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, size.x - pos.x - 6.0, sz, 4, WeaponHUD.INK)

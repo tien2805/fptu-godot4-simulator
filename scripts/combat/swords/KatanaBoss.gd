@@ -3,7 +3,8 @@
 # attack tokens, block / side-step, stagger, daze, knockdown, KO) and this class replaces his attacks with patterns of
 # katana steps (SwordData.STEPS / PATTERNS):
 #   - every step is told by a glint on the blade + a sound exactly SwordData.TELL_S (0.5 s) before its hit (`tells` log);
-#     white glint = a slash (block it, or parry: a block pressed within 0.2 s of the hit staggers him PARRY_STUN s), red
+#     white glint = a slash (block it, or parry: a block pressed within CombatData.perfect_block_s() of the hit (0.3 s
+#     Thường, 0.4 s Dễ; the gold counter cue shows it) staggers him PARRY_STUN s), red
 #     glint + red flash = lunge or spin, unblockable (dodge it);
 #   - his wind-ups and swings are armoured (hits hurt but do not interrupt; a parry or a full stagger meter does);
 #   - phases at 66 % and 33 % HP (SwordData.PHASES): faster movement and follow-through, shorter gaps and recovery, a new
@@ -318,6 +319,11 @@ func _after_attack() -> void:
 	_last_pattern = pattern_name
 	_release_token()
 	_enter(St.RECOVER, float(stats["recover"]) + (CombatData.BLOCKED_RECOVER_ADD if _blocked else 0.0))
+
+
+## Wave 7 counter cue: a slash's wind-up ends in that step's own swing.
+func _next_hit_t() -> float:
+	return float(step.get("hit", 0.2))
 
 
 func incoming() -> int:

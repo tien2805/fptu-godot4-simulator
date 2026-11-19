@@ -10,7 +10,7 @@ From Git Bash, in the repository (or worktree) root:
 
 ```bash
 bash tools/shots/run.sh                    # every shot of the table (about 145 images, 20-30 minutes)
-bash tools/shots/run.sh world people       # only these groups: world people ui stage story cine compare (scout = scouting views)
+bash tools/shots/run.sh world people       # only these groups: world travel people ui stage story cine compare (scout = scouting views)
 SHOTS=be6_tower_day,menu_main SHOTS_REDO=1 bash tools/shots/run.sh    # retake these ids
 python tools/shots/contact.py <out> --prefix world_ --sheets <folder>   # sanity numbers + contact sheets (Pillow)
 python tools/shots/manifest.py <out>       # <out>/manifest.md from <out>/shots.jsonl (+ optional <out>/notes.json)
@@ -24,7 +24,10 @@ Environment variables of `run.sh`:
 | `SHOTS` | all | comma-separated shot ids |
 | `SHOTS_REDO` | 0 | 1 = retake images that already exist (otherwise a run only takes what is missing) |
 | `SHOTS_RES` | `1600x900` | window size = image size |
+| `SHOTS_ASPECT` | project setting (`keep`) | `expand` = the "expand" stretch aspect for this run (with `SHOTS_RES=1920x1200` the HUD is laid out on 1280x800 design pixels, no bars) |
 | `SHOTS_QUALITY` / `SHOTS_STYLE` | `2` / `vice` | `GameFX.visual_quality` and art style for shots that do not set their own |
+| `SHOTS_ASPECT` | the game's default | `expand` or `keep`: the stretch aspect (the "Lấp đầy màn hình" setting), to check layouts at 16:10 with `SHOTS_RES=1920x1200` |
+| `SHOTS_SCALE` | the game's default (1.0) | 0.5 to 1.0: the 3D render scale (the "Độ phân giải 3D" setting) |
 | `SHOTS_MAX_S` | 420 | time limit of one Godot run; the launcher starts another run for what is left |
 | `SHOTS_SANDBOX` | `<temp>/shots_sandbox` | throwaway user folder (must contain `shots_sandbox`) |
 | `SHOTS_LOGS` | `<out>/logs` | where Godot's output goes (`run_*.log`) |

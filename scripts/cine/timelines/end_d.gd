@@ -6,6 +6,9 @@
 # 2: khai giảng tháng sau'..." - Phúc: "Ủa, có phần 2 hả?" The helicopter flies off; Anh Duy on the radio (jargon + Dịch:);
 # "...Phần 2 thì phải học lại từ đầu à?" The credits roll with "CÒN TIẾP..." (21.0-26.0 s).
 # No ramps (story = real). Music slot end_d (owner file "Fly Me to the Moon", else silence).
+# Wave 7: ending D has two causes (StoryDirector.evaluate_ending: fewer than 7 pieces of evidence, or the bribe taken).
+# With all 7 pieces and the bribe taken, the opening lines blamed missing evidence. `bribed` (set before build: by tests,
+# else read from the story state) picks the lines for that path: the ledger was thrown out because of the suitcase.
 # Stage: the BE6 stage of cine_day_start (be6_center, 8 x 8, morning); the helicopter flies far over it (prop path).
 # Stage frame: X right, -Z forward, ground y = 0; yaw in degrees, characters face -Z at 0.
 extends CineTimeline
@@ -19,6 +22,25 @@ const H1 := Vector3(-3.0, 13.0, -15.0)
 const H2 := Vector3(1.0, 12.5, -13.0)
 const H3 := Vector3(40.0, 28.0, 18.0)
 const CREDITS_R: float = 21.0
+
+## null = ask the story (the bribe taken with all the evidence found); true / false = forced (tests, the gallery).
+var bribed: Variant = null
+
+
+## True when ending D came from the bribe, not from missing evidence.
+static func bribe_path(state: Dictionary) -> bool:
+	var ch: Dictionary = state.get("choices", {})
+	return String(ch.get("bribe", "")) == "take" and (state.get("evidence", []) as Array).size() >= 7
+
+
+func _bribed() -> bool:
+	if bribed != null:
+		return bool(bribed)
+	var sd: Node = StoryUtil.director()
+	if sd == null or not sd.has_method("ending_state"):
+		return false
+	var st: Variant = sd.call("ending_state")
+	return st is Dictionary and bribe_path(st)
 
 
 func build() -> void:
@@ -106,8 +128,12 @@ func build() -> void:
 	shot("S7", 15.2, "static", "wide: the helicopter flies off into the morning sky",
 		{"pos": Vector3(-1.4, 1.4, 3.4), "look": Vector3(8.0, 14.0, -6.0), "fov": 56.0})
 	hero_shot("S8", 18.0, "hero", {"side_deg": -20.0, "dist": 2.4})
-	sub(0.5, 3.0, "mr_t", "Án đình chỉ giảm còn cảnh cáo. Bằng chứng chưa đủ để buộc tội hắn.")
-	sub(3.6, 1.5, "hero", "Còn thiếu... một chút.")
+	if _bribed():
+		sub(0.5, 3.0, "mr_t", "Án đình chỉ giảm còn cảnh cáo. Em nhận vali của Thị Lọ, sổ cái bị loại rồi.")
+		sub(3.6, 1.5, "hero", "Chỉ vì... cái vali đó.")
+	else:
+		sub(0.5, 3.0, "mr_t", "Án đình chỉ giảm còn cảnh cáo. Bằng chứng chưa đủ để buộc tội hắn.")
+		sub(3.6, 1.5, "hero", "Còn thiếu... một chút.")
 	sub(7.2, 2.2, "lo", "Mọi thứ đều nằm trong kế hoạch!")
 	sub(11.6, 2.0, "hero", "'Lọ Academy 2: khai giảng tháng sau'...")
 	sub(13.8, 1.4, "phuc", "Ủa, có phần 2 hả?")
@@ -116,4 +142,4 @@ func build() -> void:
 	joke(11.6, "the villain escapes and drops an ad for the sequel: Lọ Academy 2")
 	card("screen", CREDITS_R, length - CREDITS_R, {"kind": "credits", "title": "KẾT D: MINH OAN NỬA VỜI", "lines": [
 		"%s: cảnh cáo, được đi học lại." % hero_name, "Lùm Văn Lọ: trên trực thăng, chưa rõ đi đâu.",
-		"Bằng chứng còn thiếu, hoặc túi tiền đã nhận.", " ", "CÒN TIẾP..."]})
+		"Túi tiền đã nhận: sổ cái bị loại khỏi hồ sơ." if _bribed() else "Bằng chứng còn thiếu.", " ", "CÒN TIẾP..."]})

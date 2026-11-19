@@ -12,6 +12,8 @@
 # Run:  godot --headless --path . --script tests/test_random_scares.gd
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
 var fails: Array[String] = []
 var frames: int = 0
 var phase: int = 0
@@ -419,6 +421,9 @@ func _story_phone() -> bool:
 func _settings() -> void:
 	var fx: Node = root.get_node("GameFX")
 	_check(bool(fx.get("random_scares")), "random scares on by default")
+	var settings: String = TmpUser.file("settings.cfg")   # never the owner's settings.cfg
+	var path0: String = String(fx.get("settings_path"))
+	fx.set("settings_path", settings)
 	var box := VBoxContainer.new()
 	root.add_child(box)
 	fx.call("build_story_settings", box)
@@ -426,9 +431,11 @@ func _settings() -> void:
 	_check(cb != null and cb.text == "Hù dọa ngẫu nhiên" and cb.button_pressed, "the \"Hù dọa ngẫu nhiên\" check in the settings")
 	cb.button_pressed = false
 	var cfg := ConfigFile.new()
-	cfg.load("user://settings.cfg")
+	cfg.load(settings)
 	_check(not bool(fx.get("random_scares")) and cfg.get_value("story", "random_scares", true) == false, "turning it off is saved in settings.cfg")
 	cb.button_pressed = true
-	cfg.load("user://settings.cfg")
+	cfg.load(settings)
 	_check(bool(fx.get("random_scares")) and cfg.get_value("story", "random_scares", false) == true, "and back on")
+	fx.set("settings_path", path0)
+	TmpUser.cleanup()
 	box.queue_free()

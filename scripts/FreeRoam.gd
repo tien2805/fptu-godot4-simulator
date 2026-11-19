@@ -67,13 +67,20 @@ const RETURN_SPAWN_M: float = 3.5
 const ATRIUM_PUSH_M: float = 2.0
 const DISMOUNT_OFFSETS: Array[float] = [1.3, 2.0]
 const BIKE_FLOOR_OFFSET: float = 0.13    # gốc PlayerBike nằm dưới mặt sàn 0,13 m (capsule nằm r 0,42 tâm y 0,55)
+const BIKE_PROBE_R: float = 1.1          # w7-travel: the parked bike fits in a ball of this radius in any heading (2.2 m long)
 const HINT_FLASH_S: float = 2.5
 const HUD_REFRESH: float = 0.2
 const MAP_TOP: float = 66.0              # bản đồ [M] bắt đầu dưới bảng giờ / FPS (cao ~56 px)
 const MAP_BOTTOM: float = 30.0
+## Wave 7 (stream hud): width of the bottom key strip (HudSlots leaves 296 px columns beside it at 1280), how long the
+## plain key list stays before it fades, and the FPS chip switch (off by default; stream system's F3 overlay replaces it).
+const HINT_W: float = 640.0
+const HINT_STAY_S: float = 8.0
+const HINT_FADE_S: float = 0.6
+static var show_stats: bool = false
 const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
-const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [M] bản đồ · [ESC] tạm dừng"
+const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
 const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [CTRL] cúi · [H] còi · [L] đèn xa"
 const HINT_NO_DISMOUNT: String = "Không có chỗ trống cạnh xe để xuống (nước / tường / vật cản) – chạy ra chỗ rộng rồi bấm [F]"
 const HINT_RESCUED: String = "Rơi xuống kênh! Đã đưa bạn về chỗ khô gần nhất"
@@ -113,6 +120,10 @@ var story_roam: StoryRoam = null
 var random_scares: RandomScares = null
 var mounted: bool = false
 var bike_parked: bool = false
+## w7-travel: minutes the xe ôm trips moved the HUD clock on, on top of the preset's own time (the story still owns the
+## time-of-day preset). The number is StoryTravel's (kept in the story save per story day and preset, so the clock never
+## jumps back when a cinematic switches the preset and back or when the world is rebuilt); sync_clock() reads it.
+var clock_offset_min: int = 0
 ## Phase C bike chase (BikeChase): the riding hint while set (instead of HINT_RIDING), and [F] refused off the bike with
 ## this hint while set ("" = normal).
 var riding_hint: String = ""
@@ -147,7 +158,15 @@ var _lab_hotspot: Area3D = null
 var _base_env: Environment = null
 var _hint_flash: String = ""
 var _hint_flash_t: float = 0.0
+var world_labels: WorldLabels
+## Wave 7: the strip's mode (see _hint_text), the mode shown and the seconds since it changed.
+var _hint_mode: String = ""
+var _hint_mode_shown: String = ""
+var _hint_age: float = 0.0
+var _strip_src: String = "<unset>"     # strip_lines cache: the last text and its lines
+var _strip_out: String = ""
 var _probe_capsule: CapsuleShape3D
+var _bike_probe: CapsuleShape3D
 ## Lưới an toàn dưới kênh: chỗ khô cuối cùng (chân người / bánh xe đang chạm sàn khô), thời gian đã ở dưới nước.
 var _last_dry: Vector3 = Vector3.ZERO
 var _has_dry: bool = false
@@ -183,6 +202,7 @@ func _ready() -> void:
 	md = MapData.load_default()
 	if md == null:
 		push_error("FreeRoam: mapdata.json missing")
+		RoamLoading.release()
 		return
 	var g: Variant = md.landmark("campus_main_gate")
 	if g is Array and (g as Array).size() >= 2:
@@ -231,6 +251,7 @@ func _ready() -> void:
 		sm.set("hub_key_blocked", true)
 	MusicDirector.warm(["roam_day", "roam_night"])   # both roam tracks load on worker threads (no stall at a switch)
 	roam_music()
+	RoamLoading.release()   # w7-travel: the loading card (StageManager.go_to_roam) leaves once the world has drawn
 	print("FreeRoam: world built in %d ms" % build_ms)
 
 
@@ -949,6 +970,7 @@ func mount_bike() -> void:
 	var yaw: float = bike.rotation.y if bike_parked else player.facing_yaw()
 	bike.process_mode = Node.PROCESS_MODE_INHERIT
 	bike.visible = true
+	_show_rider(true)
 	# đặt xe đúng độ cao nghỉ (gốc dưới sàn BIKE_FLOOR_OFFSET; xe đỗ đã nằm sẵn ở đó): thả từ cao 0,25 m thì floor snap của xe
 	# có chỗ lún qua sàn ConcavePolygon xuống WaterFloor, rồi không xuống xe được
 	bike.global_position = pos if bike_parked else pos - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
@@ -982,10 +1004,11 @@ func _dismount_spot() -> Variant:
 
 
 ## Xuống xe vào chỗ trống cạnh xe; không có chỗ (vd. sát bờ kênh cả hai bên) thì ở lại trên xe + báo gợi ý.
-func dismount_bike() -> bool:
+## w7-travel: `at` (a Vector3 already checked free, travel_spot) = get off straight onto that spot instead.
+func dismount_bike(at: Variant = null) -> bool:
 	if not mounted:
 		return false
-	var spot: Variant = _dismount_spot()
+	var spot: Variant = at if at is Vector3 else _dismount_spot()
 	if spot == null:
 		flash_hint(HINT_NO_DISMOUNT)
 		return false
@@ -994,6 +1017,7 @@ func dismount_bike() -> bool:
 	bike.current_speed_ms = 0.0
 	bike.velocity = Vector3.ZERO
 	bike.process_mode = Node.PROCESS_MODE_DISABLED
+	_show_rider(false)
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	player.visible = true
 	player.controls_enabled = true
@@ -1003,6 +1027,13 @@ func dismount_bike() -> bool:
 		vice_hud.hide_vehicle()
 	roam_music()
 	return true
+
+
+## W7 (look): the seated rider figure of the bike shows only while the player rides (a helmeted twin of the player stayed
+## on the parked bike after every dismount).
+func _show_rider(on: bool) -> void:
+	if bike and bike.rider_node and is_instance_valid(bike.rider_node):
+		bike.rider_node.visible = on
 
 
 func toggle_bike() -> void:
@@ -1022,6 +1053,95 @@ func toggle_bike() -> void:
 		dismount_bike()
 	else:
 		mount_bike()
+
+
+## w7-travel trip skip (StoryTravel), step 1, asked BEFORE the trip card shows: where a trip to `xf` would put the
+## player and the bike: {"ok", "pos" (Vector3), "yaw", "bike" (Vector3 or null)}. ok = false when no free, dry spot for
+## the player's capsule exists within SPAWN_SEARCH_M of xf (free_spot_at refuses water and anything in the way): the
+## trip is then refused, nobody is dropped at a raw point. The bike, when it is out (ridden or parked), gets a spot
+## behind or beside the player, probed with a capsule the size of the bike in any heading (BIKE_PROBE_R); with no such
+## spot "bike" is null and the bike goes back to the state "never taken out", where [F] brings it to the player.
+func travel_spot(xf: Transform3D) -> Dictionary:
+	var out: Dictionary = {"ok": false, "pos": xf.origin, "yaw": xf.basis.get_euler().y, "bike": null}
+	if player == null or bike == null:
+		return out
+	var excl: Array[RID] = [bike.get_rid()]
+	var spot: Variant = find_free_spot(xf.origin, xf.origin.y, SPAWN_SEARCH_M, excl)
+	if not (spot is Vector3):
+		return out
+	var pos: Vector3 = spot
+	out["ok"] = true
+	out["pos"] = pos
+	if mounted or bike_parked:
+		if _bike_probe == null:
+			_bike_probe = CapsuleShape3D.new()
+			_bike_probe.radius = BIKE_PROBE_R
+			_bike_probe.height = BIKE_PROBE_R * 2.0
+		var back: Vector3 = xf.basis.z   # a return spot faces its marker: +Z points away from it
+		var side: Vector3 = xf.basis.x
+		for off: Vector3 in [back * 3.0, back * 3.0 + side * 2.5, back * 3.0 - side * 2.5, back * 5.5, back * 5.5 + side * 3.0,
+				back * 5.5 - side * 3.0, side * 3.5, -side * 3.5]:
+			var park: Variant = free_spot_at(pos + off, pos.y, excl, _bike_probe)
+			if park is Vector3:
+				out["bike"] = park
+				break
+	return out
+
+
+## w7-travel trip skip, step 2, under the opaque card: carries out a plan of travel_spot. The player gets off the bike
+## through dismount_bike itself (one place for everything a dismount does), stands at the planned spot, and the bike is
+## parked at its planned spot.
+func travel_to(plan: Dictionary) -> bool:
+	if player == null or bike == null or not bool(plan.get("ok", false)):
+		return false
+	var pos: Vector3 = plan["pos"]
+	var yaw: float = float(plan["yaw"])
+	var had_bike: bool = mounted or bike_parked
+	if mounted:
+		dismount_bike(pos)
+	player.teleport(pos, yaw)
+	_has_dry = false
+	_wet_t = 0.0
+	if had_bike:
+		if plan.get("bike") is Vector3:
+			bike.global_position = (plan["bike"] as Vector3) - Vector3(0.0, BIKE_FLOOR_OFFSET, 0.0)
+			bike.rotation = Vector3(0.0, yaw, 0.0)
+			bike.visible = true
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike_parked = true
+		else:
+			bike_parked = false
+			bike.visible = false
+			bike.process_mode = Node.PROCESS_MODE_DISABLED
+			bike.global_position = Vector3(0.0, -50.0, 0.0)
+	roam_music()
+	return true
+
+
+## w7-travel: the HUD clock: the preset's own "HH:MM" plus the minutes the trips added (plus extra_min, for a preview).
+func clock_text(extra_min: int = 0) -> String:
+	var tod_name: String = String(TOD_NAMES.get(tod_preset, ""))
+	if tod_name.length() < 5:
+		return ""
+	var base: String = tod_name.right(5)   # "Buổi sáng 07:30" -> "07:30"
+	var m: int = (int(base.left(2)) * 60 + int(base.right(2)) + clock_offset_min + extra_min) % 1440
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+## w7-travel: the minutes the trips added to the clock of `preset` on this story day (StoryTravel.clock_offset; 0 in
+## free play).
+func _clock_offset_for(preset: String) -> int:
+	if story_roam != null and story_roam.travel != null:
+		return story_roam.travel.clock_offset(preset)
+	return 0
+
+
+## w7-travel: the HUD clock again from the current preset and StoryTravel's minutes (after a trip, on a new story day,
+## when the story layer is ready).
+func sync_clock() -> void:
+	clock_offset_min = _clock_offset_for(tod_preset)
+	if vice_hud:
+		vice_hud.set_clock(clock_text())
 
 
 ## Phase W, after community service (spec section 5): put the player on a free spot beside the parked bike (if parked).
@@ -1109,6 +1229,7 @@ func set_time_of_day(preset: String) -> void:
 	if key == tod_preset:
 		return
 	tod_preset = key
+	clock_offset_min = _clock_offset_for(key)
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and _base_env:
 		we.environment = _base_env
@@ -1122,9 +1243,7 @@ func set_time_of_day(preset: String) -> void:
 	if tod_label:
 		tod_label.text = "%s · [T] đổi giờ" % String(TOD_NAMES.get(key, key))
 	if vice_hud:
-		# giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
-		var tod_name: String = String(TOD_NAMES.get(key, ""))
-		vice_hud.set_clock(tod_name.right(5) if tod_name.length() >= 5 else "")
+		vice_hud.set_clock(clock_text())   # giờ của ViceHUD = phần "HH:MM" cuối tên preset ("Buổi sáng 07:30" -> "07:30")
 	# đang phát nhạc thế giới mở thì đổi theo giờ (roam_day <-> roam_night); nhạc nhiệm vụ / cinematic thì để yên
 	var md: Node = _music_director()
 	if md and float(md.get("target_gain")) > 0.0 and String(md.get("slot")).begins_with("roam_"):
@@ -1160,10 +1279,13 @@ func toggle_map() -> void:
 	if hint_holder:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
 	if vice_hud:
-		vice_hud.suppressed = map_overlay.visible        # bản đồ phủ cả radar / cột giờ - ví
+		# bản đồ phủ cả radar / cột giờ - ví (Wave 7: the open story phone keeps it hidden too)
+		vice_hud.suppressed = map_overlay.visible or (story_roam != null and story_roam.phone != null and story_roam.phone.is_open())
 	if wanted:
 		wanted.hud_hidden = map_overlay.visible          # Phase W: the classic star row too
 		wanted.refresh_hud()
+	if world_labels:
+		world_labels.refresh()
 	if map_overlay.visible:
 		_hud_timer = HUD_REFRESH
 		_update_map_dynamic()
@@ -1194,6 +1316,12 @@ func _sync_map_hotspots() -> void:
 	map_overlay.set_hotspots(pts)
 
 
+## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
+func set_map_guide(pts: PackedVector2Array) -> void:
+	if map_overlay:
+		map_overlay.set_guide(pts)
+
+
 ## Gợi ý tạm thời (HINT_FLASH_S giây) đè lên dòng gợi ý đáy.
 func flash_hint(text: String) -> void:
 	_hint_flash = text
@@ -1204,20 +1332,26 @@ func flash_hint(text: String) -> void:
 
 
 func _build_hud() -> void:
-	var hint_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24)
+	# Wave 7 (stream hud): every piece is a HudSlots claim (no fixed pixels): the key strip at the bottom centre, the
+	# stamina bar above it, the classic clock top left, the stats chip (off by default) under the top-left stack.
+	var hint_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(HINT_W, 0), 0)
 	hint_holder = hint_panel.get_parent() as Control
 	hint_label = GameFXScript.make_label(HINT_DEFAULT, 15, Color("#F4F5F6"))
 	hint_panel.add_child(hint_label)
-	var tod_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(0, 0), 20, Color("#F1C40F"))
+	HudSlots.claim(hint_holder, HudSlots.BOTTOM_CENTER, 0, {"fit": true})
+	var tod_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(0, 0), 0, Color("#F1C40F"))
 	tod_label = GameFXScript.make_label("—", 14, Color("#F1C40F"), HORIZONTAL_ALIGNMENT_LEFT)
 	tod_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	tod_panel.add_child(tod_label)
 	tod_holder = tod_panel.get_parent() as Control
-	var stats_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(0, 0), 20, Color("#2ECC71"))
-	stats_label = GameFXScript.make_label("FPS — · Cổng FPTU — m", 14, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_RIGHT)
+	HudSlots.claim(tod_holder, HudSlots.TOP_LEFT, 0, {"fit": true})
+	var stats_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(0, 0), 0, Color("#2ECC71"))
+	stats_label = GameFXScript.make_label("FPS —", 14, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_RIGHT)
 	stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	stats_panel.add_child(stats_label)
 	stats_holder = stats_panel.get_parent() as Control
+	stats_holder.visible = show_stats
+	HudSlots.claim(stats_holder, HudSlots.TOP_LEFT, 9, {"fit": true})
 	map_overlay = RoamMap.new()
 	map_overlay.name = "MapOverlay"
 	map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1237,14 +1371,12 @@ func _build_hud() -> void:
 	# cao 63 px + lề 24 -> đỉnh bảng ở 87 px từ đáy; thanh cách 2 px, vẫn dưới tên khu vực của ViceHUD ở 104 px)
 	stamina_bar = GameFXScript.make_bar(100.0, Color("#3FF2FF"), 10)
 	stamina_bar.name = "StaminaBar"
-	stamina_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	stamina_bar.offset_left = -110.0
-	stamina_bar.offset_right = 110.0
-	stamina_bar.offset_top = -99.0
-	stamina_bar.offset_bottom = -89.0
+	stamina_bar.custom_minimum_size = Vector2(220.0, 10.0)
 	stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stamina_bar.visible = false
 	hud.add_child(stamina_bar)
+	HudSlots.claim(stamina_bar, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
+	world_labels = WorldLabels.attach(self)   # Wave 7: no floating building names in cinematics, missions, under the map
 
 
 ## ViceHUD (nút con của cảnh, lớp vẽ 0 dưới HUD): tên khu vực nằm trên dòng gợi ý 2 dòng ở đáy (đáy 104 px).
@@ -1252,7 +1384,7 @@ func _build_vice_hud() -> void:
 	vice_hud = ViceHUD.new()
 	vice_hud.name = "ViceHUD"
 	vice_hud.md = md
-	vice_hud.area_margin = Vector2(34.0, 104.0)
+	vice_hud.use_slots = true     # Wave 7: HudSlots places the columns, the radar and the place name
 	add_child(vice_hud)
 	vice_hud.radar.route = md.route_points(40.0)
 	var fx: Node = get_node_or_null("/root/GameFX")
@@ -1272,9 +1404,7 @@ func _apply_hud_style() -> void:
 	if tod_holder:
 		tod_holder.visible = not vice
 	if stats_holder:
-		stats_holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT if vice else Control.PRESET_TOP_RIGHT)
-		stats_holder.grow_horizontal = Control.GROW_DIRECTION_END if vice else Control.GROW_DIRECTION_BEGIN
-		stats_holder.grow_vertical = Control.GROW_DIRECTION_END
+		HudSlots.claim(stats_holder, HudSlots.TOP_LEFT if vice else HudSlots.TOP_RIGHT, 9, {"fit": true})
 		stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if vice else HORIZONTAL_ALIGNMENT_RIGHT
 	if vice_hud:
 		vice_hud.suppressed = map_overlay != null and map_overlay.visible
@@ -1305,23 +1435,89 @@ func _update_vice_hud(blips_too: bool) -> void:
 	vice_hud.radar.blips = bl
 
 
+## The bottom strip's text. Wave 7 (stream hud): it also names the strip's mode in _hint_mode. A prompt ("flash",
+## "marker", "hotspot", "mount") stays while it applies; a plain key list ("foot", "far", "ride", "mission") shows for
+## HINT_STAY_S after the mode changed, then fades (_refresh_hint). While a mission holds the screen (HudSlots.quiet) the
+## free-roam keys are not listed at all: only the mission's own riding keys; "" hides the strip (also under the phone).
 func _hint_text() -> String:
+	if story_roam and story_roam.phone and story_roam.phone.is_open():
+		_hint_mode = "phone"                 # the phone panel reaches the strip: nothing under it
+		return ""
 	if _hint_flash_t > 0.0:
+		_hint_mode = "flash"
 		return _hint_flash
 	if story_roam:
 		var sh: String = story_roam.hint_text()
 		if sh != "":
+			_hint_mode = "marker"
 			return sh
 	var base: String = HINT_STORY if story_mode else HINT_DEFAULT
+	if combat != null and combat.fight_active:
+		base = base.replace("[Space] nhảy", "[Space] lăn né")   # w7-input: Space never hops in a fight
 	if active_hotspot:
+		_hint_mode = "hotspot"
 		return "[E] Chơi %s" % _stage_title(int(active_hotspot.get_meta("stage_id")))
+	if HudSlots.quiet():
+		_hint_mode = "mission"
+		return (riding_hint if riding_hint != "" else HINT_RIDING) if mounted else ""
 	if mounted:
+		_hint_mode = "ride"
 		return riding_hint if riding_hint != "" else HINT_RIDING
 	if bike_parked:
 		if can_mount():
-			return "[F] lên xe máy · " + base
+			_hint_mode = "mount"
+			return "[F] lên xe máy · " + base if _hint_age < HINT_STAY_S else "[F] lên xe máy"
+		_hint_mode = "far"
 		return base.replace("[F] xe máy", "[F] xe máy cách %d m" % bike_distance_m())
+	_hint_mode = "foot"
 	return base
+
+
+## Fix round: a key list too wide for the strip goes on lines broken only at a " · " (the label's own wrap broke between
+## a key and its label: "[F]" at the end of a line, "xe máy" on the next). Cached per text.
+func strip_lines(text: String) -> String:
+	if text == _strip_src:
+		return _strip_out
+	_strip_src = text
+	_strip_out = text
+	if hint_label == null or not text.contains(" · "):
+		return text
+	var f: Font = hint_label.get_theme_font("font")
+	var fs: int = hint_label.get_theme_font_size("font_size")
+	var w: float = (hint_label.size.x if hint_label.size.x > 100.0 else HINT_W - 32.0) - 8.0
+	if f == null or f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= w:
+		return text
+	var lines: PackedStringArray = PackedStringArray()
+	var cur: String = ""
+	for item: String in text.split(" · "):
+		var next: String = item if cur == "" else cur + " · " + item
+		if cur != "" and f.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			lines.append(cur)
+			cur = item
+		else:
+			cur = next
+	if cur != "":
+		lines.append(cur)
+	_strip_out = "\n".join(lines)
+	return _strip_out
+
+
+## Wave 7: the strip's text, and its fade (a plain key list goes after HINT_STAY_S and returns on a mode change).
+func _refresh_hint() -> void:
+	var text: String = _hint_text()
+	if _hint_mode != _hint_mode_shown:
+		_hint_mode_shown = _hint_mode
+		_hint_age = 0.0
+		if _hint_mode == "mount":
+			text = _hint_text()
+	hint_label.text = strip_lines(text)
+	var plain: bool = _hint_mode == "foot" or _hint_mode == "far" or _hint_mode == "ride" or _hint_mode == "mission"
+	var a: float = clampf((HINT_STAY_S + HINT_FADE_S - _hint_age) / HINT_FADE_S, 0.0, 1.0) if plain else 1.0
+	var panel: Control = hint_label.get_parent() as Control
+	panel.modulate.a = a
+	var want: bool = text != "" and a > 0.0
+	if panel.visible != want:
+		panel.visible = want
 
 
 func _physics_process(delta: float) -> void:
@@ -1339,18 +1535,19 @@ func _physics_process(delta: float) -> void:
 		weapons.set_held_hidden("service", wanted != null and wanted.state == "service")
 	if _hint_flash_t > 0.0:
 		_hint_flash_t -= delta
+	_hint_age += delta
 	_hud_timer -= delta
 	if _hud_timer > 0.0:
 		_update_vice_hud(false)
+		if hint_label and _hint_age > HINT_STAY_S and _hint_age < HINT_STAY_S + HINT_FADE_S + 0.1:
+			_refresh_hint()            # the 0.6 s fade runs every frame; the text at the HUD cadence
 		return
 	_hud_timer = HUD_REFRESH
 	_update_vice_hud(true)
-	var pos: Vector3 = roam_position()
-	var dist: float = Vector2(pos.x, pos.z).distance_to(gate_xz)
-	if stats_label:
-		stats_label.text = "FPS %d · Cổng FPTU %s m" % [int(Engine.get_frames_per_second()), _thousands(int(dist))]
+	if stats_label and stats_holder.visible:
+		stats_label.text = "FPS %d" % int(Engine.get_frames_per_second())   # Wave 7: no fixed "Cổng FPTU" distance
 	if hint_label:
-		hint_label.text = _hint_text()
+		_refresh_hint()
 	if map_overlay and map_overlay.visible:
 		_update_map_dynamic()   # chỉ lớp động; lớp tĩnh không vẽ lại theo nhịp HUD
 
@@ -1386,13 +1583,11 @@ func _build_mayhem() -> void:
 	classic_stars.name = "ClassicStars"
 	classic_stars.cells = 3
 	classic_stars.align_right = false
-	classic_stars.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	classic_stars.offset_left = 24.0
-	classic_stars.offset_top = 64.0
-	classic_stars.offset_right = 24.0 + 3.0 * 22.0
-	classic_stars.offset_bottom = 64.0 + 22.0
+	classic_stars.custom_minimum_size = Vector2(3.0 * 22.0, 22.0)
+	classic_stars.size = classic_stars.custom_minimum_size
 	classic_stars.visible = false
 	hud.add_child(classic_stars)
+	HudSlots.claim(classic_stars, HudSlots.TOP_LEFT, 1)
 	if vice_hud:
 		vice_hud.stars.cells = 3
 		vice_hud.stars.custom_minimum_size = Vector2(3.0 * ViceHUD.STAR_CELL, ViceHUD.STAR_CELL)
@@ -1967,6 +2162,7 @@ func _cine_black(p: CinePlayer, tl: CineTimeline, o: Dictionary) -> void:
 			_cine_saved["proc"][n2] = n2.process_mode
 			n2.process_mode = Node.PROCESS_MODE_DISABLED
 	set_time_of_day(String(tl.stage.get("tod", tod_preset)))
+	LookPresets.set_cine(self, true)   # W7 look: the look preset's cinematic values (the light the cinematics were staged in)
 	# stage "exposure" / "ambient": hệ số sáng riêng cho cinematic (đêm vẫn đọc rõ người), lưu giá trị gốc để trả lại
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and we.environment and (tl.stage.has("exposure") or tl.stage.has("ambient")):
@@ -2011,6 +2207,7 @@ func _restore_after_cine(skipped: bool, slot: String) -> void:
 	if saved_env.size() == 3 and is_instance_valid(saved_env[0]):
 		(saved_env[0] as Environment).tonemap_exposure = float(saved_env[1])
 		(saved_env[0] as Environment).ambient_light_energy = float(saved_env[2])
+	LookPresets.set_cine(self, false)   # W7 look
 	set_time_of_day(String(_cine_saved.get("tod", tod_preset)))
 	get_tree().paused = false
 	var cam: Variant = _cine_saved.get("cam")
@@ -2110,6 +2307,12 @@ class RoamMap extends Control:
 	var gate := Vector2.ZERO
 	var player_pos := Vector2.ZERO
 	var player_dir := Vector2(0.0, -1.0)
+	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer; _guide_px is its screen
+	## polyline, rebuilt when the route or the map size changes.
+	var guide := PackedVector2Array()
+	var _guide_px := PackedVector2Array()
+	var _guide_size := Vector2(-1.0, -1.0)
+	const GUIDE := Color("#27E8FF")
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2260,6 +2463,12 @@ class RoamMap extends Control:
 		_static_dirty = true
 		_ensure_static()
 
+	## w7-travel: the route to the story marker (empty = none).
+	func set_guide(pts: PackedVector2Array) -> void:
+		guide = pts
+		_guide_size = Vector2(-1.0, -1.0)
+		refresh_dynamic()
+
 	## Lớp động: xếp một lần vẽ lại (người chơi, xe đang đỗ).
 	func refresh_dynamic() -> void:
 		if dynamic_layer and is_visible_in_tree():
@@ -2383,6 +2592,13 @@ class RoamMap extends Control:
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
+		if guide.size() >= 2:
+			if not size.is_equal_approx(_guide_size):
+				_guide_size = size
+				_guide_px = xf * guide
+			layer.draw_polyline(_guide_px, CASING, 7.0, true)
+			layer.draw_polyline(_guide_px, GUIDE, 3.5, true)
+			layer.draw_arc(_guide_px[_guide_px.size() - 1], 11.0, 0.0, TAU, 24, GUIDE, 2.5, true)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])

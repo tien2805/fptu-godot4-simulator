@@ -7,7 +7,7 @@
 #   keng        a clear, bright parry ring                  slam       a body slammed into a wall
 #   metal_slam  a body slammed into a car                   wood_break a table / chair cracking under a body
 #   hit_tick    the gun hit marker tick                     ko_tick    the gun knockout marker (two ticks)
-#   stick_crack a wooden stick snapping
+#   stick_crack a wooden stick snapping                     counter_tick the counter cue: a short rising tick (Wave 7)
 # Owner override: user://sfx/<cue>.ogg | .mp3 (WeaponAudio.owner_file: local only, never committed).
 # warm() builds each missing cue on its own WorkerThreadPool task (never synthesize on a frame); ready_stream(cue) (the
 # Impact clock's) returns a cue only when it is ready and never waits; stream(cue) adopts finished tasks, waits for a
@@ -16,7 +16,7 @@ class_name ImpactAudio
 extends RefCounted
 
 const CUES: Array[String] = ["whoosh_hit", "thud", "body", "crowd_oh", "sting", "keng", "slam", "metal_slam", "wood_break",
-	"hit_tick", "ko_tick", "stick_crack"]
+	"hit_tick", "ko_tick", "stick_crack", "counter_tick"]
 static var _cache: Dictionary = {}
 static var _tasks: Dictionary = {}       # cue -> {"task": id, "box": [AudioStream]}
 ## Cues built by worker tasks (tests).
@@ -178,4 +178,7 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"stick_crack":   # a wooden stick snapping: a dry crack and a short splinter rattle
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.06, 0.85, 70.0, 321, 0.0),
 				CineAudio._tone(0.12, 900.0, 500.0, 0.25, 30.0), CineAudio._noise(0.25, 0.25, 14.0, 322, 0.3)]))
+		"counter_tick":  # the counter window opens: a short tick sliding up, a soft click on its front
+			return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.085, 1250.0, 2050.0, 0.42, 26.0),
+				CineAudio._tone(0.05, 2500.0, 4100.0, 0.12, 40.0), CineAudio._noise(0.012, 0.25, 220.0, 323, 0.1)]))
 	return CineAudio._to_wav(CineAudio._tone(0.1, 440.0, 440.0, 0.2, 20.0))

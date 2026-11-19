@@ -32,13 +32,11 @@ func _ready() -> void:
 	box = Box.new()
 	box.name = "NitroBox"
 	box.set("gauge", self)
-	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	box.offset_left = -RIGHT - SIZE.x
-	box.offset_right = -RIGHT
-	box.offset_top = -BOTTOM - SIZE.y
-	box.offset_bottom = -BOTTOM
+	box.custom_minimum_size = SIZE
+	box.size = SIZE
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
+	HudSlots.claim(box, HudSlots.BOTTOM_RIGHT, 0)   # Wave 7: the bottom-right stack, under the place / vehicle name
 	visible = false
 
 

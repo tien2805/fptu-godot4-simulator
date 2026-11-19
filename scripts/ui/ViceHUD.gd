@@ -15,6 +15,13 @@
 # PRESET_TOP_LEFT), top_margin, area_margin (phải, đáy), radar_margin (trái, đáy), radar_size. Chỉ anchors + containers.
 # Lớp vẽ 0: nằm dưới HUD của màn (layer 1) nên thẻ kết quả / bản đồ / menu luôn che lên trên.
 # Autoload chỉ qua get_node_or_null("/root/GameFX" | "/root/StageManager"); hàm tĩnh qua preload (test --script).
+# Wave 7 (stream hud): with use_slots (free roam) nothing here has a fixed position. The clock / money / stars column,
+# the story column (day chip, unread texts, the objective with its distance: top LEFT, the most readable text), the
+# radar and the place / vehicle names are HudSlots claims; the two columns and the names are {"roam": true}, hidden while
+# a mission holds the screen. Without use_slots (the old stages, which lay their own panels around it) the corner
+# layout is unchanged.
+# Fix round: the wanted stars and their label are a claim of their own (wanted_column, under the clock / money column,
+# not "roam"): a mission hold does not hide them.
 class_name ViceHUD
 extends CanvasLayer
 
@@ -30,6 +37,11 @@ const AREA_CHECK_S: float = 0.5
 const AREA_SIZE: int = 40
 const VEHICLE_SIZE: int = 26
 const AREA_MAX_W: float = 620.0
+## use_slots: the place name stays inside the right column (a 640 px bottom-centre bar leaves 296 px at 1280).
+const AREA_SLOT_W: float = 290.0
+## use_slots: width of the story column (top left); the objective wraps inside it.
+const STORY_W: float = 300.0
+const OBJECTIVE_SIZE: int = 18
 const AREA_MIN_SIZE: int = 20
 const MONEY_COUNT_S: float = 0.6
 const MONEY_MAX: int = 99999999
@@ -52,6 +64,8 @@ var top_margin: Vector2 = Vector2(28.0, 24.0)
 var area_margin: Vector2 = Vector2(34.0, 34.0)
 var radar_margin: Vector2 = Vector2(28.0, 28.0)
 var radar_size: float = 200.0
+## Free roam: every part is a HudSlots claim (set BEFORE add_child).
+var use_slots: bool = false
 
 # ----- widget -----
 var radar: ViceRadar
@@ -63,6 +77,16 @@ var stars_label: Label
 var day_label: Label
 ## Story objective line under the day chip (owner playtest: always visible in story free roam).
 var objective_label: Label
+## The distance to the story marker under the objective ("Cách 320 m"; set_distance).
+var distance_label: Label
+## use_slots: "Tin nhắn mới (N) · [P]" under the day chip (the chip itself stays short).
+var unread_label: Label
+var top_column: VBoxContainer
+## The story column: with use_slots the claimed wrapper (top left) around story_plate, else the corner column itself.
+var story_column: Control
+var wanted_column: VBoxContainer = null   # use_slots: the stars + label, a claim a mission hold does not quiet
+var story_plate: PanelContainer
+var area_column: VBoxContainer
 var area_label: Label
 var vehicle_label: Label
 
@@ -87,6 +111,18 @@ var _tracking: bool = false
 var _area_pending: bool = false
 
 static var _area_indexes: Dictionary = {}
+
+
+## The soft dark plate behind objective text (the story column here, the lair objective): readable on any background.
+static func plate_style() -> StyleBoxFlat:
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(0.04, 0.02, 0.1, 0.58)
+	plate.set_corner_radius_all(8)
+	plate.content_margin_left = 10
+	plate.content_margin_right = 10
+	plate.content_margin_top = 2
+	plate.content_margin_bottom = 6
+	return plate
 
 
 ## true khi phong cách hiện tại là vice (/root/GameFX.art_style; không có autoload -> mặc định vice).
@@ -163,12 +199,17 @@ func _corner(node_name: String, preset: int, margins: Dictionary) -> MarginConta
 func _build() -> void:
 	var right: bool = top_preset == Control.PRESET_TOP_RIGHT
 	var align: int = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
-	var top: MarginContainer = _corner("TopColumn", top_preset, {("margin_right" if right else "margin_left"): top_margin.x, "margin_top": top_margin.y})
 	var col := VBoxContainer.new()
 	col.name = "Column"
 	col.add_theme_constant_override("separation", -4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(col)
+	top_column = col
+	if use_slots:
+		add_child(col)
+		HudSlots.claim(col, HudSlots.TOP_RIGHT if right else HudSlots.TOP_LEFT, 0, {"roam": true, "fit": true})
+	else:
+		var top: MarginContainer = _corner("TopColumn", top_preset, {("margin_right" if right else "margin_left"): top_margin.x, "margin_top": top_margin.y})
+		top.add_child(col)
 	var font_i: FontVariation = _italic(0.6, 0.22)
 	clock_label = _hud_label("", 40, Color("#f4f1ff"), Color("#1b0f33"), 8, font_i, align)
 	clock_label.name = "Clock"
@@ -178,50 +219,110 @@ func _build() -> void:
 	money_label.name = "Money"
 	money_label.visible = show_money
 	col.add_child(money_label)
-	day_label = _hud_label("", 22, Color("#FF7AC8"), Color("#2A0E3A"), 6, _italic(0.7, 0.24), align)
+	# the story column: top left on slots (its own claim), inside the corner column otherwise
+	var story: VBoxContainer = col
+	var s_align: int = align
+	story_column = col
+	if use_slots:
+		# the claim is a plain wrapper (the manager owns its `visible`); inside it a soft dark plate, shown only while there
+		# is story text, keeps the lines readable over a white facade or a bright sky
+		var wrap := MarginContainer.new()
+		wrap.name = "StoryColumn"
+		wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(wrap)
+		HudSlots.claim(wrap, HudSlots.TOP_LEFT, 0, {"roam": true, "fit": true})
+		story_column = wrap
+		story_plate = PanelContainer.new()
+		story_plate.name = "Plate"
+		story_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		story_plate.add_theme_stylebox_override("panel", plate_style())
+		story_plate.visible = false
+		wrap.add_child(story_plate)
+		story = VBoxContainer.new()
+		story.name = "Story"
+		story.add_theme_constant_override("separation", -2)
+		story.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		story_plate.add_child(story)
+		s_align = HORIZONTAL_ALIGNMENT_LEFT
+	day_label = _hud_label("", 22, Color("#FF7AC8"), Color("#2A0E3A"), 6, _italic(0.7, 0.24), s_align)
 	day_label.name = "DayChip"
 	day_label.visible = false
-	col.add_child(day_label)
-	objective_label = _hud_label("", 15, Color("#FFE6F3"), Color("#2A0E3A"), 4, _italic(0.3, 0.15), align)
+	story.add_child(day_label)
+	unread_label = _hud_label("", 15, Color("#8FF6FF"), Color("#12233A"), 4, _italic(0.3, 0.15), s_align)
+	unread_label.name = "Unread"
+	unread_label.visible = false
+	story.add_child(unread_label)
+	if use_slots:
+		# the objective is the most readable text of the HUD: white, 18 px, a dark outline, upright
+		objective_label = _hud_label("", OBJECTIVE_SIZE, Color("#FFFFFF"), Color("#1B0F33"), 6, _italic(0.35, 0.0), s_align)
+		objective_label.custom_minimum_size = Vector2(STORY_W, 0.0)
+	else:
+		objective_label = _hud_label("", 15, Color("#FFE6F3"), Color("#2A0E3A"), 4, _italic(0.3, 0.15), s_align)
+		objective_label.custom_minimum_size = Vector2(380.0, 0.0)
 	objective_label.name = "ObjectiveLine"
-	objective_label.custom_minimum_size = Vector2(380.0, 0.0)
 	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	objective_label.visible = false
-	col.add_child(objective_label)
+	story.add_child(objective_label)
+	distance_label = _hud_label("", 18, Color("#3FF2FF"), Color("#12233A"), 6, _italic(0.6, 0.2), s_align)
+	distance_label.name = "Distance"
+	distance_label.visible = false
+	story.add_child(distance_label)
 	stars = ViceStars.new()
 	stars.name = "Stars"
 	stars.align_right = right
 	stars.custom_minimum_size = Vector2(5.0 * STAR_CELL, STAR_CELL)
 	stars.size_flags_horizontal = Control.SIZE_SHRINK_END if right else Control.SIZE_SHRINK_BEGIN
 	stars.visible = false
-	col.add_child(stars)
+	var star_col: VBoxContainer = col
+	if use_slots:
+		# the wanted level stays on screen in a mission (it still matters there): its own claim, not "roam"
+		wanted_column = VBoxContainer.new()
+		wanted_column.name = "Wanted"
+		wanted_column.add_theme_constant_override("separation", -2)
+		wanted_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(wanted_column)
+		HudSlots.claim(wanted_column, HudSlots.TOP_RIGHT if right else HudSlots.TOP_LEFT, 1, {"fit": true})
+		star_col = wanted_column
+	star_col.add_child(stars)
 	stars_label = _hud_label("", 15, Color("#ffb3e6"), Color("#1b0f33"), 4, _italic(0.3, 0.15), align)
 	stars_label.name = "StarsLabel"
 	stars_label.visible = false
-	col.add_child(stars_label)
+	star_col.add_child(stars_label)
 
 	if show_radar:
-		var bl: MarginContainer = _corner("RadarCorner", Control.PRESET_BOTTOM_LEFT, {"margin_left": radar_margin.x, "margin_bottom": radar_margin.y})
 		radar = ViceRadar.new()
 		radar.name = "Radar"
 		radar.md = md
 		radar.custom_minimum_size = Vector2(radar_size, radar_size)
-		bl.add_child(radar)
+		if use_slots:
+			radar.size = Vector2(radar_size, radar_size)
+			add_child(radar)
+			HudSlots.claim(radar, HudSlots.BOTTOM_LEFT, 0)
+		else:
+			var bl: MarginContainer = _corner("RadarCorner", Control.PRESET_BOTTOM_LEFT, {"margin_left": radar_margin.x, "margin_bottom": radar_margin.y})
+			bl.add_child(radar)
 
-	var br: MarginContainer = _corner("AreaCorner", Control.PRESET_BOTTOM_RIGHT, {"margin_right": area_margin.x, "margin_bottom": area_margin.y})
 	var vb := VBoxContainer.new()
 	vb.name = "AreaColumn"
 	vb.alignment = BoxContainer.ALIGNMENT_END
 	vb.add_theme_constant_override("separation", 0)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	br.add_child(vb)
+	area_column = vb
+	if use_slots:
+		add_child(vb)
+		HudSlots.claim(vb, HudSlots.BOTTOM_RIGHT, 1, {"roam": true, "fit": true})
+	else:
+		var br: MarginContainer = _corner("AreaCorner", Control.PRESET_BOTTOM_RIGHT, {"margin_right": area_margin.x, "margin_bottom": area_margin.y})
+		br.add_child(vb)
 	vehicle_label = _hud_label("", VEHICLE_SIZE, AREA_COLOR, AREA_OUTLINE, 8, _italic(0.8, 0.26), HORIZONTAL_ALIGNMENT_RIGHT)
 	vehicle_label.name = "Vehicle"
 	vehicle_label.modulate.a = 0.0
+	vehicle_label.visible = not use_slots       # on slots a faded-out name takes no room
 	vb.add_child(vehicle_label)
 	area_label = _hud_label("", AREA_SIZE, AREA_COLOR, AREA_OUTLINE, 10, _italic(0.9, 0.28), HORIZONTAL_ALIGNMENT_RIGHT)
 	area_label.name = "Area"
 	area_label.modulate.a = 0.0
+	area_label.visible = not use_slots
 	vb.add_child(area_label)
 
 
@@ -238,11 +339,34 @@ func set_clock(text: String) -> void:
 func set_objective(text: String) -> void:
 	objective_label.text = text
 	objective_label.visible = text != ""
+	if text == "":
+		distance_label.visible = false
+	_refresh_plate()
+
+
+## The dark plate behind the story column shows only while the column has text.
+func _refresh_plate() -> void:
+	if story_plate:
+		story_plate.visible = day_label.visible or objective_label.visible
+
+
+## The distance to the story marker ("320 m", "1,2 km"; "" hides it), shown under the objective.
+func set_distance(text: String) -> void:
+	var t: String = "Cách " + text if text != "" else ""
+	if distance_label.text != t:
+		distance_label.text = t
+	distance_label.visible = t != "" and objective_label.visible
 
 
 func set_day(text: String, unread: int = 0) -> void:
-	day_label.text = text + (" · Tin nhắn (%d)" % unread if unread > 0 and text != "" else "")
+	if use_slots:
+		day_label.text = text
+		unread_label.text = "Tin nhắn mới (%d) · [P]" % unread
+		unread_label.visible = unread > 0 and text != ""
+	else:
+		day_label.text = text + (" · Tin nhắn (%d)" % unread if unread > 0 and text != "" else "")
 	day_label.visible = text != ""
+	_refresh_plate()
 
 
 ## Ví "00001250 CV" (8 chữ số); animate: đếm từ số đang hiện tới `amount` trong MONEY_COUNT_S giây.
@@ -306,6 +430,8 @@ func hide_vehicle() -> void:
 	if _vehicle_tween and _vehicle_tween.is_valid():
 		_vehicle_tween.kill()
 	vehicle_label.modulate.a = 0.0
+	if use_slots:
+		vehicle_label.visible = false
 
 
 ## Quên các tên khu vực đã hiện (sau khi dịch chuyển / quay về từ một màn): lần track() kế tiếp (đã có vị trí mới)
@@ -321,8 +447,9 @@ func _fit(l: Label, base: int) -> void:
 	var f: Font = l.get_theme_font("font")
 	var w: float = f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, base).x if f else 0.0
 	var s: int = base
-	if w > AREA_MAX_W:
-		s = maxi(AREA_MIN_SIZE, int(floor(float(base) * AREA_MAX_W / w)))
+	var max_w: float = AREA_SLOT_W if use_slots else AREA_MAX_W
+	if w > max_w:
+		s = maxi(14 if use_slots else AREA_MIN_SIZE, int(floor(float(base) * max_w / w)))
 	l.add_theme_font_size_override("font_size", s)
 
 
@@ -330,6 +457,7 @@ func _fade(l: Label, old: Tween) -> Tween:
 	if old and old.is_valid():
 		old.kill()
 	l.modulate.a = 0.0
+	l.visible = true
 	if not is_inside_tree():
 		l.modulate.a = 1.0
 		return null
@@ -337,6 +465,8 @@ func _fade(l: Label, old: Tween) -> Tween:
 	tw.tween_property(l, "modulate:a", 1.0, AREA_FADE_IN)
 	tw.tween_interval(AREA_HOLD)
 	tw.tween_property(l, "modulate:a", 0.0, AREA_FADE_OUT)
+	if use_slots:
+		tw.tween_callback(l.hide)   # a faded-out name gives its room back to the slot
 	return tw
 
 

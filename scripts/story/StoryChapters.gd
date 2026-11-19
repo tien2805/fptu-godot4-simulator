@@ -5,7 +5,11 @@
 #   user://story_chapters.cfg [chapters] <beat id> = var_to_str(StoryDirector.to_dict()): the full story state at the start
 #                             of each replayable beat, the latest entry wins.
 # A rewind backs the current save up to user://story_save_before_rewind.cfg, writes the beat's snapshot as the save and
-# continues the story from it (the TIẾP TỤC path); restore_backup puts the backup back. Settings (Giảm hù dọa...) live in
+# continues the story from it (the TIẾP TỤC path); restore_backup puts the backup back. Wave 7: that one backup is only
+# replaced by a save that is at least as far in the story (a second rewind used to overwrite the first backup, losing the
+# real progress), and every rewind or restore first drops a dated copy of the save into user://story_backups/ (never
+# overwritten, never deleted by the game). The files are written through SaveFile (temp file, rename, .bak) and a damaged
+# one is read from its backup. Settings (Giảm hù dọa...) live in
 # GameFX and are never part of a snapshot. Old saves (no unlock file yet) are seeded once (ensure_seeded).
 # The real user:// files are never read or written headless: tests point the static paths at temp files.
 # Beats added after players already had saves (INSERTED, e.g. the Day 2 drift duel d2_drift): an unlock file that
@@ -21,6 +25,10 @@ const UNLOCKS_PATH: String = "user://story_unlocks.cfg"
 const CHAPTERS_PATH: String = "user://story_chapters.cfg"
 const BACKUP_PATH: String = "user://story_save_before_rewind.cfg"
 const REAL_SAVE_PATH: String = "user://story_save.cfg"
+## Dated copies of the save, one per rewind / restore: story_save_<date>_<beat>_<why>.cfg.
+const BACKUPS_DIR: String = "user://story_backups"
+## How many dated copies the folder keeps (prune_dated).
+const KEEP_DATED: int = 30
 ## Beat kinds listed in the chapter select (day starts are the dN_morning cine beats, choice beats are cine beats).
 ## Phase C: "lair" (a task inside the basement scene; its snapshot resumes at the marker that launches the scene).
 const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair"]
@@ -88,20 +96,39 @@ const GALLERY: Array = [
 static var unlocks_path: String = UNLOCKS_PATH
 static var chapters_path: String = CHAPTERS_PATH
 static var backup_path: String = BACKUP_PATH
+## Folder of the dated copies. "" = BACKUPS_DIR while backup_path is the real one, and no dated copies otherwise (tests
+## that point backup_path at a temp file write none unless they set this too).
+static var backups_dir: String = ""
 ## The last restore_backup put back a finished story (ending C): it is restored but does not continue.
 static var last_restore_finished: bool = false
 
 
-## true for the owner's real files while running headless (bots and tests never touch them).
+## true for the owner's real files in a run that may not use them (headless, or a --script run outside the launcher's
+## sandbox: SaveFile.user_files_ok). Bots, tests and tools never read or write them.
 static func _guarded(path: String) -> bool:
-	return DisplayServer.get_name() == "headless" and path in [UNLOCKS_PATH, CHAPTERS_PATH, BACKUP_PATH, REAL_SAVE_PATH]
+	return path in [UNLOCKS_PATH, CHAPTERS_PATH, BACKUP_PATH, REAL_SAVE_PATH] and not SaveFile.user_files_ok()
 
 
+## The file at path (an empty ConfigFile when there is none). A damaged file is read from its backup; it stays where it
+## is until the next write sets it aside (SaveFile).
 static func _load(path: String) -> ConfigFile:
-	var cfg := ConfigFile.new()
-	if not _guarded(path) and FileAccess.file_exists(path):
-		cfg.load(path)
-	return cfg
+	if _guarded(path) or not (FileAccess.file_exists(path) or FileAccess.file_exists(path + SaveFile.TMP_EXT)):
+		return ConfigFile.new()
+	var r: Dictionary = SaveFile.read(path)
+	_unread[path] = String(r["state"]) == "locked"
+	var cfg: ConfigFile = r["cfg"]
+	return cfg if cfg != null else ConfigFile.new()
+
+
+## Paths whose last _load could not open the file (held by another program). What was loaded is then empty, so writing
+## it back would replace a good file with almost nothing: _save skips the write.
+static var _unread: Dictionary = {}
+
+
+static func _save(cfg: ConfigFile, path: String) -> void:
+	if bool(_unread.get(path, false)):
+		return
+	SaveFile.write(cfg, path)
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +205,7 @@ static func _add_unlocks(beats: Array, cines: Array) -> void:
 				changed = true
 		cfg.set_value("unlocks", String(pair[0]), have)
 	if changed or not FileAccess.file_exists(unlocks_path):
-		cfg.save(unlocks_path)
+		_save(cfg, unlocks_path)
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +239,7 @@ static func record_ranks(rk: Dictionary) -> void:
 			cfg.set_value("ranks", String(k), l)
 			changed = true
 	if changed:
-		cfg.save(unlocks_path)
+		_save(cfg, unlocks_path)
 
 
 ## The unlock file's best ranks merged into StoryDirector.ranks (the better letter wins).
@@ -249,7 +276,7 @@ static func record_ending(x: String) -> void:
 		return
 	have.append(x)
 	cfg.set_value("endings", "reached", have)
-	cfg.save(unlocks_path)
+	_save(cfg, unlocks_path)
 	_add_unlocks([], StoryEndings.slots(x))
 
 
@@ -297,7 +324,7 @@ static func save_snapshots(snaps: Dictionary) -> void:
 	var cfg: ConfigFile = _load(chapters_path)
 	for id: Variant in snaps.keys():
 		cfg.set_value("chapters", String(id), var_to_str(snaps[id]))
-	cfg.save(chapters_path)
+	_save(cfg, chapters_path)
 
 
 ## StoryDirector._enter, after the step is set: the beat counts as reached; a replayable beat stores the state as it is
@@ -314,7 +341,7 @@ static func on_enter(sd: Node, id: String) -> void:
 # Rewind
 # ---------------------------------------------------------------------------
 static func has_backup(sd: Node) -> bool:
-	return sd != null and not _guarded(backup_path) and not (sd.call("read_save", backup_path) as Dictionary).is_empty()
+	return sd != null and not _guarded(backup_path) and not (sd.call("read_save", backup_path, false) as Dictionary).is_empty()
 
 
 static func _copy(from: String, to: String) -> bool:
@@ -329,15 +356,73 @@ static func _copy(from: String, to: String) -> bool:
 	return true
 
 
-## Rewinds to beat `id`: the current save goes to the backup (the previous backup is overwritten), the beat's snapshot
-## becomes the save and the story continues from it like TIẾP TỤC. false without a snapshot.
+## How far a saved state is in the story: the day first, then the place of its beat in the chain. A finished story is
+## the furthest.
+static func progress_of(state: Dictionary) -> int:
+	if state.is_empty():
+		return -1
+	if String(state.get("ending", "")) != "":
+		return 1000000
+	var idx: int = chain().find(StoryMissions.migrate(String(state.get("step", ""))))
+	return int(state.get("day", 0)) * 1000 + maxi(idx, 0)
+
+
+## The folder of the dated copies right now ("" = none are written).
+static func dated_dir() -> String:
+	if backups_dir != "":
+		return backups_dir
+	return BACKUPS_DIR if backup_path == BACKUP_PATH else ""
+
+
+## Copies the save file into the dated folder before something overwrites it (why: "rewind" / "restore"). The copy's
+## path, "" when none was made. The game never deletes these.
+static func keep_dated_copy(save: String, state: Dictionary, why: String) -> String:
+	var dir: String = dated_dir()
+	if dir == "" or state.is_empty() or (dir == BACKUPS_DIR and not SaveFile.user_files_ok()):
+		return ""
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var base: String = "%s/story_save_%s_%s_%s" % [dir, SaveFile.stamp(), String(state.get("step", "x")).validate_filename(), why]
+	var dest: String = base + ".cfg"
+	var n: int = 1
+	while FileAccess.file_exists(dest):
+		n += 1
+		dest = "%s_%d.cfg" % [base, n]
+	if not SaveFile.copy(save, dest):
+		return ""
+	prune_dated(dir)
+	return dest
+
+
+## The newest KEEP_DATED dated copies stay in `dir`; older story_save_*.cfg files there are removed (every rewind and
+## restore adds one, so the folder grew without end). Only those: a file set aside as damaged (.corrupt_*, .other_*)
+## or anything else in the folder is never touched. The names start with the stamp, so name order is age order.
+static func prune_dated(dir: String) -> void:
+	var names: PackedStringArray = PackedStringArray()
+	for f: String in DirAccess.get_files_at(dir):
+		if f.begins_with("story_save_") and f.ends_with(".cfg"):
+			names.append(f)
+	if names.size() <= KEEP_DATED:
+		return
+	names.sort()
+	for i: int in range(names.size() - KEEP_DATED):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + "/" + names[i]))
+
+
+## Rewinds to beat `id`: the current save is kept (a dated copy, and the "before rewind" backup unless that already
+## holds a save further in the story), the beat's snapshot becomes the save and the story continues from it like
+## TIẾP TỤC. false without a snapshot.
 static func rewind(sd: Node, id: String) -> bool:
 	var snap: Dictionary = snapshot(id)
 	var save: String = String(sd.get("save_path")) if sd else ""
 	if snap.is_empty() or save == "" or _guarded(save) or _guarded(backup_path):
 		return false
-	if not (sd.call("read_save", save) as Dictionary).is_empty():
-		_copy(save, backup_path)
+	var cur: Dictionary = sd.call("read_save", save)
+	if not cur.is_empty():
+		keep_dated_copy(save, cur, "rewind")
+		# rewinding again from an already rewound story must not replace the backup of the real progress
+		var held: Dictionary = sd.call("read_save", backup_path, false) if FileAccess.file_exists(backup_path) else {}
+		if progress_of(cur) >= progress_of(held):
+			_copy(save, backup_path)
 	sd.call("from_dict", snap)
 	merge_ranks(sd)                          # a rewind never loses a rank
 	sd.set("active", true)
@@ -351,7 +436,12 @@ static func restore_backup(sd: Node) -> bool:
 	if not has_backup(sd):
 		return false
 	var save: String = String(sd.get("save_path"))
-	if _guarded(save) or not _copy(backup_path, save):
+	if _guarded(save):
+		return false
+	keep_dated_copy(save, sd.call("read_save", save, false), "restore")   # the progress played since the rewind is not lost either
+	# through SaveFile.write: a save at the path that this build cannot read (damaged, another version) is set aside
+	# under its own name before the backup takes its place, never overwritten
+	if not bool(sd.call("replace_save_from", backup_path)):
 		return false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
 	last_restore_finished = String((sd.call("read_save", save) as Dictionary).get("ending", "")) != ""

@@ -196,9 +196,11 @@ func _process(delta: float) -> void:
 	_punch.step(Vector3.ZERO, w, rdt)
 	_punch_rot.step(Vector3.ZERO, w, rdt)
 	_punch_fov = CamSpring.damp(_punch_fov.x, _punch_fov.y, 0.0, w, rdt)
-	fx_offset = sh_off + _punch.pos
-	fx_rot_deg = sh_rot + _punch_rot.pos
-	fx_fov = _punch_fov.x
+	# the "Rung màn hình" setting scales every shared effect (shake, impact kick, FOV dip): 0 = a still camera
+	var user: float = UserPrefs.shake
+	fx_offset = (sh_off + _punch.pos) * user
+	fx_rot_deg = (sh_rot + _punch_rot.pos) * user
+	fx_fov = _punch_fov.x * user
 	if cut_kind != "":
 		_tick_cut(rdt)
 	elif cam != null and cam.current:

@@ -10,7 +10,7 @@ func _init() -> void:
 	trigger_key = KEY_B
 	keep_current = false
 	scroll_cycles = false
-	hint = "Thả B trên một ô để diễn"
+	hint = "Thả [B] để diễn"      # Wave 7: the old line was cut to "Thả B trên một" in the centre hole
 	icon_fn = func(ci: CanvasItem, icon: int, c: Vector2, s: float, col: Color, dark: Color) -> void: EmoteIcons.draw(ci, icon, c, s, col, dark)
 	for i: int in 8:
 		if i < EmoteDirector.EMOTES.size():

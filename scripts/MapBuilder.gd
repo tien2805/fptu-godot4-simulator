@@ -294,6 +294,31 @@ static func build_road(parent: Node3D, points: PackedVector2Array, width: float,
 	return mi
 
 
+## Wave 7 (stream hud): the world name labels (building and POI names): group, size (metres per font pixel at font size
+## 48) and the distances. Fix round, the size decision: a building name is read while walking up to it and never
+## dominates: one size, letters about 1.3 m (LABEL_PX x 48), shown from LABEL_NEAR_M to LABEL_FAR_M, fading in over
+## LABEL_NEAR_FADE_M at the near end and out over LABEL_FADE_M at the far end (it used to show only beyond 70 m, as a
+## distant landmark, and was gone by the time the player reached the building).
+const LABEL_GROUP: StringName = &"world_name_labels"
+const LABEL_PX: float = 0.027
+const LABEL_NEAR_M: float = 15.0
+const LABEL_NEAR_FADE_M: float = 6.0
+const LABEL_FAR_M: float = 90.0
+const LABEL_FADE_M: float = 15.0
+## POI signs (font size 36): 0.43 m letters, a name wraps at about 5 m, the sign shows up to POI_FAR_M.
+const POI_PX: float = 0.012
+const POI_WRAP_PX: float = 420.0
+const POI_FAR_M: float = 80.0
+
+
+## A world name label joins LABEL_GROUP, hidden from the start when WorldLabels hides the names now (fix round: a label
+## built under the map or a cinematic used to show until the next change).
+static func as_world_label(l: Label3D) -> Label3D:
+	l.add_to_group(LABEL_GROUP)
+	l.visible = not WorldLabels.names_hidden
+	return l
+
+
 ## One building: walls (facade tile UVs, see header), flat roof (city_roof_flat.png), parapet, optional rooftop
 ## plant room, StaticBody3D with a ConcavePolygonShape3D of the whole mesh, Label3D with the display name.
 ## The geometry is _emit_building(), shared with the merged Microsoft chunks.
@@ -342,12 +367,21 @@ static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {})
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = 48
-		l.pixel_size = 0.05 if height > 20.0 else 0.025
+		# Wave 7 (stream hud): modest name labels (they were 2.4 m / 1.2 m: the largest text on screen inside the campus,
+		# right behind the HUD). Fix round: one size, about 1.3 m letters, from LABEL_NEAR_M to LABEL_FAR_M with a fade at
+		# both ends; WorldLabels hides the group in cinematics, in missions and under the map.
+		l.pixel_size = LABEL_PX
 		l.outline_size = 10
 		l.modulate = Color(0.12, 0.10, 0.22)
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = Vector3(c.x, height + ph + 2.5, c.y)
+		l.visibility_range_begin = LABEL_NEAR_M
+		l.visibility_range_begin_margin = LABEL_NEAR_FADE_M
+		l.visibility_range_end = LABEL_FAR_M
+		l.visibility_range_end_margin = LABEL_FADE_M
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		as_world_label(l)
 		mi.add_child(l)
 	return mi
 
@@ -711,6 +745,12 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 	root.add_child(holder)
 	var poles := Batch.new()
 	var plates := Batch.new()
+	# Wave 7 (stream hud): the POI signs are street furniture read from close by. The two "Trường Đại Học FPT Thành phố
+	# Hồ Chí Minh" signs stood INSIDE the campus plot, 3.3 m up in the courtyard: with 0.72 m letters and a 40-letter
+	# name that was a 16 m banner across every campus view, the largest text on screen, right behind the HUD. A POI inside
+	# the campus plot is not built (the campus has its own gate sign), the letters are 0.43 m, a long name wraps at about
+	# 5 m, and a sign fades out beyond POI_FAR_M. WorldLabels hides the group in cinematics, missions and under the map.
+	var plot: PackedVector2Array = MapData.poly(md.landmark("campus_plot")) if md.landmark("campus_plot") is Array else PackedVector2Array()
 	for p: Dictionary in md.pois(region):
 		var text: String = str(p.get("display", ""))
 		if text == "":
@@ -718,18 +758,26 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 		if text == "":
 			continue
 		var pos := Vector3(float(p.get("x", 0.0)), 0.0, float(p.get("z", 0.0)))
+		if plot.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(pos.x, pos.z), plot):
+			continue
 		_emit_box(poles, pos + Vector3(0.0, 1.4, 0.0), Vector3(0.08, 2.8, 0.08))
 		if str(p.get("kind", "")) == "bus_stop":
 			_emit_box(plates, pos + Vector3(0.0, 2.55, 0.0), Vector3(0.7, 0.45, 0.06))
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = 36
-		l.pixel_size = 0.02
+		l.pixel_size = POI_PX
 		l.outline_size = 8
 		l.modulate = Color(0.12, 0.10, 0.22)
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.width = POI_WRAP_PX
 		l.position = pos + Vector3(0.0, 3.3, 0.0)
+		l.visibility_range_end = POI_FAR_M
+		l.visibility_range_end_margin = LABEL_FADE_M
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		as_world_label(l)
 		holder.add_child(l)
 	var pmi: MeshInstance3D = _commit(poles, m["pole"], "POISigns")
 	if pmi:

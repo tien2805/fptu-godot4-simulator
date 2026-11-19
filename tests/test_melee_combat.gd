@@ -3,7 +3,7 @@
 # B-D12 test_melee_combat):
 #   A (arena, PlayerCombat without weapons) light combo jab -> cross -> elbow and its reset after 0.5 s; a block stops a
 #     light hit and the heavy kick breaks it (a second heavy knocks the staggered enemy down); a light attack winds up in its
-#     own pose 0.35-0.45 s before the impact; a normal block (no damage, no counter), a perfect block ("PHẢN ĐÒN"
+#     own pose 0.35-0.45 s before the impact; a normal block (no damage, no counter), a perfect block (Wave 7: 0.3 s; "PHẢN ĐÒN"
 #     counter-strike) and a mashed Q tap that does not renew the window; Space near a hostile dodge-rolls (no jump,
 #     invulnerable for 0.35 s, an enemy hit is dodged) and jumps when nobody is within 6 m; the stagger meter dazes for
 #     2.5 s, "[E] Hạ gục" shows, a real E press (consumed) starts the finisher, it knocks out with 0.3 s of slow motion and
@@ -72,7 +72,7 @@ func _initialize() -> void:
 func _data_checks() -> void:
 	_check(CombatData.LIGHT.size() == 3 and String(CombatData.LIGHT[0]["id"]) == "jab" and String(CombatData.LIGHT[1]["id"]) == "cross" and String(CombatData.LIGHT[2]["id"]) == "elbow", "light combo is jab, cross, elbow")
 	_check(bool(CombatData.HEAVY["breaks_block"]), "the heavy kick breaks blocks")
-	_check(is_equal_approx(CombatData.PERFECT_BLOCK_S, 0.2) and is_equal_approx(CombatData.DODGE_IFRAMES, 0.35) and is_equal_approx(CombatData.DODGE_HOSTILE_M, 6.0), "perfect block 0.2 s, dodge 0.35 s invulnerable, 6 m")
+	_check(is_equal_approx(CombatData.perfect_block_s(), 0.3) and is_equal_approx(CombatData.DODGE_IFRAMES, 0.35) and is_equal_approx(CombatData.DODGE_HOSTILE_M, 6.0), "perfect block 0.3 s on Thường (Wave 7), dodge 0.35 s invulnerable, 6 m")
 	_check(is_equal_approx(CombatData.DAZE_S, 2.5) and is_equal_approx(CombatData.TELEGRAPH_S, 0.5) and is_equal_approx(CombatData.SLOWMO_REAL_S, 0.3), "daze 2.5 s, telegraph 0.5 s, finisher slow motion 0.3 s")
 	_check(is_equal_approx(CombatData.PLAYER_HP, 100.0) and is_equal_approx(CombatData.REGEN_DELAY, 4.0), "player HP 100, regeneration after 4 s")
 	for a: String in ["courier", "clone", "dolly"]:
