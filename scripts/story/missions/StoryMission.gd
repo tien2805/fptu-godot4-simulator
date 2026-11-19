@@ -120,6 +120,23 @@ func retry() -> void:
 	_sample_hp()
 
 
+## What a restart from the beat keeps (the Dễ button of the fail card): the fails and the rank's time / fails / dmg.
+func carry() -> Dictionary:
+	return {"fails": fails, "retries": retries, "stats": stats.duplicate()}
+
+
+## The restarted mission (begun) takes over carry() of the one it replaces, so the rank still counts the earlier tries.
+func carry_over(c: Dictionary) -> void:
+	if c.is_empty():
+		return
+	fails = int(c.get("fails", 0))
+	retries = int(c.get("retries", 0)) + 1
+	var s: Dictionary = c.get("stats", {})
+	for k: String in ["time", "fails", "dmg"]:
+		if s.has(k):
+			stats[k] = s[k]
+
+
 ## VỀ THẾ GIỚI MỞ (or the scene leaving): ends without a result and frees the node.
 func abort() -> void:
 	state = "aborted"
@@ -134,6 +151,7 @@ func fail(reason: String, title: String = T_TOANG) -> void:
 	state = "failed"
 	fails += 1
 	stats["fails"] = fails
+	StoryFail.note_fail(String(beat.get("id", "")))   # counted per beat on the story side: leaving and coming back keeps it
 	rollback_ko()
 	failed.emit(title, reason)
 
@@ -144,6 +162,7 @@ func finish(info: Dictionary = {}) -> void:
 	state = "done"
 	_end()
 	var id: String = String(beat.get("id", ""))
+	StoryFail.clear_fails(id)
 	rank_eval = StoryRank.evaluate(id, stats, info)
 	if rank_eval.is_empty():
 		done.emit(info)

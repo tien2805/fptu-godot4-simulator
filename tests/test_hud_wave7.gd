@@ -12,6 +12,9 @@
 #      radar keeps the BE6 to FPTU route only for a marker at one end of that road; the phone hides the roam HUD and holds
 #      phone-text toasts; the world name labels hide under the map; a mission hold hides the free-roam layer and labels.
 #   E  StoryRoam.distance_text.
+#   F  The Dễ button restarts from the beat (fix round): three fails of the Day 5 duel in its lair scene, the button, the
+#      new mission builds Za Mẫn with the Dễ HP; the fail count is per beat (leaving and coming back keeps it, a win
+#      clears it).
 # Run:  godot --headless --path . --script tests/test_hud_wave7.gd
 extends SceneTree
 
@@ -93,6 +96,7 @@ func _run() -> void:
 	_rank_hint()
 	await _rank_card()
 	await _fail_card()
+	await _easy_restart()
 	_distance_text()
 	await _story_roam()
 	if scene != null and is_instance_valid(scene):
@@ -188,19 +192,22 @@ func _fail_card() -> void:
 			continue                          # the Night Building has its own fail flow
 		_check(StoryFail.TIPS.has(id) and plain(String(StoryFail.TIPS[id])), "a tip for %s" % id)
 	Difficulty.set_easy(false)
+	StoryFail.clear_fails()
 	var card := StoryFail.new()
 	root.add_child(card)
 	card.retry_pressed.connect(func() -> void: retried += 1)
 	var m := StoryMission.new()
 	m.beat = {"id": "d3_gunfight", "title": "Đấu súng ở bến"}
 	root.add_child(m)
-	m.fails = 2
+	StoryFail.note_fail("d3_gunfight")
+	StoryFail.note_fail("d3_gunfight")
+	m.fails = 9                               # the node's own count no longer decides (it reset on leaving)
 	card.show_fail("TOANG!", "Trúng đạn gục rồi!", m)
 	await frames(3)
 	_check(card.tip_label.text == "Mẹo: " + String(StoryFail.TIPS["d3_gunfight"]) and card.tip_label.is_visible_in_tree(), "the tip of the mission shows (%s)" % card.tip_label.text)
 	_check(not card.easy_button.visible and not card.easy_note.visible, "no Chế độ Dễ offer on the second fail")
 	card.press_retry()
-	m.fails = 3
+	StoryFail.note_fail("d3_gunfight")
 	card.show_fail("TOANG!", "Trúng đạn gục rồi! Lý do dài để thẻ phải xuống dòng: bảo vệ rọi đèn pin đúng lúc bạn thò đầu ra khỏi container.", m)
 	await frames(4)
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)
@@ -224,8 +231,8 @@ func _fail_card() -> void:
 	_check(inside, "the card with three buttons fits the screen")
 	var r0: int = retried
 	card.press_easy()
-	_check(Difficulty.easy and retried == r0 + 1 and not card.visible, "the button switches to Dễ and retries (easy %s, retried %d)" % [Difficulty.easy, retried - r0])
-	m.fails = 4
+	_check(Difficulty.easy and retried == r0 + 1 and not card.visible, "the button switches to Dễ and retries when no host restarts (easy %s, retried %d)" % [Difficulty.easy, retried - r0])
+	StoryFail.note_fail("d3_gunfight")
 	card.show_fail("TOANG!", "x", m)
 	await frames(2)
 	_check(not card.easy_button.visible and card.easy_note.is_visible_in_tree(), "on Dễ already: a note, no button")
@@ -236,8 +243,85 @@ func _fail_card() -> void:
 	fx.call("set_easy_mode", false, false)
 	card.queue_free()
 	m.queue_free()
+	StoryFail.clear_fails()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await frames(2)
+
+
+## The lair scene's running mission, waited for up to `secs`.
+func _lair_mission(secs: float) -> StoryMission:
+	var left: float = secs
+	while left > 0.0:
+		if scene != null and is_instance_valid(scene):
+			var m: Variant = scene.get("mission_node")
+			if m is StoryMission and is_instance_valid(m) and (m as StoryMission).state == "running":
+				return m
+		await create_timer(0.25).timeout
+		left -= 0.25
+	return null
+
+
+func _easy_restart() -> void:
+	print("  [part] F the Dễ button restarts the mission from its beat")
+	Difficulty.set_easy(false)
+	StoryFail.clear_fails()
+	var ok: bool = await ops.call("open_session", {"scene": "lair", "beat": "d5_duel"})
+	_check(ok, "the Day 5 basement opens on the duel")
+	if not ok:
+		return
+	var host: Node = scene
+	var m: StoryMission = await _lair_mission(20.0)
+	_check(m is MissionDuel, "the duel runs in the basement")
+	if not (m is MissionDuel):
+		await ops.call("close_session")
+		return
+	var hp0: float = (m as MissionDuel).duel.boss.max_hp
+	for i: int in range(3):
+		m.fail("test")
+		await frames(2)
+		if i < 2:
+			host.call("retry_mission")
+			await frames(2)
+	var card: StoryFail = host.get("fail_ui")
+	_check(StoryFail.fail_count("d5_duel") == 3 and card != null and card.easy_button.is_visible_in_tree(), "three fails offer Chế độ Dễ (count %d)" % StoryFail.fail_count("d5_duel"))
+	card.press_easy()
+	await frames(3)
+	var m2: StoryMission = host.get("mission_node")
+	_check(Difficulty.easy and m2 != null and m2 != m and m2.state == "running", "the button starts a new mission from the beat (easy %s, state %s)" % [Difficulty.easy, m2.state if m2 else "none"])
+	if m2 is MissionDuel and (m2 as MissionDuel).duel != null and (m2 as MissionDuel).duel.boss != null:
+		var ratio: float = (m2 as MissionDuel).duel.boss.max_hp / maxf(hp0, 1.0)
+		var want: float = SwordData.HP_SCALE_EASY / SwordData.HP_SCALE
+		_check(absf(ratio - want) < 0.03, "the restarted duel has the Dễ HP (ratio %.2f, Dễ %.2f)" % [ratio, want])
+	else:
+		_check(false, "the restarted duel has a boss")
+	_check(m2 != null and int(m2.stats.get("fails", 0)) == 3 and m2.fails == 3, "the restart keeps the earlier tries for the rank")
+	_check(StoryFail.fail_count("d5_duel") == 3, "the restart is not a fail")
+	# leave to the open world and come back: the count stays
+	host.call("abort_mission")
+	await frames(3)
+	await ops.call("close_session")
+	_check(StoryFail.fail_count("d5_duel") == 3, "leaving keeps the count")
+	Difficulty.set_easy(false)
+	ok = await ops.call("open_session", {"scene": "lair", "beat": "d5_duel"})
+	var m3: StoryMission = await _lair_mission(20.0) if ok else null
+	_check(m3 != null and m3.fails == 0, "back in the basement, a new mission node")
+	if m3 != null:
+		m3.fail("test")
+		await frames(2)
+		var card3: StoryFail = scene.get("fail_ui")
+		_check(StoryFail.fail_count("d5_duel") == 4 and card3 != null and card3.easy_button.is_visible_in_tree(), "the first fail after coming back offers Dễ (count %d)" % StoryFail.fail_count("d5_duel"))
+		scene.call("retry_mission")
+		await frames(2)
+		StoryRankCard.skip_all = true
+		m3.finish({})
+		StoryRankCard.skip_all = false
+		await frames(2)
+		_check(StoryFail.fail_count("d5_duel") == 0, "a win clears the count")
+	await ops.call("close_session")
+	Difficulty.set_easy(false)
+	fx.call("set_easy_mode", false, false)
+	StoryFail.clear_fails()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _distance_text() -> void:

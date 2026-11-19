@@ -6,6 +6,10 @@
 # Wave 7 (stream hud): the card always helps. show_fail(title, reason, mission) adds one tip for that mission (TIPS by
 # beat id, TIP_DEFAULT otherwise) and, from the EASY_AT-th fail of the same mission run, a third button "CHUYỂN SANG CHẾ ĐỘ
 # DỄ VÀ THỬ LẠI" (GameFX.set_easy_mode(true), then the retry). On Dễ already, a line says so instead of the button.
+# Fix round: the fails are counted per beat id here (note_fail / fail_count / clear_fails, in memory for the run), so
+# leaving to the open world and coming back keeps the count; a win clears it. The Dễ button emits easy_pressed and the
+# host restarts the mission from its beat (the fresh-start path), so every mission builds with the Dễ values (retry()
+# would keep the values a mission read at its start).
 class_name StoryFail
 extends CanvasLayer
 
@@ -13,6 +17,7 @@ const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 
 signal retry_pressed
 signal leave_pressed
+signal easy_pressed
 
 const EASY_AT: int = 3
 const T_TIP: String = "Mẹo: %s"
@@ -66,6 +71,28 @@ var easy_button: Button
 var easy_note: Label
 var shown: int = 0
 var _mouse_was: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
+## Fails per beat id for this run of the game (StoryMission.fail adds one, StoryMission.finish clears the beat).
+static var _fails: Dictionary = {}
+
+
+## One more fail of a beat; returns the new count.
+static func note_fail(beat_id: String) -> int:
+	if beat_id == "":
+		return 0
+	_fails[beat_id] = int(_fails.get(beat_id, 0)) + 1
+	return int(_fails[beat_id])
+
+
+static func fail_count(beat_id: String) -> int:
+	return int(_fails.get(beat_id, 0))
+
+
+## A won beat starts from zero again; "" clears every beat (tests).
+static func clear_fails(beat_id: String = "") -> void:
+	if beat_id == "":
+		_fails.clear()
+	else:
+		_fails.erase(beat_id)
 
 
 func _ready() -> void:
@@ -178,7 +205,8 @@ static func tip_for(beat_id: String) -> String:
 	return String(TIPS.get(beat_id, TIP_DEFAULT))
 
 
-## `mission`: the failed StoryMission (its beat id picks the tip, its fails count offers Chế độ Dễ); null = the default tip.
+## `mission`: the failed StoryMission (its beat id picks the tip and the beat's fail count offers Chế độ Dễ); null = the
+## default tip.
 func show_fail(title: String, reason: String, mission: Node = null) -> void:
 	title_label.text = title
 	reason_label.text = reason
@@ -186,7 +214,7 @@ func show_fail(title: String, reason: String, mission: Node = null) -> void:
 	var fails: int = 0
 	if mission != null and is_instance_valid(mission):
 		beat_id = String((mission.get("beat") as Dictionary).get("id", "")) if mission.get("beat") is Dictionary else ""
-		fails = int(mission.get("fails")) if "fails" in mission else 0
+		fails = fail_count(beat_id) if beat_id != "" else (int(mission.get("fails")) if "fails" in mission else 0)
 	tip_label.text = T_TIP % tip_for(beat_id)
 	HudSlots.curtain(self, true)      # the card has the screen: no HUD panel peeks out from under it
 	easy_button.visible = fails >= EASY_AT and not Difficulty.easy
@@ -199,13 +227,15 @@ func show_fail(title: String, reason: String, mission: Node = null) -> void:
 		retry_button.grab_focus.call_deferred()
 
 
-func _close(retry: bool) -> void:
+func _close(retry: bool, easy: bool = false) -> void:
 	if not visible:
 		return
 	visible = false
 	if _mouse_was == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # both ways: no recapture click (which would also throw a punch)
-	if retry:
+	if easy and easy_pressed.get_connections().size() > 0:
+		easy_pressed.emit()          # the host restarts the mission from its beat
+	elif retry:
 		retry_pressed.emit()
 	else:
 		leave_pressed.emit()
@@ -215,7 +245,8 @@ func press_retry() -> void:
 	_close(true)
 
 
-## "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI": Dễ from now on (saved like the settings toggle), then the retry.
+## "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI": Dễ from now on (saved like the settings toggle), then the host restarts the
+## mission from its beat (easy_pressed; a plain retry when nothing listens).
 func press_easy() -> void:
 	if not visible:
 		return
@@ -224,7 +255,7 @@ func press_easy() -> void:
 		fx.call("set_easy_mode", true)
 	else:
 		Difficulty.set_easy(true)
-	_close(true)
+	_close(true, true)
 
 
 func press_leave() -> void:

@@ -353,6 +353,7 @@ func _on_mission_failed(title: String, reason: String) -> void:
 		add_child(fail_ui)
 		fail_ui.retry_pressed.connect(retry_mission)
 		fail_ui.leave_pressed.connect(abort_mission)
+		fail_ui.easy_pressed.connect(restart_mission)
 	fail_ui.show_fail(title, reason, mission_node)   # Wave 7: the mission's tip, and Chế độ Dễ from the third fail
 
 
@@ -361,6 +362,22 @@ func retry_mission() -> void:
 		fail_ui.visible = false
 	if mission_node and is_instance_valid(mission_node) and mission_node.state == "failed":
 		mission_node.retry()
+
+## CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI: the task starts again from its beat, the path a fresh start takes, so it builds
+## with the Dễ values (retry() keeps what a mission read at its start). The earlier tries still count in its rank.
+func restart_mission() -> void:
+	if fail_ui:
+		fail_ui.visible = false
+	var b: Dictionary = mission_beat
+	if b.is_empty() or mission_node == null or not is_instance_valid(mission_node):
+		return
+	var c: Dictionary = mission_node.carry()
+	_free_mission()
+	busy = false
+	if start_mission(b):
+		mission_node.carry_over(c)
+	else:
+		_leave()
 
 
 ## VỀ THẾ GIỚI MỞ: back to story free roam beside the marker; the beat stays.
