@@ -123,8 +123,26 @@ func _reads() -> void:
 	_check(CommunityService.start_bags() == CommunityService.BAGS, "CommunityService: 8 bags with nothing owned")
 	_own("perk.coi_thi_3")
 	_check(CommunityService.start_bags() == 7, "CommunityService: Biên bản gọn, 7 bags (%d)" % CommunityService.start_bags())
+	_read_choice()
 	_own("")
 	Perks.enabled = false
+
+
+func _read_choice() -> void:
+	var def: Dictionary = (CineTimeline.load_slot("cine_d1_choice").choice_def as Dictionary).duplicate(true)
+	def["record"] = false
+	_own("")
+	var c0: StoryChoice = StoryChoice.open(root, def, true)
+	_check(is_equal_approx(c0.timeout, StoryChoice.TIMEOUT), "StoryChoice: 10 s with nothing owned")
+	c0.queue_free()
+	_own("ally.linh_2")
+	var c: StoryChoice = StoryChoice.open(root, def.duplicate(true), true)
+	c.step(12.0)
+	_check(is_equal_approx(c.timeout, 15.0) and not c.timed_out and is_equal_approx(c.remaining(), 3.0), "StoryChoice: Linh 2 gives 5 more seconds (%.1f)" % c.timeout)
+	c.step(3.5)
+	_check(c.timed_out, "StoryChoice: and still times out after them")
+	c.queue_free()
+	paused = false
 
 
 func _read_wanted() -> void:
