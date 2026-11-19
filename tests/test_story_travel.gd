@@ -143,6 +143,7 @@ func _part_a() -> void:
 	_check(tv.target == "d1_stakeout" and tv.target_dist > 3500.0, "the target is the Day 1 marker, %.0f m away" % tv.target_dist)
 	_check(tv.beam_height() > 200.0 and beam.scale.x > 10.0, "from 5 km the beam is %.0f m tall and %.0f m wide" % [tv.beam_height(), beam.scale.x * 2.0 * StoryTravel.BEAM_R])
 	_check(tv.route != null and tv.route.length > 5000.0 and tv.route.length < 6300.0, "a road route to the marker: %.0f m" % (tv.route.length if tv.route else 0.0))
+	tv.tick()   # the busy toggle above may have left the last tick (every TICK_S) inside the busy frames
 	_check(tv.guide.active and not tv.guide.hud.visible, "the guide is on, its turn panel stays off")
 	var vh: ViceHUD = fr.get("vice_hud")
 	_check(vh.radar.guide_route.size() > 100, "the radar carries the route (%d points)" % vh.radar.guide_route.size())
