@@ -77,8 +77,12 @@ const T_BOSS_SUB: String = "Màn chiếu: %s   ·   phần còn lại trong tin 
 const TYPING: Array[String] = ["code", "relay", "boss"]
 const T_WRONG_VERB: String = "Sai yêu cầu"
 const T_WRONG_CODE: String = "Gõ sai mã"
+const T_TIP: String = "Mẹo: nhìn đầu cô. Đầu quay là sắp quay xuống lớp."
+const T_TIP_BOSS: String = "Mẹo: không điểm danh là vắng. Gõ mã chậm mà chắc, cô còn chờ."
 const DONTABLE: Array[String] = ["code", "nod", "hide", "ring", "copy"]
 const COMBO_VERBS: Array[String] = ["code", "nod", "hide", "copy", "ring"]
+## The second part of a combo: this share of its verb's own time.
+const COMBO_K: float = 0.9
 const QUIET: Array[String] = ["code", "relay", "copy", "eat", "boss"]
 ## level -> {"count" (requests, the boss included), "time" (s each), "verbs", "boss_len", "decoys", "dont", "combo", "aisle"}
 const LEVELS: Array[Dictionary] = [
@@ -135,6 +139,9 @@ var lost: int = 0
 var passed: int = 0
 var fails: Array[String] = []        # the reason of each failure (tests)
 var boss_time_left: float = 0.0
+## The roll call failed (time out, caught): the class is failed whatever the patience left (no roll call, no
+## attendance).
+var boss_failed: bool = false
 var result: Dictionary = {}
 var last_result: String = ""         # "ok" | "fail" | "" of the last request
 ## Held keys of the hold verbs (ĂN LẸ).
@@ -220,6 +227,8 @@ func start_session() -> void:
 	lost = 0
 	passed = 0
 	fails.clear()
+	boss_failed = false
+	boss_time_left = 0.0
 	clock = 0.0
 	is_stage_ended = false
 	won = false
@@ -316,7 +325,7 @@ func _tick(delta: float) -> void:
 			_tick_request(delta)
 		Phase.FAIL_BEAT:
 			if phase_t >= FAIL_BEAT_S:
-				if lives <= 0:
+				if lives <= 0 or boss_failed:
 					_end(false)
 				else:
 					_to_gap()
@@ -333,11 +342,12 @@ func _next_request() -> void:
 	req["part"] = 0
 	req["t"] = 0.0
 	req["start"] = clock
+	# the banner's total: the first part's time plus COMBO_K of every later part's own time (each part runs its own)
 	var dur: float = 0.0
+	var pi: int = 0
 	for p: Variant in req["parts"]:
-		dur += _part_dur(String(p))
-	if (req["parts"] as Array).size() > 1:
-		dur *= 0.9
+		dur += _part_dur(String(p)) * (1.0 if pi == 0 or String(p) == "nod" else COMBO_K)
+		pi += 1
 	req["dur"] = dur
 	_last_beat = -1
 	phase = Phase.REQ
@@ -354,9 +364,10 @@ func _part_dur(v: String) -> float:
 	return float(cfg["time"]) * _time_k() * float(VERB_K.get(v, 1.0))
 
 
-## The state of one part: what the verb needs, drawn once.
-func _start_part(v: String) -> void:
-	cur = {"verb": v, "t": 0.0, "dur": _part_dur(v), "dont": bool(req.get("dont", false))}
+## The state of one part: what the verb needs, drawn once inside the part's own time (`part_k` x the verb's time: COMBO_K
+## for the second part of a combo; a nod always gets its four beats).
+func _start_part(v: String, part_k: float = 1.0) -> void:
+	cur = {"verb": v, "t": 0.0, "dur": _part_dur(v) * (1.0 if v == "nod" else part_k), "dont": bool(req.get("dont", false))}
 	_last_beat = -1                   # every part counts its own drum (a nod inside a combo starts on its count-in)
 	drum_at.clear()
 	var d: float = float(cur["dur"])
@@ -530,9 +541,10 @@ func bot_key(key: int, pressed: bool) -> bool:
 	if bool(cfg["aisle"]) and gaze_state == "on" and QUIET.has(v) and (ch != "" or key in [KEY_A, KEY_D, KEY_B]):
 		_fail_part("Cô đang nhìn đúng bàn bạn")
 		return true
-	# the key of another verb fails (read the banner); letters are characters while typing
+	# the key of another verb of this level fails (read the banner); letters are characters while typing; the keys of
+	# verbs the level has not shown yet do nothing
 	var kv: String = _verb_of_key(key)
-	if kv != "" and kv != v and not (TYPING.has(v) and ch != ""):
+	if kv != "" and kv != v and (cfg["verbs"] as Array).has(kv) and not (TYPING.has(v) and ch != ""):
 		_fail_part(T_WRONG_VERB)
 		return true
 	match v:
@@ -665,8 +677,7 @@ func _pass_part() -> void:
 	var p: int = int(req["part"]) + 1
 	if p < parts.size():
 		req["part"] = p
-		_start_part(String(parts[p]))
-		cur["dur"] = maxf(0.6, float(req["dur"]) - float(req["t"]))
+		_start_part(String(parts[p]), COMBO_K)     # its own time, never the leftover of the first part
 		_show_request()
 		return
 	passed += 1
@@ -686,8 +697,11 @@ func _fail_part(reason: String) -> void:
 		return
 	fails.append(reason)
 	last_result = "fail"
+	if String(cur.get("verb", "")) == "boss":
+		boss_failed = true
+		boss_time_left = 0.0
 	_cleanup_request()
-	if free_left > 0:
+	if free_left > 0 and not boss_failed:
 		free_left -= 1
 		if not sim:
 			GameFX.play_sfx("miss", -6.0)
@@ -752,9 +766,9 @@ func _show_card(ok: bool, rank: String, score: int) -> void:
 	StageShell.finish(STAGE_ID, {"won": ok, "rank": rank, "score": score, "host": self, "title": "Lớp học · cấp %d" % lvl,
 		"lines": [["Kiên nhẫn của cô còn", "%d/%d" % [lives, max_lives], need],
 			["Yêu cầu đạt", "%d/%d" % [passed, queue.size()], ""],
-			["Mã điểm danh", ("còn %s giây" % StageShell.num_vi(boss_time_left)) if ok else "chưa nhập", ""]],
-		"detail": "level=%d lost=%d passed=%d/%d" % [lvl, lost, passed, queue.size()],
-		"tip": "Mẹo: nhìn đầu cô. Đầu quay là sắp quay xuống lớp.",
+			["Mã điểm danh", ("còn %s giây" % StageShell.num_vi(boss_time_left)) if ok else ("trễ" if boss_failed else "chưa nhập"), ""]],
+		"detail": "level=%d lost=%d passed=%d/%d%s" % [lvl, lost, passed, queue.size(), " boss_failed" if boss_failed else ""],
+		"tip": T_TIP_BOSS if boss_failed else T_TIP,
 		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_4_VOVINAM)})
 
 

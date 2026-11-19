@@ -283,6 +283,24 @@ func _test_verbs() -> void:
 	_check(String(st.cur["verb"]) == "hide" and st.phase == REQ, "combo: the second part follows")
 	_key(KEY_F)
 	_check(st.passed == 2, "combo: both parts pass as one request")
+	# keys of verbs the level has not shown do nothing (level 1 has no [X] ring, no [B] eat)
+	_force("hide", 1)
+	_key(KEY_X)
+	_key(KEY_B)
+	_check(st.lives == 3 and st.phase == REQ and st.fails.is_empty(), "level 1: [X] and [B] do nothing")
+	# combo: the second part gets its own time, not the leftover of the first
+	_force("code", 4)
+	st.queue[1] = {"verb": "code", "dont": false, "parts": ["code", "ring"]}
+	_type(String(st.cur["code"]))
+	_run_until(func() -> bool: return st.phase == REQ, 3.0)
+	_tick_s(2.0)
+	_type(String(st.cur["code"]))
+	_check(String(st.cur["verb"]) == "ring" and is_equal_approx(float(st.cur["dur"]), st._part_dur("ring") * float(K["COMBO_K"])), "combo: the second part has its own time (%.2f)" % float(st.cur.get("dur", 0.0)))
+	_check(float(st.cur["ring_at"]) + float(K["RING_WINDOW"]) <= float(st.cur["dur"]), "combo: the ring and its window fit in the part")
+	# a failed roll call fails the class, lives left or not
+	_force("boss", 1)
+	_run_until(func() -> bool: return st.is_stage_ended, 14.0)
+	_check(st.is_stage_ended and not st.won and st.lives == 2 and st.boss_failed, "boss: a timed-out roll call fails the class (lives %d)" % st.lives)
 	# level 5: typing while her gaze is on the desk fails
 	_force("code", 5)
 	st.gaze_state = "on"
@@ -413,12 +431,11 @@ class Bot:
 					if st.phase != REQ or st.cur != c:
 						return
 			"hide":
-				if t >= float(b["next"]):
-					if rng.randf() < wrong:
-						_press(KEY_X)                  # the wrong key, then notices
-						b["next"] = t + react
-					else:
-						_press(KEY_F)
+				# a slip is a missed turn: it reads the banner too late and never hides in time
+				if not b.has("slip"):
+					b["slip"] = rng.randf() < wrong
+				if t >= float(b["next"]) and not bool(b["slip"]):
+					_press(KEY_F)
 			"answer":
 				if not bool(b["done"]) and t >= float(b["next"]):
 					b["done"] = true
