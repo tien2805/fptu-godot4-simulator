@@ -11,7 +11,8 @@
 #   - Wave 8 steering (spec 16.1): the circle radii (speed / turn rate) at 20, 40, 80 and 120 km/h on the owner profile
 #     (about 4 to 9 m in town, about 30 m at the top), one measured circle, the stage profile on the old formula, and
 #     speed_profile() handing the curve back; the drift slide (the travel direction lags the nose by up to 15 degrees
-#     with the lane clamp off, catches up after the drift, none with the lane clamp on).
+#     with the lane clamp off, catches up after the drift, none with the lane clamp on);
+#   - Wave 8 near-miss popup in the chase (spec 16.2): "SÁT NÚT x3" once no chase popup is up, none after stop().
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_bike_feel.gd
 extends SceneTree
@@ -105,7 +106,15 @@ func _run() -> void:
 	_hold(heavy_b[0] as BikerEnemy, -18.0, -3.0)
 	await _stick(stick_b[0] as BikerEnemy, heavy_b[0] as BikerEnemy)
 	await _spin_and_hurt()
+	var nw: int = 0
+	while chase.hud.popup_left > 0.0 and nw < 240:
+		await physics_frame
+		nw += 1
+	bike.near_miss.emit(3)
+	_check(chase.near_popups == 1 and chase.hud.popup_text == "SÁT NÚT x3", "a near miss in the chase: the 'SÁT NÚT x3' popup (%s)" % chase.hud.popup_text)
 	chase.stop()
+	bike.near_miss.emit(4)
+	_check(chase.near_popups == 1, "after the chase: no more chase popups")
 	_finish()
 
 
