@@ -7,6 +7,8 @@
 class_name PrankReactions
 extends RefCounted
 
+const LOST_LINE: String = "Mất dấu thằng áo cam rồi sếp ơi"
+
 
 static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 	if book == null or not book.is_inside_tree():
@@ -20,6 +22,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_siuuu_sanh(book)
 		"con_loc_dep":
 			_con_loc_dep(book)
+		"cat_duoi":
+			_cat_duoi(book, ctx)
 		_:
 			pass
 
@@ -118,6 +122,25 @@ static func _con_loc_dep(book: MischiefBook) -> void:
 		var pl: Node3D = book.player()
 		var to: Vector3 = (pl.global_position if pl else p) + Vector3(0.0, 1.5, 0.0)
 		book.walk_to(dep, to, 14.0, func() -> void: daze(book, 1.0)))
+
+
+## A radio bubble over the last guard (the officer nearest the player): "Mất dấu thằng áo cam rồi sếp ơi". With nobody
+## left on the map, the radio crackles from a spot 14 m behind the player. The card's headline is CẮT ĐUÔI THÀNH CÔNG.
+static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
+	var p: Vector3 = book.ppos()
+	var best: Officer = null
+	var best_d: float = INF
+	for v: Variant in ctx.get("officers", []):
+		if v is Officer and is_instance_valid(v) and (v as Officer).is_inside_tree():
+			var d: float = MischiefBook.flat((v as Officer).global_position, p)
+			if d < best_d:
+				best_d = d
+				best = v
+	book.sound("pop", p, -8.0, 0.55)
+	if best:
+		best.say(LOST_LINE, 3.5)
+	else:
+		book.say(spot_toward(p, BE6Site.door(), -14.0) + Vector3(0.0, 1.8, 0.0), LOST_LINE, 3.5)
 
 
 ## The comic one-second stun of the player: controls off, the flinch clip, the dizzy stars. Never a knockdown (no bust).

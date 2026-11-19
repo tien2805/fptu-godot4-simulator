@@ -28,6 +28,7 @@ var sections: Array[Callable] = []
 var weapons: WeaponDirector
 var peds: Array = []
 var emotes: EmoteDirector
+var wanted: WantedDirector
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -44,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat]
 
 
 func _process(_d: float) -> bool:
@@ -95,6 +96,8 @@ func _world() -> void:
 	roam.weapons = weapons
 	emotes = EmoteDirector.new()     # out of the tree too: the test emits its finished signal with set reactions
 	roam.emotes = emotes
+	wanted = WantedDirector.new()    # out of the tree: the test emits stars_changed / busted / cleared
+	roam.wanted = wanted
 
 
 ## A new profile file and a new book on the stand-in roam (each section starts from zero).
@@ -451,6 +454,34 @@ func _dep() -> void:
 
 
 # ---------------------------------------------------------------------------
+# cat_duoi: 2 stars seen in Vinhomes, then cleared without a bust
+# ---------------------------------------------------------------------------
+func _cat() -> void:
+	print("  cat_duoi")
+	var at: Vector3 = tpc.global_position
+	wanted.state = "free"
+	wanted.stars_changed.emit(1)
+	wanted.cleared.emit()
+	_check(not Progress.done("prank", "cat_duoi"), "cat: one star then cleared is not enough")
+	wanted.stars_changed.emit(2)
+	wanted.busted.emit("guard")
+	wanted.cleared.emit()
+	_check(not Progress.done("prank", "cat_duoi"), "cat: a bust in between does not count")
+	tpc.teleport(at + Vector3(3000.0, 0.0, 0.0), 0.0)
+	wanted.stars_changed.emit(2)
+	tpc.teleport(at, 0.0)
+	wanted.cleared.emit()
+	_check(not Progress.done("prank", "cat_duoi"), "cat: two stars outside Vinhomes do not count")
+	wanted.stars_changed.emit(1)
+	wanted.stars_changed.emit(2)
+	wanted.stars_changed.emit(1)
+	wanted.cleared.emit()
+	_check(Progress.done("prank", "cat_duoi"), "cat: 2 stars in Vinhomes then cleared tick the line")
+	_check(String(book.cards[-1]["headline"]) == "CẮT ĐUÔI THÀNH CÔNG", "cat: the card says CẮT ĐUÔI THÀNH CÔNG")
+	_check(_said(PrankReactions.LOST_LINE), "cat: the radio says they lost him")
+
+
+# ---------------------------------------------------------------------------
 func _finish() -> void:
 	if book and is_instance_valid(book):
 		book.free()
@@ -463,6 +494,8 @@ func _finish() -> void:
 		weapons.free()
 	if emotes and is_instance_valid(emotes):
 		emotes.free()
+	if wanted and is_instance_valid(wanted):
+		wanted.free()
 	if roam and is_instance_valid(roam):
 		roam.free()
 	Progress.reset_for_test()

@@ -53,6 +53,8 @@ static func make(kind: String) -> Detector:
 			return SiuuuSanh.new()
 		"ConLocDep":
 			return ConLocDep.new()
+		"CatDuoi":
+			return CatDuoi.new()
 		_:
 			return null
 
@@ -163,3 +165,34 @@ class ConLocDep extends Detector:
 			times.pop_front()
 		if times.size() >= NEED and fire({"at": at}):
 			times.clear()
+
+
+## "Cắt đuôi bảo vệ": WantedDirector.stars_changed to NEED stars or more while the player is in Vinhomes, then cleared
+## without a bust in between (a bust drops it: the cleared after the community service does not count). Signal-driven.
+class CatDuoi extends Detector:
+	const NEED: int = 2
+	var seen: bool = false
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		var w: WantedDirector = b.wanted()
+		listen(w, &"stars_changed", _on_stars)
+		listen(w, &"busted", _on_busted)
+		listen(w, &"cleared", _on_cleared)
+
+	func _on_stars(n: int) -> void:
+		if n >= NEED and book.in_vinhomes(book.ppos()):
+			seen = true
+
+	func _on_busted(_catcher: String) -> void:
+		seen = false
+
+	func _on_cleared() -> void:
+		if not seen or done():
+			seen = false
+			return
+		seen = false
+		var w: WantedDirector = book.wanted()
+		if w and w.state != "free":
+			return
+		fire({"headline": "CẮT ĐUÔI THÀNH CÔNG", "officers": w.officers() if w else []})
