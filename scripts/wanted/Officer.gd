@@ -14,6 +14,8 @@ class_name Officer
 extends CharacterBody3D
 
 signal knocked(officer: Officer)
+## Wave 8 (spec 15.4, RoamStingers): the first frame he sees the player (sees_player false -> true).
+signal spotted(officer: Officer)
 
 enum State { CHASE, SEARCH, TACKLE, KNOCKED, LAUNCHED, STUNNED, GIVE_UP, SUPERVISE }
 
@@ -68,7 +70,11 @@ var _an: Node                            # the model's RigAnimator
 var _lod_phase: int = 0
 var model: Node3D
 var bubble: Label3D
-var sees_player: bool = false
+var sees_player: bool = false:
+	set(v):
+		if v and not sees_player:
+			spotted.emit(self)
+		sees_player = v
 var bike_idx: int = -1
 var ko_left: float = 0.0
 var hits: Array[String] = []

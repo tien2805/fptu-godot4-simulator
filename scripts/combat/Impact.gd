@@ -581,6 +581,7 @@ func play(cue: String, pos: Vector3, db: float = 0.0) -> bool:
 	p.stream = st
 	p.volume_db = db
 	p.global_position = pos
+	SfxVary.apply(p, cue)   # Wave 8 (spec 15.1): pitch / level variation, the thud combo ladder, the cue variants
 	p.play()
 	return true
 

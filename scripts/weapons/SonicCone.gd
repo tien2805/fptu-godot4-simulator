@@ -1,7 +1,8 @@
 # File: res://scripts/weapons/SonicCone.gd
 # Loa kẹo kéo blast (spec section 3, W-D5): while the fire button is held, every TICK_S everyone inside the 10 m / 60° cone in
 # front of the player is pushed away (PUSH m/s; some dance on the spot, then flee) and a pink ring shoots out; the music is
-# WeaponAudio.loa_stream() (the owner's local loa_keo_keo file, else the synthesized bolero) on a looping AudioStreamPlayer;
+# WeaponAudio.loa_stream() (the owner's local loa_keo_keo file, else a speaker buzz with no notes) on a looping AudioStreamPlayer
+# on the World bus (Wave 8: a sound in the world, so the Hiệu ứng slider moves it, not Nhạc, and it is not levelled);
 # +1 heat every HEAT_EVERY_S of blasting, counted on the director (WeaponDirector.loa_heat_acc) so short bursts add up.
 # Created and stopped by WeaponDirector._tick_held.
 class_name SonicCone

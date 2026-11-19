@@ -1636,6 +1636,7 @@ func cue(c: String, at: Vector3, db: float = 0.0, pitch: float = 1.0) -> void:
 	p.pitch_scale = pitch
 	p.volume_db = db
 	p.global_position = at
+	SfxVary.apply(p, c, pitch)   # Wave 8 (spec 15.1): pitch / level variation on top of the asked pitch
 	p.play()
 
 

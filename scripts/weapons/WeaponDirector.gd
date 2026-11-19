@@ -495,6 +495,7 @@ func play_cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	p.stream = WeaponAudio.stream(cue)
 	p.volume_db = db
 	p.global_position = at
+	SfxVary.apply(p, cue)   # Wave 8 (spec 15.1): pitch / level variation and the cue variants
 	p.play()
 
 

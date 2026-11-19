@@ -39,6 +39,10 @@ class_name ThirdPersonController
 extends CharacterBody3D
 
 signal landed(kind: String, drop: float)
+## Wave 8 (spec 15.3, Footsteps): one step per stride of floor distance ("walk" 0.7 m, "jog" 1.1 m, "sprint" 1.6 m).
+signal stepped(speed_class: String)
+const STRIDES: Dictionary = {"walk": 0.7, "jog": 1.1, "sprint": 1.6}
+var _stride: float = 0.0
 
 const WALK_SPEED: float = 1.7            # giữ Ctrl
 const JOG_SPEED: float = 4.2             # mặc định
@@ -373,6 +377,12 @@ func _physics_process(delta: float) -> void:
 		"PRONE":
 			_prone(delta)
 	horizontal_speed = Vector2(velocity.x, velocity.z).length()
+	if (move_state == "GROUND" or move_state == "LAND_SOFT") and horizontal_speed > 0.3 and is_on_floor():
+		var sc: String = "walk" if horizontal_speed < (WALK_SPEED + JOG_SPEED) * 0.5 else ("jog" if horizontal_speed < (JOG_SPEED + SPRINT_SPEED) * 0.5 else "sprint")
+		_stride += horizontal_speed * delta
+		if _stride >= float(STRIDES[sc]):
+			_stride = fmod(_stride - float(STRIDES[sc]), float(STRIDES[sc]))   # a sprint's carry never double-steps a walk
+			stepped.emit(sc)
 	if model:
 		var moving_state: bool = move_state == "GROUND" or move_state == "LAND_SOFT"
 		var sprint_anim: bool = is_sprinting and horizontal_speed > JOG_SPEED + 0.5

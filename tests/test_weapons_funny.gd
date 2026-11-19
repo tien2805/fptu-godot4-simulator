@@ -3,8 +3,8 @@
 # person in front (knocked out 4 s, stars, +1), curves back and returns to the hand, one in flight at a time; the sầu riêng
 # lands ~7 m ahead, bursts after its 2 s fuse into an 8 m stink cloud (people inside pinch their nose then flee, the one
 # outside is untouched, a cough plays, vehicles inside stop, +2) that is gone after 6 s; the loa kẹo kéo blasts a 10 m / 60°
-# cone while held (people in it are pushed / dance, outside are untouched), its music is the synthesized looping bolero
-# (or the owner's local loa_keo_keo file), +1 heat every 2 s, stops on release and on unequip.
+# cone while held (people in it are pushed / dance, outside are untouched), its music is the owner's local loa_keo_keo file
+# (without it a looping speaker buzz, never a code-made melody), +1 heat every 2 s, stops on release and on unequip.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_weapons_funny.gd
 extends SceneTree
@@ -41,7 +41,7 @@ func _initialize() -> void:
 	CharacterBuilder.head_scale_default = 1.0
 	print("--- TEST WEAPONS: DÉP, SẦU RIÊNG, LOA ---")
 	_math()
-	_bolero()
+	_loa_buzz()
 	physics_frame.connect(_on_physics)
 
 
@@ -66,17 +66,27 @@ func _rms(w: AudioStreamWAV, t_a: float, t_b: float) -> float:
 	return sqrt(acc / maxf(float(b - a), 1.0))
 
 
-func _bolero() -> void:
+## Wave 8 fix round (owner rule: music is never made in code): without the owner's loa_keo_keo file the loa plays a steady
+## speaker buzz that loops, never a synthesized melody.
+func _loa_buzz() -> void:
 	var t_ms: int = Time.get_ticks_msec()
-	var w: AudioStreamWAV = WeaponAudio.synth_bolero()
+	var w: AudioStreamWAV = WeaponAudio.synth_loa_buzz()
 	var ms: int = Time.get_ticks_msec() - t_ms
 	var secs: float = float(w.data.size()) / 2.0 / float(CineAudio.SR)
-	_check(w.loop_mode == AudioStreamWAV.LOOP_FORWARD and w.loop_end == w.data.size() / 2, "the bolero cue loops over its whole length")
-	_check(absf(secs - 10.0) < 0.05, "the bolero cue is 4 bars at 96 bpm = 10 s (%.2f s)" % secs)
-	_check(_rms(w, 0.0, 0.5) > 0.01 and _rms(w, 9.5, 10.0) > 0.01, "it is not silent at the start or the end (seamless loop)")
-	_check(ms < 1500, "synthesized in %d ms" % ms)
+	_check(w.loop_mode == AudioStreamWAV.LOOP_FORWARD and w.loop_end == w.data.size() / 2, "the loa buzz loops over its whole length")
+	_check(absf(secs - WeaponAudio.LOA_BUZZ_S) < 0.01, "the loa buzz is %.1f s (%.2f s)" % [WeaponAudio.LOA_BUZZ_S, secs])
+	var lo: float = 1.0
+	var hi: float = 0.0
+	for k: int in 8:
+		var r: float = _rms(w, k * secs / 8.0, (k + 1) * secs / 8.0)
+		lo = minf(lo, r)
+		hi = maxf(hi, r)
+	_check(lo > 0.05 and hi / lo < 1.4, "a steady buzz, no notes or phrases (window RMS %.3f to %.3f)" % [lo, hi])
+	_check(not WeaponAudio.CUES.has("bolero") and not FileAccess.get_file_as_string("res://scripts/weapons/WeaponAudio.gd").to_lower().contains("bolero"),
+		"no synthesized bolero melody is left")
+	_check(ms < 300, "synthesized in %d ms" % ms)
 	if WeaponAudio.loa_file() == "":
-		_check(WeaponAudio.loa_stream() is AudioStreamWAV, "no owner loa_keo_keo file -> the synthesized bolero plays")
+		_check(WeaponAudio.loa_stream() is AudioStreamWAV, "no owner loa_keo_keo file -> the loa only buzzes")
 	else:
 		_check(WeaponAudio.loa_stream() != null, "the owner's local loa_keo_keo file loads (%s)" % WeaponAudio.loa_file())
 		print("  owner loa file found: %s" % WeaponAudio.loa_file())
@@ -125,7 +135,7 @@ func _on_physics() -> void:
 		WeaponAudio.clear_cache()
 		dir = World.director(arena, player, targets, traffic)
 		dir.mayhem.connect(func(h: float, _at: Vector3, _c: String) -> void: heat.append(h))
-		_check(WeaponAudio.is_warm(), "every cue (and the bolero) is synthesized when the weapons load (R3-I2)")
+		_check(WeaponAudio.is_warm(), "every cue (and the loa buzz) is synthesized when the weapons load (R3-I2)")
 		var t_us: int = Time.get_ticks_usec()
 		dir.equip(WeaponData.Slot.LOA)
 		dir.cycle(1)
@@ -269,7 +279,7 @@ func _on_physics() -> void:
 				_check(arena.find_children("*", "GPUParticles3D", true, false).is_empty(), "no GPUParticles3D")
 				Engine.time_scale = 1.0
 				if fails.is_empty():
-					print("✅ SUCCESS: WEAPONS DÉP / SẦU RIÊNG / LOA (boomerang path and return, bonk, stink cloud + traffic stop, sonic cone, bolero loop, heat)")
+					print("✅ SUCCESS: WEAPONS DÉP / SẦU RIÊNG / LOA (boomerang path and return, bonk, stink cloud + traffic stop, sonic cone, loa buzz loop, heat)")
 					quit(0)
 				else:
 					print("❌ FAILED: %d issues" % fails.size())
