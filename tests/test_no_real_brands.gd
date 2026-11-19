@@ -225,16 +225,14 @@ func _initialize() -> void:
 			var q3: int = 3 if (tok3.begins_with("\"\"\"") or tok3.begins_with("'''")) else 1
 			if q3 == 3:
 				# a docstring (a triple-quoted string alone at the start of its line) is developer text, like a comment
-				var line_start: int = src3.rfind("
-", m3.get_start() - 1) + 1
+				var line_start: int = src3.rfind("\n", m3.get_start() - 1) + 1
 				if src3.substr(line_start, m3.get_start() - line_start).strip_edges() == "":
 					continue
 			var body3: String = tok3.substr(q3, tok3.length() - 2 * q3)
 			n_py_lit += 1
 			var b5: String = _brand(body3)
 			if b5 != "":
-				var line3: int = src3.substr(0, m3.get_start()).count("
-") + 1
+				var line3: int = src3.substr(0, m3.get_start()).count("\n") + 1
 				_check(false, "%s:%d string '%s' names a real brand (%s)" % [path, line3, body3.left(80), b5])
 	_check(pys.size() >= 8 and n_py_lit > 500, "scanned the texture generators (%d files, %d literals)" % [pys.size(), n_py_lit])
 	if fails.is_empty():
