@@ -15,6 +15,9 @@
 #   F  The Dễ button restarts from the beat (fix round): three fails of the Day 5 duel in its lair scene, the button, the
 #      new mission builds Za Mẫn with the Dễ HP; the fail count is per beat (leaving and coming back keeps it, a win
 #      clears it).
+#   G  The win under the rank card (fix round): the Day 1 brawl won in story free roam completes the beat and saves it
+#      before the card closes (quitting under it keeps the win); under the card no walking, [M], [P] or [F]; the "after"
+#      cinematic and the next beat wait until the card closes, then the cinematic plays.
 # Run:  godot --headless --path . --script tests/test_hud_wave7.gd
 extends SceneTree
 
@@ -97,6 +100,7 @@ func _run() -> void:
 	await _rank_card()
 	await _fail_card()
 	await _easy_restart()
+	await _card_holds_win()
 	_distance_text()
 	await _story_roam()
 	if scene != null and is_instance_valid(scene):
@@ -286,6 +290,59 @@ func _lair_mission(secs: float) -> StoryMission:
 	return null
 
 
+func _key_tap(code: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = true
+	root.push_input(ev)
+	var up: InputEventKey = ev.duplicate()
+	up.pressed = false
+	root.push_input(up)
+
+
+func _card_holds_win() -> void:
+	print("  [part] G the win is saved before the rank card; nothing starts under it")
+	var ok: bool = await ops.call("open_session", {"scene": "story", "beat": "d1_brawl", "history": true})
+	_check(ok, "the story session opens on the Day 1 brawl")
+	if not ok:
+		return
+	var roam: Node3D = ops.get("roam")
+	var sr: StoryRoam = ops.get("sr")
+	await create_timer(0.5).timeout
+	if sr.mission_node == null:
+		sr.start_mission(StoryMissions.beat("d1_brawl"))
+	await frames(3)
+	var m: StoryMission = sr.mission_node
+	_check(m != null and m.state == "running", "the brawl runs")
+	if m == null:
+		await ops.call("close_session")
+		return
+	var saves0: int = int(sd.get("saves"))
+	m.opts["manual_replay"] = false            # a real run: the card holds `done` (the shots session skips replays)
+	StoryRankCard.skip_all = false
+	m.finish({})
+	StoryRankCard.skip_all = true
+	_check(m.rank_card != null and m.rank_card.is_open, "the rank card holds the win")
+	_check(String(sd.get("step")) == "d1_corridor" and int(sd.get("saves")) > saves0, "the beat is completed and saved while the card shows (step %s)" % sd.get("step"))
+	var saved: Dictionary = sd.call("read_save", String(sd.get("save_path")))
+	_check(String(saved.get("step", "")) == "d1_corridor" and bool((saved.get("flags", {}) as Dictionary).get("d1_key", false)), "the save on disk is past the brawl: quitting under the card keeps the win (%s)" % saved.get("step", ""))
+	var player: ThirdPersonController = roam.get("player")
+	_check(not player.controls_enabled, "no walking under the card")
+	var map: Control = roam.get("map_overlay")
+	for code: Key in [KEY_M, KEY_P, KEY_F]:
+		_key_tap(code)
+	await frames(3)
+	_check(not map.visible and not sr.phone.is_open() and not bool(roam.get("mounted")), "[M], [P] and [F] do nothing under the card (map %s, phone %s, bike %s)" % [map.visible, sr.phone.is_open(), roam.get("mounted")])
+	await create_timer(1.0).timeout
+	_check(roam.get("cine_player") == null and sr.markers.is_empty() and sr.busy and m.rank_card != null and m.rank_card.is_open, "the after cinematic and the next beat wait for the card (cine %s, markers %d)" % [roam.get("cine_player"), sr.markers.size()])
+	m.rank_card.skip()
+	await frames(4)
+	_check(roam.get("cine_player") != null and sr.running == "d1_brawl", "closing the card plays the after cinematic (running %s)" % sr.running)
+	_check(String(sd.get("step")) == "d1_corridor", "the beat completed once (step %s)" % sd.get("step"))
+	await ops.call("close_session")
+
+
 func _easy_restart() -> void:
 	print("  [part] F the Dễ button restarts the mission from its beat")
 	Difficulty.set_easy(false)
@@ -337,11 +394,17 @@ func _easy_restart() -> void:
 		_check(StoryFail.fail_count("d5_duel") == 4 and card3 != null and card3.easy_button.is_visible_in_tree(), "the first fail after coming back offers Dễ (count %d)" % StoryFail.fail_count("d5_duel"))
 		scene.call("retry_mission")
 		await frames(2)
-		StoryRankCard.skip_all = true
-		m3.finish({})
 		StoryRankCard.skip_all = false
-		await frames(2)
+		m3.finish({})
+		StoryRankCard.skip_all = true
 		_check(StoryFail.fail_count("d5_duel") == 0, "a win clears the count")
+		# fix round, the lair side of part G: the win is saved under the card, the lair's next beat waits for it
+		_check(m3.rank_card != null and m3.rank_card.is_open and String(sd.get("step")) != "d5_duel", "in the lair too the beat completes under the card (step %s)" % sd.get("step"))
+		await create_timer(0.6).timeout
+		_check(scene.get("cine_player") == null and bool(scene.get("busy")) and scene.get("mission_node") == m3, "the lair's next beat waits for the card")
+		m3.rank_card.skip()
+		await frames(4)
+		_check(scene.get("mission_node") == null and (scene.get("cine_player") != null or bool(scene.get("left")) or float(scene.get("_run_t")) >= 0.0), "closing the card runs the lair's next beat")
 	await ops.call("close_session")
 	Difficulty.set_easy(false)
 	fx.call("set_easy_mode", false, false)

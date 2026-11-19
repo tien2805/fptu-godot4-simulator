@@ -65,6 +65,7 @@ var cine_player: CinePlayer = null
 var director: Node
 var mission_node: StoryMission = null
 var mission_beat: Dictionary = {}
+var _won_id: String = ""              # the beat its win completed under the rank card (StoryMission.won)
 var fail_ui: StoryFail
 var env: WorldEnvironment
 var ui: CanvasLayer
@@ -345,6 +346,8 @@ func dismount_bike() -> bool:
 # Runner
 # ---------------------------------------------------------------------------
 func _on_step(_id: String) -> void:
+	if mission_node != null:
+		return   # fix round: a won mission's rank card holds; its step change runs when the card closes (_complete_once)
 	if not busy:
 		_run_t = 0.05
 
@@ -436,7 +439,9 @@ func start_mission(b: Dictionary) -> bool:
 	add_child(m)
 	m.setup(self, b, o)
 	m.done.connect(_on_mission_done.bind(b), CONNECT_ONE_SHOT)
+	m.won.connect(_on_mission_won.bind(b), CONNECT_ONE_SHOT)
 	m.failed.connect(_on_mission_failed)
+	_won_id = ""
 	m.begin()
 	_music(String(LAIR_MUSIC.get(task, "")))
 	return true
@@ -454,10 +459,29 @@ func _on_mission_done(_info: Dictionary, b: Dictionary) -> void:
 			connect("cinematic_finished", func(_s: String, _k: bool) -> void:
 				busy = false
 				_run_t = 0.05, CONNECT_ONE_SHOT)
-			director.call("complete_step", String(b["id"]))
+			_complete_once(b)
 			return
 	busy = false
-	director.call("complete_step", String(b["id"]))
+	_complete_once(b)
+
+
+## Fix round: the win while the rank card holds `done`: the beat completes (autosave) now, so quitting or going to the
+## menu under the card keeps it. _on_step waits while the mission node is there; the rest runs when the card closes.
+func _on_mission_won(_info: Dictionary, b: Dictionary) -> void:
+	if director == null:
+		return
+	_won_id = String(b["id"])
+	director.call("complete_step", _won_id)
+
+
+## Completes beat b, unless its win already did under the rank card: then the step change it held is run now.
+func _complete_once(b: Dictionary) -> void:
+	var id: String = String(b["id"])
+	if _won_id == id:
+		_won_id = ""
+		_on_step(String(director.get("step")))
+		return
+	director.call("complete_step", id)
 
 
 func _on_mission_failed(title: String, reason: String) -> void:

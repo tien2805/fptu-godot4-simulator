@@ -8,7 +8,9 @@
 # click on its release (a key held from before never skips it; see _input); it processes while the tree is paused.
 # closed fires once.
 # Fix round: presses in the first ARM_S seconds are swallowed without arming, so the attack click still going when the
-# fight is won does not close the card on its first frame.
+# fight is won does not close the card on its first frame. While it shows it swallows every key but [Esc] and every mouse
+# button (no phone, map, bike or attack under it; StoryMission freezes walking and riding); the pause menu over it gets
+# its input.
 # Wave 7 (stream hud): the card waits for the player (HOLD_S 8 s, it was 2.5 s and closed before it could be read); it is
 # a framed panel over the dimmed world with the HUD layers moved away (HudSlots.curtain); it leads with "QUA MÔN!" whatever the letter, shows
 # the letter beside the criteria, then one line with what the next letter needs (StoryRank.next_hint); the cue of C is
@@ -54,6 +56,7 @@ var is_open: bool = false
 var manual: bool = false
 var cue_player: AudioStreamPlayer = null
 var _t0_ms: int = 0
+var _sm_ref: Node = null          # /root/StageManager, looked up once
 var _armed: Dictionary = {}      # keys / the mouse button pressed while the card shows: their release skips it
 
 
@@ -215,31 +218,42 @@ func shown_s() -> float:
 ## hold-to-skip. Those presses, echoes and releases are consumed while it shows; a press in the first ARM_S seconds
 ## does not count.
 func _input(event: InputEvent) -> void:
-	if not is_open:
+	if not is_open or _pause_menu_open():
 		return
 	var id: int = -1
 	var down: bool = false
 	if event is InputEventKey:
 		var k: InputEventKey = event
+		if k.physical_keycode == KEY_ESCAPE:
+			return                                    # the pause menu (quit, main menu) stays reachable
+		get_viewport().set_input_as_handled()        # no [P] phone, [M] map, [F] bike... under the card
 		if k.physical_keycode == KEY_E or k.physical_keycode == KEY_ENTER or k.physical_keycode == KEY_KP_ENTER:
 			id = k.physical_keycode
 			down = k.pressed
 			if k.echo:
-				get_viewport().set_input_as_handled()
 				return
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
+		get_viewport().set_input_as_handled()        # no attack, aim or weapon wheel under the card
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			id = MOUSE_ID
 			down = mb.pressed
 	if id == -1:
 		return
-	get_viewport().set_input_as_handled()
 	if down:
 		if shown_s() >= ARM_S:
 			_armed[id] = true
 	elif _armed.has(id):
 		skip()
+
+
+func _pause_menu_open() -> bool:
+	var sm: Node = get_node_or_null("/root/StageManager") if _sm_ref == null else _sm_ref
+	_sm_ref = sm
+	if sm == null:
+		return false
+	var pl: Variant = sm.get("pause_layer")
+	return pl is CanvasLayer and is_instance_valid(pl) and (pl as CanvasLayer).visible
 
 
 ## Closes now (a key, a click, the hold running out): closed fires once, the card frees itself.

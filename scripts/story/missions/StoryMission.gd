@@ -29,6 +29,9 @@ extends Node3D
 
 signal done(info: Dictionary)
 signal failed(title: String, reason: String)
+## Fix round: the win, emitted when a rank card is about to hold `done`: the host completes the beat (autosave) at once,
+## so quitting or going to the menu under the card keeps it. `done` still follows when the card closes.
+signal won(info: Dictionary)
 
 const T_TOANG: String = "TOANG!"
 const T_LO: String = "BỊ LỘ"
@@ -78,6 +81,9 @@ var _hp_seen: float = -1.0
 var rank: String = ""
 var rank_eval: Dictionary = {}
 var rank_card: StoryRankCard = null
+var _card_ctl: bool = true               # the player's controls_enabled before the card froze them
+var _card_bike: PlayerBike = null        # the ridden bike the card locked, and its lock before
+var _card_bike_was: bool = false
 
 
 func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
@@ -183,7 +189,30 @@ func finish(info: Dictionary = {}) -> void:
 		rank_card.manual = true
 		done.emit(out)
 		return
-	rank_card.closed.connect(func() -> void: done.emit(out), CONNECT_ONE_SHOT)
+	_freeze_under_card(true)
+	rank_card.closed.connect(func() -> void:
+		_freeze_under_card(false)
+		done.emit(out), CONNECT_ONE_SHOT)
+	won.emit(out)
+
+
+## While the rank card holds: no walking and no riding (the card itself swallows the keys: phone, map, bike).
+func _freeze_under_card(on: bool) -> void:
+	if on:
+		if player and is_instance_valid(player):
+			_card_ctl = player.controls_enabled
+			player.controls_enabled = false
+		var bk: Variant = roam.get("bike") if roam and is_instance_valid(roam) and "bike" in roam else null
+		if bk is PlayerBike and is_instance_valid(bk) and "mounted" in roam and bool(roam.get("mounted")):
+			_card_bike = bk
+			_card_bike_was = _card_bike.is_controls_locked
+			_card_bike.is_controls_locked = true
+		return
+	if player and is_instance_valid(player):
+		player.controls_enabled = _card_ctl
+	if _card_bike and is_instance_valid(_card_bike):
+		_card_bike.is_controls_locked = _card_bike_was
+	_card_bike = null
 
 
 func _end() -> void:

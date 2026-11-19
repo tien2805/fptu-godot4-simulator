@@ -85,6 +85,7 @@ var _hud_saved: Dictionary = {}
 var _audio_wait: float = 0.0
 var _marker_info: Dictionary = {}   # beat id -> {"kind", "title"} (hint_text without a beat lookup per tick)
 var _toasts: Array[Array] = []        # queued [text, cue] while a toast is showing
+var _won_id: String = ""              # the beat its win completed under the rank card (StoryMission.won)
 var toast_typer: StoryRadio = null    # Q5: a phone text types out with the sender's voice (UI bus)
 ## Wave 7 (stream hud): guidance to the story marker drawn on the HUD. `guide` (OffscreenMarkers on the story UI layer)
 ## puts an arrow with the marker's title and its metres on the screen edge while the marker is off screen (a small diamond
@@ -576,6 +577,9 @@ func toast(text: String, cue: String = "phone_buzz") -> void:
 ## Wave 7 (stream hud): a phone text ("phone_buzz") waits while a mission runs (it used to pop over the weapon box in
 ## the middle of a boss fight) or while the phone covers the corner; mission feedback (evidence, win lines) shows at once.
 func _toast_waits(cue: String) -> bool:
+	var rc: StoryRankCard = mission_node.rank_card if mission_node != null and is_instance_valid(mission_node) else null
+	if rc != null and is_instance_valid(rc) and rc.is_open:
+		return true   # fix round: nothing pops (and plays its cue) under the rank card
 	return cue == "phone_buzz" and (mission_node != null or (phone != null and phone.is_open()))
 
 
@@ -1086,7 +1090,9 @@ func start_mission(b: Dictionary) -> bool:
 	roam.add_child(m)
 	m.setup(roam, b, o)
 	m.done.connect(_on_mission_done.bind(b), CONNECT_ONE_SHOT)
+	m.won.connect(_on_mission_won.bind(b), CONNECT_ONE_SHOT)
 	m.failed.connect(_on_mission_failed)
+	_won_id = ""
 	m.begin()
 	_mission_music(b)
 	warm_mission_music(StoryMissions.beat(String(b.get("next", ""))))   # an auto mission may follow right after
@@ -1133,10 +1139,7 @@ func _free_mission(roam_track: bool = true) -> void:
 ## The beat completes (autosave) before its "after" cinematic: quitting during the cinematic never replays the fight or
 ## the walk; Continue simply goes on without the cinematic. busy holds the next beat until the cinematic ends.
 func _on_mission_done(info: Dictionary, b: Dictionary) -> void:
-	var fl: Dictionary = director.get("flags") if director else {}
-	for k: Variant in (b.get("flag_by_info", {}) as Dictionary).keys():   # Phase C: d3_all_crates (the optional E4)
-		if bool(info.get(k, false)):
-			fl[String(b["flag_by_info"][k])] = true
+	_win_flags(info, b)
 	var after: String = String(b.get("after", ""))
 	var nb: Dictionary = StoryMissions.beat(String(b.get("next", "")))
 	# no roam track in between when an "after" cinematic (it restores roam itself) or an auto mission follows (review I1)
@@ -1148,7 +1151,7 @@ func _on_mission_done(info: Dictionary, b: Dictionary) -> void:
 		if cp != null:
 			running = String(b["id"])
 			roam.connect("cinematic_finished", _on_after_done.bind(b), CONNECT_ONE_SHOT)
-			director.call("complete_step", String(b["id"]))
+			_complete_once(b)
 			return
 		_music(true)   # the "after" cinematic could not be staged: back to the roam track
 	busy = false
@@ -1166,9 +1169,37 @@ func _on_after_done(_slot: String, _skipped: bool, b: Dictionary) -> void:
 
 
 func _complete_mission(b: Dictionary) -> void:
-	director.call("complete_step", String(b["id"]))
+	_complete_once(b)
 	if b.has("win_line"):
 		toast(String(b["win_line"]), "")
+
+
+func _win_flags(info: Dictionary, b: Dictionary) -> void:
+	var fl: Dictionary = director.get("flags") if director else {}
+	for k: Variant in (b.get("flag_by_info", {}) as Dictionary).keys():   # Phase C: d3_all_crates (the optional E4)
+		if bool(info.get(k, false)):
+			fl[String(b["flag_by_info"][k])] = true
+
+
+## Fix round: the win while the rank card holds `done`: the beat completes (autosave) now, so quitting or going to the
+## menu under the card keeps it. busy stays on, so the next beat (marker, cinematic) waits for the card; the "after"
+## cinematic plays from _on_mission_done when it closes.
+func _on_mission_won(info: Dictionary, b: Dictionary) -> void:
+	if director == null:
+		return
+	_win_flags(info, b)
+	_won_id = String(b["id"])
+	director.call("complete_step", _won_id)
+
+
+## Completes beat b, unless its win already did under the rank card: then the step change it held is run now.
+func _complete_once(b: Dictionary) -> void:
+	var id: String = String(b["id"])
+	if _won_id == id:
+		_won_id = ""
+		_on_step(String(director.get("step")))
+		return
+	director.call("complete_step", id)
 
 
 func _on_mission_failed(title: String, reason: String) -> void:
