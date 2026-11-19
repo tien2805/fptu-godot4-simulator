@@ -1,9 +1,9 @@
 # File: res://scripts/weapons/WeaponAudio.gd
 # Phase W sound cues, synthesized in code with the A1 voice helpers (CineAudio._tone / _noise / _mix / _paste / _to_wav).
 # Any cue can be overridden by the owner's user://sfx/<cue>.ogg (local only: never committed, never exported). The loa kẹo
-# kéo music (W-D5) is the owner's user://sfx/loa_keo_keo.ogg or .mp3 when present, otherwise the synthesized "bolero" cue
-# (Task 6). Main thread only (static cache). Each task adds its cues to CUES and to synth(). warm() fills the cache once per
-# process when the weapons load (the bolero alone takes ~0.3 s to synthesize): equipping or scrolling never synthesizes.
+# kéo music (W-D5) is the owner's user://sfx/loa_keo_keo.ogg or .mp3 when present, otherwise the "loa_buzz" cue, a
+# loudspeaker hum with no notes (Wave 8 fix round: the old synthesized melody broke the no-code-music rule). Main thread only (static cache). Each task adds its cues to CUES and to synth(). warm() fills the cache once per
+# process when the weapons load: equipping or scrolling never synthesizes.
 class_name WeaponAudio
 extends RefCounted
 
@@ -19,9 +19,8 @@ const SIUUU_LEN: float = 2.0
 ## Where owner overrides are looked up (user://sfx/); tests point it at an empty folder so they never depend on his files.
 static var sfx_dir: String = SFX_DIR
 const CUES: Array[String] = ["punch", "swish", "knife_hit", "reload", "dry_click", "shot_pistol", "shot_shotgun", "pump", "ricochet",
-	"rocket_launch", "explosion", "bonk", "dep_whoosh", "durian_pop", "cough", "bolero", "bag_drop", "siuuu"]
-const BOLERO_BPM: float = 96.0
-const BOLERO_ROOT: float = 110.0         # A2
+	"rocket_launch", "explosion", "bonk", "dep_whoosh", "durian_pop", "cough", "loa_buzz", "bag_drop", "siuuu"]
+const LOA_BUZZ_S: float = 2.0
 static var _cache: Dictionary = {}
 
 
@@ -57,8 +56,8 @@ static func stream(cue: String) -> AudioStream:
 	var f: String = override_file(cue)
 	if f != "":
 		st = CineAudio._load_file(f)
-		if cue == "bolero":
-			_set_loop(st)                    # an owner bolero override loops like the synthesized one
+		if cue == "loa_buzz":
+			_set_loop(st)                    # an owner loa_buzz override loops like the synthesized one
 	if st == null:
 		st = synth(cue)
 	_cache[cue] = st
@@ -120,8 +119,8 @@ static func synth(cue: String) -> AudioStreamWAV:
 			c.append_array(_gap(0.1))
 			c.append_array(CineAudio._mix([CineAudio._noise(0.1, 0.45, 20.0, 55, 0.5), CineAudio._tone(0.1, 200.0, 160.0, 0.18, 15.0)]))
 			return CineAudio._to_wav(c)
-		"bolero":
-			return synth_bolero()
+		"loa_buzz":
+			return synth_loa_buzz()
 		"bag_drop":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.25, 95.0, 55.0, 0.7, 12.0), CineAudio._noise(0.12, 0.45, 30.0, 61, 0.6)]))
 		"siuuu":
@@ -150,63 +149,34 @@ static func _shot_pistol(sd: int, kf: float, kd: float) -> AudioStreamWAV:
 	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.18, 0.9, 22.0 * kd, 31 + sd, 0.15), CineAudio._tone(0.12, 220.0 * kf, 70.0 * kf, 0.7, 20.0 * kd)]))
 
 
-static func _hz(semi: int) -> float:
-	return BOLERO_ROOT * pow(2.0, float(semi) / 12.0)
-
-
-## One cached voice (bass / pluck / pad) per semitone, so the loop pastes a handful of precomputed tables.
-static func _voice(cache: Dictionary, kind: String, semi: int, dur: float) -> PackedFloat32Array:
-	var key: String = "%s%d" % [kind, semi]
-	if not cache.has(key):
-		var f: float = _hz(semi)
-		match kind:
-			"bass":
-				cache[key] = CineAudio._tone(dur, f, f, 0.3, 2.5)
-			"pluck":
-				cache[key] = CineAudio._mix([CineAudio._tone(dur, f, f, 0.16, 6.0), CineAudio._tone(dur, f * 2.0, f * 2.0, 0.06, 9.0)])
-			_:
-				cache[key] = CineAudio._mix([CineAudio._tone(dur, f, f, 0.05, 0.4), CineAudio._tone(dur, f * 1.5, f * 1.5, 0.03, 0.4)])
-	return cache[key]
-
-
-## Synthesized slow bolero groove for the loa kẹo kéo (W-D5 default; a genre pattern, not any real song): 4 bars of 4/4 at
-## BOLERO_BPM over the minor progression i - iv - V7 - i in A minor; the bolero bass rhythm (beat 1, the "and" of 2, beats
-## 3 and 4: root / fifth), a plucked arpeggio of the chord tones on every eighth, a soft pad and rim ticks on the accents.
-## Tails that run past the end are folded back to the start, so the 10 s buffer loops seamlessly (LOOP_FORWARD).
-static func synth_bolero() -> AudioStreamWAV:
-	var beat: float = 60.0 / BOLERO_BPM
-	var bar: float = beat * 4.0
-	var n_loop: int = int(round(bar * 4.0 * CineAudio.SR))
+## The loa kẹo kéo without the owner's song (Wave 8 fix round, owner rule: music is never made in code): a looping
+## loudspeaker buzz, the rectified mains hum (100 Hz and its harmonics, soft-clipped like a cheap horn speaker), a little
+## hiss and crackle. One steady pitch, no notes: an effect, not a melody. 100 Hz fits the loop a whole number of times.
+static func synth_loa_buzz() -> AudioStreamWAV:
+	var n: int = int(LOA_BUZZ_S * CineAudio.SR)
 	var buf := PackedFloat32Array()
-	buf.resize(n_loop + int(2.0 * CineAudio.SR))
-	var chords: Array = [[0, 3, 7], [5, 8, 12], [7, 11, 14, 17], [0, 3, 7]]
-	var roots: Array[int] = [0, 5, 7, 0]
-	var cache: Dictionary = {}
-	var tick: PackedFloat32Array = CineAudio._noise(0.03, 0.18, 80.0, 51, 0.2)
-	for b: int in 4:
-		var t0: float = float(b) * bar
-		var ch: Array = chords[b]
-		for e: Array in [[0.0, 0], [1.5, 7], [2.0, 0], [3.0, 7]]:
-			CineAudio._paste(buf, _voice(cache, "bass", roots[b] + int(e[1]) - 12, beat * 0.9), t0 + float(e[0]) * beat, 1.0)
-		for k: int in 8:
-			var semi: int = int(ch[k % ch.size()]) + (12 if k >= 4 else 0) + 12
-			CineAudio._paste(buf, _voice(cache, "pluck", semi, beat * 0.8), t0 + float(k) * beat * 0.5, 1.0)
-		for s2: Variant in ch:
-			CineAudio._paste(buf, _voice(cache, "pad", int(s2) + 12, bar), t0, 1.0)
-		for x: float in [0.0, 1.5, 2.5, 3.0]:
-			CineAudio._paste(buf, tick, t0 + x * beat, 1.0)
-	for i: int in range(buf.size() - n_loop):
-		buf[i] += buf[n_loop + i]
-	buf.resize(n_loop)
+	buf.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var hiss: float = 0.0
+	var pop: float = 0.0
+	for i: int in n:
+		var t: float = float(i) / CineAudio.SR
+		var hum: float = sin(TAU * 100.0 * t) * 0.5 + sin(TAU * 200.0 * t) * 0.25 + sin(TAU * 300.0 * t) * 0.12
+		hiss = lerpf(rng.randf_range(-1.0, 1.0), hiss, 0.6)
+		if rng.randf() < 0.0015:
+			pop = rng.randf_range(-0.5, 0.5)
+		pop *= 0.93
+		buf[i] = clampf(hum * 1.8, -0.6, 0.6) + hiss * 0.05 + pop
 	var w: AudioStreamWAV = CineAudio._to_wav(buf)
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	w.loop_begin = 0
-	w.loop_end = n_loop
+	w.loop_end = n
 	return w
 
 
 ## Loa kẹo kéo music (W-D5): the owner's user://sfx/loa_keo_keo.ogg or .mp3 (local only, never committed or exported),
-## looping; otherwise the synthesized bolero cue (any user://sfx/bolero.ogg override applies to it).
+## looping; otherwise the loa_buzz cue (a speaker hum, never a melody; a user://sfx/loa_buzz.ogg override applies to it).
 static func loa_stream() -> AudioStream:
 	if _cache.has("@loa"):
 		return _cache["@loa"]
@@ -216,12 +186,12 @@ static func loa_stream() -> AudioStream:
 		st = CineAudio._load_file(f)
 		_set_loop(st)
 	if st == null:
-		st = stream("bolero")
+		st = stream("loa_buzz")
 	_cache["@loa"] = st
 	return st
 
 
-## The owner's loa file ("" = none: the synthesized bolero plays).
+## The owner's loa file ("" = none: the loa only buzzes).
 static func loa_file() -> String:
 	return owner_file(LOA_FILE)
 
