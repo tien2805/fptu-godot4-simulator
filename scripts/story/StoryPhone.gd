@@ -5,6 +5,10 @@
 #   "Nhiệm vụ"   day, objective, days left; w7-travel: the xe ôm button ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed
 #                beat) while a story marker is up: disabled with the reason when StoryTravel.skip_state() refuses;
 #   "Tủ đồ"      (w4-endings T5e) the S-rank count and the helmet / jacket colours it unlocks (SideRewards); a tap picks one.
+# w8-base: the tabs come from PhonePages (spec 2.3): the four pages above register themselves, other streams add theirs
+# ("Hôm nay", "Việc phụ", "Sổ tay", "Hồ sơ"); the order is PhonePages.ORDER, the number keys [1] to [8] open the page with
+# that number, the tab row scrolls when it does not fit. `mode` "story" / "free" picks the pages ("" = story while the
+# director's story is active); set_tab(i) keeps the old indices (0 Tin nhắn, 1 Bằng chứng, 2 Nhiệm vụ, 3 Tủ đồ).
 # While open, player movement / camera input are blocked (block_target.controls_enabled, like the map) and the mouse is
 # free; the game is not paused. [P] or [Esc] closes it (handled in _input, before StageManager's pause key).
 # Built in code; texts are already formatted ({name}) by StoryDirector.add_text.
@@ -16,6 +20,8 @@ const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 signal opened_changed(open: bool)
 
 const TABS: Array[String] = ["Tin nhắn", "Bằng chứng", "Nhiệm vụ", "Tủ đồ"]
+## w8-base: the page ids of the old tab indices (set_tab).
+const LEGACY_IDS: Array[String] = ["messages", "evidence", "missions", "wardrobe"]
 const PINK := Color("#FF4FA3")
 const CYAN := Color("#3FF2FF")
 const INK := Color("#1B0F33")
@@ -25,6 +31,13 @@ const WIDTH: float = 380.0
 var director: Node
 var block_target: Object
 var tab: int = 0
+## w8-base: the page shown (a PhonePages id); `tab` is its old index (-1 for a page added by another stream).
+var page: String = "messages"
+## w8-base: "story", "free" or "" (story while director.active).
+var mode: String = ""
+var tab_row: HBoxContainer
+var tab_scroll: ScrollContainer
+var _tab_ids: PackedStringArray = PackedStringArray()
 var thread: String = ""
 var panel: PanelContainer
 var tab_buttons: Array[Button] = []
@@ -85,19 +98,17 @@ func _build() -> void:
 	notch.custom_minimum_size = Vector2(0.0, 3.0)
 	notch.color = CYAN
 	col.add_child(notch)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
-	col.add_child(tabs)
-	for i: int in TABS.size():
-		var b := Button.new()
-		b.name = "Tab%d" % i
-		b.text = TABS[i]
-		b.focus_mode = Control.FOCUS_NONE
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 14)
-		b.pressed.connect(set_tab.bind(i))
-		tabs.add_child(b)
-		tab_buttons.append(b)
+	tab_scroll = ScrollContainer.new()   # w8-base: the tab row scrolls when it does not fit
+	tab_scroll.name = "TabScroll"
+	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	col.add_child(tab_scroll)
+	tab_row = HBoxContainer.new()
+	tab_row.name = "Tabs"
+	tab_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_row.add_theme_constant_override("separation", 6)
+	tab_scroll.add_child(tab_row)
+	_rebuild_tabs()
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -164,14 +175,73 @@ func toggle() -> void:
 		open()
 
 
+## The old tab index (0 Tin nhắn, 1 Bằng chứng, 2 Nhiệm vụ, 3 Tủ đồ).
 func set_tab(i: int) -> void:
-	tab = clampi(i, 0, TABS.size() - 1)
+	show_page(LEGACY_IDS[clampi(i, 0, LEGACY_IDS.size() - 1)])
+
+
+## w8-base: opens a page by id (a page not shown in this mode falls back to the first one shown).
+func show_page(id: String) -> void:
+	page = id
 	refresh()
+
+
+## w8-base: the number keys [1] to [8]: the page whose PhonePages order is n, when it is shown. false = none.
+func press_number(n: int) -> bool:
+	for p: Dictionary in visible_pages():
+		if int(p["order"]) == n:
+			show_page(String(p["id"]))
+			return true
+	return false
+
+
+## w8-base: true while the phone serves the story (mode "story", or "" with the director's story active).
+func in_story() -> bool:
+	if mode != "":
+		return mode == "story"
+	return director != null and bool(director.get("active"))
+
+
+## w8-base: the pages of this mode, in tab order.
+func visible_pages() -> Array[Dictionary]:
+	_ensure_builtin()
+	return PhonePages.pages(in_story())
+
+
+## w8-base: the four pages this file builds, registered once (a stream may register one of these ids first to replace
+## it). Lambdas of a static function: they hold no phone, the phone comes in as the argument.
+static func _ensure_builtin() -> void:
+	if not PhonePages.has_page("messages"):
+		PhonePages.register("messages", "Tin nhắn", PhonePages.ORDER["messages"], _page_messages, "story")
+	if not PhonePages.has_page("missions"):
+		PhonePages.register("missions", "Nhiệm vụ", PhonePages.ORDER["missions"], _page_missions, "story")
+	if not PhonePages.has_page("evidence"):
+		PhonePages.register("evidence", "Bằng chứng", PhonePages.ORDER["evidence"], _page_evidence, "story")
+	if not PhonePages.has_page("wardrobe"):
+		PhonePages.register("wardrobe", "Tủ đồ", PhonePages.ORDER["wardrobe"], _page_wardrobe, "always")
+
+
+static func _page_messages(_l: VBoxContainer, p: StoryPhone) -> void:
+	p._fill_messages()
+
+
+static func _page_missions(l: VBoxContainer, p: StoryPhone) -> void:
+	l.add_child(p._label(p.mission_text(), 16, Color("#F4F1FF"), false))
+	p._fill_ride()
+
+
+static func _page_evidence(l: VBoxContainer, p: StoryPhone) -> void:
+	for t: String in p.evidence_texts():
+		l.add_child(p._label(t, 16, Color("#8F84A8") if t.ends_with("???") else CYAN, false))
+
+
+static func _page_wardrobe(_l: VBoxContainer, p: StoryPhone) -> void:
+	p._fill_wardrobe()
 
 
 func select_thread(from: String) -> void:
 	thread = from
-	set_tab(0)
+	show_page("messages")
 
 
 ## Senders with at least one message, in StoryMissions.SENDERS order (unknown senders after them).
@@ -229,18 +299,17 @@ func refresh() -> void:
 	for c: Node in list.get_children():
 		list.remove_child(c)
 		c.queue_free()
-	match tab:
-		0:
-			_fill_messages()
-		1:
-			for t: String in evidence_texts():
-				var locked: bool = t.ends_with("???")
-				list.add_child(_label(t, 16, Color("#8F84A8") if locked else CYAN, false))
-		2:
-			list.add_child(_label(mission_text(), 16, Color("#F4F1FF"), false))
-			_fill_ride()
-		3:
-			_fill_wardrobe()
+	var pages: Array[Dictionary] = visible_pages()
+	var cur: Dictionary = {}
+	for p: Dictionary in pages:
+		if String(p["id"]) == page:
+			cur = p
+	if cur.is_empty() and not pages.is_empty():
+		cur = pages[0]
+	page = String(cur.get("id", ""))
+	tab = LEGACY_IDS.find(page)
+	if not cur.is_empty():
+		(cur["build"] as Callable).call(list, self)
 	_refresh_tabs()
 
 
@@ -349,11 +418,48 @@ func _fill_messages() -> void:
 
 ## Tab captions after the list is filled (the shown thread is read by then: no stale count).
 func _refresh_tabs() -> void:
+	_rebuild_tabs()
 	for i: int in tab_buttons.size():
-		var sel: bool = i == tab
-		var n: int = int(director.call("unread_count")) if i == 0 and director else 0
-		tab_buttons[i].text = TABS[i] + (" (%d)" % n if n > 0 else "")
+		var id: String = _tab_ids[i]
+		var sel: bool = id == page
+		var n: int = int(director.call("unread_count")) if id == "messages" and director else 0
+		tab_buttons[i].text = String(PhonePages.page(id).get("title", id)) + (" (%d)" % n if n > 0 else "")
 		tab_buttons[i].add_theme_color_override("font_color", PINK if sel else Color("#E9E1FF"))
+	if tab_scroll and tab_scroll.is_inside_tree():
+		_scroll_to_tab.call_deferred()
+
+
+## w8-base: the selected tab scrolled into view (after the layout of this frame).
+func _scroll_to_tab() -> void:
+	var i: int = _tab_ids.find(page)
+	if i >= 0 and i < tab_buttons.size() and is_instance_valid(tab_buttons[i]) and tab_buttons[i].get_parent() == tab_row:
+		tab_scroll.ensure_control_visible(tab_buttons[i])
+
+
+## w8-base: one button per page of this mode, rebuilt only when the list of pages changed.
+func _rebuild_tabs() -> void:
+	if tab_row == null:
+		return
+	var ids := PackedStringArray()
+	for p: Dictionary in visible_pages():
+		ids.append(String(p["id"]))
+	if ids == _tab_ids and tab_buttons.size() == ids.size():
+		return
+	_tab_ids = ids
+	for b: Button in tab_buttons:
+		tab_row.remove_child(b)
+		b.queue_free()
+	tab_buttons.clear()
+	for id: String in ids:
+		var b := Button.new()
+		b.name = "Tab_" + id
+		b.text = String(PhonePages.page(id).get("title", id))
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(show_page.bind(id))
+		tab_row.add_child(b)
+		tab_buttons.append(b)
 
 
 ## While open the phone owns the keyboard (review A2-R2): P / Esc close it, every other key press is consumed so no roam
@@ -364,5 +470,7 @@ func _input(event: InputEvent) -> void:
 	var k: InputEventKey = event
 	if k.pressed and not k.echo and (k.physical_keycode == KEY_ESCAPE or k.physical_keycode == KEY_P):
 		close()
+	elif k.pressed and not k.echo and k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_8:
+		press_number(int(k.physical_keycode - KEY_1) + 1)   # w8-base: [1] to [8] switch tabs
 	if k.pressed or k.echo:
 		get_viewport().set_input_as_handled()
