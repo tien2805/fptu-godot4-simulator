@@ -30,7 +30,9 @@ var TMP: String = "user://sim_story_brawls_%d.cfg" % OS.get_process_id()
 var rng := RandomNumberGenerator.new()
 ## Wave 8 (spec 16.6): knocked down in a fight, the bot presses [Space] TECH_P of the time, a reaction (250-400 ms) after
 ## the roll opens; its own generator, seeded from the run's, so every other roll of a seed stays as before.
-const TECH_P: float = 0.5
+## Fix round (review B2): 0.8, not 0.5. The game pops "[Space] lăn dậy" up on every knock-down and a sloppy human mashes
+## [Space] while down, so the real rate is close to 1; 0.8 leaves the bot a miss now and then.
+const TECH_P: float = 0.8
 var tech_rng := RandomNumberGenerator.new()
 var b_down_t: float = -1.0           # seconds on the floor of this knock-down (-1 = up)
 var b_tech_at: float = -1.0          # press [Space] at this floor time (-1 = no press this time)

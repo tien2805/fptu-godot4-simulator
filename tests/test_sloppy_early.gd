@@ -11,11 +11,14 @@
 # table the plan records ("SLOPPY <mission> <difficulty>: fails [...] mean m").
 # The Stage 1 race has its own sloppy mode (tests/test_stage1_race.gd -- --sloppy); the brawls use the shared melee AI.
 # Run:  godot --headless --path . --script tests/test_sloppy_early.gd
+# Tuning runs (Wave 8 fix round): `-- chase 16` plays only that mission (stakeout | chase | canteen) on the first N seeds
+# of SEEDS_MORE (the first six are SEEDS).
 extends SceneTree
 
 const DT: float = 0.05
 const MAX_TRIES: int = 8
 const SEEDS: Array[int] = [3, 7, 11, 19, 23, 31]
+const SEEDS_MORE: Array[int] = [3, 7, 11, 19, 23, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73]
 const STAKE_P := Vector3(100.8, 0.0, 102.0)    # beside the west end of a parked car: shoot over it, duck behind it
 const STAKE_HIDE := Vector3(102.0, 0.0, 99.9)  # the car's far side from the lane (the guard walks the lane)
 
@@ -62,12 +65,19 @@ func _process(_d: float) -> bool:
 
 ## The runs (a coroutine: a new mission's bodies join the physics space only after a physics frame).
 func _run_all() -> void:
+	var a: PackedStringArray = OS.get_cmdline_user_args()
+	var missions: Array[String] = ["stakeout", "chase", "canteen"]
+	var seeds: Array[int] = SEEDS
+	if a.size() > 0 and a[0] in missions:
+		missions = [a[0]]
+		if a.size() > 1 and int(a[1]) > 0:
+			seeds = SEEDS_MORE.slice(0, mini(int(a[1]), SEEDS_MORE.size()))
 	for easy: bool in [false, true]:
 		Difficulty.set_easy(easy)
 		var tag: String = "De" if easy else "Thuong"
-		for mission: String in ["stakeout", "chase", "canteen"]:
+		for mission: String in missions:
 			var list: Array[int] = []
-			for sd: int in SEEDS:
+			for sd: int in seeds:
 				list.append(await _run(mission, sd))
 			results["%s_%s" % [mission, tag]] = list
 			var total: int = 0

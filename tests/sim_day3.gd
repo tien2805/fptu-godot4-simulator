@@ -62,7 +62,10 @@ var m: StoryMission
 var rng := RandomNumberGenerator.new()
 ## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
 ## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
-const HEAD_SHARE: float = 0.25
+## Fix round (review B2): 0.4, not 0.25. The camera pivot sits at 1.55 m and the head band is 1.45-1.8 m of the 1.8 m
+## capsule, so a level shot at a standing gunman is a headshot, and a gunman peeking over 1.0-1.2 m cover shows mostly
+## that band: a sloppy human lands 0.4-0.6 of the pistol hits there. 0.4 is the low end (the bot stays sloppy).
+const HEAD_SHARE: float = 0.4
 var head_rng := RandomNumberGenerator.new()
 var frames: int = 0
 var phase: String = "boot"
