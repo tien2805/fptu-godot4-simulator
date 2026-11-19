@@ -28,7 +28,8 @@ signal failed(id: String, reason: String)
 const GameFXScript = preload("res://scripts/GameFX.gd")
 const ROUTES: Dictionary = {
 	"dua_cau": {"title": "Nước rút Nguyễn Xiển", "line": "Từ Đường số 20 xuống cầu Rạch Hầm"},
-	"dua_vong": {"title": "Vòng Đỗ Thế Diện", "line": "Một vòng có cua kẹp tóc"},
+	# par_k: Wave 8's owner steering takes the loop's hairpins about 4.4 % faster (sim_side_race), so its par is cut to match
+	"dua_vong": {"title": "Vòng Đỗ Thế Diện", "line": "Một vòng có cua kẹp tóc", "par_k": 0.956},
 	"dua_gp": {"title": "Rạch Hầm GP đêm", "line": "Hai vòng đường đua của Sói Xám"},
 }
 const ORDER: Array[String] = ["dua_cau", "dua_vong", "dua_gp"]
@@ -124,9 +125,9 @@ static func route_course(rid: String) -> DriftCourse:
 	return null
 
 
-## The par time of a route (s): the Day 2 rival's full-pace time on it.
-static func par(c: DriftCourse) -> float:
-	return c.pace_time() if c else 1.0
+## The par time of a route (s): the Day 2 rival's full-pace time on it (x the route's par_k, when rid has one).
+static func par(c: DriftCourse, rid: String = "") -> float:
+	return c.pace_time() * float((ROUTES.get(rid, {}) as Dictionary).get("par_k", 1.0)) if c else 1.0
 
 
 static func rank_for(score_t: float, par_t: float) -> String:
@@ -281,7 +282,7 @@ func reset_to_gate() -> void:
 
 
 func _finish() -> void:
-	var pt: float = par(course)
+	var pt: float = par(course, id)
 	var score_t: float = maxf(t - drift_bonus(drift_s, pt), 0.0)
 	var rk: String = rank_for(score_t, pt)
 	result = {"rank": rk, "time": snappedf(score_t, 0.1), "raw": snappedf(t, 0.1), "drift": snappedf(drift_s, 0.1),

@@ -922,7 +922,11 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 	b["plays"] = int(b.get("plays", 0)) + 1
 	if won:
 		b["wins"] = int(b.get("wins", 0)) + 1
-		if int(result.get("score", 0)) >= int(b.get("score", 0)):
+		# Wave 8: the rank first, then the score (Màn 1's score scale grew, so an old S stays an S); "" is below C
+		var order: Array[String] = ["C", "B", "A", "S"]
+		var nl: int = order.find(String(result.get("rank", "B")))
+		var bl: int = order.find(String(b.get("rank", "")))
+		if nl > bl or (nl == bl and int(result.get("score", 0)) >= int(b.get("score", 0))):
 			b["score"] = int(result.get("score", 0))
 			b["rank"] = String(result.get("rank", "B"))
 	best_stats[stage_id] = b

@@ -10,7 +10,12 @@
 # các offset cũ của đường 14 m. RoadManager tạo node này sau khi dựng đường; HUDManager nối các signal.
 # Wave 2 (plan 2026-10-29-w2-early.md Task 2): set_pieces (RoadSetPieces) adds the bus cut-in, the flooded street and the
 # traffic jam; its banners go out through this node's `banner`. stage_time() is the clock budget for the difficulty
-# (HUDManager reads it): NORMAL_TIME_K x RoadManager.STAGE_TIME on Thường (294 s), EASY_TIME_K x that on Dễ (345 s).
+# (HUDManager reads it): NORMAL_TIME_K x RoadManager.STAGE_TIME on Thường, EASY_TIME_K x that on Dễ.
+# Wave 8 stream ride (spec 8.1, 17.1): the race has three legs, split at the bridge gate and at the D2B gate
+# (SPLIT_GATES); passing one emits leg_reached(leg). restart_leg(leg) puts the bike back at the leg's start (the gate) and
+# re-arms what lies inside the leg (the bus, the dog, the red light, the flood and jam warnings, the gates' banners).
+# The warm-up (RoadManager.WARMUP_M, untimed, HUDManager shows its prompts) has a parked bus at the right kerb and one
+# slow oncoming bike to thread for the first near miss (TrafficSpawner).
 class_name RoadEvents
 extends Node3D
 
@@ -18,11 +23,15 @@ signal time_penalty(sec: float, msg: String)
 signal time_bonus(sec: float, msg: String)
 signal banner(text: String, color: Color, duration: float)
 signal rain_changed(is_raining: bool)
+signal leg_reached(leg: int)
 
 const EASY_TIME_K: float = 1.15
 ## Thường: the review round's fixes (one crash per body, the faster bus, traffic off the set pieces) made the sloppy bot
 ## pass about 3 runs in 4 at 300 s; 294 s brings it back to about half (the plain race bot runs 273 s).
 const NORMAL_TIME_K: float = 0.98
+## The gates (indices into checkpoints) that end leg 1 and leg 2.
+const SPLIT_GATES: Array[int] = [1, 3]
+const LEG_START_PAST_GATE: float = 4.0     # m past the gate a restarted leg begins
 
 var LIGHT_OFFSET: float = 778.0   # vạch đèn đỏ: 34 m trước đầu Cầu Rạch Hầm (setup đặt theo route_marks)
 var DOG_OFFSET: float = 470.0     # chó cô Ba: giữa Đường Cầu Vồng 5
@@ -33,6 +42,8 @@ var rain_to: float = 1480.0
 var road_path: Path3D
 var player_bike: CharacterBody3D
 var road_manager: Node = null
+## The untimed warm-up at the start (RoadManager.WARMUP_M; 0 without a RoadManager): leg 1 restarts at its end.
+var warmup_m: float = 0.0
 var marks: Dictionary = {}
 var curve: Curve3D
 var track_len: float = 1.0
@@ -85,6 +96,7 @@ func setup(path: Path3D, bike: CharacterBody3D, manager: Node = null) -> void:
 	curve = path.curve
 	track_len = curve.get_baked_length()
 	if manager:
+		warmup_m = float((manager.get_script() as Script).get_script_constant_map().get("WARMUP_M", 0.0)) if manager.get_script() else 0.0
 		var m: Variant = manager.get("route_marks")
 		if m is Dictionary:
 			marks = m
@@ -520,8 +532,8 @@ func _build_checkpoints() -> void:
 		[_mark("hai_dang_end", 150.0) - 12.0, "RỜI THE BEVERLY! 'Nhớ đổ xăng chưa đó?!'", "HẾT ĐƯỜNG HẢI ĐĂNG"],
 		[_mark("bridge_end", 795.0) + 25.0, "QUA CẦU RẠCH HẦM RỒI! 'Vành Đai 3 xây 10 năm chưa xong!'", "CẦU RẠCH HẦM"],
 		[_mark("nvt_start", 1035.0) + 40.0, "NGUYỄN VĂN TĂNG THẲNG TẮP! 'Vít ga, lách sát xe đi!'", "NGUYỄN VĂN TĂNG"],
-		[_mark("roundabout", 1522.0) - 70.0, "BÙNG BINH D2B - D1 KÌA! 'Đi VÒNG, đừng đi THẲNG!'", "VÒNG XOAY D2B - D1"],
-		[_mark("d1_start", 1705.0) + 25.0, "HUTECH BÊN TRÁI – 'Đừng rẽ nhầm trường!' FPTU BÊN PHẢI!", "ĐƯỜNG D1 ➔ FPTU"]
+		[_mark("d2b_start", 1452.0) + 15.0, "VÀO D2B! Bùng binh D2B - D1 phía trước: 'Đi VÒNG, đừng đi THẲNG!'", "ĐƯỜNG D2B"],
+		[_mark("d1_start", 1705.0) + 25.0, "HUTECH BÊN TRÁI – 'Đừng rẽ nhầm trường!' FPTU BÊN PHẢI!", "ĐƯỜNG D1 - FPTU"]
 	]
 	var mat_post := StandardMaterial3D.new()
 	mat_post.albedo_color = Color("#F37021")
@@ -560,11 +572,66 @@ func _build_checkpoints() -> void:
 		checkpoints.append({"offset": off, "text": s[1], "done": false})
 
 func _update_checkpoints(player_offset: float) -> void:
-	for cp: Dictionary in checkpoints:
+	for i: int in checkpoints.size():
+		var cp: Dictionary = checkpoints[i]
 		if not cp["done"] and player_offset >= float(cp["offset"]):
 			cp["done"] = true
 			emit_signal("banner", cp["text"], Color("#F1C40F"), 2.4)
 			GameFX.play_sfx("pop", -2.0)
+			var split: int = SPLIT_GATES.find(i)
+			if split >= 0:
+				emit_signal("leg_reached", split + 1)
+
+
+# ---------------------------------------------------------------------------
+# LEGS (Wave 8 stream ride)
+# ---------------------------------------------------------------------------
+func leg_count() -> int:
+	return SPLIT_GATES.size() + 1
+
+
+## Route offset where a leg begins (leg 0: the end of the untimed warm-up, RoadManager.WARMUP_M, where the clock starts).
+func leg_start(leg: int) -> float:
+	if leg <= 0 or checkpoints.size() <= SPLIT_GATES[0]:
+		return maxf(0.5, warmup_m) if leg <= 0 else 0.5
+	return float(checkpoints[SPLIT_GATES[mini(leg, SPLIT_GATES.size()) - 1]]["offset"]) + LEG_START_PAST_GATE
+
+
+## Route offset where a leg ends (the last leg: the end of the curve; RoadManager holds the finish line).
+func leg_end(leg: int) -> float:
+	if leg >= SPLIT_GATES.size() or checkpoints.size() <= SPLIT_GATES[SPLIT_GATES.size() - 1]:
+		return track_len
+	return float(checkpoints[SPLIT_GATES[leg]]["offset"])
+
+
+## The bike back at the start of `leg` (standing, facing along the route) and every event of the leg re-armed.
+func restart_leg(leg: int) -> void:
+	var from: float = leg_start(leg)
+	var to: float = leg_end(leg)
+	var xf: Transform3D = _xform_at(from)
+	var lat: float = 0.0 if leg == 0 else clampf(2.4, -(_hw(from) - 0.8), _hw(from) - 0.8)
+	var pos: Vector3 = xf.origin + xf.basis.x * lat + Vector3(0.0, 0.6, 0.0)
+	if player_bike.has_method("reset_on_road"):
+		player_bike.call("reset_on_road", pos, -xf.basis.z)
+	for i: int in checkpoints.size():
+		var o: float = float(checkpoints[i]["offset"])
+		if o > from and o <= to:   # the leg's own end gate too (it may have been crossed in the fade)
+			checkpoints[i]["done"] = false
+	if DOG_OFFSET > from and DOG_OFFSET < to:
+		dog_state = 0
+		if dog_root:
+			dog_root.visible = false
+	if LIGHT_OFFSET > from and LIGHT_OFFSET < to:
+		light_state = "off"
+		light_timer = 0.0
+		light_penalized = false
+		light_rewarded = false
+		light_stop_hold = 0.0
+		_set_light("off")
+		if cop_bubble:
+			cop_bubble.text = ""
+	if set_pieces:
+		set_pieces.restart_range(from, to)
 
 # ---------------------------------------------------------------------------
 # MƯA RÀO SHTP

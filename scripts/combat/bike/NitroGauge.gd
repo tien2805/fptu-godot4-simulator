@@ -3,6 +3,7 @@
 # roam, the chase, the drift duel) gets it with no HUD change of its own. Bottom right, above FreeRoam's area label and
 # clear of BikeHUD's side warnings. Code-drawn: the title "NITRO", a bar of the bike's drift_charge with a tick at the
 # firing threshold (34), "[SHIFT]" once it can fire, blue and draining while nitro burns, a pulse when full.
+# pulse() (Wave 8 RideFeel: a near miss) flashes the border for PULSE_S.
 # The bike decides when it shows (PlayerBike._sync_gauge): nitro enabled, the bike ridden (processing, not parked) and its
 # chase camera the current camera (hidden in cinematics and replays).
 class_name NitroGauge
@@ -18,6 +19,7 @@ const COL_FILL := Color("#3FA9FF")
 const COL_READY := Color("#7FE3FF")
 const COL_BURN := Color("#9FD8FF")
 const COL_BG := Color(0.05, 0.03, 0.12, 0.72)
+const PULSE_S: float = 0.35
 
 var bike: PlayerBike
 var box: Control
@@ -25,6 +27,9 @@ var charge: float = 0.0
 var burning: bool = false
 var burn_frac: float = 0.0
 var _t: float = 0.0
+## Wave 8: near-miss pulses shown (pulse()), and the seconds left of the current one.
+var pulses: int = 0
+var pulse_t: float = 0.0
 
 
 func _ready() -> void:
@@ -43,10 +48,21 @@ func _ready() -> void:
 ## The bike's state, read by the bike once per frame while shown (no allocation).
 func refresh(c: float, burn: bool, frac: float, delta: float) -> void:
 	_t += delta
+	if pulse_t > 0.0:
+		pulse_t = maxf(0.0, pulse_t - delta)
+		box.queue_redraw()
 	if absf(c - charge) > 0.05 or burn != burning or (burn and absf(frac - burn_frac) > 0.005) or c >= 99.9:
 		charge = c
 		burning = burn
 		burn_frac = frac
+		box.queue_redraw()
+
+
+## A near miss: the border flashes bright for PULSE_S.
+func pulse() -> void:
+	pulses += 1
+	pulse_t = PULSE_S
+	if box:
 		box.queue_redraw()
 
 
@@ -79,3 +95,5 @@ class Box:
 		var tick_x: float = bar.position.x + bar.size.x * PlayerBike.NITRO_MIN / 100.0
 		draw_line(Vector2(tick_x, bar.position.y - 3.0), Vector2(tick_x, bar.end.y + 3.0), Color(1.0, 1.0, 1.0, 0.85), 2.0)
 		draw_rect(bar, Color(1.0, 1.0, 1.0, 0.35), false, 1.0)
+		if gauge.pulse_t > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(1.0, 0.86, 0.3, gauge.pulse_t / PULSE_S), false, 4.0)

@@ -8,9 +8,19 @@
 #   C flood: a preview cut before the water; in it the speed is pulled down to flood_cap(), spray from the bike, a splash
 #     burst on entry, the deep kerb pocket caps lower and splashes again; out of the water the spray stops;
 #   D the stage music slot stays stage1_race through the events;
-#   E Dễ: more time (REV.stage_time), wider gaps, a gentler water cap, the bus pulls out earlier.
+#   E Dễ: more time (REV.stage_time), wider gaps, a gentler water cap, the bus pulls out earlier;
+#   G Wave 8 legs (spec 8.1): three legs split at the bridge gate and at the D2B gate; RaceLegs' deadlines add up to the
+#     stage clock; passing a split gate starts the next leg; a time-out restarts the leg in under 2 s (the bike standing
+#     at the gate, the race clock back to the leg's start, its gates re-armed); in the story the third time-out lets the
+#     player through untimed (rank C), outside it the third is ABSENT;
+#   H Wave 8 the real bike (spec 8.1): the owner profile with nitro, the untimed warm-up (KHỞI ĐỘNG, the parked bus at
+#     the right kerb, one slow oncoming bike), the armed near-miss clusters (hidden until the player comes, then on the
+#     road), the medals and the first Vàng (300 Cóc Vàng once, the jacket "Tay lái lụa" worn by the rider; Progress on a
+#     temp file).
 # Run:  godot --headless --path . --script tests/test_stage1_events.gd
 extends SceneTree
+
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 
 var stage: Node3D
 var bike: CharacterBody3D
@@ -27,6 +37,8 @@ var phase: int = 0
 var off: float = 0.0
 var lat: float = 2.0
 var mark: Dictionary = {}
+var hud: Node
+var t_restart: int = 0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -93,6 +105,7 @@ func _process(_d: float) -> bool:
 				return _end()
 			for a: String in ["gas", "brake", "steer_left", "steer_right", "drift"]:
 				Input.action_release(a)
+			_real_bike()
 			_layout()
 			off = sp.bus_at - 130.0
 			lat = 1.8
@@ -120,6 +133,8 @@ func _process(_d: float) -> bool:
 				lat = sp.bus_lat
 			if sp.bus_state == "done" or frames > 60 * 40:
 				_check(sp.bus_state == "done", "the bus went back to the kerb (%s)" % sp.bus_state)
+				var tsp: Node = stage.get_node_or_null("TrafficSpawner")
+				_check(tsp != null and int(tsp.get("armed_started")) >= 2, "the 1 300 m cluster was sent out as the bike came (%d started)" % (int(tsp.get("armed_started")) if tsp else -1))
 				var tele_m: float = float(mark.get("pull_at", 0.0)) - float(mark.get("blink_at", 0.0))
 				_check(mark.has("blink_seen") and tele_m / 20.0 >= 1.2, "blinkers flash %.1f s before it moves (>= 1.2 s at 20 m/s)" % (tele_m / 20.0))
 				_check(absf((sp.bus_at - float(mark.get("pull_at", 0.0))) - RSP.bus_trigger_m()) < 1.0, "it pulls out %.0f m ahead (Thường %.0f)" % [sp.bus_at - float(mark.get("pull_at", 0.0)), RSP.bus_trigger_m()])
@@ -178,13 +193,169 @@ func _process(_d: float) -> bool:
 			phase = 4
 		4:   # E: Dễ
 			Difficulty.set_easy(true)
-			_check(is_equal_approx(REV.stage_time(300.0), 345.0), "Dễ: 345 s on the clock (%.0f)" % REV.stage_time(300.0))
+			var st: float = float((road.get_script() as Script).get_script_constant_map()["STAGE_TIME"])
+			_check(is_equal_approx(REV.stage_time(st), st * 1.15), "Dễ: %.0f s on the clock (x1.15 of %.0f s)" % [REV.stage_time(st), st])
 			_check(RSP.stall_gap() > 2.4 and RSP.jam_squeeze() > 1.8 and RSP.water_k() > 0.6 and RSP.bus_trigger_m() > 50.0,
 				"Dễ: wider gaps, a gentler cap, the bus earlier")
 			Difficulty.set_easy(false)
-			_check(is_equal_approx(REV.stage_time(300.0), 294.0), "Thường: 294 s on the clock (%.0f)" % REV.stage_time(300.0))
-			return _end()
+			_check(is_equal_approx(REV.stage_time(st), st * 0.98), "Thường: %.0f s on the clock (x0.98 of %.0f s)" % [REV.stage_time(st), st])
+			_legs_static()
+			_medals()
+			hud = stage.get_node("HUD")
+			_check(hud.leg_tally.has(0), "the end of the warm-up records what leg 1 starts with")
+			# the set-piece phases rode past the bridge gate: a fresh clock, the gates from the bridge on armed again
+			hud.legs = RaceLegs.new(hud.stage_duration_sec)
+			for i: int in ev.checkpoints.size():
+				ev.checkpoints[i]["done"] = i < int(REV.get_script_constant_map()["SPLIT_GATES"][0])
+			off = ev.leg_end(0) - 30.0
+			lat = 2.0
+			phase = 5
+		5:   # G: ride over the bridge gate: leg 2 begins
+			off += 20.0 / 60.0
+			_put(off, lat, 20.0)
+			if off > ev.leg_end(0) + 3.0:
+				_check(hud.legs.leg == 1 and hud.elapsed_sec - hud.legs.entry[1] >= 0.0 and hud.elapsed_sec - hud.legs.entry[1] < 3.0, "over the bridge gate: leg 2 starts at %.1f s (leg %d, clock %.1f s)" % [hud.legs.entry[1], hud.legs.leg, hud.elapsed_sec])
+				_check(String(hud.clock_label.text).contains("CHẶNG 2/3"), "the clock shows the leg (%s)" % hud.clock_label.text)
+				ev.checkpoints[2]["done"] = true   # pretend the NVT gate was passed: the restart re-arms it
+				mark["entry1"] = hud.legs.entry[1]
+				mark["tally1"] = (hud.leg_tally[1] as Array).duplicate()
+				_check((mark["tally1"] as Array).size() == 5, "the bridge gate records what leg 2 starts with %s" % str(mark["tally1"]))
+				# what the failed try earns does not count: near misses, crashes, drift boosts, the longest chain, the nitro charge
+				hud.near_miss_count += 5
+				hud.crashes += 2
+				hud.drift_boosts += 1
+				bike.set("longest_near_miss_chain", int(mark["tally1"][3]) + 7)
+				bike.set("drift_charge", 80.0)
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				t_restart = frames
+				phase = 6
+		6:   # G: the time-out restarts leg 2
+			if hud.restarting and not mark.has("fading"):
+				mark["fading"] = true
+				_check(absf(float(bike.get("current_speed_ms"))) < 0.5, "the time-out stops the bike (%.1f m/s)" % float(bike.get("current_speed_ms")))
+				ev.emit_signal("leg_reached", 2)   # a gate crossed in the fade does not move the leg on
+				_check(hud.legs.leg == 1, "a gate during the restart is ignored (leg %d)" % (hud.legs.leg + 1))
+			if hud.restarting or hud.leg_restarts == 0:
+				return false
+			if not mark.has("restart_done"):
+				mark["restart_done"] = true
+				var secs: float = float(frames - t_restart) / 60.0
+				_check(hud.leg_restarts == 1 and hud.legs.leg == 1 and hud.legs.fails[1] == 1, "the time-out restarted leg 2 (restarts %d)" % hud.leg_restarts)
+				_check(secs < 2.0, "the restart took %.2f s (< 2 s)" % secs)
+				_check(hud.call("_tally") == mark["tally1"], "the restart puts near misses, crashes, drift boosts, the longest chain and the charge back to the leg's start (%s)" % str(hud.call("_tally")))
+				_check(hud.elapsed_sec - float(mark["entry1"]) < 0.8, "the race clock went back to the leg's start (%.1f -> %.1f s)" % [float(mark["entry1"]), hud.elapsed_sec])
+				var bo: float = float(road.call("offset_at", bike.global_position)) if road.has_method("offset_at") else ev.leg_start(1)
+				var gate_p: Vector3 = curve.sample_baked(ev.leg_start(1))
+				_check(Vector2(bike.global_position.x - gate_p.x, bike.global_position.z - gate_p.z).length() < 4.0, "the bike stands at the bridge gate (%.1f m off, offset %.0f)" % [Vector2(bike.global_position.x - gate_p.x, bike.global_position.z - gate_p.z).length(), bo])
+				_check(not bool(bike.get("is_controls_locked")) and float(bike.get("current_speed_ms")) < 3.0, "the bike rides again from a standstill")
+				_check(not bool(ev.checkpoints[2]["done"]), "the leg's gates are re-armed")
+				_check(not hud.leg_fade.visible, "the fade is gone")
+				# the second time-out restarts again, the third (outside the story) is ABSENT
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				return false
+			if hud.leg_restarts == 2 and not mark.has("third"):
+				mark["third"] = true
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				return false
+			if mark.has("third") and frames > t_restart + 600 or hud.is_game_ended:
+				_check(hud.is_game_ended and hud.leg_restarts == 2 and hud.absent_overlay.visible, "outside the story the third time-out on one leg is ABSENT")
+				return _end()
 	return false
+
+
+## H: the owner's bike, the warm-up and its traffic, the armed clusters waiting.
+func _real_bike() -> void:
+	var h: Node = stage.get_node("HUD")
+	_check(is_equal_approx(float(bike.get("max_speed_ms")), 33.3) and bool(bike.get("nitro_enabled")) and (bike.get("steer_curve") as PackedVector2Array).size() == 5,
+		"Màn 1 rides the owner's bike: 33.3 m/s, the nitro, the steering curve")
+	_check(bool(h.get("warmup")) and String(h.clock_label.text).contains("KHỞI ĐỘNG") and is_zero_approx(float(h.get("elapsed_sec"))), "the warm-up: no clock yet (%s)" % h.clock_label.text)
+	_check(String(h.notice_label.text) == "[W] GA", "the first warm-up prompt: [W] GA (%s)" % h.notice_label.text)
+	var tsp: Node = stage.get_node_or_null("TrafficSpawner")
+	var bus_ok: bool = false
+	var waiting: int = 0
+	for a: Variant in (tsp.get("active_buses") as Array) if tsp else []:
+		if bool(a.parked):
+			var lat: float = float(a.follower.h_offset)
+			bus_ok = absf(float(a.follower.progress) - 90.0) < 0.5 and lat > 0.5 and lat + 1.25 <= float(road.call("half_width_at", 90.0)) + 0.05
+		if bool(a.waiting) and not (a.body as Node3D).visible:
+			waiting += 1
+	_check(bus_ok, "a bus parked at the right kerb at 90 m")
+	_check(waiting == 9, "9 armed oncoming bikes wait out of sight (%d)" % waiting)
+
+
+## H: the medals and the first Vàng.
+func _medals() -> void:
+	var h: Node = stage.get_node("HUD")
+	var md: Dictionary = h.get("MEDALS") if h.get("MEDALS") != null else (h.get_script() as GDScript).get_script_constant_map()["MEDALS"]
+	_check(String(md.get("S", "")) == "VÀNG" and String(md.get("A", "")) == "BẠC" and String(md.get("B", "")) == "ĐỒNG" and not md.has("C"), "medals: Vàng / Bạc / Đồng = S / A / B")
+	var sm: Node = root.get_node_or_null("StageManager")
+	var wallet0: int = int(sm.get("wallet")) if sm else 0
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_stage1_gold.cfg")
+	StoryChapters.unlocks_path = TmpUser.file("unlocks_stage1_gold.cfg")
+	_check(not SideRewards.is_unlocked("jacket", "tay_lai_lua", 99), "'Tay lái lụa' is shut before the first Vàng (any S count)")
+	var w0: int = Progress.wallet()
+	h.call("_first_gold")
+	_check(int(h.get("gold_paid")) == 300 and Progress.wallet() == w0 + 300, "the first Vàng pays 300 Cóc Vàng (%d)" % int(h.get("gold_paid")))
+	_check(SideRewards.is_unlocked("jacket", "tay_lai_lua") and SideRewards.chosen("jacket") == "tay_lai_lua", "... and opens and wears the jacket 'Tay lái lụa' (the wardrobe)")
+	var rows: Array = SideRewards.rows().filter(func(r: Array) -> bool: return r[1] == "jacket")
+	var tl: Array = rows.filter(func(r: Array) -> bool: return r[2] == "tay_lai_lua")
+	var dflt: Array = rows.filter(func(r: Array) -> bool: return r[2] == "mac_dinh")
+	_check(tl.size() == 1 and bool(tl[0][3]) and String(tl[0][0]) == "Tay lái lụa (đang dùng)" and not String(dflt[0][0]).contains("đang dùng"), "Tủ đồ lists it as worn, the default not (%s / %s)" % [str(tl), str(dflt)])
+	h.call("_first_gold")
+	_check(int(h.get("gold_paid")) == 0 and Progress.wallet() == w0 + 300, "a second Vàng pays nothing more")
+	var ro: Dictionary = bike.call("_rider_opts")
+	_check(ro.get("shirt_color") == Color("#B0123F"), "the rider wears it")
+	_check(SideRewards.choose("jacket", "mac_dinh") and not (bike.call("_rider_opts") as Dictionary).has("shirt_color"), "the Tủ đồ can go back to the default jacket")
+	_check(SideRewards.is_unlocked("jacket", "tay_lai_lua"), "... and 'Tay lái lụa' stays open")
+	StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
+	Progress.reset_for_test()
+	Progress.path = Progress.PATH
+	_best_record(sm)
+	if sm:
+		sm.set("wallet", wallet0)
+	TmpUser.cleanup()
+
+
+## The best record keeps the better rank first, then the higher score: an old 900-point S (the old scale) is not replaced
+## by a new 2 500-point B. In memory only (a test never writes the real progress file); put back afterwards.
+func _best_record(sm: Node) -> void:
+	if sm == null:
+		return
+	var sid: int = int((sm.get_script() as Script).get_script_constant_map()["StageID"]["STAGE_1_RACE"])
+	var best: Dictionary = sm.get("best_stats")
+	var keep: Dictionary = best.duplicate(true)
+	var keep_run: Dictionary = (sm.get("run_stats") as Dictionary).duplicate(true)
+	best[sid] = {"score": 900, "rank": "S", "wins": 1, "plays": 1}
+	sm.call("report_stage_result", sid, {"result": "win", "score": 2500, "rank": "B", "detail": ""})
+	var b: Dictionary = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 900 and int(b["wins"]) == 2, "an old 900-point S stays the best over a new 2 500-point B (%s)" % str(b))
+	sm.call("report_stage_result", sid, {"result": "win", "score": 4500, "rank": "S", "detail": ""})
+	b = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 4500, "a new S with more points replaces it (%s)" % str(b))
+	sm.call("report_stage_result", sid, {"result": "win", "score": 5000, "rank": "A", "detail": ""})
+	b = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 4500, "an A with more points does not (%s)" % str(b))
+	sm.set("best_stats", keep)
+	sm.set("run_stats", keep_run)
+
+
+## RaceLegs alone: the deadlines, the carry-over of saved time, the restart clock, the third time-out in and out of the story.
+func _legs_static() -> void:
+	var L := RaceLegs.new(200.0, [0.5, 0.3, 0.2] as Array[float])
+	_check(L.count() == 3 and is_equal_approx(L.deadlines[0], 100.0) and is_equal_approx(L.deadlines[2], 200.0), "legs: deadlines 100 / 160 / 200 s")
+	L.next_leg(80.0, 3.0, 1.0)
+	_check(L.leg == 1 and is_equal_approx(L.time_left(90.0), 70.0) and is_equal_approx(L.times[0], 80.0), "a leg done 20 s early carries the time into the next")
+	_check(L.on_timeout(true) == "restart" and is_equal_approx(L.restart_elapsed(), 80.0) and is_equal_approx(L.entry_bonus[1], 3.0), "a time-out restarts the leg at its own start")
+	_check(L.on_timeout(true) == "restart" and L.on_timeout(true) == "pass_late" and L.untimed and is_inf(L.time_left(500.0)) and not L.timed_out(500.0), "story: the third time-out lets the player through, untimed")
+	var M := RaceLegs.new(200.0)
+	M.on_timeout(false)
+	M.on_timeout(false)
+	_check(M.on_timeout(false) == "absent" and M.restarts == 2, "outside the story the third time-out is absent")
+	var wm: float = float((road.get_script() as Script).get_script_constant_map()["WARMUP_M"])
+	_check(is_equal_approx(ev.leg_start(0), wm), "leg 1 restarts at the end of the warm-up (%.0f m)" % ev.leg_start(0))
+	_check(ev.leg_count() == 3 and ev.leg_start(1) > ev.leg_end(0) and ev.leg_end(1) > ev.leg_start(1) and absf(ev.leg_end(0) - (float(road.route_marks.get("bridge_end", 795.0)) + 25.0)) < 0.5,
+		"the legs split at the bridge gate (%.0f m) and at the D2B gate (%.0f m)" % [ev.leg_end(0), ev.leg_end(1)])
 
 
 func _layout() -> void:

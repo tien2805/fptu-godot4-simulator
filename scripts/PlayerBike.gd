@@ -20,6 +20,18 @@
 # Q1 camera director (spec 2026-10-29): the chase camera is BikeCamRig (scripts/camera/) on the scene's CameraRig /
 # SpringArm3D / Camera3D (CameraRules: low chase cam, distance and FOV by speed, nitro, drift swing to the outside, roll
 # with the lean, road shake); cam_whip(dir) is the 0.12 s whip of a kick hit; add_camera_shake keeps its meaning.
+# Wave 8 stream ride (spec 2026-11-17-waves-8-9-master-design.md 16.1): steering by absolute speed. A profile may carry
+# "steer_curve" (points (m/s, rad/s), linear; OWNER_PROFILE has the owner's: a 4-9 m circle in town, about 30 m at
+# 120 km/h); a profile without one (the stage, the chase, the duels) keeps the old turn rate
+# steer_speed x clamp(speed / max_speed, 0.25, 1), so no tuned mission changes. turn_rate_for(speed).
+# The drift slide: on a profile with a steer_curve (the owner's) and the lane clamp off, the travel direction lags the
+# nose by up to SLIDE_MAX_DEG while drifting (blended back at SLIDE_BLEND per second, twice that once the drift ends), so
+# the bike visibly slides (slide_yaw); road-path stages (the lane clamp on) and the chase / duel profiles (no curve) keep
+# the old drift.
+# boost_for(sec): a short boost on the slipstream path (RideFeel's chain of 5, spec 16.2); boost_left().
+# Free look (spec 16.3): mouse motion (captured, this bike's camera current, not locked or parked) turns the chase
+# camera's look offset (BikeCamRig.look); [C] (look_behind) looks behind; the nitro recentres it.
+# reset_on_road(pos, fwd): a standing restart (Màn 1's leg restarts, spec 8.1).
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -41,7 +53,14 @@ signal nitro_ended
 ## bike to 81 km/h in ~2.2 s, so the owner profile lowers the drag a little and raises the thrust: never slower off the
 ## line than before, ~2.4 s to 100 km/h, ~3.5 s to 120 km/h.
 const STAGE_PROFILE: Dictionary = {"max_speed_ms": 22.5, "slipstream_max_ms": 27.0, "engine_accel": 13.5, "air_drag": 0.015}
-const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105}
+## The owner profile's turn rate at full lock by speed (m/s, rad/s): 0 1.1, 6 1.5, 14 1.5, 22 1.35, 33 1.1 (spec 16.1).
+const OWNER_STEER: Array[Vector2] = [Vector2(0.0, 1.1), Vector2(6.0, 1.5), Vector2(14.0, 1.5), Vector2(22.0, 1.35), Vector2(33.0, 1.1)]
+## Drift slide (spec 16.1): the travel direction lags the nose by up to this while drifting with the lane clamp off ...
+const SLIDE_MAX_DEG: float = 15.0
+## ... blended back toward the nose at this rate per second.
+const SLIDE_BLEND: float = 4.0
+const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105,
+	"steer_curve": OWNER_STEER}
 ## Lights (OB-D5): the real headlight only at these presets; the haze cone only at night.
 const DARK_PRESETS: Array[String] = ["night", "sunset", "dawn"]
 const LOW_BEAM: Dictionary = {"range": 40.0, "angle": 30.0, "energy": 3.0, "tilt": -5.0, "lens": 2.6}
@@ -121,6 +140,12 @@ static var _owner_tasks: Dictionary = {}   # file path -> {"task": int, "box": [
 @export var fallback_fall_y: float = -3.5
 
 var current_speed_ms: float = 0.0
+## Wave 8: the profile's steering curve (empty = the old formula; see the header).
+var steer_curve: PackedVector2Array = PackedVector2Array()
+## Wave 8: the drift slide, the travel direction minus the nose (rad, + = to the left of the nose).
+var slide_yaw: float = 0.0
+## Wave 8: seconds left of a boost_for() boost.
+var boost_t: float = 0.0
 ## Wave 2: a hard speed cap applied in the physics step after every boost (RoadSetPieces' flood water; INF = none).
 var speed_cap: float = INF
 ## Wave 2: physics frame of the last counted crash per collider (one crash per collider per CRASH_COOLDOWN_S).
@@ -266,7 +291,8 @@ func _ensure_input_map() -> void:
 		"horn": [KEY_H, KEY_B],
 		"high_beam": [KEY_L],
 		"nitro": [KEY_SHIFT],
-		"duck": [KEY_CTRL]
+		"duck": [KEY_CTRL],
+		"look_behind": [KEY_C]
 	}
 	for action: String in bindings.keys():
 		if not InputMap.has_action(action):
@@ -730,13 +756,86 @@ func _exit_tree() -> void:
 # ---------------------------------------------------------------------------
 # TỐC ĐỘ (OB-D2)
 # ---------------------------------------------------------------------------
+## Sets the profile's numbers; its "steer_curve" (or none: the old turn rate) replaces the current one.
 func apply_speed_profile(p: Dictionary) -> void:
+	steer_curve = PackedVector2Array()
 	for k: String in p.keys():
-		set(k, float(p[k]))
+		if k == "steer_curve":
+			steer_curve = PackedVector2Array(p[k])
+		else:
+			set(k, float(p[k]))
 
 
+## The current profile (the chase and the duels keep it and give it back), with "steer_curve" when the bike has one.
 func speed_profile() -> Dictionary:
-	return {"max_speed_ms": max_speed_ms, "slipstream_max_ms": slipstream_max_ms, "engine_accel": engine_accel, "air_drag": air_drag}
+	var d: Dictionary = {"max_speed_ms": max_speed_ms, "slipstream_max_ms": slipstream_max_ms, "engine_accel": engine_accel, "air_drag": air_drag}
+	if not steer_curve.is_empty():
+		d["steer_curve"] = steer_curve
+	return d
+
+
+## A short boost on the slipstream path (top speed slipstream_max_ms, the slipstream's thrust) for `sec` seconds.
+func boost_for(sec: float) -> void:
+	if parked:
+		return
+	boost_t = maxf(boost_t, sec)
+	add_camera_shake(0.18)
+	if boost_player and boost_player.stream and boost_player.is_inside_tree():
+		boost_player.play()
+
+
+func boost_left() -> float:
+	return boost_t
+
+
+## A standing restart at pos facing fwd (Màn 1's leg restarts): no speed, slide, boost, burn or chain; a short grace.
+func reset_on_road(pos: Vector3, fwd: Vector3) -> void:
+	global_position = pos
+	var f: Vector3 = Vector3(fwd.x, 0.0, fwd.z)
+	if f.length_squared() > 0.001:
+		look_at(pos + f.normalized(), Vector3.UP)
+	velocity = Vector3.ZERO
+	current_speed_ms = 0.0
+	steer_input = 0.0
+	tilt_angle = 0.0
+	RearSkidOffset = 0.0
+	slide_yaw = 0.0
+	slipstream_charge = 0.0
+	is_slipstream_boosting = false
+	_set_drifting(false)
+	drift_boost_timer = 0.0
+	boost_t = 0.0
+	_end_nitro()
+	_coast_cap = 0.0
+	speed_cap = INF
+	near_miss_chain = 0
+	near_miss_chain_timer = 0.0
+	near_candidates.clear()
+	respawn_invulnerable_timer = 1.0
+	if cam_rig:
+		cam_rig.snap()
+
+
+## Turn rate (rad/s) at full lock at `speed_ms`, before the drift, rain and duck multipliers.
+func turn_rate_for(speed_ms: float) -> float:
+	var v: float = absf(speed_ms)
+	if steer_curve.is_empty():
+		return steer_speed * clampf(clampf(v / max_speed_ms, 0.0, 1.2), 0.25, 1.0)
+	return curve_rate(steer_curve, v)
+
+
+## Linear interpolation over (speed, rate) points sorted by speed; the end values outside them.
+static func curve_rate(pts: PackedVector2Array, v: float) -> float:
+	if pts.is_empty():
+		return 0.0
+	if v <= pts[0].x:
+		return pts[0].y
+	for i: int in range(1, pts.size()):
+		if v <= pts[i].x:
+			var a: Vector2 = pts[i - 1]
+			var b: Vector2 = pts[i]
+			return lerpf(a.y, b.y, (v - a.x) / maxf(b.x - a.x, 0.001))
+	return pts[pts.size() - 1].y
 
 
 # ---------------------------------------------------------------------------
@@ -780,6 +879,8 @@ func fire_nitro() -> bool:
 	_nitro_punch = NITRO_PUNCH_S
 	_coast_cap = 0.0
 	add_camera_shake(0.35)
+	if cam_rig:
+		cam_rig.recentre()                 # spec 16.3: the free look snaps back when the nitro fires
 	if chase_cam:
 		chase_cam.fov += NITRO_FOV_PUNCH   # the kick lands on this frame, the lerp holds it
 	if nitro_fx:
@@ -1225,11 +1326,13 @@ func _physics_process(delta: float) -> void:
 			velocity.y -= gravity * delta
 		move_and_slide()
 		_set_drifting(false)
+		slide_yaw = 0.0
 		_update_chase_camera(delta, clampf(absf(current_speed_ms) / max_speed_ms, 0.0, 1.2))
 		emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, false)
 		return
 
 	drift_boost_timer = maxf(0.0, drift_boost_timer - delta)
+	boost_t = maxf(0.0, boost_t - delta)
 	if near_miss_chain_timer > 0.0:
 		near_miss_chain_timer -= delta
 		if near_miss_chain_timer <= 0.0:
@@ -1270,7 +1373,8 @@ func _physics_process(delta: float) -> void:
 		elif brake_input <= 0.1:
 			gas_input = 1.0
 
-	var target_top_speed: float = slipstream_max_ms if is_slipstream_boosting else max_speed_ms
+	var slip_on: bool = is_slipstream_boosting or boost_t > 0.0
+	var target_top_speed: float = slipstream_max_ms if slip_on else max_speed_ms
 	if drift_boost_timer > 0.0:
 		target_top_speed += drift_boost_bonus_ms
 	if nitro_left > 0.0:
@@ -1278,7 +1382,7 @@ func _physics_process(delta: float) -> void:
 
 	if gas_input > 0.0:
 		var boost_mult: float = 1.0
-		if is_slipstream_boosting:
+		if slip_on:
 			boost_mult = 1.45
 		if drift_boost_timer > 0.0:
 			boost_mult *= 1.6
@@ -1321,9 +1425,19 @@ func _physics_process(delta: float) -> void:
 	var steer_mult: float = (drift_steer_mult if is_drifting else 1.0) * rain_factor * (DUCK_STEER if ducking else 1.0)
 	if is_drifting and rain_factor < 1.0:
 		steer_mult *= 1.25 # Mưa trơn: drift văng mạnh hơn
+	var yaw_step: float = 0.0
 	if absf(current_speed_ms) > 0.5:
 		var dir_sign: float = 1.0 if current_speed_ms >= 0.0 else -1.0
-		rotate_y(steer_input * steer_speed * steer_mult * clampf(speed_factor, 0.25, 1.0) * delta * dir_sign)
+		yaw_step = steer_input * turn_rate_for(current_speed_ms) * steer_mult * delta * dir_sign
+		rotate_y(yaw_step)
+	# the drift slide: the travel direction keeps its heading while the nose turns, then catches up
+	if is_drifting and not lane_clamp_enabled and not steer_curve.is_empty() and current_speed_ms > 0.0:
+		var lim: float = deg_to_rad(SLIDE_MAX_DEG)
+		slide_yaw = clampf((slide_yaw - yaw_step) * exp(-SLIDE_BLEND * delta), -lim, lim)
+	elif slide_yaw != 0.0:
+		slide_yaw *= exp(-SLIDE_BLEND * 2.0 * delta)
+		if absf(slide_yaw) < 0.002:
+			slide_yaw = 0.0
 
 	# Văng đuôi xe: khi drift hoặc khi vừa phanh gấp vừa bẻ lái
 	var skid_yaw: float = 0.0
@@ -1354,6 +1468,8 @@ func _physics_process(delta: float) -> void:
 
 	# 5. Di chuyển & va chạm xe lưu thông
 	var forward_dir: Vector3 = -global_transform.basis.z
+	if slide_yaw != 0.0:
+		forward_dir = forward_dir.rotated(Vector3.UP, slide_yaw)
 	velocity.x = forward_dir.x * current_speed_ms
 	velocity.z = forward_dir.z * current_speed_ms
 	move_and_slide()
@@ -1370,7 +1486,7 @@ func _physics_process(delta: float) -> void:
 	_update_audio_dynamics(delta, gas_input, brake_input)
 	_update_chase_camera(delta, speed_factor)
 
-	emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, is_slipstream_boosting or drift_boost_timer > 0.0)
+	emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, slip_on or drift_boost_timer > 0.0)
 
 func _set_drifting(active: bool) -> void:
 	if active == is_drifting:
@@ -1548,6 +1664,8 @@ func _perform_road_respawn(closest_offset: float) -> void:
 	is_slipstream_boosting = false
 	_set_drifting(false)
 	drift_boost_timer = 0.0
+	slide_yaw = 0.0
+	boost_t = 0.0
 	_end_nitro()
 	_coast_cap = 0.0
 	respawn_invulnerable_timer = 1.5
@@ -1612,6 +1730,18 @@ func _update_chase_camera(delta: float, speed_factor: float) -> void:
 		cam_rig.update(delta, speed_factor)
 	if _nitro_punch > 0.0:
 		_nitro_punch = maxf(0.0, _nitro_punch - delta)
+
+
+## Spec 16.3: the mouse turns the chase camera's look offset while this bike is ridden.
+func _unhandled_input(event: InputEvent) -> void:
+	# free roam (the scene's own bike): a left click takes the mouse back after Esc freed it, like the on-foot controller
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and chase_cam and chase_cam.current and not is_controls_locked 			and not parked and can_process() and is_inside_tree() and get_tree().current_scene and get_tree().current_scene.get("bike") == self:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	if not (event is InputEventMouseMotion) or cam_rig == null or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if chase_cam and chase_cam.current and not is_controls_locked and not parked and can_process():
+		cam_rig.look((event as InputEventMouseMotion).relative)
 
 
 ## Q1: the 0.12 s whip of the chase camera toward a world direction (a kick hit; CameraDirector.punch with a dir).

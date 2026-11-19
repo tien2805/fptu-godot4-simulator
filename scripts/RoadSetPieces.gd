@@ -16,6 +16,10 @@
 #     the first and last rank (the weave); honking on the way in.
 # Every tuned number goes through Difficulty.pick(normal, easy) (Thường / Dễ). Banners go out through RoadEvents.banner.
 # Tests read the public state: bus_state, bus_at, flood_from / flood_to, in_flood, deep, jam_from / jam_to, cuts, ranks.
+# Wave 8 stream ride (spec 8.1): Màn 1 rides the owner's faster bike (33.3 m/s), so the bus pulls out further ahead
+# (the same reaction time as on the old 22.5 m/s bike), the gaps are a little wider and the water cap is a speed of its
+# own (FLOOD_TOP_MS x water_k, not the bike's top: the flood stays as slow as before). restart_range(from, to) re-arms
+# what lies inside a restarted leg.
 class_name RoadSetPieces
 extends Node3D
 
@@ -39,6 +43,7 @@ const CAR_W: float = 1.7
 const CAR_L: float = 3.9
 const PREVIEW_S: float = 0.6
 const WATER_Y: float = 0.29                  # water surface above the route curve (the road top is ~0.25)
+const FLOOD_TOP_MS: float = 22.5             # the water caps against this top speed (the old Màn 1 bike's), not the bike's
 const COL_FLOOD := Color("#74B9FF")
 const COL_BUS := Color("#FFB300")
 const COL_JAM := Color("#FF7F50")
@@ -132,7 +137,7 @@ func setup(path: Path3D, bike_body: CharacterBody3D, manager: Node, ev: Node) ->
 
 ## Difficulty-tuned numbers (Thường, Dễ).
 static func bus_trigger_m() -> float:
-	return float(Difficulty.pick(40.0, 58.0))     # pulls out this far ahead of the bike (Dễ: more time to react)
+	return float(Difficulty.pick(56.0, 80.0))     # pulls out this far ahead of the bike (Dễ: more time to react); 1.7 s at 33 m/s
 
 
 static func bus_speed() -> float:
@@ -148,7 +153,7 @@ static func deep_k() -> float:
 
 
 static func stall_gap() -> float:
-	return float(Difficulty.pick(2.0, 2.7))       # free width (m, edge to edge) of a rank's gap
+	return float(Difficulty.pick(2.2, 2.8))       # free width (m, edge to edge) of a rank's gap
 
 
 static func jam_squeeze() -> float:
@@ -156,7 +161,7 @@ static func jam_squeeze() -> float:
 
 
 static func jam_gap() -> float:
-	return float(Difficulty.pick(1.8, 2.4))       # free width of a rank's inner gap
+	return float(Difficulty.pick(2.0, 2.5))       # free width of a rank's inner gap
 
 
 func _mark(key: String, fallback: float) -> float:
@@ -509,8 +514,7 @@ func _burst() -> void:
 
 ## The speed cap (m/s) in the water at this spot: lower in a deep kerb pocket.
 func flood_cap(is_deep: bool = false) -> float:
-	var top: float = float(bike.get("max_speed_ms")) if bike else 22.5
-	return top * (deep_k() if is_deep else water_k())
+	return FLOOD_TOP_MS * (deep_k() if is_deep else water_k())
 
 
 func _tick_flood(dt: float, off: float, lat: float) -> void:
@@ -622,6 +626,26 @@ func blocked_ranges() -> Array[Vector2]:
 	if bus_state != "done":
 		out.append(Vector2(bus_s - 8.0, bus_s + 8.0))
 	return out
+
+
+## A leg restart (RoadEvents.restart_leg): what lies between from and to plays again (the bus back at the kerb, the flood
+## and jam warnings and the flood's preview cut); the water cap comes off.
+func restart_range(from: float, to: float) -> void:
+	if bus_at > from and bus_at < to:
+		_reset_bus()
+		if bus and bus.is_in_group("slipstream_vehicle"):
+			bus.remove_from_group("slipstream_vehicle")
+	if flood_from > from and flood_from < to:
+		_flood_warned = false
+		_flood_cut = false
+		in_flood = false
+		deep = false
+		if spray:
+			spray.emitting = false
+	if jam_from > from and jam_from < to:
+		_jam_warned = false
+	if bike and is_instance_valid(bike):
+		bike.set("speed_cap", INF)
 
 
 ## Called by RoadEvents._process with the bike's route offset (one closest-offset search per frame for both).
