@@ -164,9 +164,7 @@ func _slipped(what: String, at: Vector3, who: Node3D) -> void:
 	slips[what] = int(slips[what]) + 1
 	book.sound("slide", at, 0.0)
 	if who and what == "ped":
-		book.later(0.6, func() -> void:
-			if is_instance_valid(who):
-				book.say(who, "Ai ăn chuối vứt bậy vậy?!", 2.2))
+		book.later_for(who, 0.6, func(x: Node3D) -> void: book.say(x, "Ai ăn chuối vứt bậy vậy?!", 2.2))
 	var w: WantedDirector = book.wanted()
 	if w == null:
 		return

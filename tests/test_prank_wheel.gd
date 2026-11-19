@@ -8,6 +8,10 @@
 #   banana   a peel at the feet, at most three, a 2 s cooldown; a pedestrian on it falls (knocked out 2 s, gets up), an
 #            officer is stunned 3 s and the officer nearby makes it 1 heat; the peel is used up; it rots after 60 s.
 #   confetti people within 8 m clap, nobody 12 m away; a 6 s cooldown.
+#   emotes   the world effects (EmoteEffects): Cúi chào lets him off at one star with an officer in front (not at two, not
+#            with the back turned, once per 3 minutes); Bó tay / Tấn are answered within 8 / 10 m; Vẫy gọi brings people
+#            over; Nằm ăn vạ gathers people who film; Ngủ gật makes people near tiptoe. A real clip emote (Bó tay) is refused
+#            until owned, plays its 1.8 s and gives the player his physics back.
 # Progress points at a TmpUser file (never the owner's user://).
 # Run:  bash tools/gdtest.sh tests/test_prank_wheel.gd
 extends SceneTree
@@ -26,6 +30,8 @@ var wanted: WantedDirector
 var floor_body: StaticBody3D
 var peds: Array = []
 var key0: Key = KEY_TAB
+var emo: EmoteDirector
+var clip_t0: int = 0
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -53,6 +59,12 @@ func _process(_d: float) -> bool:
 		_wheel()
 		_banana()
 		_confetti()
+		_emote_fx()
+		_clip_start()
+	elif frames > 6:
+		if emo.active and frames < 6000:
+			return false
+		_clip_end()
 		_finish()
 		return true
 	return false
@@ -88,6 +100,11 @@ func _world() -> void:
 	roam.add_child(wanted)
 	wanted.setup({"player": tpc, "roam": roam})
 	roam.wanted = wanted
+	emo = EmoteDirector.new()
+	emo.name = "Emotes"
+	roam.add_child(emo)
+	emo.setup({"player": tpc})
+	roam.emotes = emo
 	book = MischiefBook.attach(roam) as MischiefBook
 	book.manual = true
 	roam.add_child(book)
@@ -199,6 +216,118 @@ func _confetti() -> void:
 	_check(not pw.tools.use("toy.confetti"), "the confetti cools down 6 s")
 	book.advance(6.1)
 	_check(pw.tools.use("toy.confetti") and pw.tools.bursts == 2, "and pops again after it")
+
+
+## Frees every test pedestrian.
+func _clear_peds() -> void:
+	for v: Variant in peds:
+		if is_instance_valid(v):
+			(v as Node).free()
+	peds.clear()
+	(roam.pedestrians as StubRoam.FakeSpawner).list.clear()
+
+
+## Every pedestrian back to its normal state (reactions of the sections before end).
+func _calm() -> void:
+	for v: Variant in peds:
+		if is_instance_valid(v):
+			(v as Pedestrian).end_react()
+			(v as Pedestrian).state = Pedestrian.State.IDLE
+
+
+func _emote_fx() -> void:
+	print("  emote effects")
+	var p: Vector3 = tpc.global_position
+	# cui_chao: one star, an officer in front within 5 m: forgiven; two stars: not
+	wanted.clear()
+	tpc.model.rotation.y = 0.0                          # the model faces -Z
+	for x: Officer in wanted.officers():                # the banana section's officer would stand behind him
+		x.free()
+	var o: Officer = wanted.spawn_officer("guard", p + Vector3(0.0, 0.0, -3.0))
+	if _check(o != null, "cui_chao: an officer in front"):
+		o.global_position = p + Vector3(0.0, 0.05, -3.0)
+		wanted.add_heat(12.0)
+		_check(wanted.stars == 2 and not EmoteEffects.forgive(book), "cui_chao: no pardon at two stars")
+		(book.detector("cat_duoi") as PrankDetectors.CatDuoi).seen = false   # this test clear is no getaway
+		wanted.clear()
+		wanted.add_heat(4.0)
+		_check(wanted.stars == 1, "test setup: one star")
+		tpc.model.rotation.y = PI                         # back turned
+		_check(not EmoteEffects.forgive(book), "cui_chao: not with the back to him")
+		tpc.model.rotation.y = 0.0
+		EmoteEffects.started(book, "cui_chao")
+		_check(wanted.stars == 0 and wanted.heat == 0.0 and o.bubble.visible and o.bubble.text == EmoteEffects.FORGIVE_LINE,
+			"cui_chao: the officer lets him off (%d stars)" % wanted.stars)
+		wanted.add_heat(4.0)
+		_check(not EmoteEffects.forgive(book) and wanted.stars == 1, "cui_chao: once per 3 minutes")
+		book.advance(181.0)
+		_check(EmoteEffects.forgive(book), "cui_chao: again after 3 minutes")
+		o.free()
+	# bo_tay / tan: people near answer
+	_calm()
+	var near: Array = []
+	for k: int in 3:
+		near.append(_ped(p + Vector3(3.0 + float(k), 0.0, 2.0), 720 + k))
+	var far: Pedestrian = _ped(p + Vector3(20.0, 0.0, 0.0), 730)
+	EmoteEffects.started(book, "bo_tay")
+	_check(int(book.get_meta("emote_answers", 0)) >= 3 and (near[0] as Pedestrian).react_kind == "look" and far.react_kind != "look",
+		"bo_tay: people within 8 m facepalm back (%d), 20 m away do not" % int(book.get_meta("emote_answers", 0)))
+	_calm()
+	EmoteEffects.started(book, "tan")
+	_check(int(book.get_meta("emote_answers", 0)) >= 3, "tan: people within 10 m bow (%d)" % int(book.get_meta("emote_answers", 0)))
+	# vay_goi: people within 15 m walk over and stand round (a fresh crowd: the six nearest come)
+	_clear_peds()
+	near.clear()
+	for k: int in 3:
+		near.append(_ped(p + Vector3(3.0 + float(k), 0.0, 2.0), 750 + k))
+	far = _ped(p + Vector3(20.0, 0.0, 0.0), 760)
+	_calm()
+	var caller: Pedestrian = _ped(p + Vector3(10.0, 0.0, -6.0), 740)
+	EmoteEffects.started(book, "vay_goi")
+	for k: int in 100:
+		book.advance(0.1)
+	_check(MischiefBook.flat(caller.global_position, p) < EmoteEffects.CALL_RING + 0.6, "vay_goi: a man 12 m away walked over (%.1f m)" % MischiefBook.flat(caller.global_position, p))
+	_check(far.react_kind == "" or MischiefBook.flat(far.global_position, p) > 15.0, "vay_goi: nobody from 20 m")
+	# an_va: bystanders gather and film
+	_calm()
+	EmoteEffects.started(book, "an_va")
+	for k: int in 100:
+		book.advance(0.1)
+	var films: int = 0
+	for v: Variant in peds:
+		if is_instance_valid(v) and (v as Pedestrian).react_kind == "film":
+			films += 1
+	_check(films >= 3, "an_va: bystanders gather and film (%d)" % films)
+	# ngu_gat: pedestrians near slow to a tiptoe while he sleeps, back after
+	_calm()
+	var walker: Pedestrian = near[1]
+	walker.global_position = p + Vector3(3.0, 0.05, 0.0)
+	var v0: float = walker.walk_speed
+	emo.active = true
+	emo.emote_id = "ngu_gat"
+	book.tick_detectors()
+	_check(is_equal_approx(walker.walk_speed, v0 * EmoteEffects.TIPTOE_K), "ngu_gat: people near tiptoe (%.2f -> %.2f)" % [v0, walker.walk_speed])
+	emo.active = false
+	EmoteEffects.finished(book, "ngu_gat")
+	_check(is_equal_approx(walker.walk_speed, v0), "ngu_gat: back to their pace after")
+	emo.emote_id = ""
+	_calm()
+
+
+## A real clip emote through EmoteDirector: Bó tay, bought (unlocked) first.
+func _clip_start() -> void:
+	print("  clip emote")
+	book.remove_meta("emote_answers")
+	_check(not emo.play(2), "Bó tay refused before it is owned")
+	Progress.unlock("emote.bo_tay", true)
+	_check(emo.play(2), "Bó tay queued once owned")
+	clip_t0 = frames
+
+
+func _clip_end() -> void:
+	_check(emo.ended_t >= 1.7 and emo.emote_id == "bo_tay" and not emo.active and emo.clip == "", "Bó tay ran its 1.8 s and ended (%.2f)" % emo.ended_t)
+	_check(book.has_meta("emote_answers"), "its world effect ran on started")
+	_check(tpc.is_physics_processing(), "the player's physics is back")
 
 
 func _finish() -> void:

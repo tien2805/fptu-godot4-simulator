@@ -20,7 +20,21 @@ signal started(emote_id: String)
 signal landed(at_t: float)
 signal finished(emote_id: String, cancelled: bool)
 
-const EMOTES: Array[Dictionary] = [{"id": "siuuu", "name": "Siuuu!"}]
+## Wheel order. Slot 0 is Siuuu! (the choreography below); the others are one code clip each (Wave 8 mischief, spec 9.5):
+## "clip" plays for "len" s ("hold": until movement input, "len" at most); "unlock" is the Progress id that owns it
+## ("start": owned from the start; "price": sold on the notebook page; "how": the greyed wedge's line). Their world
+## effects are EmoteEffects (driven by MischiefBook from started / finished).
+const EMOTES: Array[Dictionary] = [
+	{"id": "siuuu", "name": "Siuuu!"},
+	{"id": "cui_chao", "name": "Cúi chào", "clip": "bow", "len": 1.6, "unlock": "emote.cui_chao", "start": true, "how": "Có từ đầu"},
+	{"id": "bo_tay", "name": "Bó tay", "clip": "facepalm", "len": 1.8, "unlock": "emote.bo_tay", "how": "Làm 1 trò để có"},
+	{"id": "tan", "name": "Tấn Vovinam", "clip": "stance", "len": 2.6, "unlock": "emote.tan", "how": "Làm 3 trò để có"},
+	{"id": "ngu_gat", "name": "Ngủ gật", "clip": "sleepy", "len": 40.0, "hold": true, "unlock": "emote.ngu_gat", "price": 200, "how": "Mua ở Sổ tay"},
+	{"id": "vay_goi", "name": "Vẫy gọi", "clip": "wave", "len": 2.2, "unlock": "emote.vay_goi", "price": 200, "how": "Mua ở Sổ tay"},
+	{"id": "an_va", "name": "Nằm ăn vạ", "clip": "lie", "len": 40.0, "hold": true, "unlock": "emote.an_va", "price": 200, "how": "Mua ở Sổ tay"},
+]
+## A clip emote can be cancelled by movement input from this time (s).
+const CLIP_CANCEL_FROM: float = 0.5
 const TAKEOFF: float = 1.10
 const LAND: float = 1.70
 const HOLD_END: float = 2.96
@@ -68,6 +82,9 @@ var landed_t: float = -1.0
 var cue_t: float = -1.0
 var ended_t: float = -1.0
 var reactions: Dictionary = {}
+var clip: String = ""                    # the clip of a clip emote ("" = Siuuu!)
+var clip_len: float = 0.0
+var clip_hold: bool = false
 var rng := RandomNumberGenerator.new()
 var shout: AudioStreamPlayer
 var bubble: Label3D
@@ -132,7 +149,7 @@ func is_blocked() -> bool:
 
 ## Queue an emote (EMOTES index); it starts once the time scale is back at 1.0. false when refused.
 func play(slot: int) -> bool:
-	if slot < 0 or slot >= EMOTES.size() or is_blocked():
+	if slot < 0 or slot >= EMOTES.size() or is_blocked() or not owned(EMOTES[slot]):
 		return false
 	pending = slot
 	return true
@@ -165,6 +182,10 @@ func _begin(slot: int) -> void:
 	ended_t = -1.0
 	_took_off = false
 	reactions = {"clap": 0, "shout": 0, "film": 0, "look": 0}
+	clip = String(EMOTES[slot].get("clip", ""))
+	if clip != "":
+		_begin_clip(EMOTES[slot])
+		return
 	_fwd = WeaponMath.flat_dir(-player.camera.global_basis.z)
 	start_yaw = atan2(-_fwd.x, -_fwd.z)
 	player.model.rotation.y = start_yaw
@@ -174,6 +195,31 @@ func _begin(slot: int) -> void:
 	if weapons:
 		weapons.set_held_hidden("emote", true)   # WeaponDirector owns the prop (a dép in flight stays hidden after)
 	started.emit(emote_id)
+
+
+## A clip emote: the player stands still (own physics paused, the weapon hidden) and plays the clip; no run, no shout.
+func _begin_clip(e: Dictionary) -> void:
+	clip_len = float(e.get("len", 2.0))
+	clip_hold = bool(e.get("hold", false))
+	_snap = player.floor_snap_length
+	player.velocity = Vector3.ZERO
+	player.set_physics_process(false)
+	if weapons:
+		weapons.set_held_hidden("emote", true)
+	if player.model:
+		CharacterBuilder.set_speed(player.model, 0.0)
+		CharacterBuilder.set_param(player.model, "run", 0.0)
+		CharacterBuilder.play(player.model, clip, clip_len)
+	started.emit(emote_id)
+
+
+func _tick_clip(delta: float) -> void:
+	t += delta
+	if t >= CLIP_CANCEL_FROM - 1e-6 and player._read_input().length_squared() > 0.01:
+		_end(true)
+		return
+	if t >= clip_len - 1e-6:
+		_end(false)
 
 
 func _physics_process(delta: float) -> void:
@@ -193,6 +239,9 @@ func _physics_process(delta: float) -> void:
 		shout.stop()
 		bubble.visible = false
 		_bubble_left = 0.0
+		return
+	if clip != "":
+		_tick_clip(delta)
 		return
 	t += delta
 	_move()
@@ -255,6 +304,9 @@ func _end(cancelled: bool) -> void:
 	player.set_physics_process(true)
 	CharacterBuilder.set_speed(player.model, 0.0)
 	CharacterBuilder.set_param(player.model, "run", 0.0)
+	if clip != "":
+		CharacterBuilder.stop_clip(player.model)
+		clip = ""
 	if weapons:
 		weapons.set_held_hidden("emote", false)
 	finished.emit(emote_id, cancelled)
@@ -326,7 +378,7 @@ func _process(delta: float) -> void:
 		bubble.visible = _bubble_left > 0.0
 		if player:
 			bubble.global_position = player.global_position + Vector3(0.0, 2.4, 0.0)
-	if not active or player == null or player.model == null:
+	if not active or clip != "" or player == null or player.model == null:   # the Siuuu! bone pose only
 		return
 	var sk: Skeleton3D = player.model.get_meta("skeleton", null) as Skeleton3D
 	var w: float = pose_weight(t)

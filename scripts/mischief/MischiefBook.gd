@@ -199,6 +199,10 @@ func _ready() -> void:
 			d.id = String(p["id"])
 			detectors.append(d)
 			d.arm(self)
+	var em: EmoteDirector = emotes()
+	if em:
+		em.started.connect(_on_emote_started)
+		em.finished.connect(_on_emote_finished)
 	_live = weakref(self)
 	set_process(not manual)
 
@@ -206,6 +210,13 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	for d: PrankDetectors.Detector in detectors:
 		d.disarm()
+	var em: EmoteDirector = emotes()
+	if em and is_instance_valid(em):
+		if em.started.is_connected(_on_emote_started):
+			em.started.disconnect(_on_emote_started)
+		if em.finished.is_connected(_on_emote_finished):
+			em.finished.disconnect(_on_emote_finished)
+		EmoteEffects.wake(self)
 	Interact.clear(self)
 	if has_meta("dazed"):                 # PrankReactions.daze took the controls: give them back
 		remove_meta("dazed")
@@ -727,9 +738,15 @@ func _tick_actors() -> void:
 # ---------------------------------------------------------------------------
 # Time
 # ---------------------------------------------------------------------------
-## Runs fn after `secs` game seconds (a dead bound object is skipped).
+## Runs fn after `secs` game seconds. A lambda must not capture a node that may be freed meanwhile (Godot reports the
+## freed capture): use later_for for those.
 func later(secs: float, fn: Callable) -> void:
-	_later.append([clock + secs, fn])
+	_later.append([clock + secs, fn, null])
+
+
+## Runs fn(n) after `secs` game seconds, only if n is still alive then (n is held by a WeakRef, never captured).
+func later_for(n: Object, secs: float, fn: Callable) -> void:
+	_later.append([clock + secs, fn, weakref(n)])
 
 
 func _tick_later() -> void:
@@ -738,12 +755,19 @@ func _tick_later() -> void:
 	var due: Array = []
 	for i: int in range(_later.size() - 1, -1, -1):
 		if clock >= float(_later[i][0]):
-			due.append(_later[i][1])
+			due.append(_later[i])
 			_later.remove_at(i)
 	for k: int in range(due.size() - 1, -1, -1):
-		var fn: Callable = due[k]
-		if fn.is_valid():
+		var fn: Callable = due[k][1]
+		if not fn.is_valid():
+			continue
+		var wr: Variant = due[k][2]
+		if wr == null:
 			fn.call()
+			continue
+		var o: Object = (wr as WeakRef).get_ref()
+		if o != null and is_instance_valid(o):
+			fn.call(o)
 
 
 func _process(delta: float) -> void:
@@ -773,3 +797,13 @@ func tick_detectors() -> void:
 	for d: PrankDetectors.Detector in detectors:
 		if d.ticks:
 			d.tick()
+	EmoteEffects.tick(self)
+
+
+## EmoteDirector.started / finished: the emotes' world effects (EmoteEffects).
+func _on_emote_started(id: String) -> void:
+	EmoteEffects.started(self, id)
+
+
+func _on_emote_finished(id: String, _cancelled: bool) -> void:
+	EmoteEffects.finished(self, id)

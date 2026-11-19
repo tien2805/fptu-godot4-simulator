@@ -59,9 +59,7 @@ static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
 			ped.set("_t", -4.0)                  # Pedestrian's state clock: DANCE_TIME more seconds plus 4
 			CharacterBuilder.play(ped.model, "cheer", Pedestrian.DANCE_TIME + 4.0)
 			if n == 0:
-				book.later(1.2, func() -> void:
-					if is_instance_valid(ped):
-						book.say(ped, "Nhạc đang hay mà, nhảy tiếp!", 2.5))
+				book.later_for(ped, 1.2, func(x: Node3D) -> void: book.say(x, "Nhạc đang hay mà, nhảy tiếp!", 2.5))
 			n += 1
 
 
@@ -93,18 +91,13 @@ static func _siuuu_sanh(book: MischiefBook) -> void:
 			continue
 		var beat: float = 0.45 + 0.22 * float(k)
 		book.hop(ped.model, 0.45, 0.55, beat)
-		book.later(beat, func() -> void:
-			if is_instance_valid(ped) and ped.model:
-				CharacterBuilder.play(ped.model, "cheer_once", 1.6))
+		book.later_for(ped.model, beat, func(x: Node3D) -> void: CharacterBuilder.play(x, "cheer_once", 1.6))
 		if k == 0:
-			book.later(beat + 0.5, func() -> void:
-				if is_instance_valid(ped):
-					book.say(ped, "Siuuu!", 1.6))
+			book.later_for(ped, beat + 0.5, func(x: Node3D) -> void: book.say(x, "Siuuu!", 1.6))
 	var guard: Node3D = book.spawn_actor("guard", _ground(spot_toward(BE6Site.door(), p, 3.0), p), p, 8.0)
-	book.later(1.3, func() -> void:
-		if is_instance_valid(guard):
-			book.play_clip(guard, "facepalm", 1.6)
-			book.say(guard, "Trời đất...", 2.0))
+	book.later_for(guard, 1.3, func(x: Node3D) -> void:
+		book.play_clip(x, "facepalm", 1.6)
+		book.say(x, "Trời đất...", 2.0))
 
 
 ## The crowd within 20 m scatters shouting "Dép bay kìa!"; an aunty throws her own slipper back: it flies to the player,
@@ -118,15 +111,13 @@ static func _con_loc_dep(book: MischiefBook) -> void:
 			book.say(run[k], "Dép bay kìa!", 2.2)
 	var at: Vector3 = _ground(spot_toward(p, BE6Site.door(), 7.0), p)
 	var aunty: Node3D = book.spawn_actor("aunty", at, p, 10.0)
-	book.later(0.6, func() -> void:
-		if not is_instance_valid(aunty):
-			return
-		book.play_clip(aunty, "punch", 0.8)
-		book.say(aunty, "Trả nè!", 1.8)
+	book.later_for(aunty, 0.6, func(x: Node3D) -> void:
+		book.play_clip(x, "punch", 0.8)
+		book.say(x, "Trả nè!", 1.8)
 		var dep: Node3D = WeaponProps.build(WeaponData.Slot.DEP)
 		dep.name = "ThrownDep"
 		book.keep(dep, 6.0)
-		dep.global_position = aunty.global_position + Vector3(0.0, 1.4, 0.0)
+		dep.global_position = x.global_position + Vector3(0.0, 1.4, 0.0)
 		var pl: Node3D = book.player()
 		var to: Vector3 = (pl.global_position if pl else p) + Vector3(0.0, 1.5, 0.0)
 		book.walk_to(dep, to, 14.0, func() -> void: daze(book, 1.0)))
@@ -179,10 +170,10 @@ static func _bam_het_tang(book: MischiefBook, ctx: Dictionary) -> void:
 		var n: Node3D = book.spawn_actor("neighbour", at, lift, 14.0)
 		if k == 0:
 			first = n
-	book.later(1.2, func() -> void:
-		if is_instance_valid(first):
-			book.play_clip(first, "facepalm", 1.6)
-			book.say(first, "Đứa nào bấm hết tầng vậy trời?!", 3.0))
+	if first:
+		book.later_for(first, 1.2, func(x: Node3D) -> void:
+			book.play_clip(x, "facepalm", 1.6)
+			book.say(x, "Đứa nào bấm hết tầng vậy trời?!", 3.0))
 	var w: WantedDirector = book.wanted()
 	if w:
 		for o: Variant in w.officers():
@@ -206,13 +197,10 @@ static func resident(book: MischiefBook, at: Vector3, away: bool, last: bool) ->
 		book.say(r, "Bấm chuông chi vậy con?", 2.6)
 		return r
 	book.face(r, at + side * 3.0)
-	book.later(0.7, func() -> void:
-		if is_instance_valid(r):
-			book.face(r, at - side * 3.0))
-	book.later(1.4, func() -> void:
-		if is_instance_valid(r):
-			book.face(r, at + d * 3.0)
-			book.say(r, "Ai đó?!", 2.2))
+	book.later_for(r, 0.7, func(x: Node3D) -> void: book.face(x, at - side * 3.0))
+	book.later_for(r, 1.4, func(x: Node3D) -> void:
+		book.face(x, at + d * 3.0)
+		book.say(x, "Ai đó?!", 2.2))
 	return r
 
 
@@ -228,15 +216,11 @@ static func _bam_chuong(book: MischiefBook, ctx: Dictionary) -> void:
 	(m if m else res).add_child(broom)
 	broom.position = Vector3(0.32, 0.95, -0.15)
 	broom.rotation = Vector3(0.0, 0.0, deg_to_rad(-20.0))
-	book.later(1.9, func() -> void:
-		if not is_instance_valid(res):
-			return
-		book.say(res, "Đứng lại! Thằng nhỏ kia!", 2.5)
+	book.later_for(res, 1.9, func(x: Node3D) -> void:
+		book.say(x, "Đứng lại! Thằng nhỏ kia!", 2.5)
 		var pl: Node3D = book.player()
 		if pl:
-			book.chase(res, pl, 4.2, 8.0, 1.4, func() -> void:
-				if is_instance_valid(res):
-					book.play_clip(res, "facepalm", 1.6)))
+			book.chase(x, pl, 4.2, 8.0, 1.4, func() -> void: book.play_clip(x, "facepalm", 1.6)))
 
 
 ## A code-built broom: a wooden stick and a straw head (about 1.2 m), origin at the grip.
@@ -290,10 +274,10 @@ static func daze(book: MischiefBook, secs: float) -> void:
 	if w and w.fx:
 		w.fx.stars(pl, secs)
 	book.set_meta("dazed", true)
-	book.later(secs, func() -> void:
-		if is_instance_valid(pl) and book.has_meta("dazed"):
+	book.later_for(pl, secs, func(x: Node3D) -> void:
+		if book.has_meta("dazed"):
 			book.remove_meta("dazed")
-			pl.set("controls_enabled", true))
+			x.set("controls_enabled", true))
 
 
 ## p with the height of ref (the reaction stands on the player's floor).

@@ -194,7 +194,8 @@ class CatDuoi extends Detector:
 		seen = false
 
 	func _on_cleared() -> void:
-		if not seen or done():
+		var bowed: bool = book.has_meta("forgiven") and book.clock - float(book.get_meta("forgiven")) < 0.5
+		if not seen or done() or bowed:   # a bow to the guard (EmoteEffects.forgive) is no getaway
 			seen = false
 			return
 		seen = false
