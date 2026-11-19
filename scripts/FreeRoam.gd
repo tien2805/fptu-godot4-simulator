@@ -78,7 +78,8 @@ const HINT_W: float = 640.0
 const HINT_STAY_S: float = 8.0
 const HINT_FADE_S: float = 0.6
 static var show_stats: bool = false
-const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
+const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
+const PHONE_BUSY_HINT: String = "Đang chơi dở, chưa xem điện thoại được"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
 const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
 const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [CTRL] cúi · [H] còi · [L] đèn xa"
@@ -116,6 +117,12 @@ var combat: PlayerCombat
 ## objective, phone, call, beat runner) lives in the StoryRoam child, scripts/story/.
 var story_mode: bool = false
 var story_roam: StoryRoam = null
+## w8-world (spec 2.3): the phone outside the story (KHÁM PHÁ CAMPUS), mode "free": only the pages 5 to 8. In story mode
+## the phone is StoryRoam's (active_phone()).
+var phone: StoryPhone = null
+## w8-world: the "+N Cóc Vàng" toast (Payouts.Toast, every mode) and the side activities (SideHost sets it, every mode).
+var coin_toast: Payouts.Toast = null
+var side_activities: StorySideActivities = null
 ## Random jump scares in both modes (RandomScares; GameFX "Hù dọa ngẫu nhiên").
 var random_scares: RandomScares = null
 var mounted: bool = false
@@ -246,6 +253,10 @@ func _ready() -> void:
 	random_scares.setup(self)
 	add_child(FxPool.new())   # Q3 VFX pool (group "fx_pool")
 	Progress.load_now()   # w8-base: the profile loads (and any catch-up is paid) before the free-roam systems read it
+	if not story_mode:
+		_build_free_phone()   # w8-world: [P] in KHÁM PHÁ CAMPUS too (spec 2.3)
+	coin_toast = Payouts.Toast.new()   # w8-world: takes the queued toasts (the catch-up of the first load among them)
+	coin_toast.attach(hud, self)
 	Interact.set_roam(self)   # w8-base: Interact's two-argument calls apply this roam's refusals (spec 2.5)
 	RoamExtras.attach_all(self)   # w8-base: the optional free-roam systems (spec 2.4), after the mayhem and the story
 	player.camera.make_current()
@@ -1283,7 +1294,7 @@ func toggle_map() -> void:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
 	if vice_hud:
 		# bản đồ phủ cả radar / cột giờ - ví (Wave 7: the open story phone keeps it hidden too)
-		vice_hud.suppressed = map_overlay.visible or (story_roam != null and story_roam.phone != null and story_roam.phone.is_open())
+		vice_hud.suppressed = map_overlay.visible or phone_open()
 	if wanted:
 		wanted.hud_hidden = map_overlay.visible          # Phase W: the classic star row too
 		wanted.refresh_hud()
@@ -1323,6 +1334,50 @@ func _sync_map_hotspots() -> void:
 func set_map_guide(pts: PackedVector2Array) -> void:
 	if map_overlay:
 		map_overlay.set_guide(pts)
+
+
+## w8-world: the phone shown in this mode (the story's in story mode, the free one in KHÁM PHÁ CAMPUS), or null.
+func active_phone() -> StoryPhone:
+	if story_roam != null and story_roam.phone != null:
+		return story_roam.phone
+	return phone
+
+
+func phone_open() -> bool:
+	var p: StoryPhone = active_phone()
+	return p != null and p.is_open()
+
+
+## w8-world (spec 2.3): the phone of KHÁM PHÁ CAMPUS. The director is the inactive StoryDirector autoload (the story
+## pages stay hidden: mode "free").
+func _build_free_phone() -> void:
+	phone = StoryPhone.new()
+	phone.mode = "free"
+	phone.setup(get_node_or_null("/root/StoryDirector"), player, self)
+	hud.add_child(phone)
+	phone.opened_changed.connect(_on_free_phone_toggled)
+
+
+func _on_free_phone_toggled(open: bool) -> void:
+	if vice_hud:
+		vice_hud.suppressed = open or (map_overlay != null and map_overlay.visible)
+	_hud_timer = 0.0
+
+
+## [P] outside the story: on foot, no cinematic, no map, no mission or side activity holding the HUD.
+func toggle_free_phone() -> bool:
+	if phone == null:
+		return false
+	if phone.is_open():
+		phone.close()
+		return true
+	if cine_player != null or mounted or (map_overlay != null and map_overlay.visible):
+		return false
+	if HudSlots.quiet():
+		flash_hint(PHONE_BUSY_HINT)
+		return true
+	phone.open()
+	return true
 
 
 ## Gợi ý tạm thời (HINT_FLASH_S giây) đè lên dòng gợi ý đáy.
@@ -1443,7 +1498,7 @@ func _update_vice_hud(blips_too: bool) -> void:
 ## HINT_STAY_S after the mode changed, then fades (_refresh_hint). While a mission holds the screen (HudSlots.quiet) the
 ## free-roam keys are not listed at all: only the mission's own riding keys; "" hides the strip (also under the phone).
 func _hint_text() -> String:
-	if story_roam and story_roam.phone and story_roam.phone.is_open():
+	if phone_open():
 		_hint_mode = "phone"                 # the phone panel reaches the strip: nothing under it
 		return ""
 	if _hint_flash_t > 0.0:
@@ -1647,8 +1702,8 @@ func mayhem_blocked() -> bool:
 		return true
 	if map_overlay and map_overlay.visible:
 		return true
-	if story_roam and story_roam.phone and story_roam.phone.is_open():
-		return true   # story phone open (A2-D7): no weapons, wheels, reload or emotes
+	if phone_open():
+		return true   # the phone open (A2-D7; w8-world: in every mode): no weapons, wheels, reload or emotes
 	if wanted and wanted.state != "free":
 		return true   # busted (stamp, cutscene) or community service
 	if is_inside_tree() and get_tree().paused:
@@ -2265,6 +2320,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_M:
 			toggle_map()
 			get_viewport().set_input_as_handled()
+		KEY_P:
+			if not story_mode and toggle_free_phone():   # w8-world: the story's [P] is StoryRoam's (a child: first)
+				get_viewport().set_input_as_handled()
 		KEY_F9:
 			if OS.is_debug_build() and cine_player == null:
 				_play_next_cinematic()

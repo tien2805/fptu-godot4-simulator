@@ -462,6 +462,7 @@ func _build_ui() -> void:
 	guide = OffscreenMarkers.make(ui, roam.get("player"))
 	guide.name = "GoalGuide"
 	phone = StoryPhone.new()
+	phone.mode = "story"   # w8-world: the story's phone shows the story pages (base review nit)
 	phone.setup(director, roam.get("player"), roam)
 	ui.add_child(phone)
 	phone.opened_changed.connect(_on_phone_toggled)

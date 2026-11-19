@@ -149,7 +149,7 @@ func open() -> void:
 		block_target.set("controls_enabled", false)
 	_mouse_was = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if thread == "" or director.call("unread_count") > 0:
+	if director != null and (thread == "" or int(director.call("unread_count")) > 0):
 		thread = _default_thread()
 	refresh()
 	opened_changed.emit(true)
