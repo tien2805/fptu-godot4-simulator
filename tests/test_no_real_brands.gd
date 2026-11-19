@@ -15,7 +15,8 @@
 # "Sting%d" the horror code's audio bus and players). Text is lower-cased with String.to_lower() before matching (PCRE
 # caseless matching does not fold Vietnamese capitals such as Ò or Ở), so every pattern is written in lower case.
 # CASE_FORBIDDEN is matched on the original text, case-sensitive: a capitalised name whose lower-case form is ordinary
-# dev text (the Màn 5 shop id "sting", the cine notes "no sting", the CineMoves move id "grab").
+# dev text (the Màn 5 shop id "sting", the cine notes "no sting", the CineMoves move id "grab"). "Apple Color Emoji"
+# (GameFX's emoji font fallback) is a font name, allowed as a whole literal.
 # Texture names: the image files only; a .import file is Godot's metadata (the integrator removes orphaned ones).
 # The patterns are checked on themselves first (POSITIVE must all hit, NEGATIVE must all pass), so a typo in a pattern
 # cannot make the guard silently pass.
@@ -32,9 +33,11 @@ const FORBIDDEN: Array[String] = [
 	"jollibee", "mcdonald", "lotte ?mart", "\\baeon\\b", "coca[- ]?cola", "pepsi", "red ?bull", "bò húc",
 	"trà xanh (?:0|không) độ", "phở 24", "thế giới di động", "điện máy xanh", "grab ?(?:bike|car|food)", "shopee", "lazada",
 	"gojek", "võ trọng nghĩa", "vtn architects?", "milano", "castrol", "motul",
+	"iphone", "samsung", "\\bzalo\\b", "facebook", "tik ?tok", "youtube", "\\bgoogle\\b", "\\bapple\\b", "\\bxiaomi\\b", "\\boppo\\b",
+	"\\bmomo\\b",
 ]
-const CASE_FORBIDDEN: Array[String] = ["\\b(?:Sting|STING)\\b"]
-const ALLOWED_IDS: Array[String] = ["monster", "indomie", "SevenElevenStore", "Sting", "Sting%d"]
+const CASE_FORBIDDEN: Array[String] = ["\\b(?:Sting|STING)\\b", "\\b(?:Grab|GRAB)\\b"]
+const ALLOWED_IDS: Array[String] = ["monster", "indomie", "SevenElevenStore", "Sting", "Sting%d", "Apple Color Emoji"]
 ## File-name slugs (lower case, letters and digits only) that must not name a texture.
 const FORBIDDEN_SLUGS: Array[String] = ["seveneleven", "7eleven", "vinbus", "bachhoaxanh", "highlands", "winmart", "gs25",
 	"vincom", "monster", "indomie", "viettel", "passio", "circlek", "familymart", "ministop", "starbucks", "pepsi",
@@ -48,14 +51,16 @@ const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · 
 	"Co.op Food S3.02", "BreadTalk", "King Food Mart", "Mixui", "Thegioinem.com", "Hicar Thủ Đức", "Jabil Vietnam",
 	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike",
 	"KTS VÕ TRỌNG NGHĨA", "VTN ARCHITECTS", "MILANO COFFEE", "THAY NHỚT CASTROL", "Nhớt Motul",
-	"Mua lon Sting", "STING 330ML"]
+	"Mua lon Sting", "STING 330ML",
+	"iPhone 15", "SAMSUNG Galaxy", "nhắn Zalo nha", "Facebook", "TikTok", "Tik Tok", "YouTube", "Google Maps", "đặt Grab về",
+	"GRAB", "Apple", "Xiaomi", "OPPO Reno", "ví MoMo"]
 const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "VÈOBUS · D2 → VINHOMES", "Quái Thú",
 	"Chích Dâu", "Mì trộn Inđômì", "4G VIỆT TÈO", "Việt Tèo Post", "đồng hồ Táo Cắn Dở", "Phê Xỉu Coffee", "ThuaMart+",
 	"GS52", "Bách Hoá XANH LÈ", "TTTM VinMall", "VinMall Grand Park", "Lowlands Coffee", "Gong Trà", "Nhà thuốc Long Chầu",
 	"Pharmacitea", "Decathlón", "Napoly Coffee", "Cô Óp Food S3.02", "BreadTám", "Vua Food Mart", "Mì Xui", "Thế Giới Nằm",
 	"Vinhomes Grand Park", "The Beverly", "Trường Đại Học FPT", "HUTECH", "Masteri", "Sting", "Sting%d", "grab_item",
 	"Trà xanh Âm Độ", "Wave 7", "Saigon Hi-tech Park", "Apple Color Emoji", "sting", "no sting, toang sting",
-	"Stinger"]
+	"Stinger", "grab", "grab_hold", "pineapple", "opponent", "Googly"]
 
 var fails: Array[String] = []
 var _res: Array[RegEx] = []
