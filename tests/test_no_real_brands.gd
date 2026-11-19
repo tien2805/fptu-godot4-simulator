@@ -27,19 +27,22 @@ const FORBIDDEN: Array[String] = [
 	"circle ?k\\b", "family ?mart", "ministop", "starbucks", "phúc long", "trung nguyên", "katinat", "\\bkfc\\b", "lotteria",
 	"jollibee", "mcdonald", "lotte ?mart", "\\baeon\\b", "coca[- ]?cola", "pepsi", "red ?bull", "bò húc",
 	"trà xanh (?:0|không) độ", "phở 24", "thế giới di động", "điện máy xanh", "grab ?(?:bike|car|food)", "shopee", "lazada",
-	"gojek", "võ trọng nghĩa", "vtn architects?"
+	"gojek", "võ trọng nghĩa", "vtn architects?", "milano", "castrol", "motul",
 ]
 const ALLOWED_IDS: Array[String] = ["monster", "indomie", "sting", "SevenElevenStore"]
 ## File-name slugs (lower case, letters and digits only) that must not name a texture.
 const FORBIDDEN_SLUGS: Array[String] = ["seveneleven", "7eleven", "vinbus", "bachhoaxanh", "highlands", "winmart", "gs25",
 	"vincom", "monster", "indomie", "viettel", "passio", "circlek", "familymart", "ministop", "starbucks", "pepsi",
-	"cocacola", "redbull", "honda", "yamaha"]
+	"cocacola", "redbull", "honda", "yamaha", "milano"]
+## Old texture files the fix round stopped loading; the integrator removes them with git rm at the merge (coordinator
+## decision) and drops the entry here. The guard notes them instead of failing (no script, scene or tool loads them).
+const PENDING_REMOVAL: Array[String] = ["shop_milano.png"]
 const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · D2", "Monster Energy", "MONSTER x2",
 	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "WinMart+", "GS25", "Bách Hóa XANH",
 	"TTTM Vincom", "Highlands Coffee", "Gong Cha", "Nhà thuốc Long Châu", "Pharmacity", "Decathlon", "Napoli Coffee",
 	"Co.op Food S3.02", "BreadTalk", "King Food Mart", "Mixui", "Thegioinem.com", "Hicar Thủ Đức", "Jabil Vietnam",
 	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike",
-	"KTS VÕ TRỌNG NGHĨA", "VTN ARCHITECTS"]
+	"KTS VÕ TRỌNG NGHĨA", "VTN ARCHITECTS", "MILANO COFFEE", "THAY NHỚT CASTROL", "Nhớt Motul"]
 const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "VÈOBUS · D2 → VINHOMES", "Quái Thú",
 	"Chích Dâu", "Mì trộn Inđômì", "4G VIỆT TÈO", "Việt Tèo Post", "đồng hồ Táo Cắn Dở", "Phê Xỉu Coffee", "ThuaMart+",
 	"GS52", "Bách Hoá XANH LÈ", "TTTM VinMall", "VinMall Grand Park", "Lowlands Coffee", "Gong Trà", "Nhà thuốc Long Chầu",
@@ -171,6 +174,9 @@ func _initialize() -> void:
 				slug += char(c)
 		for bad: String in FORBIDDEN_SLUGS:
 			if slug.contains(bad):
+				if PENDING_REMOVAL.has(f):
+					print("  note: texture file '%s' (%s) waits for git rm at the merge" % [f, bad])
+					continue
 				_check(false, "texture file '%s' names a real brand (%s)" % [f, bad])
 	_check(tex.size() > 50, "scanned the texture folder (%d files)" % tex.size())
 	if fails.is_empty():

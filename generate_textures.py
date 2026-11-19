@@ -70,24 +70,24 @@ def make_curb():
     im.save(os.path.join(OUT_DIR, "curb_stone.png"))
     print("Created curb_stone.png")
 
-# 4. Milano Coffee Facade
-def make_milano():
+# 4. "Cà Phê Thức Tới Sáng" facade (an invented cafe of StreetNames.DRINKS; it was a real chain's sign in shop_milano.png)
+def make_cafe():
     im = Image.new("RGB", (512, 256), (30, 30, 30))
     draw = ImageDraw.Draw(im)
     # Signboard
     draw.rectangle([0, 0, 512, 110], fill=(20, 20, 20), outline=(60, 60, 60), width=4)
-    font_bold = get_font(42)
+    font_bold = get_font(36)
     font_sub = get_font(18)
     font_small = get_font_regular(14)
-    draw.text((256, 40), "MILANO COFFEE", fill=(255, 255, 255), font=font_bold, anchor="mm")
+    draw.text((256, 40), "CÀ PHÊ THỨC TỚI SÁNG", fill=(255, 255, 255), font=font_bold, anchor="mm")
     draw.text((256, 78), "CÀ PHÊ NGUYÊN CHẤT - PHA PHIN ĐẬM ĐÀ", fill=(220, 180, 100), font=font_sub, anchor="mm")
     draw.text((256, 98), "ĐC: ĐƯỜNG NGUYỄN XIỂN, P. LONG THẠNH MỸ", fill=(180, 180, 180), font=font_small, anchor="mm")
     # Lower shop: Green folding iron gate
     draw.rectangle([0, 110, 512, 256], fill=(35, 75, 55))
     for x in range(0, 512, 24):
         draw.line([x, 110, x, 256], fill=(20, 45, 32), width=3)
-    im.save(os.path.join(OUT_DIR, "shop_milano.png"))
-    print("Created shop_milano.png")
+    im.save(os.path.join(OUT_DIR, "shop_cafe.png"))
+    print("Created shop_cafe.png")
 
 # 5. Sửa Xe Máy Í Chương Facade
 def make_suaxe():
@@ -99,7 +99,7 @@ def make_suaxe():
     font_sub = get_font(20)
     font_small = get_font_regular(15)
     draw.text((256, 36), "SỬA XE Í CHƯƠNG", fill=(210, 20, 20), font=font_bold, anchor="mm")
-    draw.text((256, 70), "CHUYÊN VÁ VỎ XE GA - THAY NHỚT CASTROL / MOTUL", fill=(10, 20, 110), font=font_sub, anchor="mm")
+    draw.text((256, 70), "CHUYÊN VÁ VỎ XE GA - THAY NHỚT CÁC LOẠI", fill=(10, 20, 110), font=font_sub, anchor="mm")
     draw.text((256, 95), "CỨU HỘ XE MÁY ĐƯỜNG NGUYỄN XIỂN - ĐT: 0908.xxx.xxx", fill=(30, 30, 30), font=font_small, anchor="mm")
     # Lower shop: corrugated roller shutter
     draw.rectangle([0, 110, 512, 256], fill=(130, 135, 140))
@@ -543,7 +543,7 @@ if __name__ == "__main__":
     make_asphalt()
     make_sidewalk()
     make_curb()
-    make_milano()
+    make_cafe()
     make_suaxe()
     make_bunbo()
     make_taphoa()
