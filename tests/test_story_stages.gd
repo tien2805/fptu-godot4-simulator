@@ -37,6 +37,7 @@ func _initialize() -> void:
 
 func _story_on() -> void:
 	sd.call("new_story", {"female": true, "name": "Bảo Ngọc", "skin": 3, "hair_style": "long", "variant": 2, "hair_color": 2})
+	sd.call("complete_step", "d0_cold")
 	sd.call("complete_step", "d0_wake")
 	sd.call("complete_step", "d0_race")
 	sd.call("launch_stage_beat", "d0_exam", Transform3D(Basis.IDENTITY, Vector3(1, 0, 2)), Transform3D(Basis.IDENTITY, Vector3(3, 0, 4)))
@@ -136,6 +137,7 @@ func _process(_d: float) -> bool:
 			_bike()
 			# Stage 1 in the story: recorder on bike + rider, the finish plays seg_d0_race before the result
 			sd.call("new_story", {"female": false, "name": "Tài"})
+			sd.call("complete_step", "d0_cold")
 			sd.call("complete_step", "d0_wake")
 			sd.call("launch_stage_beat", "d0_race", null, null)
 			stage = (load("res://scenes/Main.tscn") as PackedScene).instantiate()

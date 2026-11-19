@@ -34,9 +34,10 @@ const KEEP_DATED: int = 30
 const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair"]
 const NEED_PLAY_LINE: String = "Chơi tới cảnh này một lần để mở"
 ## Beat -> the beat right after it, for beats inserted into the chain after release (old unlock files never saw them).
-const INSERTED: Dictionary = {"d2_drift": "d2_bridge"}
+const INSERTED: Dictionary = {"d2_drift": "d2_bridge", "d0_cold": "d0_wake"}   # w9-hearing: the cold open
 ## Story cinematics of the gallery, in story order: [slot, day, title].
 const GALLERY: Array = [
+	["cold_open", 0, "7 ngày trước"],   # w9-hearing: the cold open (spec 17.3)
 	["cine_d0_wake", 0, "Tôi là ai, đây là đâu?"],
 	["cine_d0_brief", 0, "Mr.T nhờ coi thi"],
 	["cine_d0_exam", 0, "Bằng chứng đầu tiên"],

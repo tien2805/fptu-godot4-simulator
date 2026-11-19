@@ -6,7 +6,7 @@
 # on_horror_result for the Night Building escape; the choice beats write StoryDirector.choices like StoryChoice; the side
 # markers are taken with grant_side when the path collects them. Checked per path: the days 0..7 in order (day_changed),
 # each call's N (= days left), the autosave after every beat (the save's step = the director's), the evidence, every beat
-# of the chain visited once (83 on the full chain), a Continue round trip at the start of Day 4 (a fresh director loads
+# of the chain visited once (84 on the full chain, the cold open included), a Continue round trip at the start of Day 4 (a fresh director loads
 # the same state and continue_story enters roam), and the ending: A, B, D, E by resolve_ending on d7_ending, C on Day 5
 # (d5_end_c); the save is marked finished and Continue refuses it. Temp save, temp chapter files, no navigation.
 # Run:  godot --headless --path . --script tests/test_story_full.gd
@@ -50,7 +50,7 @@ func _run() -> void:
 	keep_ctx = sm.get("story_context") if sm else null
 	var ok: Dictionary = {"phuc": "cover", "zaman_offer": "refuse", "bribe": "refuse"}
 	var all7: Array = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
-	_path("A", ok, true, 0, all7, 83)
+	_path("A", ok, true, 0, all7, 84)   # w9-hearing: + d0_cold
 	_path("B", {"phuc": "report", "zaman_offer": "refuse", "bribe": "refuse"}, true, 0, all7, -1)
 	_path("D", {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}, true, 0, all7, -1)
 	_path("D", ok, false, 0, ["E1", "E5", "E6", "E7"], -1)   # no side markers: 4 pieces

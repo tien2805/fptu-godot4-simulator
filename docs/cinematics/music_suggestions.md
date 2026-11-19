@@ -67,6 +67,7 @@ Lúc trốn trong tủ hay gầm bàn, nhạc tắt dần chỉ còn tim đập 
 
 | Slot | Bài |
 |---|---|
+| `cold_open` | không có file thì dùng bài của `seg_d7_finisher`; hoặc *O Fortuna*, Carl Orff |
 | `ai_intro` | *The End of the World*, Skeeter Davis |
 | `cine_d0_wake` | *Wake Me Up Before You Go-Go*, Wham! |
 | `cine_d0_brief` | *Peter Gunn Theme*, Henry Mancini |

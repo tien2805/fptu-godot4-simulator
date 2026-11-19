@@ -34,7 +34,7 @@
 class_name StoryMissions
 extends RefCounted
 
-const FIRST: String = "d0_wake"
+const FIRST: String = "d0_cold"   # w9-hearing: the cold open (spec 17.3), then d0_wake
 const KINDS: Array[String] = ["cine", "stage", "bed", "call", "video", "day", "locked", "mission", "fight", "horror", "lair"]
 const MISSIONS: Array[String] = ["stakeout", "chase", "corridor", "canteen", "bike_chase", "bridge", "sneak", "gunfight",
 	"crates", "forklift", "drift_duel"]
@@ -77,6 +77,8 @@ const MANIFEST_SIDE: Dictionary = {"id": "d3_manifest", "anchor": "yard_manifest
 	"need": "d3_all_crates", "evidence": "E4", "line": "Thùng vỡ hết, lộ ra bảng kê hàng dán dưới đáy: nơi nhận là... phòng thi!"}
 
 const BEATS: Dictionary = {
+	"d0_cold": {"day": 0, "title": "7 ngày trước", "kind": "cine", "slot": "cold_open", "at": "", "tod": "morning",
+		"next": "d0_wake", "objective": "Dậy đi {name}! Sắp trễ giờ thi EOS rồi"},   # w9-hearing: the cold open (spec 17.3)
 	"d0_wake": {"day": 0, "title": "Tôi là ai, đây là đâu?", "kind": "cine", "slot": "cine_d0_wake", "at": "be6_door",
 		"tod": "morning", "next": "d0_race", "objective": "Dậy đi {name}! Sắp trễ giờ thi EOS rồi"},
 	"d0_race": {"day": 0, "title": "Đua tới FPTU", "kind": "stage", "stage": 1, "anchor": "be6_plaza", "return": "room311",

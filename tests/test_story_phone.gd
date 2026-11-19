@@ -54,6 +54,7 @@ func _process(_d: float) -> bool:
 
 func _run() -> void:
 	sd.call("new_story", {"female": true, "name": "Thảo Vy"})
+	sd.call("complete_step", "d0_cold")          # the cold open
 	sd.call("complete_step", "d0_wake")          # Phúc's text
 	sd.call("add_text", "Số lạ", "…")
 	sd.call("add_text", "Mr.T", "{name} ơi, em lên phòng 311 nhé.")
