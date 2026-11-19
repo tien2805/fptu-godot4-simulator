@@ -216,6 +216,18 @@ static func play_clip(model: Node3D, clip: String, dur: float, from: float = 0.0
 	CharacterBuilder.play(model, clip, dur)
 	var an: Node = CharacterBuilder.get_animator(model)
 	var ap: AnimationPlayer = an.get("player") as AnimationPlayer if an else null
+	# Wave 8 (AnimLibrary): a baked library clip fits with its own start and impact (CLIPS "from" / "hit"); the move's
+	# from / hit_at belong to today's pack clip, so the hit lands at the same game time on either clip
+	var lib_e: Dictionary = AnimLibrary.entry_of(String(ap.current_animation)) if ap else {}
+	if not lib_e.is_empty():
+		var lf: float = float(lib_e.get("from", 0.0))
+		var span: float = maxf(ap.get_animation(ap.current_animation).length - lf, 0.01)
+		var lh: float = float(lib_e.get("hit", -1.0))
+		if hit_at >= 0.0 and hit_t > 0.0 and lh > lf:
+			ap.speed_scale = clampf((lh - lf) / hit_t, 0.2, 4.0)
+		elif dur > 0.0:
+			ap.speed_scale = clampf(span / dur, 0.2, 4.0)
+		return
 	var anim: String = String(CharacterBuilder.PACK_CLIP.get(clip, ""))
 	if ap == null or anim == "" or not ap.has_animation(anim):
 		return

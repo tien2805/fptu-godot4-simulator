@@ -178,6 +178,7 @@ func setup(opts: Dictionary = {}) -> void:
 	body.name = "Body"
 	add_child(body)
 	body.rotation.y = yaw
+	AnimLibrary.ensure(body)         # Wave 8: the baked reactions (flinch, the fall)
 	mask_kind = String(opts.get("mask", GunData.MASKS[_rng.randi_range(0, GunData.MASKS.size() - 1)]))
 	if mask_kind != "none" and mask_kind != "":
 		GunProps.attach_mask(body, mask_kind)

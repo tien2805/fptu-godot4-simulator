@@ -86,7 +86,8 @@ const BONE_OF: Dictionary = {"hips": "Hips", "torso": "Torso", "head": "Head", "
 ## clip của ta → animation có sẵn trong gói (các clip khác dựng bằng xoay xương từ bảng clip của Animator)
 const PACK_CLIP: Dictionary = {"wave": "Wave", "punch": "Punch_Right", "kick": "Kick_Right", "flinch": "HitRecieve", "roll": "Roll",
 	"interact": "Interact", "lie": "Death", "chop": "Sword_Slash", "stumble": "HitRecieve", "knockdown": "Death",
-	"punch_l": "Punch_Left", "kick_l": "Kick_Left", "hit_b": "HitRecieve_2"}   # Phase B combat (scripts/combat/)
+	"punch_l": "Punch_Left", "kick_l": "Kick_Left", "hit_b": "HitRecieve_2",   # Phase B combat (scripts/combat/)
+	"jab": "Punch_Left", "cross": "Punch_Right", "hook": "Sword_Slash"}   # Wave 8: the lights' fallbacks (AnimLibrary)
 ## Clip gói giữ khung cuối tới khi có clip khác (không tự hết giờ).
 const HOLD_CLIPS: Array[String] = ["lie", "knockdown"]
 ## Tốc độ phát ngược Death cho "getup" (Death ~1.3 s -> đứng dậy ~0.9 s).
@@ -2511,6 +2512,12 @@ class RigAnimator extends Node:
 		clip_time = 0.0
 		clip_duration = duration if duration > 0.0 else float(Animator.ONE_SHOT.get(name, -1.0))
 		_fidget_stop()   # Idle_Neutral của fidget không được giữ lại sau clip
+		# Wave 8 (AnimLibrary, spec 16.5): a fighter's body holds the baked library clips; a game clip of AnimLibrary.SWAP
+		# plays its library clip there ("jab" -> "lib/jab"), anything else (or a body without the library) plays as before
+		var la: String = AnimLibrary.lib_anim(player, name)
+		if la != "":
+			_play_lib(la, name, duration)
+			return
 		if name == "getup" and player.has_animation("Death"):
 			_pack_clip_playing = "Death"
 			player.play("Death", 0.05, -GETUP_SPEED, true)
@@ -2529,6 +2536,22 @@ class RigAnimator extends Node:
 				clip_duration = player.get_animation(a).length
 		else:
 			_pack_clip_playing = ""
+
+	## A baked library clip (AnimLibrary.CLIPS): from its own start ("from"), fitted to the duration (or the entry's
+	## "fit"), held on its last frame for HOLD_CLIPS; CombatData.play_clip refits the speed to a move's hit time after.
+	func _play_lib(a: String, name: String, duration: float) -> void:
+		var e: Dictionary = AnimLibrary.entry_of(a)
+		var from: float = float(e.get("from", 0.0))
+		var span: float = maxf(player.get_animation(a).length - from, 0.01)
+		var d: float = duration if duration > 0.0 else float(e.get("fit", -1.0))
+		_pack_clip_playing = a
+		_cur_anim = a
+		player.play(a, 0.12)
+		if from > 0.0:
+			player.seek(from, true)
+		player.speed_scale = clampf(span / d, 0.2, 4.0) if d > 0.0 else 1.0
+		if duration <= 0.0 and not (name in HOLD_CLIPS):
+			clip_duration = span / player.speed_scale
 
 	func stop_clip() -> void:
 		clip = base_clip

@@ -198,6 +198,7 @@ func _build() -> void:
 	model.name = "Model"
 	add_child(model)
 	model.rotation.y = yaw
+	AnimLibrary.ensure(model)            # Wave 8: the baked fight clips (jab / cross / hook, reactions, the gun stance)
 
 	cam_pivot = Node3D.new()
 	cam_pivot.name = "CamPivot"
