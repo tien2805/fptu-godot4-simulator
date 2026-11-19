@@ -158,8 +158,10 @@ func _speed_lines() -> void:
 		pool = FxPool.find(get_tree()) if is_inside_tree() else null
 		if pool == null:
 			return
+	if bike.cam_rig and bike.cam_rig.behind:
+		return   # [C] looks behind: no lines streaming toward the lens
 	var cam: Camera3D = bike.chase_cam
-	var fwd: Vector3 = -cam.global_basis.z
+	var fwd: Vector3 = -bike.global_basis.z   # along the ride, not the free-look camera
 	if pool.spawn("speed_lines", cam.global_position + fwd * LINES_AHEAD_M, fwd, 1.0):
 		lines_spawned += 1
 

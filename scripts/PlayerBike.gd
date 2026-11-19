@@ -1734,6 +1734,10 @@ func _update_chase_camera(delta: float, speed_factor: float) -> void:
 
 ## Spec 16.3: the mouse turns the chase camera's look offset while this bike is ridden.
 func _unhandled_input(event: InputEvent) -> void:
+	# free roam (the scene's own bike): a left click takes the mouse back after Esc freed it, like the on-foot controller
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT 			and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and chase_cam and chase_cam.current and not is_controls_locked 			and not parked and can_process() and is_inside_tree() and get_tree().current_scene and get_tree().current_scene.get("bike") == self:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
 	if not (event is InputEventMouseMotion) or cam_rig == null or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if chase_cam and chase_cam.current and not is_controls_locked and not parked and can_process():

@@ -96,6 +96,10 @@ func _run() -> void:
 	bike.current_speed_ms = bike.max_speed_ms * 0.9
 	rf.tick(0.25)
 	_check(rf.lines_spawned == l0 + 1 and pool.active_count("speed_lines") >= 1, "above 75 %% of the top speed: speed lines (%d)" % pool.active_count("speed_lines"))
+	bike.cam_rig.behind = true
+	rf.tick(0.25)
+	bike.cam_rig.behind = false
+	_check(rf.lines_spawned == l0 + 1, "looking behind ([C]): no speed lines")
 	bike.current_speed_ms = 12.0
 	bike.add_drift_charge(100.0)
 	_check(bike.fire_nitro(), "nitro fires")
