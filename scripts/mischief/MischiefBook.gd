@@ -616,6 +616,22 @@ func chase(a: Node3D, target: Node3D, speed: float, secs: float, near: float = 1
 	_set_anim(a, speed)
 
 
+## Drops a code-built prop from where it is down to `to` under gravity, tumbling; kept `secs` like an actor.
+func drop(n: Node3D, to: Vector3, secs: float = 12.0) -> void:
+	keep(n, secs)
+	_movers.append({"node": n, "to": to, "chase": null, "speed": 0.0, "until": INF, "arrive": Callable(), "near": 0.0,
+		"fall": true, "vy": 0.0})
+
+
+## Keeps a code-built prop for `secs` (freed with the actors, counted in ACTOR_CAP).
+func keep(n: Node3D, secs: float) -> void:
+	while _actors.size() >= ACTOR_CAP:
+		_free_actor(0)
+	if n.get_parent() == null:
+		add_child(n)
+	_actors.append([n, clock + minf(secs, ACTOR_MAX_S)])
+
+
 func _stop_mover(a: Node3D) -> void:
 	for i: int in range(_movers.size() - 1, -1, -1):
 		if _movers[i]["node"] == a:
@@ -637,6 +653,19 @@ func _tick_movers(dt: float) -> void:
 			_movers.remove_at(i)
 			continue
 		var n: Node3D = a
+		if mv.has("fall"):
+			var vy: float = float(mv["vy"]) + 9.8 * dt
+			mv["vy"] = vy
+			var lim: Vector3 = mv["to"]
+			var y: float = n.global_position.y - vy * dt
+			if y <= lim.y:
+				n.global_position = lim
+				n.rotation = Vector3(0.0, n.rotation.y, 0.0)
+				_movers.remove_at(i)
+			else:
+				n.global_position = Vector3(lim.x, y, lim.z)
+				n.rotate_x(dt * 9.0)
+			continue
 		var tgt: Vector3 = mv["to"]
 		var ch: Variant = mv["chase"]
 		if ch != null:

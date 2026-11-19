@@ -47,6 +47,8 @@ static func make(kind: String) -> Detector:
 	match kind:
 		"LoaPhuong":
 			return LoaPhuong.new()
+		"CoiNuaDem":
+			return CoiNuaDem.new()
 		_:
 			return null
 
@@ -83,3 +85,31 @@ class LoaPhuong extends Detector:
 		var dancers: Array = PrankDetectors.peds_in_state(book, p, R, Pedestrian.State.DANCE)
 		if dancers.size() >= NEED:
 			fire({"dancers": dancers})
+
+
+## "Bấm còi nửa đêm": at BE6, at night, on the bike, the horn melody's cheers (PlayerBike.horn_cheers, cumulative) rise
+## by NEED inside one melody. The count starts when the book first sees the melody playing; a melody that ends resets it.
+class CoiNuaDem extends Detector:
+	const NEED: int = 6
+	var playing: bool = false
+	var base: int = 0
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		ticks = true
+
+	func tick() -> void:
+		if done():
+			return
+		var bk: Node3D = book.bike()
+		if bk == null or not bk.has_method("horn_melody_playing"):
+			return
+		var now: bool = bool(bk.call("horn_melody_playing"))
+		var cheers: int = int(bk.get("horn_cheers"))
+		if now and not playing:
+			base = cheers
+		playing = now
+		if not now or not book.mounted() or not book.night() or not book.at_be6(bk.global_position):
+			return
+		if cheers - base >= NEED:
+			fire({"cheers": cheers - base})

@@ -14,6 +14,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 	match id:
 		"loa_phuong":
 			_loa_phuong(book, ctx)
+		"coi_nua_dem":
+			_coi_nua_dem(book)
 		_:
 			pass
 
@@ -45,6 +47,23 @@ static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
 					if is_instance_valid(ped):
 						book.say(ped, "Nhạc đang hay mà, nhảy tiếp!", 2.5))
 			n += 1
+
+
+## "Ngủ đi cha nội!" from the twelfth floor, then a dép falls from above and lands a metre beside the bike.
+static func _coi_nua_dem(book: MischiefBook) -> void:
+	var bk: Node3D = book.bike()
+	var at: Vector3 = bk.global_position if bk else book.ppos()
+	book.say(at + Vector3(0.0, 7.0, 0.0), "Tầng 12: Ngủ đi cha nội!", 3.5)
+	var side: Vector3 = bk.global_transform.basis.x.normalized() if bk else Vector3.RIGHT
+	var land: Vector3 = at + Vector3(side.x, 0.0, side.z).normalized() * 1.0 + Vector3(0.0, 0.03, 0.0)
+	book.later(0.9, func() -> void:
+		var dep: Node3D = WeaponProps.build(WeaponData.Slot.DEP)
+		dep.name = "FallingDep"
+		dep.scale = Vector3.ONE * 1.6
+		book.add_child(dep)
+		dep.global_position = land + Vector3(0.0, 14.0, 0.0)
+		book.drop(dep, land, 20.0)
+		book.later(1.7, func() -> void: book.sound("throw", land, -2.0, 0.7)))
 
 
 ## p with the height of ref (the reaction stands on the player's floor).

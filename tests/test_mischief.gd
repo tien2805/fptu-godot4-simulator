@@ -43,7 +43,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa]
+	sections = [_core, _loa, _coi]
 
 
 func _process(_d: float) -> bool:
@@ -305,6 +305,63 @@ func _loa() -> void:
 	for k: int in 15:
 		book.advance(0.1)
 	_check(_said("Nhạc đang hay mà"), "loa: the dancer answers")
+
+
+## The fake bike at `at`, mounted (built once, kept on the roam).
+func _ride(at: Vector3) -> StubRoam.FakeBike:
+	var bk: StubRoam.FakeBike = roam.bike as StubRoam.FakeBike
+	if bk == null:
+		bk = StubRoam.FakeBike.new()
+		bk.name = "Bike"
+		roam.add_child(bk)
+		roam.bike = bk
+	bk.global_position = at
+	bk.playing = false
+	roam.mounted = true
+	return bk
+
+
+# ---------------------------------------------------------------------------
+# coi_nua_dem: 6 cheers inside one melody, at night, at BE6, on the bike
+# ---------------------------------------------------------------------------
+func _coi() -> void:
+	print("  coi_nua_dem")
+	var bk: StubRoam.FakeBike = _ride(BE6Site.plaza())
+	roam.tod_preset = "night"
+	bk.horn_cheers = 40
+	bk.playing = true
+	book.tick_detectors()
+	bk.horn_cheers = 45
+	book.tick_detectors()
+	_check(not Progress.done("prank", "coi_nua_dem"), "coi: 5 cheers are not enough")
+	bk.playing = false
+	book.tick_detectors()
+	bk.playing = true
+	book.tick_detectors()
+	bk.horn_cheers = 50
+	book.tick_detectors()
+	_check(not Progress.done("prank", "coi_nua_dem"), "coi: cheers of an earlier melody do not add up (5 in this one)")
+	bk.horn_cheers = 51
+	roam.tod_preset = "morning"
+	book.tick_detectors()
+	_check(not Progress.done("prank", "coi_nua_dem"), "coi: not by day")
+	roam.tod_preset = "night"
+	bk.global_position = BE6Site.center() + Vector3(0.0, 0.0, 170.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "coi_nua_dem"), "coi: not away from BE6")
+	bk.global_position = BE6Site.plaza()
+	book.tick_detectors()
+	_check(Progress.done("prank", "coi_nua_dem"), "coi: 6 cheers in one melody at night at BE6 tick the line")
+	_check(_said("Ngủ đi cha nội"), "coi: the twelfth floor shouts")
+	for k: int in 12:
+		book.advance(0.1)
+	var dep: Node3D = book.get_node_or_null("FallingDep") as Node3D
+	_check(dep != null and dep.global_position.y > bk.global_position.y + 2.0, "coi: a dép is falling")
+	for k: int in 30:
+		book.advance(0.1)
+	_check(dep != null and is_instance_valid(dep) and absf(dep.global_position.y - bk.global_position.y) < 0.2
+		and MischiefBook.flat(dep.global_position, bk.global_position) < 1.5, "coi: the dép lands a metre from the bike")
+	roam.mounted = false
 
 
 # ---------------------------------------------------------------------------
