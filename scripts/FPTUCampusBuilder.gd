@@ -1297,7 +1297,7 @@ static func _build_gate(root: Node3D, m: Dictionary, u: float, is_main: bool, s:
 		_quad(root, Vector3(u + s * 33.0, 2.0, 2.265), Vector2(5.4, 3.0), mat_map, 180.0)
 		_label(root, Vector3(u + s * 33.0, 3.9, 2.25), "SƠ ĐỒ KHUÔN VIÊN FPTU", 14, Color("#F37021"), 180.0)
 	else:
-		_label(root, Vector3(u, 3.3, -0.3), "🅿 CỔNG BÃI XE D1 – SINH VIÊN QUÉT THẺ", 22, Color.WHITE, 180.0)
+		_label(root, Vector3(u, 3.3, -0.3), "CỔNG BÃI XE D1 – SINH VIÊN QUÉT THẺ", 22, Color.WHITE, 180.0)
 	var bx: float = u + s * 9.5
 	_box(root, Vector3(bx, 1.6, 4.5), Vector3(3.2, 3.2, 3.0), m["white"])
 	_col_box(root, Vector3(bx, 1.6, 4.5), Vector3(3.2, 3.2, 3.0))
@@ -1490,7 +1490,7 @@ static func _build_external_stair(root: Node3D, m: Dictionary) -> void:
 	_quad(root, Vector3(door.x + 4.8, st.y + 1.7, RING_V0 - 0.11), Vector2(3.8, 2.4), mat_hall, 180.0)
 	_label(root, Vector3(door.x + 4.8, st.y + 3.3, RING_V0 - 0.2), "ATRIUM HALL FPTU", 12, Color.WHITE, 180.0)
 	var sf: Vector3 = prof[0]
-	_label(root, Vector3(sf.x - 2.0, 2.6, STAIR_V - 2.6), "⬆ CẦU THANG NGOÀI TRỜI → LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 180.0)
+	_label(root, Vector3(sf.x - 2.0, 2.6, STAIR_V - 2.6), "CẦU THANG NGOÀI TRỜI → LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 180.0)
 
 static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	var u0: float = RING_U0 + SIDE_D
@@ -2011,7 +2011,7 @@ static func _build_atrium_stair(root: Node3D, m: Dictionary) -> void:
 	_box(root, Vector3(door.x, st.y + 3.9, door.z + 0.26), Vector3(4.6, 0.6, 0.16), m["orange"])
 	_label(root, Vector3(door.x, st.y + 4.8, door.z + 0.45), "PHÒNG LAB 402 – KỸ THUẬT PHẦN MỀM\n[FAP SLOT 1 – 07:30 AM]", 24, Color.WHITE, 0.0)
 	var sf: Vector3 = prof[0]
-	_label(root, Vector3(sf.x, 3.2, sf.z + 2.5), "⬆ SẢNH THÔNG TẦNG – CẦU THANG LÊN LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 0.0)
+	_label(root, Vector3(sf.x, 3.2, sf.z + 2.5), "SẢNH THÔNG TẦNG – CẦU THANG LÊN LẦU 4 (LAB 402)", 16, Color("#F1C40F"), 0.0)
 
 ## Đĩa phẳng có UV phẳng (mặt trống đồng).
 static func _disc_mesh(radius: float, segments: int = 48) -> ArrayMesh:
