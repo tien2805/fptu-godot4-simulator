@@ -119,7 +119,8 @@ const T_PASS_LATE: String = "Phúc: Trễ thì trễ, tới là được!"
 var legs: RaceLegs
 var road_events: Node
 var leg_restarts: int = 0
-## The near misses, crashes and drift boosts at each leg's start (leg -> [near, crashes, drift]): a restart puts them back.
+## What the run had at each leg's start (leg -> [near misses, crashes, drift boosts, the bike's longest chain, its nitro
+## charge]; leg 0 at the end of the warm-up): a restart puts them back, so a failed try earns nothing.
 var leg_tally: Dictionary = {}
 var restarting: bool = false
 ## Story: the third time-out let the player through; the clock is off and the rank is C.
@@ -138,6 +139,7 @@ const JACKET_ID: String = "jacket.tay_lai_lua"
 var warmup: bool = true
 var warm_step: int = -1
 var _warm_near: bool = false
+var _warm_clock: String = ""
 var medal: String = ""
 var gold_paid: int = 0
 
@@ -190,6 +192,7 @@ func _ready() -> void:
 			ev.connect("rain_changed", _on_rain_changed)
 
 	legs = RaceLegs.new(stage_duration_sec)
+	_warm_clock = "07:05:00 · KHỞI ĐỘNG · CHẶNG 1/%d" % legs.count()
 	_build_leg_fade()
 	warmup = road_manager is RoadManager
 	if not warmup:
@@ -407,27 +410,40 @@ func _tick_warmup() -> void:
 			_show_notice(T_WARM[step], Color("#F1C40F"), 30.0)
 		else:
 			notice_banner.visible = false
-	clock_label.text = "07:05:00 · KHỞI ĐỘNG · CHẶNG 1/%d" % legs.count()
+	if clock_label.text != _warm_clock:
+		clock_label.text = _warm_clock
 	if off >= RoadManager.WARMUP_M:
 		warmup = false
+		leg_tally[0] = _tally()
 		_show_notice(T_WARM_GO, Color("#2ECC71"), 1.8)
 
 
 ## A split gate: the next leg starts on the race clock (its restarts come back here, with these bonus / penalty totals).
+## Ignored during a restart (a gate crossed while the bike coasts into the fade).
 func _on_leg_reached(_leg: int) -> void:
-	if is_game_ended or legs == null:
+	if is_game_ended or legs == null or restarting:
 		return
 	legs.next_leg(elapsed_sec, bonus_total, penalty_total)
-	leg_tally[legs.leg] = [near_miss_count, crashes, drift_boosts]
+	leg_tally[legs.leg] = _tally()
 	clock_label.modulate = Color("#2ECC71")
 	var tw := create_tween()
 	tw.tween_property(clock_label, "modulate", Color.WHITE, 0.8)
+
+
+## The run's counters a restart puts back (see leg_tally).
+func _tally() -> Array:
+	var chain: int = int(player_bike.get("longest_near_miss_chain")) if player_bike else 0
+	var charge: float = float(player_bike.get("drift_charge")) if player_bike else 0.0
+	return [near_miss_count, crashes, drift_boosts, chain, charge]
 
 
 func _on_leg_timeout() -> void:
 	var story: bool = StoryStage.in_story(StageManager.StageID.STAGE_1_RACE)
 	match legs.on_timeout(story):
 		"restart":
+			if player_bike:   # it stops where it is: nothing happens during the fade
+				player_bike.set("current_speed_ms", 0.0)
+				player_bike.set("velocity", Vector3.ZERO)
 			restart_leg()
 		"pass_late":
 			pass_late = true
@@ -457,10 +473,14 @@ func restart_leg() -> void:
 	elapsed_sec = legs.restart_elapsed()
 	bonus_total = legs.entry_bonus[leg]
 	penalty_total = legs.entry_penalty[leg]
-	var tally: Array = leg_tally.get(leg, [0, 0, 0])
+	var tally: Array = leg_tally.get(leg, [0, 0, 0, 0, 0.0])
 	near_miss_count = int(tally[0])
 	crashes = int(tally[1])
 	drift_boosts = int(tally[2])
+	if player_bike:
+		player_bike.set("longest_near_miss_chain", int(tally[3]))
+		player_bike.set("drift_charge", float(tally[4]))
+	clock_label.modulate = Color.WHITE   # the red pulse of the last seconds
 	_refresh_stats()
 	_show_notice(T_LEG_RESTART % [leg + 1, legs.fails[leg], RaceLegs.TRIES - 1], Color("#FF9F43"), 2.6)
 	await get_tree().create_timer(LEG_HOLD_S, false).timeout

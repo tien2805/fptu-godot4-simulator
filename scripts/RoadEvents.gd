@@ -42,6 +42,8 @@ var rain_to: float = 1480.0
 var road_path: Path3D
 var player_bike: CharacterBody3D
 var road_manager: Node = null
+## The untimed warm-up at the start (RoadManager.WARMUP_M; 0 without a RoadManager): leg 1 restarts at its end.
+var warmup_m: float = 0.0
 var marks: Dictionary = {}
 var curve: Curve3D
 var track_len: float = 1.0
@@ -94,6 +96,7 @@ func setup(path: Path3D, bike: CharacterBody3D, manager: Node = null) -> void:
 	curve = path.curve
 	track_len = curve.get_baked_length()
 	if manager:
+		warmup_m = float((manager.get_script() as Script).get_script_constant_map().get("WARMUP_M", 0.0)) if manager.get_script() else 0.0
 		var m: Variant = manager.get("route_marks")
 		if m is Dictionary:
 			marks = m
@@ -587,10 +590,10 @@ func leg_count() -> int:
 	return SPLIT_GATES.size() + 1
 
 
-## Route offset where a leg begins (leg 0: the start line).
+## Route offset where a leg begins (leg 0: the end of the untimed warm-up, RoadManager.WARMUP_M, where the clock starts).
 func leg_start(leg: int) -> float:
 	if leg <= 0 or checkpoints.size() <= SPLIT_GATES[0]:
-		return 0.5
+		return maxf(0.5, warmup_m) if leg <= 0 else 0.5
 	return float(checkpoints[SPLIT_GATES[mini(leg, SPLIT_GATES.size()) - 1]]["offset"]) + LEG_START_PAST_GATE
 
 
@@ -612,7 +615,7 @@ func restart_leg(leg: int) -> void:
 		player_bike.call("reset_on_road", pos, -xf.basis.z)
 	for i: int in checkpoints.size():
 		var o: float = float(checkpoints[i]["offset"])
-		if o > from and o < to:
+		if o > from and o <= to:   # the leg's own end gate too (it may have been crossed in the fade)
 			checkpoints[i]["done"] = false
 	if DOG_OFFSET > from and DOG_OFFSET < to:
 		dog_state = 0

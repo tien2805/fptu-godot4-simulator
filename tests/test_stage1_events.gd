@@ -193,14 +193,16 @@ func _process(_d: float) -> bool:
 			phase = 4
 		4:   # E: Dễ
 			Difficulty.set_easy(true)
-			_check(is_equal_approx(REV.stage_time(300.0), 345.0), "Dễ: 345 s on the clock (%.0f)" % REV.stage_time(300.0))
+			var st: float = float((road.get_script() as Script).get_script_constant_map()["STAGE_TIME"])
+			_check(is_equal_approx(REV.stage_time(st), st * 1.15), "Dễ: %.0f s on the clock (x1.15 of %.0f s)" % [REV.stage_time(st), st])
 			_check(RSP.stall_gap() > 2.4 and RSP.jam_squeeze() > 1.8 and RSP.water_k() > 0.6 and RSP.bus_trigger_m() > 50.0,
 				"Dễ: wider gaps, a gentler cap, the bus earlier")
 			Difficulty.set_easy(false)
-			_check(is_equal_approx(REV.stage_time(300.0), 294.0), "Thường: 294 s on the clock (%.0f)" % REV.stage_time(300.0))
+			_check(is_equal_approx(REV.stage_time(st), st * 0.98), "Thường: %.0f s on the clock (x0.98 of %.0f s)" % [REV.stage_time(st), st])
 			_legs_static()
 			_medals()
 			hud = stage.get_node("HUD")
+			_check(hud.leg_tally.has(0), "the end of the warm-up records what leg 1 starts with")
 			# the set-piece phases rode past the bridge gate: a fresh clock, the gates from the bridge on armed again
 			hud.legs = RaceLegs.new(hud.stage_duration_sec)
 			for i: int in ev.checkpoints.size():
@@ -216,13 +218,23 @@ func _process(_d: float) -> bool:
 				_check(String(hud.clock_label.text).contains("CHẶNG 2/3"), "the clock shows the leg (%s)" % hud.clock_label.text)
 				ev.checkpoints[2]["done"] = true   # pretend the NVT gate was passed: the restart re-arms it
 				mark["entry1"] = hud.legs.entry[1]
-				mark["tally1"] = [hud.near_miss_count, hud.crashes]
-				hud.near_miss_count += 5   # near misses and crashes in the failed try do not count
+				mark["tally1"] = (hud.leg_tally[1] as Array).duplicate()
+				_check((mark["tally1"] as Array).size() == 5, "the bridge gate records what leg 2 starts with %s" % str(mark["tally1"]))
+				# what the failed try earns does not count: near misses, crashes, drift boosts, the longest chain, the nitro charge
+				hud.near_miss_count += 5
 				hud.crashes += 2
+				hud.drift_boosts += 1
+				bike.set("longest_near_miss_chain", int(mark["tally1"][3]) + 7)
+				bike.set("drift_charge", 80.0)
 				hud.elapsed_sec = hud.legs.deadline() + 0.01
 				t_restart = frames
 				phase = 6
 		6:   # G: the time-out restarts leg 2
+			if hud.restarting and not mark.has("fading"):
+				mark["fading"] = true
+				_check(absf(float(bike.get("current_speed_ms"))) < 0.5, "the time-out stops the bike (%.1f m/s)" % float(bike.get("current_speed_ms")))
+				ev.emit_signal("leg_reached", 2)   # a gate crossed in the fade does not move the leg on
+				_check(hud.legs.leg == 1, "a gate during the restart is ignored (leg %d)" % (hud.legs.leg + 1))
 			if hud.restarting or hud.leg_restarts == 0:
 				return false
 			if not mark.has("restart_done"):
@@ -230,7 +242,7 @@ func _process(_d: float) -> bool:
 				var secs: float = float(frames - t_restart) / 60.0
 				_check(hud.leg_restarts == 1 and hud.legs.leg == 1 and hud.legs.fails[1] == 1, "the time-out restarted leg 2 (restarts %d)" % hud.leg_restarts)
 				_check(secs < 2.0, "the restart took %.2f s (< 2 s)" % secs)
-				_check([hud.near_miss_count, hud.crashes] == mark["tally1"], "the restart puts the near misses and crashes back to the leg's start (%s)" % str([hud.near_miss_count, hud.crashes]))
+				_check(hud.call("_tally") == mark["tally1"], "the restart puts near misses, crashes, drift boosts, the longest chain and the charge back to the leg's start (%s)" % str(hud.call("_tally")))
 				_check(hud.elapsed_sec - float(mark["entry1"]) < 0.8, "the race clock went back to the leg's start (%.1f -> %.1f s)" % [float(mark["entry1"]), hud.elapsed_sec])
 				var bo: float = float(road.call("offset_at", bike.global_position)) if road.has_method("offset_at") else ev.leg_start(1)
 				var gate_p: Vector3 = curve.sample_baked(ev.leg_start(1))
@@ -307,6 +319,8 @@ func _legs_static() -> void:
 	M.on_timeout(false)
 	M.on_timeout(false)
 	_check(M.on_timeout(false) == "absent" and M.restarts == 2, "outside the story the third time-out is absent")
+	var wm: float = float((road.get_script() as Script).get_script_constant_map()["WARMUP_M"])
+	_check(is_equal_approx(ev.leg_start(0), wm), "leg 1 restarts at the end of the warm-up (%.0f m)" % ev.leg_start(0))
 	_check(ev.leg_count() == 3 and ev.leg_start(1) > ev.leg_end(0) and ev.leg_end(1) > ev.leg_start(1) and absf(ev.leg_end(0) - (float(road.route_marks.get("bridge_end", 795.0)) + 25.0)) < 0.5,
 		"the legs split at the bridge gate (%.0f m) and at the D2B gate (%.0f m)" % [ev.leg_end(0), ev.leg_end(1)])
 
