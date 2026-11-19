@@ -1,6 +1,6 @@
 # File: res://tests/test_stage5_canteen.gd
 # Test headless Màn 5: bot đi bằng phím WASD (parse_input_event) tới quầy lấy khay, bưng tới bàn bạn,
-# cân khay bằng Space khi nghiêng, giao 2 đơn, đi tới 7-Eleven và giải combo đúng ngân sách rồi thanh toán.
+# cân khay bằng Space khi nghiêng, giao 2 đơn, đi tới Cóc Mart và giải combo đúng ngân sách rồi thanh toán.
 # Kỳ vọng: không lỗi script, kết thúc THẮNG.
 # Chạy:  godot --headless --path . --script tests/test_stage5_canteen.gd
 extends SceneTree
@@ -27,7 +27,7 @@ func _initialize() -> void:
 	stage = packed.instantiate()
 	root.add_child(stage)
 	Engine.time_scale = 2.5
-	print("--- TEST MÀN 5: BƯNG KHAY OVERCOOKED + 7-ELEVEN COMBO ---")
+	print("--- TEST MÀN 5: BƯNG KHAY OVERCOOKED + CÓC MART COMBO ---")
 	started = true
 
 func _set_key(code: int, down: bool) -> void:

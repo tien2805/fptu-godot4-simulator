@@ -184,20 +184,20 @@ theme_override_constants/separation = 14
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.6, 0.35, 1)
 theme_override_font_sizes/font_size = 22
-text = "7-ELEVEN FPTU CAMPUS"
+text = "CÓC MART 24H FPTU"
 horizontal_alignment = 1
 
 [node name="BuyNoodlesButton" type="Button" parent="HUD/CenterModals/SevenElevenModal/Margin/VBox"]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "MUA MÌ TRỘN INDOMIE ĐÔI TRỨNG XÚC XÍCH (HỒI STAMINA)"
+text = "MUA MÌ TRỘN INĐÔMÌ ĐÔI TRỨNG XÚC XÍCH (HỒI STAMINA)"
 
 [node name="BuyDrinkButton" type="Button" parent="HUD/CenterModals/SevenElevenModal/Margin/VBox"]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "MUA LON NƯỚC TĂNG LỰC BÒ HÚC / MONSTER (HỒI SANITY)"
+text = "MUA LON NƯỚC TĂNG LỰC QUÁI THÚ (HỒI SANITY)"
 
 [node name="FinishButton" type="Button" parent="HUD/CenterModals/SevenElevenModal/Margin/VBox"]
 custom_minimum_size = Vector2(0, 46)

@@ -1,5 +1,5 @@
 # File: res://scripts/TrafficSpawner.gd
-# Luồng giao thông trên cung đường: xe buýt F-Bus / VinBus để núp gió (cùng chiều),
+# Luồng giao thông trên cung đường: xe buýt F-Bus / VèoBus để núp gió (cùng chiều),
 # xe máy ngược chiều để lách sát ăn giây thưởng (near-miss), vài xe máy chậm cùng chiều để vượt.
 # Tuyến thật (Task 6): làn xe tính bằng mét từ tim đường nhưng được KẸP vào lòng đường thật của đoạn đang đi
 # (RoadManager.half_width_at: đường nội khu 6 m -> ±2,4 m; Nguyễn Xiển 8 m -> ±3,4; D1 10,5 m -> ±4,65);
@@ -98,7 +98,7 @@ func _spawn_initial_traffic() -> void:
 
 		var progress: float = (track_len / float(n_bus)) * float(i) + 45.0
 		if agent.direction > 0.0 and not stop_bus_done and bus_stop >= 0.0:
-			# VinBus vừa rời trạm gần xuất phát: người chơi bắt kịp để núp gió ngay đoạn đầu
+			# VèoBus vừa rời trạm gần xuất phát: người chơi bắt kịp để núp gió ngay đoạn đầu
 			progress = bus_stop - 8.0
 			stop_bus_done = true
 		follower.progress = progress
@@ -169,14 +169,14 @@ func _spawn_moto(lane_x: float, direction: float, speed: float, start_progress: 
 	active_buses.append(agent)
 
 func _PaintBusColor(bus_node: StaticBody3D, is_fbus: bool) -> void:
-	# Xe buýt chi tiết (PropBuilder, bake 1 mesh); hộp cũ trong TrafficCar.tscn ẩn đi. F-Bus cam FPTU / VinBus xanh lá.
+	# Xe buýt chi tiết (PropBuilder, bake 1 mesh); hộp cũ trong TrafficCar.tscn ẩn đi. F-Bus cam FPTU / VèoBus xanh lá.
 	for n: String in ["BusBodyMesh", "BusRoofMesh"]:
 		var mi: MeshInstance3D = bus_node.get_node_or_null(n)
 		if mi:
 			mi.visible = false
 	PropBuilder.build_bus(bus_node, is_fbus, true)
 	var lbl := Label3D.new()
-	lbl.text = "F-BUS FPTU · ĐH FPT" if is_fbus else "VINBUS · D2 → VINHOMES"
+	lbl.text = "F-BUS FPTU · ĐH FPT" if is_fbus else "VÈOBUS · D2 → VINHOMES"
 	lbl.font_size = 30
 	lbl.outline_size = 8
 	lbl.modulate = Color("#FFB74D") if is_fbus else Color("#A5D6A7")

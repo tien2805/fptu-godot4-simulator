@@ -95,7 +95,7 @@ static var _owner_tasks: Dictionary = {}   # file path -> {"task": int, "box": [
 
 @export_group("Bike Physics")
 @export var max_speed_ms: float = 22.5        # ~81 km/h bình thường (lái sạch 1.9km vừa kịp 90s)
-@export var slipstream_max_ms: float = 27.0   # ~97 km/h khi Núp gió F-Bus / VinBus
+@export var slipstream_max_ms: float = 27.0   # ~97 km/h khi Núp gió F-Bus / VèoBus
 @export var engine_accel: float = 13.5
 @export var brake_decel: float = 26.0
 @export var rolling_friction: float = 2.8
@@ -278,7 +278,7 @@ func _ensure_input_map() -> void:
 				InputMap.action_add_event(action, ev)
 
 func _setup_audio_system() -> void:
-	# 1. Tiếng bô xe máy 4 thì Honda Wave (AudioStreamPlayer3D định hướng theo vị trí xe)
+	# 1. Tiếng bô xe số 4 thì (AudioStreamPlayer3D định hướng theo vị trí xe)
 	engine_player = AudioStreamPlayer3D.new()
 	engine_player.name = "Engine"
 	engine_player.unit_size = 8.0
@@ -1235,7 +1235,7 @@ func _physics_process(delta: float) -> void:
 		if near_miss_chain_timer <= 0.0:
 			near_miss_chain = 0
 
-	# 1. Núp gió (Slipstream Boost) trong cự ly 8m sau F-Bus / VinBus
+	# 1. Núp gió (Slipstream Boost) trong cự ly 8m sau F-Bus / VèoBus
 	var hitting_bus: bool = false
 	if slipstream_ray.is_colliding():
 		var col: Object = slipstream_ray.get_collider()

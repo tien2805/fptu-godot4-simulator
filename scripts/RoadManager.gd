@@ -1031,7 +1031,7 @@ func _build_finish_line() -> void:
 		post.global_position = xf.origin + xf.basis.x * (side * (w * 0.5 + 1.2)) + Vector3(0.0, 3.0, 0.0)
 
 
-## Trạm VinBus / F-Bus gần xuất phát (POI bus_stop đầu tiên trên tuyến): trụ + bảng + ghế bên phải đường.
+## Trạm VèoBus / F-Bus gần xuất phát (POI bus_stop đầu tiên trên tuyến): trụ + bảng + ghế bên phải đường.
 func _build_bus_stop() -> void:
 	var off: float = float(route_marks.get("bus_stop", -1.0))
 	if off < 0.0:
@@ -1085,7 +1085,7 @@ func _build_bus_stop() -> void:
 	bench.position = Vector3(1.6, 0.5, 0.0)
 	root.add_child(bench)
 	var lbl := Label3D.new()
-	lbl.text = "TRẠM VINBUS · TTTM VINCOM"
+	lbl.text = "TRẠM VÈOBUS · TTTM VINMALL"
 	lbl.font_size = 30
 	lbl.outline_size = 8
 	lbl.modulate = Color("#A5D6A7")

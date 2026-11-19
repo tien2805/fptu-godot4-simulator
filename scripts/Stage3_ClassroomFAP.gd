@@ -292,13 +292,13 @@ func _build_fap_ui() -> void:
 	fap_vbox.add_child(switch_bar)
 	fap_vbox.move_child(switch_bar, 4)
 	wifi_status_lbl.text = "Wi-Fi FPTU_Student: 1 vạch, mã bị nhòe. Đoán cho nhanh, hoặc [TAB] bật 4G (mất 5s)."
-	switch_4g_btn.text = "BẬT 4G VIETTEL [TAB] – MẤT 5s CHUYỂN MẠNG, MÃ RÕ NÉT"
+	switch_4g_btn.text = "BẬT 4G VIỆT TÈO [TAB] – MẤT 5s CHUYỂN MẠNG, MÃ RÕ NÉT"
 	submit_btn.text = "GỬI MÃ ĐIỂM DANH [ENTER] (sai 3 lần = ABSENT)"
 
 func _build_survive_ui() -> void:
 	sleep_bar.value = sleepiness
 	GameFX.set_bar_color(sleep_bar, Color("#74B9FF"))
-	coffee_btn.text = "CÀ PHÊ 7-ELEVEN [C] x%d (-15 buồn ngủ)" % coffee_left
+	coffee_btn.text = "CÀ PHÊ CÓC MART [C] x%d (-15 buồn ngủ)" % coffee_left
 
 	var hl := GameFX.make_label("ĐÓI BỤNG (>70 là bụng kêu ục ục):", 14, Color("#FDCB6E"), HORIZONTAL_ALIGNMENT_LEFT)
 	sleep_vbox.add_child(hl)
@@ -370,7 +370,7 @@ func _set_event_prompt(text: String, color: Color = Color("#FF7675")) -> void:
 	event_prompt.add_theme_color_override("font_color", color)
 
 func _refresh_consumables() -> void:
-	coffee_btn.text = "CÀ PHÊ 7-ELEVEN [C] x%d (-15 buồn ngủ)" % coffee_left
+	coffee_btn.text = "CÀ PHÊ CÓC MART [C] x%d (-15 buồn ngủ)" % coffee_left
 	if banhbao_btn:
 		banhbao_btn.text = "ĂN LÉN BÁNH BAO [B] x%d (-40 đói, cẩn thận cô nhìn!)" % banhbao_left
 
@@ -479,7 +479,7 @@ func _process_fap(delta: float) -> void:
 	if switching_4g_timer >= 0.0:
 		switching_4g_timer -= delta
 		switch_bar.value = (1.0 - switching_4g_timer / 5.0) * 100.0
-		wifi_status_lbl.text = "Đang chuyển sang 4G Viettel... %.1fs (tạm thời không gửi được)" % maxf(0.0, switching_4g_timer)
+		wifi_status_lbl.text = "Đang chuyển sang 4G Việt Tèo... %.1fs (tạm thời không gửi được)" % maxf(0.0, switching_4g_timer)
 		if switching_4g_timer <= 0.0:
 			switching_4g_timer = -1.0
 			is_using_4g = true
@@ -709,7 +709,7 @@ func _on_coffee_pressed() -> void:
 	sleepiness = maxf(0.0, sleepiness - 15.0)
 	_refresh_consumables()
 	GameFX.play_sfx("cash", -4.0)
-	GameFX.popup("NHẤP CÀ PHÊ 7-ELEVEN! (-15 buồn ngủ) còn %d ly" % coffee_left, Color("#2ECC71"), 24, 1.0)
+	GameFX.popup("NHẤP CÀ PHÊ CÓC MART! (-15 buồn ngủ) còn %d ly" % coffee_left, Color("#2ECC71"), 24, 1.0)
 
 func _on_banhbao_pressed() -> void:
 	if phase != Phase.SURVIVE or is_stage_ended:

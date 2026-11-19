@@ -1391,7 +1391,7 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var bu: float = back_gap_u()
 	_label(root, Vector3(lu, FLOOR_H + 1.6, RING_V0 - 0.5), "SẢNH TRỐNG ĐỒNG – TRƯỜNG ĐẠI HỌC FPT TP.HCM", 24, Color.WHITE, 180.0)
 	_label(root, Vector3(lu, FLOOR_H + 1.6, RING_V0 + LONG_D + 0.5), "SẢNH TRỐNG ĐỒNG", 24, Color.WHITE, 0.0)
-	_label(root, Vector3(bu, FLOOR_H + 1.6, RING_V1 + 0.5), "LỐI VÀO SAU – CĂN TIN E2A & 7-ELEVEN", 22, Color.WHITE, 0.0)
+	_label(root, Vector3(bu, FLOOR_H + 1.6, RING_V1 + 0.5), "LỐI VÀO SAU – CĂN TIN E2A & CÓC MART 24H", 22, Color.WHITE, 0.0)
 	var mat_hall := _tex_mat("fptu_campus_hall_atrium.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
 	_box(root, Vector3(lu + 9.5, 2.2, RING_V0 + LONG_D + 0.6), Vector3(9.0, 3.2, 0.2), mat_hall)
 	_label(root, Vector3(lu + 9.5, 4.2, RING_V0 + LONG_D + 0.8), "ATRIUM HALL (ẢNH CHỤP THỰC TẾ)", 13, Color.WHITE)
@@ -1401,16 +1401,16 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	mat_se.emission_texture = mat_se.albedo_texture
 	var v_back_face: float = RING_V1 + 0.25
 	_quad(root, Vector3(bu - 12.0, 3.0, v_back_face), Vector2(7.0, 1.4), mat_se, 0.0)
-	_label(root, Vector3(bu - 12.0, 4.1, v_back_face + 0.1), "7-ELEVEN FPTU CAMPUS · CANTEEN E2A", 16, Color.WHITE, 0.0)
+	_label(root, Vector3(bu - 12.0, 4.1, v_back_face + 0.1), "CÓC MART 24H · CANTEEN E2A", 16, Color.WHITE, 0.0)
 	_box(root, Vector3(bu - 12.0, 1.3, RING_V1 + 0.08), Vector3(5.0, 2.4, 0.12), m["glass"])
-	# Passio Coffee – kiosk nhỏ trong nửa cỏ của sân trong, gần hồ
+	# Phê Xỉu Coffee – kiosk nhỏ trong nửa cỏ của sân trong, gần hồ
 	var court: Rect2 = ring_courtyard_rect()
 	var ck := Vector3(court.position.x + court.size.x * 0.5 + 32.0, 0.0, court.position.y + 10.0)
 	_box(root, ck + Vector3(0.0, 1.6, 0.0), Vector3(7.0, 3.2, 5.0), m["white"])
 	_col_box(root, ck + Vector3(0.0, 1.6, 0.0), Vector3(7.0, 3.2, 5.0))
 	_box(root, ck + Vector3(0.0, 1.2, 2.55), Vector3(5.0, 2.0, 0.1), m["glass"])
 	_box(root, ck + Vector3(0.0, 3.5, 0.0), Vector3(7.6, 0.3, 5.6), m["roof"])
-	_label(root, ck + Vector3(0.0, 4.2, 2.6), "PASSIO COFFEE FPT", 20, Color("#E67E22"), 0.0)
+	_label(root, ck + Vector3(0.0, 4.2, 2.6), "PHÊ XỈU COFFEE", 20, Color("#E67E22"), 0.0)
 
 	_build_atrium_stair(root, m)
 
@@ -1517,7 +1517,7 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 		_cyl(root, lp, 0.6, 0.6, 0.05, m["leaf2"])
 		if i % 3 == 0:
 			_sphere(root, lp + Vector3(0.0, 0.25, 0.0), 0.2, _mat(Color("#FF9FF3"), 0.8))
-	# Cây trong nửa cỏ (toạ độ tương đối với tâm sân / hai mép, tránh hồ sen, lối đi sau và kiosk Passio)
+	# Cây trong nửa cỏ (toạ độ tương đối với tâm sân / hai mép, tránh hồ sen, lối đi sau và kiosk Phê Xỉu)
 	var tree_pts: Array = [
 		Vector2(mid_u + 4.0, v0 + 15.0), Vector2(mid_u + 39.0, v0 + 4.0), Vector2(mid_u + 43.0, v1 - 5.0),
 		Vector2(mid_u + 33.0, v1 - 4.5), Vector2(mid_u + 4.0, v1 - 4.0), Vector2(mid_u + 36.0, v0 + 13.0), Vector2(mid_u + 45.0, cv + 3.0)
