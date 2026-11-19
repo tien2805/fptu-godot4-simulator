@@ -7,7 +7,10 @@
 #      ranks), then the save is finished with that letter, the main menu; Continue refuses it; the ending is in the unlock
 #      file and the gallery;
 #   C. a broken owner clip for ai_true_end falls back to the in-engine timeline;
-#   D. ending C on Day 5 (d5_end_c) still plays end_c and finishes "C";
+#   D. ending C on Day 5 (d5_end_c) still plays end_c and finishes "C" (no hearing);
+#   H. the hearing "Phiên kỷ luật" (plan 2026-11-17-w9-hearing.md T2) opens before the first slot of every auto ending over
+#      the paused world (no pause menu), shows the case's count (StoryHearing.expected), the letter does not move, then the
+#      ending's slots play unchanged;
 #   E. the KẾT THÚC tab of CHỌN CẢNH: a reached ending is a row ("Kết A: ..."), the others "???"; picking A replays end_a
 #      then ai_true_end in StoryGalleryPlayer and comes back to the KẾT THÚC tab, the story save untouched.
 # Run:  godot --headless --path . --script tests/test_story_endings.gd
@@ -194,6 +197,32 @@ func _finish_cine() -> String:
 	return slot
 
 
+## The runner's hearing, played through by a bot that presents the right piece: true while one was open this frame.
+func _pass_hearing() -> bool:
+	var r: StoryEndingRunner = sr.ending_runner
+	if r == null or r.hearing == null or not is_instance_valid(r.hearing):
+		return false
+	var h: StoryHearing = r.hearing
+	var st: Dictionary = sd.call("ending_state")
+	var want: int = StoryHearing.expected(st)
+	_check(r.index == -1 and fr.get("cine_player") == null, "%s: the hearing opens before the first slot" % letter)
+	_check(paused and fr.has_meta("no_pause") and not bool(sm.call("_can_pause")), "%s: the hearing over the paused world, no pause menu" % letter)
+	_check(h.manual, "%s: the hearing follows the test's manual cine opts" % letter)
+	var n: int = 0
+	var end_text: String = ""
+	while is_instance_valid(h) and h.phase != "done" and n < 3000:
+		if h.phase == "claim" and h.t >= StoryHearing.ARM_S and h.can_break(h.index):
+			h.present(String((StoryHearing.CLAIMS[h.index] as Dictionary)["id"]))
+		if h.phase == "end":
+			end_text = h.end_label.text
+		h.step(0.1)
+		n += 1
+	_check(end_text == StoryHearing.T_END % want, "%s: the hearing ends on %s (got '%s')" % [letter, StoryHearing.T_END % want, end_text])
+	_check(r.letter == letter and String(sd.call("evaluate_ending", st)) == letter, "%s: the letter is the same after the hearing" % letter)
+	_check(r.hearing == null and not fr.has_meta("no_pause"), "%s: the hearing hands back (no_pause lifted)" % letter)
+	return true
+
+
 func _next(p: int) -> void:
 	phase = p
 	frames = 0
@@ -217,6 +246,8 @@ func _process(_d: float) -> bool:
 		1:
 			# the next slot of the current ending plays
 			var want: Array[String] = StoryEndings.slots(letter)
+			if slot_i == 0 and _pass_hearing():
+				return false
 			if fr.get("cine_player") == null:
 				if frames > 300:
 					_check(false, "%s: slot %s did not start" % [letter, want[slot_i]])
@@ -236,6 +267,7 @@ func _process(_d: float) -> bool:
 					return _end()
 				return false
 			_check(r.played == StoryEndings.slots(letter), "%s: played %s" % [letter, str(r.played)])
+			_check(r.hearing_played, "%s: the hearing played" % letter)
 			_check(paused, "%s: the world is paused under the summary" % letter)
 			_check(String(r.summary.data.get("ending", "")) == letter and int(r.summary.data.get("found", -1)) == (CASES[letter][0] as Array).size(),
 				"%s: summary shows the ending and the evidence count" % letter)
@@ -274,6 +306,8 @@ func _process(_d: float) -> bool:
 			_start_case()   # A, male
 			_next(11)
 		11:
+			if _pass_hearing():
+				return false
 			if fr.get("cine_player") == null:
 				if frames > 300:
 					_check(false, "C: end_a did not start")

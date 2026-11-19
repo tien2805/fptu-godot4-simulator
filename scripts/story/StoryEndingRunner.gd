@@ -6,6 +6,9 @@
 # StoryRoam completes the beat, so StoryDirector.finish_story(X) marks the save finished and opens the main menu.
 # Each cinematic goes through StoryRoam._start_cinematic (staging, the gallery mark, the owner music slot); a slot that
 # cannot play (no timeline, no stage spot) is skipped, never blocking the ending. played = the slots that ran (tests).
+# Before the first slot the hearing "Phiên kỷ luật" (StoryHearing, spec 17.5) plays over the paused world: it reads a copy
+# of ending_state() and only shows the count; the letter is resolved before it opens and nothing it does changes it.
+# Ending C never comes here (d5_end_c plays end_c as a plain cine beat). `hearing` is exposed for tests.
 class_name StoryEndingRunner
 extends Node
 
@@ -20,6 +23,8 @@ var queue: Array[String] = []
 var index: int = -1
 var played: Array[String] = []
 var summary: StoryEndSummary = null
+var hearing: StoryHearing = null
+var hearing_played: bool = false
 var video: StoryVideo = null
 var finished: bool = false
 var _no_pause_scene: Node = null   # the scene this runner set meta "no_pause" on while the summary is open (else null)
@@ -38,7 +43,31 @@ func start() -> void:
 	letter = String(director.call("resolve_ending", beat)) if director else "E"
 	queue = StoryEndings.slots(letter)
 	index = -1
+	if letter != "C" and director != null and _open_hearing():
+		return
 	_next()
+
+
+## The hearing over the paused world (meta "no_pause": Esc is its skip, not the pause menu); false when it cannot open.
+func _open_hearing() -> bool:
+	if not is_inside_tree():
+		return false
+	var opts: Variant = story.get("cine_opts")
+	var manual: bool = opts is Dictionary and bool((opts as Dictionary).get("manual", false))   # tests step it
+	story.call("_pause", true)
+	_block_pause(true)
+	hearing = StoryHearing.open(self, director.call("ending_state"), {"manual": manual, "audio": not manual})
+	hearing_played = true
+	hearing.finished.connect(_on_hearing_done, CONNECT_ONE_SHOT)
+	return true
+
+
+func _on_hearing_done(_skipped: bool) -> void:
+	hearing = null
+	_block_pause(false)
+	if story:
+		story.call("_pause", false)
+	_next.call_deferred()
 
 
 func current_slot() -> String:
