@@ -147,6 +147,7 @@ func _run() -> String:
 	_check(n_mi_vin < MAX_MESH_INSTANCES, "vinhomes: roads/areas/msft are merged, not one node per way or house (got %d MeshInstance3D)" % n_mi_vin)
 	_check(ch_vin > 0, "vinhomes has msft chunks")
 	_check_chunk_walls(md, vin, "vinhomes", [])
+	_check_shop_walls(vin, "vinhomes")
 
 	# --- corridor -----------------------------------------------------------------------
 	t0 = Time.get_ticks_msec()
@@ -159,6 +160,7 @@ func _run() -> String:
 	_check(n_mi_cor < MAX_MESH_INSTANCES, "corridor: < %d MeshInstance3D (got %d)" % [MAX_MESH_INSTANCES, n_mi_cor])
 	_check(ch_cor > 0, "corridor has msft chunks")
 	_check_chunk_walls(md, cor, "corridor", [])
+	_check_shop_walls(cor, "corridor")
 	# the corridor ground follows the route buffer, never the 5 x 8 km AABB of the tagged ways
 	var ground: MeshInstance3D = cor.find_child("Ground", true, false) as MeshInstance3D
 	if _check(ground != null, "corridor ground mesh"):
@@ -655,6 +657,63 @@ func _check_building(mi: MeshInstance3D, mesh: ArrayMesh, b: Dictionary) -> void
 		if -(rv[i1] - rv[i0]).cross(rv[i2] - rv[i0]).y <= 0.0:
 			roof_bad += 1
 	_check(bad == 0 and roof_bad == 0 and n_roof > 0, "building %s: %d wall triangles inward/misnormal, %d roof triangles facing down (%d roof tris)" % [mi.name, bad, roof_bad, n_roof])
+
+
+## W8 city (spec 14.3, MapBuilder header "SHOPHOUSE ATLAS"): every shophouse wall triangle lies on one row of the atlas;
+## a front-row triangle spans exactly one whole front cell in u, a side-row one stays in the bottom half; every vertex
+## carries a tint colour; fronts and sides both occur, and several tints.
+func _check_shop_walls(region_root: Node3D, region: String) -> void:
+	var fronts: int = 0
+	var sides: int = 0
+	var bad_cell: int = 0
+	var straddle: int = 0
+	var no_col: int = 0
+	var tints: Dictionary = {}
+	var cell: float = 1.0 / 8.0
+	for node: Node in _nodes_named_prefix(region_root.get_node("Buildings"), ""):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat == null or String(mat.get_meta("facade_style", "")) != "shophouse":
+				continue
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+			if cols.size() != verts.size():
+				no_col += 1
+				continue
+			for c: Color in cols:
+				tints[c.to_html()] = true
+			var idx: PackedInt32Array = _indices(arr)
+			var n_tri: int = idx.size() / 3 if idx.size() > 0 else verts.size() / 3
+			for t: int in range(n_tri):
+				var umin: float = INF
+				var umax: float = -INF
+				var vmin: float = INF
+				var vmax: float = -INF
+				for j: int in range(3):
+					var uv: Vector2 = uvs[idx[t * 3 + j] if idx.size() > 0 else t * 3 + j]
+					umin = minf(umin, uv.x)
+					umax = maxf(umax, uv.x)
+					vmin = minf(vmin, uv.y)
+					vmax = maxf(vmax, uv.y)
+				if vmax <= MapBuilder.SHOP_ATLAS_ROW_V:
+					fronts += 1
+					if floorf(umin / cell) != floorf(umax / cell) or umax - umin < cell * 0.99:
+						bad_cell += 1
+				elif vmin >= MapBuilder.SHOP_ATLAS_ROW_V:
+					sides += 1
+				else:
+					straddle += 1
+	print("  %s shophouse walls: %d front tris, %d side tris, %d tints" % [region, fronts, sides, tints.size()])
+	_check(no_col == 0, "%s: %d shophouse wall surfaces without vertex colours" % [region, no_col])
+	_check(fronts > 0 and sides > 0, "%s: shophouse fronts (%d) and side walls (%d) both present" % [region, fronts, sides])
+	_check(bad_cell == 0, "%s: %d front triangles not on one whole front cell" % [region, bad_cell])
+	_check(straddle == 0, "%s: %d shophouse triangles across both atlas rows" % [region, straddle])
+	_check(tints.size() >= 3, "%s: shophouse tints present (%d)" % [region, tints.size()])
 
 
 ## OSM buildings of a region (the ones built one node each).
