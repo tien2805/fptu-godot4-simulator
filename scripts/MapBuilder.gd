@@ -294,17 +294,29 @@ static func build_road(parent: Node3D, points: PackedVector2Array, width: float,
 	return mi
 
 
-## Wave 7 (stream hud): the world name labels (building and POI names): group, sizes (metres per font pixel at font
-## size 48), and the distance inside which a building name fades out.
+## Wave 7 (stream hud): the world name labels (building and POI names): group, size (metres per font pixel at font size
+## 48) and the distances. Fix round, the size decision: a building name is read while walking up to it and never
+## dominates: one size, letters about 1.3 m (LABEL_PX x 48), shown from LABEL_NEAR_M to LABEL_FAR_M, fading in over
+## LABEL_NEAR_FADE_M at the near end and out over LABEL_FADE_M at the far end (it used to show only beyond 70 m, as a
+## distant landmark, and was gone by the time the player reached the building).
 const LABEL_GROUP: StringName = &"world_name_labels"
-const LABEL_PX_TALL: float = 0.022
-const LABEL_PX: float = 0.014
-const LABEL_NEAR_M: float = 70.0
+const LABEL_PX: float = 0.027
+const LABEL_NEAR_M: float = 15.0
+const LABEL_NEAR_FADE_M: float = 6.0
+const LABEL_FAR_M: float = 90.0
 const LABEL_FADE_M: float = 15.0
 ## POI signs (font size 36): 0.43 m letters, a name wraps at about 5 m, the sign shows up to POI_FAR_M.
 const POI_PX: float = 0.012
 const POI_WRAP_PX: float = 420.0
 const POI_FAR_M: float = 80.0
+
+
+## A world name label joins LABEL_GROUP, hidden from the start when WorldLabels hides the names now (fix round: a label
+## built under the map or a cinematic used to show until the next change).
+static func as_world_label(l: Label3D) -> Label3D:
+	l.add_to_group(LABEL_GROUP)
+	l.visible = not WorldLabels.names_hidden
+	return l
 
 
 ## One building: walls (facade tile UVs, see header), flat roof (city_roof_flat.png), parapet, optional rooftop
@@ -355,20 +367,21 @@ static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {})
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = 48
-		# Wave 7 (stream hud): modest name labels. Letters about 1 m tall on a tower and 0.65 m elsewhere (they were
-		# 2.4 m / 1.2 m: the largest text on screen inside the campus, right behind the HUD); a label is a landmark seen
-		# from afar, so it fades out inside LABEL_NEAR_M; WorldLabels hides the group in cinematics, in missions and
-		# under the map.
-		l.pixel_size = LABEL_PX_TALL if height > 20.0 else LABEL_PX
+		# Wave 7 (stream hud): modest name labels (they were 2.4 m / 1.2 m: the largest text on screen inside the campus,
+		# right behind the HUD). Fix round: one size, about 1.3 m letters, from LABEL_NEAR_M to LABEL_FAR_M with a fade at
+		# both ends; WorldLabels hides the group in cinematics, in missions and under the map.
+		l.pixel_size = LABEL_PX
 		l.outline_size = 10
 		l.modulate = Color(0.12, 0.10, 0.22)
 		l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = Vector3(c.x, height + ph + 2.5, c.y)
 		l.visibility_range_begin = LABEL_NEAR_M
-		l.visibility_range_begin_margin = LABEL_FADE_M
+		l.visibility_range_begin_margin = LABEL_NEAR_FADE_M
+		l.visibility_range_end = LABEL_FAR_M
+		l.visibility_range_end_margin = LABEL_FADE_M
 		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		l.add_to_group(LABEL_GROUP)
+		as_world_label(l)
 		mi.add_child(l)
 	return mi
 
@@ -764,7 +777,7 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 		l.visibility_range_end = POI_FAR_M
 		l.visibility_range_end_margin = LABEL_FADE_M
 		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		l.add_to_group(LABEL_GROUP)
+		as_world_label(l)
 		holder.add_child(l)
 	var pmi: MeshInstance3D = _commit(poles, m["pole"], "POISigns")
 	if pmi:

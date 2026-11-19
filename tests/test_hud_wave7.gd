@@ -500,12 +500,27 @@ func _story_roam() -> void:
 	# world name labels under the map
 	var labels: Array = get_nodes_in_group(MapBuilder.LABEL_GROUP)
 	_check(labels.size() > 5, "the world has name labels (%d)" % labels.size())
-	var big: float = 0.0
+	var sizes_ok: bool = true
+	var ranges_ok: bool = true
+	var n_bld: int = 0
 	for l: Variant in labels:
-		big = maxf(big, (l as Label3D).pixel_size * float((l as Label3D).font_size))
-	_check(big <= 1.2, "letters at most about 1 m tall (%.2f m)" % big)
+		var l3: Label3D = l
+		var em: float = l3.pixel_size * float(l3.font_size)
+		if l3.font_size == 48:                  # a building name: about 1.3 m, from 15 m to 90 m, fading at both ends
+			n_bld += 1
+			sizes_ok = sizes_ok and em > 1.1 and em < 1.5
+			ranges_ok = ranges_ok and absf(l3.visibility_range_begin - 15.0) < 3.0 and absf(l3.visibility_range_end - 90.0) < 10.0 \
+				and l3.visibility_range_begin_margin > 0.0 and l3.visibility_range_end_margin > 0.0 \
+				and l3.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		else:                                   # a POI sign: street furniture, small
+			sizes_ok = sizes_ok and em <= 0.5
+	_check(n_bld > 0 and sizes_ok, "building names about 1.3 m tall, POI signs small (%d building names)" % n_bld)
+	_check(ranges_ok, "building names show from about 15 m to 90 m and fade at both ends")
 	roam.call("toggle_map")
 	_check(not (labels[0] as Node3D).visible, "the map hides the world name labels at once")
+	var late := MapBuilder.as_world_label(Label3D.new())
+	_check(not late.visible, "a name label built while the map is open starts hidden")
+	late.free()
 	roam.call("toggle_map")
 	await create_timer(0.5).timeout
 	_check((labels[0] as Node3D).visible, "closing the map shows them again")
