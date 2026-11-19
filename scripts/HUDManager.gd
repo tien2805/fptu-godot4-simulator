@@ -1,6 +1,11 @@
 # File: res://scripts/HUDManager.gd
 # HUD Màn 1: đồng hồ 07:05 -> 07:30, tốc độ, núp gió, banner sự kiện, thưởng/phạt giây,
 # speed lines khi phóng nhanh, overlay mưa, màn hình ABSENT / PRESENT.
+# Wave 8 stream ride (spec 8.1, the race row of 17.1): the clock runs in three legs (RaceLegs, split at RoadEvents'
+# SPLIT_GATES). The label shows the leg and its seconds left. A time-out restarts the leg (restart_leg: a short fade,
+# the bike back at the leg's gate, the race clock back to where the leg began, leg_restarts + 1). The third time-out on
+# one leg: in the story beat d0_race the clock stops and the player rides on to a rank C (T_PASS_LATE); outside the
+# story it is the ABSENT card. The rank counts the total time and RETRY_SCORE per restart.
 class_name HUDManager
 extends CanvasLayer
 
@@ -101,6 +106,19 @@ const STATS_MARGIN_VICE: int = 244     # 28 (lề radar) + 200 (radar) + 16
 var checkpoint_player: AudioStreamPlayer
 var victory_player: AudioStreamPlayer
 var absent_player: AudioStreamPlayer
+## Wave 8 legs (see the header).
+const RETRY_SCORE: int = 200
+const LEG_FADE_S: float = 0.35
+const LEG_HOLD_S: float = 0.3
+const T_LEG_RESTART: String = "HẾT GIỜ CHẶNG %d! CHẠY LẠI TỪ CHECKPOINT (lần %d/%d)"
+const T_PASS_LATE: String = "Phúc: Trễ thì trễ, tới là được!"
+var legs: RaceLegs
+var road_events: Node
+var leg_restarts: int = 0
+var restarting: bool = false
+## Story: the third time-out let the player through; the clock is off and the rank is C.
+var pass_late: bool = false
+var leg_fade: ColorRect
 
 func _ready() -> void:
 	absent_overlay.visible = false
@@ -141,12 +159,17 @@ func _ready() -> void:
 		road_manager.connect("zone_changed", _on_zone_changed)
 		road_manager.connect("destination_reached", _on_destination_reached)
 		var ev: Node = road_manager.get("road_events")
+		road_events = ev
 		if ev:
+			if ev.has_signal("leg_reached"):
+				ev.connect("leg_reached", _on_leg_reached)
 			ev.connect("time_penalty", _on_event_penalty)
 			ev.connect("time_bonus", _on_event_bonus)
 			ev.connect("banner", _on_event_banner)
 			ev.connect("rain_changed", _on_rain_changed)
 
+	legs = RaceLegs.new(stage_duration_sec)
+	_build_leg_fade()
 	_show_notice("[W] GA · [S] PHANH/LÙI · [SPACE]+[A/D] DRIFT · LÁCH SÁT XE = +GIÂY · DỪNG ĐÈN ĐỎ!", Color("#F1C40F"), 4.5)
 
 func _setup_overlays() -> void:
@@ -315,7 +338,7 @@ func _process(delta: float) -> void:
 	var rcur: float = float(rain_mat.get_shader_parameter("intensity"))
 	rain_mat.set_shader_parameter("intensity", lerpf(rcur, rain_target, delta * 2.5))
 
-	if is_game_ended:
+	if is_game_ended or restarting:
 		return
 
 	elapsed_sec += delta
@@ -324,15 +347,87 @@ func _process(delta: float) -> void:
 	var mins: int = int(floor(total_game_minutes))
 	var secs: int = int(floor((total_game_minutes - float(mins)) * 60.0))
 
-	var real_left: int = int(ceil(maxf(0.0, stage_duration_sec - elapsed_sec)))
-	clock_label.text = "07:%02d:%02d · %ds" % [mins, secs, real_left]
+	var leg_left: float = legs.time_left(elapsed_sec)
+	if legs.untimed:
+		clock_label.text = "07:%02d:%02d · CHẶNG %d/%d · TRỄ" % [mins, secs, legs.leg + 1, legs.count()]
+	else:
+		clock_label.text = "07:%02d:%02d · CHẶNG %d/%d · %ds" % [mins, secs, legs.leg + 1, legs.count(), int(ceil(maxf(0.0, leg_left)))]
 
-	if mins >= 25:
+	if leg_left < 10.0 or mins >= 25:
 		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
 		clock_label.modulate = Color(1.0, pulse * 0.3, pulse * 0.3)
 
-	if elapsed_sec >= stage_duration_sec:
-		_trigger_absent_screen()
+	if legs.timed_out(elapsed_sec):
+		_on_leg_timeout()
+
+
+## A split gate: the next leg starts on the race clock (its restarts come back here, with these bonus / penalty totals).
+func _on_leg_reached(_leg: int) -> void:
+	if is_game_ended or legs == null:
+		return
+	legs.next_leg(elapsed_sec, bonus_total, penalty_total)
+	clock_label.modulate = Color("#2ECC71")
+	var tw := create_tween()
+	tw.tween_property(clock_label, "modulate", Color.WHITE, 0.8)
+
+
+func _on_leg_timeout() -> void:
+	var story: bool = StoryStage.in_story(StageManager.StageID.STAGE_1_RACE)
+	match legs.on_timeout(story):
+		"restart":
+			restart_leg()
+		"pass_late":
+			pass_late = true
+			_show_notice(T_PASS_LATE, Color("#F1C40F"), 3.5)
+		_:
+			_trigger_absent_screen()
+
+
+## The current leg again: fade out, the bike back at the leg's gate (RoadEvents.restart_leg), the race clock and the
+## bonus / penalty totals back to the leg's start, fade in. Under 2 s in all.
+func restart_leg() -> void:
+	if restarting or is_game_ended:
+		return
+	restarting = true
+	leg_restarts += 1
+	var leg: int = legs.leg
+	if player_bike:
+		player_bike.set("is_controls_locked", true)
+	leg_fade.visible = true
+	var tw := create_tween()
+	tw.tween_property(leg_fade, "color:a", 1.0, LEG_FADE_S)
+	await tw.finished
+	if not is_instance_valid(self) or is_game_ended:
+		return
+	if road_events and is_instance_valid(road_events) and road_events.has_method("restart_leg"):
+		road_events.call("restart_leg", leg)
+	elapsed_sec = legs.restart_elapsed()
+	bonus_total = legs.entry_bonus[leg]
+	penalty_total = legs.entry_penalty[leg]
+	_refresh_stats()
+	_show_notice(T_LEG_RESTART % [leg + 1, legs.fails[leg], RaceLegs.TRIES - 1], Color("#FF9F43"), 2.6)
+	await get_tree().create_timer(LEG_HOLD_S, false).timeout
+	if not is_instance_valid(self):
+		return
+	if player_bike and not is_game_ended:
+		player_bike.set("is_controls_locked", false)
+	var tw2 := create_tween()
+	tw2.tween_property(leg_fade, "color:a", 0.0, LEG_FADE_S)
+	await tw2.finished
+	if not is_instance_valid(self):
+		return
+	leg_fade.visible = false
+	restarting = false
+
+
+func _build_leg_fade() -> void:
+	leg_fade = ColorRect.new()
+	leg_fade.name = "LegFade"
+	leg_fade.color = Color(0.0, 0.0, 0.0, 0.0)
+	leg_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	leg_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	leg_fade.visible = false
+	add_child(leg_fade)
 
 func _on_player_speed_changed(speed_kmh: float, slip_ratio: float, boosting: bool) -> void:
 	last_speed_kmh = speed_kmh
@@ -497,6 +592,8 @@ func _on_destination_reached() -> void:
 		player_bike.set("is_controls_locked", true)
 		if player_bike.has_method("park"):
 			player_bike.call("park")   # strobe / headlight off, horn melody stopped (owner-bike fix round)
+	if legs:
+		legs.finish(elapsed_sec)
 	if story_rec and is_instance_valid(story_rec):
 		await _story_replay()
 
@@ -506,16 +603,18 @@ func _on_destination_reached() -> void:
 	var score_left: float = maxf(0.0, RoadManager.STAGE_TIME - elapsed_sec)
 	var longest_chain: int = int(player_bike.get("longest_near_miss_chain")) if player_bike else 0
 	var score: int = int(score_left * 40.0) + near_miss_count * 60 + longest_chain * 60 + drift_boosts * 50 - crashes * 40
-	score = maxi(0, score)
+	score = maxi(0, score - RETRY_SCORE * leg_restarts)   # Wave 8: each leg restart costs RETRY_SCORE
 	# S đòi hỏi ít nhất một chuỗi sát nút 3 (ngưỡng 1100 -> 1250). Wave 2: the bus cut-in, the jam and the flood make a
 	# clean run about 14 s slower (about -560 points): S 1250 -> 700, A 800 -> 380, B 450 -> 180.
 	var rank: String = GameFX.rank_for(float(score), 700.0, 380.0, 180.0)
+	if pass_late:
+		rank = "C"   # Wave 8: let through late in the story
 	StageManager.report_stage_result(StageManager.StageID.STAGE_1_RACE, {
 		"result": "win", "score": score, "rank": rank,
-		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes]
+		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d restarts=%d%s" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes, leg_restarts, " late" if pass_late else ""]
 	})
 
-	absent_title.text = "ĐIỂM DANH SLOT 1 THÀNH CÔNG [PRESENT]! RANK %s\nCHÀO MỪNG ĐẾN ĐẠI HỌC FPT TP.HCM!\n\nCòn dư %ds · Sát nút %d (chuỗi dài nhất x%d) · Drift boost %d · Va chạm %d · Điểm %d" % [rank, int(time_left), near_miss_count, longest_chain, drift_boosts, crashes, score]
+	absent_title.text = "ĐIỂM DANH SLOT 1 THÀNH CÔNG [PRESENT]! RANK %s\nCHÀO MỪNG ĐẾN ĐẠI HỌC FPT TP.HCM!\n\nCòn dư %ds · Sát nút %d (chuỗi dài nhất x%d) · Drift boost %d · Va chạm %d · Chạy lại %d chặng · Điểm %d" % [rank, int(time_left), near_miss_count, longest_chain, drift_boosts, crashes, leg_restarts, score]
 	absent_title.modulate = Color("#4CD137")
 	if next_stage_btn:
 		next_stage_btn.visible = true

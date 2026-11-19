@@ -12,6 +12,9 @@
 # turns 15 % of its 1.5 s decisions into a wrong input (a wrong steer 0.25 s, gas off 0.4 s, a late brake 0.4 s),
 # misreads the red light in 35 % of the runs and looks less far ahead (22 m). It prints "SLOPPY RESULT" (elapsed vs the clock) and exits 0 when it reached the gate, whatever the time.
 # Review round: the limit is the HUD clock (RoadEvents.stage_time: 294 s on Thường, 345 s on Dễ).
+# Wave 8 stream ride (spec 8.1): the clock runs in three legs; a leg time-out restarts that leg (HUDManager.leg_restarts).
+# The bot follows the restart (its progress and stuck check start again at the gate) and SLOPPY RESULT prints the
+# restarts and the leg times; "pass" = no restart. A run is lost (ABSENT) only after the third time-out on one leg.
 # Chạy:  godot --headless --path . --script tests/test_stage1_race.gd
 extends SceneTree
 
@@ -58,6 +61,7 @@ var lane_queue: Array = []              # [time, lane]
 var last_wrong_t: float = -9.0
 var frame_dt: float = 0.0
 var wedged_t: float = 0.0
+var seen_restarts: int = 0
 var backoff_t: float = 0.0
 var wedge_from: Vector3 = Vector3.ZERO
 var backoff_side: float = 0.0
@@ -355,7 +359,15 @@ func _process(_delta: float) -> bool:
 	if RadialWheel.scale_owner == null and Engine.time_scale != 2.0:
 		Engine.time_scale = 2.0   # a director preview cut ended (it puts 1.0 back)
 	frame_dt = _delta
-	if frames > 3 and not hud.get("is_game_ended"):
+	if int(hud.get("leg_restarts")) != seen_restarts:
+		# a leg restart put the bike back at a gate and the clock back: progress and the stuck check start there again
+		seen_restarts = int(hud.get("leg_restarts"))
+		max_offset = curve.get_closest_offset(bike.global_position)
+		stuck_check_offset = max_offset
+		stuck_check_elapsed = float(hud.get("elapsed_sec"))
+		lane_queue.clear()
+		print("  >> leg restart %d at %.1fs (leg %d), from offset %.0f m" % [seen_restarts, float(hud.get("elapsed_sec")), int(hud.get("legs").get("leg")) + 1, max_offset])
+	if frames > 3 and not hud.get("is_game_ended") and not hud.get("restarting"):
 		if sloppy:
 			_sloppy_tick(_delta)
 		_autopilot()
@@ -407,8 +419,12 @@ func _process(_delta: float) -> bool:
 			print("❌ FAILED: track length %.0f m outside %.0f..%.0f" % [track_len, TRACK_MIN, TRACK_MAX])
 		var limit: float = float(hud.get("stage_duration_sec"))
 		if sloppy:
-			print("SLOPPY RESULT: %s seed=%d elapsed=%.1fs limit=%.0fs pass=%s crashes=%d penalty=%.1f slips=%d ran_light=%s" % [
-				"De" if easy else "Thuong", rng.seed, elapsed, limit, str(reached and elapsed < limit), int(hud.get("crashes")), float(hud.get("penalty_total")), slips, str(ignores_light)])
+			var lg: Object = hud.get("legs")
+			var lt: Array = lg.get("times") if lg else []
+			print("SLOPPY RESULT: %s seed=%d elapsed=%.1fs limit=%.0fs pass=%s restarts=%d absent=%s legs=%.0f/%.0f/%.0f crashes=%d penalty=%.1f nearmiss=%d nitro=%d slips=%d ran_light=%s" % [
+				"De" if easy else "Thuong", rng.seed, elapsed, limit, str(reached and int(hud.get("leg_restarts")) == 0), int(hud.get("leg_restarts")), str(not reached),
+				float(lt[0]) if lt.size() > 0 else 0.0, float(lt[1]) if lt.size() > 1 else 0.0, float(lt[2]) if lt.size() > 2 else 0.0,
+				int(hud.get("crashes")), float(hud.get("penalty_total")), int(hud.get("near_miss_count")), int(bike.get("nitro_count")), slips, str(ignores_light)])
 			quit(0 if reached else 1)
 			return true
 		if reached and cps_done >= 5 and len_ok and elapsed < limit:

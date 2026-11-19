@@ -30,6 +30,7 @@
 # boost_for(sec): a short boost on the slipstream path (RideFeel's chain of 5, spec 16.2); boost_left().
 # Free look (spec 16.3): mouse motion (captured, this bike's camera current, not locked or parked) turns the chase
 # camera's look offset (BikeCamRig.look); [C] (look_behind) looks behind; the nitro recentres it.
+# reset_on_road(pos, fwd): a standing restart (Màn 1's leg restarts, spec 8.1).
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -784,6 +785,34 @@ func boost_for(sec: float) -> void:
 
 func boost_left() -> float:
 	return boost_t
+
+
+## A standing restart at pos facing fwd (Màn 1's leg restarts): no speed, slide, boost, burn or chain; a short grace.
+func reset_on_road(pos: Vector3, fwd: Vector3) -> void:
+	global_position = pos
+	var f: Vector3 = Vector3(fwd.x, 0.0, fwd.z)
+	if f.length_squared() > 0.001:
+		look_at(pos + f.normalized(), Vector3.UP)
+	velocity = Vector3.ZERO
+	current_speed_ms = 0.0
+	steer_input = 0.0
+	tilt_angle = 0.0
+	RearSkidOffset = 0.0
+	slide_yaw = 0.0
+	slipstream_charge = 0.0
+	is_slipstream_boosting = false
+	_set_drifting(false)
+	drift_boost_timer = 0.0
+	boost_t = 0.0
+	_end_nitro()
+	_coast_cap = 0.0
+	speed_cap = INF
+	near_miss_chain = 0
+	near_miss_chain_timer = 0.0
+	near_candidates.clear()
+	respawn_invulnerable_timer = 1.0
+	if cam_rig:
+		cam_rig.snap()
 
 
 ## Turn rate (rad/s) at full lock at `speed_ms`, before the drift, rain and duck multipliers.

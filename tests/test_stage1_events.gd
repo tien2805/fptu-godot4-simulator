@@ -8,7 +8,11 @@
 #   C flood: a preview cut before the water; in it the speed is pulled down to flood_cap(), spray from the bike, a splash
 #     burst on entry, the deep kerb pocket caps lower and splashes again; out of the water the spray stops;
 #   D the stage music slot stays stage1_race through the events;
-#   E Dễ: more time (REV.stage_time), wider gaps, a gentler water cap, the bus pulls out earlier.
+#   E Dễ: more time (REV.stage_time), wider gaps, a gentler water cap, the bus pulls out earlier;
+#   G Wave 8 legs (spec 8.1): three legs split at the bridge gate and at the D2B gate; RaceLegs' deadlines add up to the
+#     stage clock; passing a split gate starts the next leg; a time-out restarts the leg in under 2 s (the bike standing
+#     at the gate, the race clock back to the leg's start, its gates re-armed); in the story the third time-out lets the
+#     player through untimed (rank C), outside it the third is ABSENT.
 # Run:  godot --headless --path . --script tests/test_stage1_events.gd
 extends SceneTree
 
@@ -27,6 +31,8 @@ var phase: int = 0
 var off: float = 0.0
 var lat: float = 2.0
 var mark: Dictionary = {}
+var hud: Node
+var t_restart: int = 0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -183,8 +189,68 @@ func _process(_d: float) -> bool:
 				"Dễ: wider gaps, a gentler cap, the bus earlier")
 			Difficulty.set_easy(false)
 			_check(is_equal_approx(REV.stage_time(300.0), 294.0), "Thường: 294 s on the clock (%.0f)" % REV.stage_time(300.0))
-			return _end()
+			_legs_static()
+			hud = stage.get_node("HUD")
+			# the set-piece phases rode past the bridge gate: a fresh clock, the gates from the bridge on armed again
+			hud.legs = RaceLegs.new(hud.stage_duration_sec)
+			for i: int in ev.checkpoints.size():
+				ev.checkpoints[i]["done"] = i < int(REV.get_script_constant_map()["SPLIT_GATES"][0])
+			off = ev.leg_end(0) - 30.0
+			lat = 2.0
+			phase = 5
+		5:   # G: ride over the bridge gate: leg 2 begins
+			off += 20.0 / 60.0
+			_put(off, lat, 20.0)
+			if off > ev.leg_end(0) + 3.0:
+				_check(hud.legs.leg == 1 and hud.elapsed_sec - hud.legs.entry[1] >= 0.0 and hud.elapsed_sec - hud.legs.entry[1] < 3.0, "over the bridge gate: leg 2 starts at %.1f s (leg %d, clock %.1f s)" % [hud.legs.entry[1], hud.legs.leg, hud.elapsed_sec])
+				_check(String(hud.clock_label.text).contains("CHẶNG 2/3"), "the clock shows the leg (%s)" % hud.clock_label.text)
+				ev.checkpoints[2]["done"] = true   # pretend the NVT gate was passed: the restart re-arms it
+				mark["entry1"] = hud.legs.entry[1]
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				t_restart = frames
+				phase = 6
+		6:   # G: the time-out restarts leg 2
+			if hud.restarting or hud.leg_restarts == 0:
+				return false
+			if not mark.has("restart_done"):
+				mark["restart_done"] = true
+				var secs: float = float(frames - t_restart) / 60.0
+				_check(hud.leg_restarts == 1 and hud.legs.leg == 1 and hud.legs.fails[1] == 1, "the time-out restarted leg 2 (restarts %d)" % hud.leg_restarts)
+				_check(secs < 2.0, "the restart took %.2f s (< 2 s)" % secs)
+				_check(hud.elapsed_sec - float(mark["entry1"]) < 0.8, "the race clock went back to the leg's start (%.1f -> %.1f s)" % [float(mark["entry1"]), hud.elapsed_sec])
+				var bo: float = float(road.call("offset_at", bike.global_position)) if road.has_method("offset_at") else ev.leg_start(1)
+				var gate_p: Vector3 = curve.sample_baked(ev.leg_start(1))
+				_check(Vector2(bike.global_position.x - gate_p.x, bike.global_position.z - gate_p.z).length() < 4.0, "the bike stands at the bridge gate (%.1f m off, offset %.0f)" % [Vector2(bike.global_position.x - gate_p.x, bike.global_position.z - gate_p.z).length(), bo])
+				_check(not bool(bike.get("is_controls_locked")) and float(bike.get("current_speed_ms")) < 3.0, "the bike rides again from a standstill")
+				_check(not bool(ev.checkpoints[2]["done"]), "the leg's gates are re-armed")
+				_check(not hud.leg_fade.visible, "the fade is gone")
+				# the second time-out restarts again, the third (outside the story) is ABSENT
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				return false
+			if hud.leg_restarts == 2 and not mark.has("third"):
+				mark["third"] = true
+				hud.elapsed_sec = hud.legs.deadline() + 0.01
+				return false
+			if mark.has("third") and frames > t_restart + 600 or hud.is_game_ended:
+				_check(hud.is_game_ended and hud.leg_restarts == 2 and hud.absent_overlay.visible, "outside the story the third time-out on one leg is ABSENT")
+				return _end()
 	return false
+
+
+## RaceLegs alone: the deadlines, the carry-over of saved time, the restart clock, the third time-out in and out of the story.
+func _legs_static() -> void:
+	var L := RaceLegs.new(200.0, [0.5, 0.3, 0.2] as Array[float])
+	_check(L.count() == 3 and is_equal_approx(L.deadlines[0], 100.0) and is_equal_approx(L.deadlines[2], 200.0), "legs: deadlines 100 / 160 / 200 s")
+	L.next_leg(80.0, 3.0, 1.0)
+	_check(L.leg == 1 and is_equal_approx(L.time_left(90.0), 70.0) and is_equal_approx(L.times[0], 80.0), "a leg done 20 s early carries the time into the next")
+	_check(L.on_timeout(true) == "restart" and is_equal_approx(L.restart_elapsed(), 80.0) and is_equal_approx(L.entry_bonus[1], 3.0), "a time-out restarts the leg at its own start")
+	_check(L.on_timeout(true) == "restart" and L.on_timeout(true) == "pass_late" and L.untimed and is_inf(L.time_left(500.0)) and not L.timed_out(500.0), "story: the third time-out lets the player through, untimed")
+	var M := RaceLegs.new(200.0)
+	M.on_timeout(false)
+	M.on_timeout(false)
+	_check(M.on_timeout(false) == "absent" and M.restarts == 2, "outside the story the third time-out is absent")
+	_check(ev.leg_count() == 3 and ev.leg_start(1) > ev.leg_end(0) and ev.leg_end(1) > ev.leg_start(1) and absf(ev.leg_end(0) - (float(road.route_marks.get("bridge_end", 795.0)) + 25.0)) < 0.5,
+		"the legs split at the bridge gate (%.0f m) and at the D2B gate (%.0f m)" % [ev.leg_end(0), ev.leg_end(1)])
 
 
 func _layout() -> void:
