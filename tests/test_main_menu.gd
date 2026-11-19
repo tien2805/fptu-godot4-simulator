@@ -160,8 +160,8 @@ func _process(_d: float) -> bool:
 			if easy == null or easy.text != "Chế độ Dễ":
 				_fail("bảng cài đặt thiếu ô Chế độ Dễ (Q6)")
 				return true
-			if opt.item_count != 2 or opt.get_item_text(0) != "Vice City" or opt.get_item_text(1) != "Cổ điển":
-				_fail("OptionButton phong cách phải có 'Vice City' / 'Cổ điển'")
+			if opt.item_count != 2 or opt.get_item_text(0) != "Xavalo City" or opt.get_item_text(1) != "Cổ điển":
+				_fail("OptionButton phong cách phải có 'Xavalo City' / 'Cổ điển'")
 				return true
 			if not hint.text.contains("Cổ điển áp dụng đầy đủ khi vào lại màn"):
 				_fail("gợi ý phong cách sai: %s" % hint.text)

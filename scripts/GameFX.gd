@@ -49,7 +49,7 @@ void fragment() {
 # ---------------------------------------------------------------------------
 const SETTINGS_PATH: String = "user://settings.cfg"
 const ART_STYLES: Array[String] = ["vice", "classic"]
-const ART_STYLE_NAMES: Dictionary = {"vice": "Vice City", "classic": "Cổ điển"}
+const ART_STYLE_NAMES: Dictionary = {"vice": "Xavalo City", "classic": "Cổ điển"}
 const ART_STYLE_HINT: String = "Áp dụng ngay cho màn đang mở · Cổ điển áp dụng đầy đủ khi vào lại màn"
 ## Nút mức đồ hoạ (menu chính, menu tạm dừng): tên + mô tả theo phong cách. Vice City không dùng SDFGI / SSIL / SSAO /
 ## SSR / sương thể tích, mức chỉ đổi bóng nắng (2 / 4 lớp, tầm xa) và khử răng cưa (MSAA) nên không quảng cáo chúng.
