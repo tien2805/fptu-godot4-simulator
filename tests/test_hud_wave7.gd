@@ -219,7 +219,12 @@ func _fail_card() -> void:
 	for id: String in StoryRank.MISSIONS.keys():
 		if id == "d4_escape":
 			continue                          # the Night Building has its own fail flow
-		_check(StoryFail.TIPS.has(id) and plain(String(StoryFail.TIPS[id])), "a tip for %s" % id)
+		if id in StoryFail.NEVER_FAIL:
+			_check(not StoryFail.TIPS.has(id), "no tip for %s, which never fails" % id)
+			continue
+		var tip: String = String(StoryFail.TIPS.get(id, ""))
+		_check(tip != "" and plain(tip) and tip.length() <= 140, "a short plain tip for %s (%d)" % [id, tip.length()])
+		_check(not tip.contains("khom") and not tip.contains("gọi thêm"), "the tip of %s uses the game's words (%s)" % [id, tip])
 	Difficulty.set_easy(false)
 	StoryFail.clear_fails()
 	var card := StoryFail.new()
