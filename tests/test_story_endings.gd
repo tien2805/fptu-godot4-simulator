@@ -148,7 +148,6 @@ func _part_a() -> void:
 ## W: every why line (spec 17.4), the HỌC BỔNG block, the hints, the rewind targets, the summary's labels.
 func _why_lines() -> void:
 	var ok3: Dictionary = {"phuc": "cover", "zaman_offer": "refuse", "bribe": "refuse"}
-	var week: bool = sd.has_method("f_rule_text")
 	var five: Array = ["E1", "E2", "E3", "E4", "E6"]
 	_check(StoryEndings.why("A", {"evidence": ALL7, "choices": ok3}) == "Vì bạn có đủ 7 bằng chứng, bao che cho Phúc, từ chối Za Mẫn và từ chối vali.", "why A")
 	_check(StoryEndings.why("B", {"evidence": ALL7, "choices": {"phuc": "report"}}) == "Vì bạn đã báo Phúc cho Mr.T ở Ngày 1.", "why B")
@@ -159,8 +158,7 @@ func _why_lines() -> void:
 		"why D, evidence short, the missing names (%s)" % short)
 	_check(StoryEndings.why("D", {"evidence": five, "choices": {"bribe": "take"}}).ends_with(StoryEndings.D_ALSO_BRIBE), "why D, short and the bribe: both said")
 	_check(StoryEndings.why("E", {"evidence": ["E1", "E6"], "choices": ok3}) == "Vì chỉ có 2/7 bằng chứng, chưa đủ 4 món để phản bác.", "why E")
-	var want_f: String = String(StoryEndings.WHY["F"]) if week else String(StoryEndings.WHY["F_legacy"])
-	_check(StoryEndings.why("F", {"evidence": ALL7, "choices": ok3}) == want_f, "why F, the rule in force")
+	_week_rules(ok3)
 	for x: String in StoryEndings.IDS:
 		var w: String = StoryEndings.why(x, {"evidence": ["E1"], "choices": {}})
 		_check(w.begins_with("Vì ") and _clean(w), "why %s: a plain line (%s)" % [x, w])
@@ -168,9 +166,6 @@ func _why_lines() -> void:
 	_check(StoryEndings.rewind_to("A") == "d1_choice" and StoryEndings.rewind_to("B") == "d1_choice" and StoryEndings.rewind_to("C") == "d5_choice"
 		and StoryEndings.rewind_to("D") == "d6_choice" and StoryEndings.rewind_to("E") == "", "rewind targets (spec 17.4)")
 	_check(StoryEndings.rewind_to("F") == ("d1_choice" if StoryMissions.beat("d1_free").is_empty() else "d1_free"), "F rewinds to d1_free once it exists")
-	var sch: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "study_ranks": {"3": "S", "6": "A"}})
-	var want_sch: String = String(sd.call("f_rule_text")) if week else StoryEndings.SCHOLARSHIP_LEGACY % 1
-	_check(sch == want_sch and sch.begins_with("HỌC BỔNG") and _clean(sch), "the HỌC BỔNG block (%s)" % sch)
 	_check(String(StoryEndings.summary("B", {"evidence": ALL7, "choices": {"phuc": "report"}}, {}).get("scholarship", "x")) == "", "no HỌC BỔNG block off ending A")
 	var c1 := StoryEndSummary.new()
 	root.add_child(c1)
@@ -187,6 +182,97 @@ func _why_lines() -> void:
 	c2.show_for("E", {"evidence": ["E1"], "choices": {}}, {})
 	_check(c2.find_child("Scholarship", true, false) == null, "summary: no HỌC BỔNG block on E")
 	c2.queue_free()
+
+
+## B1 (review): the HỌC BỔNG gap line and why("F") from the week stream's StoryWeek, with a stand-in week API (and the
+## real StoryWeek too once it is merged): passes, short by GPA, short by sessions, a migrated save on the old rule.
+func _week_rules(ok3: Dictionary) -> void:
+	var real: bool = ResourceLoader.exists(StoryEndings.WEEK_PATH)
+	if not real:
+		_check(StoryEndings.week_api() == null, "no StoryWeek on this branch: no week API")
+		_check(StoryEndings.why("F", {"evidence": ALL7, "choices": ok3}) == String(StoryEndings.WHY["F_legacy"]), "no StoryWeek: why F by the old rule")
+		var sch0: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "study_ranks": {"3": "S", "6": "A"}})
+		_check(sch0 == StoryEndings.SCHOLARSHIP_LEGACY % 1 and _clean(sch0), "no StoryWeek: the old S-rank line (%s)" % sch0)
+		_check(StoryEndings.hint("F") == StoryEndings.HINT_F_LEGACY, "no StoryWeek: the old F hint")
+	for api: Variant in ([FakeWeek, null] if real else [FakeWeek]):
+		StoryEndings.week_override = api
+		var tag: String = "stub" if api != null else "StoryWeek"
+		var pass_w: Dictionary = _week_of(["S", "S", "A", "A"])
+		var gpa_w: Dictionary = _week_of(["A", "B", "B"])
+		var ses_w: Dictionary = _week_of(["S", "S", "A"])
+		for legacy: bool in [false, true]:
+			_check(StoryEndings.why("F", {"evidence": ALL7, "choices": ok3, "week": pass_w, "legacy_f": legacy}) == String(StoryEndings.WHY["F"]),
+				"%s: why F by the week's GPA (legacy %s)" % [tag, str(legacy)])
+		_check(StoryEndings.why("F", {"evidence": ALL7, "choices": ok3, "week": gpa_w, "legacy_f": true}) == String(StoryEndings.WHY["F_legacy"]),
+			"%s: why F by the old rule only for a migrated save short on the week" % tag)
+		var by_gpa: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "week": gpa_w})
+		_check(by_gpa == "HỌC BỔNG: còn thiếu 0,4 điểm GPA (3 buổi, cần 4)" and _clean(by_gpa), "%s: short by GPA (%s)" % [tag, by_gpa])
+		var by_ses: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "week": ses_w})
+		_check(by_ses == "HỌC BỔNG: còn thiếu 1 buổi học (GPA 3,8, cần 4 buổi)" and _clean(by_ses), "%s: short by sessions (%s)" % [tag, by_ses])
+		var none: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3})
+		_check(none == "HỌC BỔNG: còn thiếu 3,2 điểm GPA (0 buổi, cần 4)", "%s: no week at all (%s)" % [tag, none])
+		var leg: String = StoryEndings.scholarship({"evidence": ALL7, "choices": ok3, "week": gpa_w, "legacy_f": true, "study_ranks": {3: "S"}})
+		_check(leg == "HỌC BỔNG: còn thiếu 0,4 điểm GPA (3 buổi, cần 4), hoặc hạng S ở cả ba màn học (đang có 1/3)" and _clean(leg),
+			"%s: a migrated save also gets the old rule (%s)" % [tag, leg])
+		_check(StoryEndings.hint("F") == String(StoryEndings.HINTS["F"]), "%s: the week's F hint" % tag)
+		var c3 := StoryEndSummary.new()
+		root.add_child(c3)
+		c3.show_for("A", {"evidence": ALL7, "choices": ok3, "week": gpa_w}, {})
+		var block3: Label = c3.find_child("Scholarship", true, false) as Label
+		_check(block3 != null and block3.text == by_gpa, "%s: the summary shows the gap line" % tag)
+		c3.queue_free()
+	StoryEndings.week_override = null
+
+
+func _week_of(ranks: Array) -> Dictionary:
+	var cl: Array = []
+	for i: int in ranks.size():
+		cl.append({"day": i + 1, "id": "lop_hoc", "level": 1, "rank": String(ranks[i])})
+	return {"slots": {}, "classes": cl, "hangouts": [], "retake": false, "revive_day": -1}
+
+
+## A stand-in for the week stream's StoryWeek (the same rule: the best SESSIONS grades over SESSIONS).
+class FakeWeek extends RefCounted:
+	const NEED: float = 3.2
+	const SESSIONS: int = 4
+	const POINTS: Dictionary = {"S": 4.0, "A": 3.5, "B": 2.5, "C": 1.5}
+
+	static func clean(v: Variant) -> Dictionary:
+		return v if v is Dictionary else {"classes": []}
+
+	static func _pts(w: Dictionary) -> Array[float]:
+		var pts: Array[float] = []
+		for c: Variant in w.get("classes", []):
+			pts.append(float(POINTS.get(String((c as Dictionary).get("rank", "")), 0.0)))
+		pts.sort()
+		pts.reverse()
+		if pts.size() > SESSIONS:
+			pts.resize(SESSIONS)
+		return pts
+
+	static func gpa(w: Dictionary) -> float:
+		var s: float = 0.0
+		for p: float in _pts(w):
+			s += p
+		return s / float(SESSIONS)
+
+	static func gpa_so_far(w: Dictionary) -> float:
+		var pts: Array[float] = _pts(w)
+		if pts.is_empty():
+			return 0.0
+		var s: float = 0.0
+		for p: float in pts:
+			s += p
+		return s / float(pts.size())
+
+	static func sessions(w: Dictionary) -> int:
+		return (w.get("classes", []) as Array).size()
+
+	static func passes(w: Dictionary) -> bool:
+		return gpa(w) >= NEED - 0.0001
+
+	static func fmt_gpa(v: float) -> String:
+		return ("%.1f" % v).replace(".", ",")
 
 
 func _set_state(x: String) -> void:
