@@ -120,6 +120,10 @@ func _own(src: String) -> void:
 func _reads() -> void:
 	_read_wanted()
 	_own("")
+	_check(CommunityService.start_bags() == CommunityService.BAGS, "CommunityService: 8 bags with nothing owned")
+	_own("perk.coi_thi_3")
+	_check(CommunityService.start_bags() == 7, "CommunityService: Biên bản gọn, 7 bags (%d)" % CommunityService.start_bags())
+	_own("")
 	Perks.enabled = false
 
 
