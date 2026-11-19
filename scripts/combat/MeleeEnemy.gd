@@ -655,7 +655,8 @@ func _begin_attack() -> void:
 
 
 ## Wave 7: the factor on this enemy's think and cooldown times: the fight's own value (stats "tempo"), else the
-## difficulty's (CombatData.pressure_k(): Thường presses harder).
+## difficulty's (CombatData.pressure_k(): Thường presses harder). Bosses included (the sims were tuned with it); only the
+## heavy mix of _choose_attack skips them.
 func _tempo_k() -> float:
 	return float(stats["tempo"]) if stats.has("tempo") else CombatData.pressure_k()
 
