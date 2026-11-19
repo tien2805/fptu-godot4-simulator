@@ -260,7 +260,14 @@ func _run() -> void:
 	victim.state = Pedestrian.State.KNOCKED_OUT
 	r.watch_step()
 	_check((r.get("_down") as Dictionary).has(victim.get_instance_id()), "the 4 Hz watch notices a knockout")
+	sp.peds = []   # freed by the spawner while still down
+	r.watch_step()
+	_check((r.get("_down") as Dictionary).is_empty(), "a pedestrian gone while down is forgotten (_down stays bounded)")
+	sp.peds = [victim]
 	victim.state = Pedestrian.State.IDLE
+	for k: int in Reactions.LOG_MAX + 5:
+		r.send_clip("other")
+	_check(r.clips.size() == Reactions.LOG_MAX, "the test logs keep the last %d entries (clips)" % Reactions.LOG_MAX)
 	# --- horns: RoamTraffic.blocked
 	var tr: RoamTraffic = MW.traffic(arena, pl, 60.0)
 	var r2 := Reactions.new()

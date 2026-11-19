@@ -63,7 +63,8 @@ var weapons: Node = null           # WeaponDirector (current slot)
 var wanted: Node = null            # WantedDirector
 var traffic: Node = null           # RoamTraffic
 var rng := RandomNumberGenerator.new()
-## Tests: every line asked for [kind, text shown or ""], every clip message, the escape cards.
+## Tests: every line asked for [kind, text shown or ""], every clip message, the escape cards (the last LOG_MAX each).
+const LOG_MAX: int = 64
 var said: Array = []
 var clips: Array[String] = []
 var cards: Array[String] = []
@@ -79,7 +80,8 @@ var _kind_t: Dictionary = {}       # kind -> clock of its last line
 var _snitch_t: float = -1000.0
 var _snitch_ped: Node3D = null
 var _snitch_seen: float = 0.0
-var _down: Dictionary = {}         # instance id -> true while that pedestrian is down
+var _down: Dictionary = {}         # instance id -> the watch pass that last saw that pedestrian down
+var _pass: int = 0
 var _pending: Array = []           # [due clock, cause]
 var _honk_t: float = -1000.0
 var _honk_left: float = 0.0
@@ -303,6 +305,8 @@ func _say(ped: Node3D, kind: String) -> bool:
 	var ok: Variant = spawner.call("request_line", ped, kind)
 	var shown: bool = ok is bool and bool(ok)
 	said.append([kind, String((spawner.get("_bubble") as Label3D).text) if shown and spawner.get("_bubble") else ""])
+	if said.size() > LOG_MAX:
+		said.remove_at(0)
 	return shown
 
 
@@ -372,6 +376,8 @@ func watch_step() -> void:
 	if spawner == null or not is_instance_valid(spawner) or player == null:
 		return
 	var p: Vector3 = _pos()
+	_pass += 1
+	var n_down: int = 0
 	for v: Variant in spawner.call("pedestrians"):
 		if not is_instance_valid(v):
 			continue
@@ -380,12 +386,17 @@ func watch_step() -> void:
 			continue
 		var id: int = ped.get_instance_id()
 		var down: bool = ped.is_down() and (ped.state == Pedestrian.State.KNOCKED_OUT or ped.state == Pedestrian.State.LAUNCHED)
-		if down and not _down.has(id):
-			_down[id] = true
-			if ped.global_position.distance_to(p) <= 60.0:
+		if down:
+			n_down += 1
+			if not _down.has(id) and ped.global_position.distance_to(p) <= 60.0:
 				knocked(ped)
-		elif not down and _down.has(id):
+			_down[id] = _pass
+		elif _down.has(id):
 			_down.erase(id)
+	if _down.size() > n_down:   # pedestrians freed while down: forget them (bounded)
+		for id: Variant in _down.keys():
+			if int(_down[id]) != _pass:
+				_down.erase(id)
 
 
 ## Someone was knocked out or launched: the bystanders within FILM_M film (FILM_CHANCE each); when one did, the clip
@@ -417,6 +428,8 @@ func send_clip(cause: String) -> String:
 	var text: String = String(CLIP_LINES.get(cause, CLIP_LINES["other"])) % likes_text(likes)
 	Progress.add_stat("clip_likes", float(likes))
 	clips.append(text)
+	if clips.size() > LOG_MAX:
+		clips.remove_at(0)
 	var sr: Node = roam.get("story_roam") as Node if roam != null else null
 	var sd: Node = get_node_or_null("/root/StoryDirector")
 	if sr != null and sd != null and bool(sd.get("active")):
@@ -493,6 +506,8 @@ func _on_escaped(peak: int = 0) -> int:
 	var text: String = (T_ESCAPE % Payouts.ESCAPE_PER_STAR) + "
 " + (T_ESCAPE_PAY % [cv, pk])
 	cards.append(text)
+	if cards.size() > LOG_MAX:
+		cards.remove_at(0)
 	_show_card(text)
 	return cv
 

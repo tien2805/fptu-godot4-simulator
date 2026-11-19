@@ -92,7 +92,7 @@ class Toast extends PanelContainer:
 	var label: Label
 	var roam: Node = null
 	var queue: PackedStringArray = PackedStringArray()
-	var shown: Array[String] = []   # tests: every line shown
+	var shown: Array[String] = []   # tests: the lines shown (the last 32)
 	var _t: float = 0.0
 
 	func _init() -> void:
@@ -159,5 +159,7 @@ class Toast extends PanelContainer:
 		queue.remove_at(0)
 		label.text = s
 		shown.append(s)
+		if shown.size() > 32:
+			shown.remove_at(0)
 		visible = true
 		_t = SHOW_S

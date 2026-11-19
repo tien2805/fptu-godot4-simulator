@@ -1341,6 +1341,7 @@ func side_map_pins() -> Array:
 	if side_activities == null or not is_instance_valid(side_activities):
 		return out
 	var night: bool = tod_preset == "night"
+	SideRecords.begin_read()   # one read of the unlock file for every pin
 	for sp: Dictionary in StorySideActivities.spots():
 		var kind: String = String(sp["kind"])
 		var label: String = String(StorySideActivities.MAP_LABEL.get(kind, ""))
@@ -1350,6 +1351,7 @@ func side_map_pins() -> Array:
 		var at: Vector3 = sp["at"]
 		var dim: bool = bool(sp["night"]) and not night
 		out.append([Vector2(at.x, at.z), StorySideActivities.KIND_COLOR.get(kind, Color.WHITE), label, "square", dim])
+	SideRecords.end_read()
 	return out
 
 

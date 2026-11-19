@@ -77,6 +77,7 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 	if host == null:
 		list.add_child(_label(T_NONE, 15, Color("#B8A9D9")))
 		return
+	SideRecords.begin_read()   # one read of the unlock file for the head and every row
 	list.add_child(_label(head_text(), 17, Color("#F1C40F")))
 	var pos := Vector2(INF, INF)
 	var r: Node = phone.roam
@@ -100,6 +101,7 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 		b.add_theme_color_override("font_color", Color("#3FF2FF"))
 		b.pressed.connect(_guide.bind(phone, id))
 		row.add_child(b)
+	SideRecords.end_read()
 	list.add_child(_label(T_NOTE, 13, Color("#B8A9D9")))
 
 

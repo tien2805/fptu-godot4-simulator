@@ -73,6 +73,10 @@ const REGISTER_FNS: Array[String] = ["register_groups", "register_static"]
 static var others_missing: PackedStringArray = []
 ## Tests: the pct reached by the last check_milestones, the milestones it paid.
 static var last_paid: Array = []
+## A read batch around Progress.completion() (_completion): the story ranks, the endings and the side records are read
+## from story_unlocks.cfg once for all five count functions, not once each.
+static var _batch: int = 0
+static var _reads: Dictionary = {}
 
 
 ## Registers the groups, the phone page and the bus hook (idempotent; MainMenu, SideHost and the end summary call it).
@@ -139,9 +143,29 @@ static func reset_for_test() -> void:
 # ---------------------------------------------------------------------------
 # Counts
 # ---------------------------------------------------------------------------
+static func _ranks() -> Dictionary:
+	if _batch <= 0:
+		return StoryChapters.best_ranks()
+	if not _reads.has("ranks"):
+		_reads["ranks"] = StoryChapters.best_ranks()
+	return _reads["ranks"]
+
+
+static func _completion() -> Dictionary:
+	_batch += 1
+	SideRecords.begin_read()
+	var c: Dictionary = Progress.completion()
+	SideRecords.end_read()
+	_batch -= 1
+	if _batch <= 0:
+		_batch = 0
+		_reads.clear()
+	return c
+
+
 static func count_story() -> int:
 	var n: int = 0
-	for k: Variant in StoryChapters.best_ranks().keys():
+	for k: Variant in _ranks().keys():
 		if StoryRank.MISSIONS.has(String(k)):
 			n += 1
 	return n
@@ -149,7 +173,7 @@ static func count_story() -> int:
 
 static func count_story_s() -> int:
 	var n: int = 0
-	var br: Dictionary = StoryChapters.best_ranks()
+	var br: Dictionary = _ranks()
 	for k: Variant in br.keys():
 		if StoryRank.MISSIONS.has(String(k)) and String(br[k]) == "S":
 			n += 1
@@ -184,7 +208,7 @@ static func count_side_s() -> int:
 # ---------------------------------------------------------------------------
 static func percent() -> int:
 	register_groups()
-	return int(Progress.completion()["pct"])
+	return int(_completion()["pct"])
 
 
 static func menu_line() -> String:
@@ -193,7 +217,7 @@ static func menu_line() -> String:
 
 static func summary_line() -> String:
 	register_groups()
-	var c: Dictionary = Progress.completion()
+	var c: Dictionary = _completion()
 	return T_SUMMARY % [int(c["pct"]), String(c["title"])]
 
 
@@ -225,7 +249,7 @@ static func stats_line() -> String:
 ## One row per group (a "<id>_s" group rides on its base row): [{"id", "text", "done", "total"}].
 static func rows() -> Array:
 	register_groups()
-	var c: Dictionary = Progress.completion()
+	var c: Dictionary = _completion()
 	var by_id: Dictionary = {}
 	for g: Dictionary in c["groups"]:
 		by_id[String(g["id"])] = g
@@ -296,7 +320,7 @@ static func set_detail(group_id: String, build_fn: Callable) -> void:
 # ---------------------------------------------------------------------------
 static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 	check_milestones()
-	var c: Dictionary = Progress.completion()
+	var c: Dictionary = _completion()
 	var pct: int = int(c["pct"])
 	list.add_child(_label(T_HEAD, 20, PINK))
 	list.add_child(_label(T_PCT % [pct, String(c["title"])], 16, GOLD))
