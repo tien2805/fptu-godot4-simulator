@@ -10,6 +10,17 @@ Scope (first open-world build, decided by the owner 2026-10-21):
   * Vinhomes region    : everything within VIN_R metres of tower BE6 (The Beverly, the mall, the bus station, golf, parks)
   * corridor           : everything within CORR_R metres of the real BE6 -> FPTU route (roads + low-detail blocks)
 
+Real-streets pass (wave "phố thật", plan docs/superpowers/plans/2026-11-19-rs-data.md, brief 2026-11-19-real-streets-brief.md):
+  * region rule  : every building=apartments whose centroid lies inside the Vinhomes Grand Park landuse way
+                   (VINHOMES_LANDUSE_WAY) is kept whatever its distance to BE6 or the route: region "vinhomes",
+                   "skyline": true (17 towers: S1.01, S1.07, S2.01, S2.05, S3.03, S3.05, S7.02, S7.03, S8.01-S8.03,
+                   S9.01-S9.03, Lumière Boulevard Tower C, D, E), plus one synthetic office tower (id 9100000001).
+                   Counts: 57 tower/beverly buildings in the vinhomes region (40 before), 70 skinned buildings.
+  * real_levels(): storeys per subdivision (OSM tags win), real_buildings(): skin / podium / crown / display,
+    road_profiles(): real widths, aprons, verges and medians per road with two guards (a widened carriageway stays
+    0.5 m clear of every OSM footprint; no widened road within CINE_CLEAR m of a baked cinematic stage),
+    real_landmarks(): the landmark points of the wave (MapData.landmark()).
+
 Run:  python tools/osm_to_mapdata.py
 Data (c) OpenStreetMap contributors, ODbL 1.0 - https://www.openstreetmap.org/copyright
 """
@@ -273,6 +284,698 @@ def merge_microsoft(buildings, roads, water, els, plot, hutech_plot):
     return added, stats
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Real-streets pass (wave "phố thật", step 0). Sources: R = .claude/research/real-streets-2026-11-19.md, SV =
+# .claude/research/street-view-notes-2026-11-19.md (SV wins; SV13 is the route pass). Contract in the plan.
+# ---------------------------------------------------------------------------------------------------------------------
+STOREY_TOWER = 3.2
+CINE_CLEAR = 45.0                 # metres kept clear of every baked cinematic stage (spec 2.7)
+KERB_W = 0.3                      # MapBuilder.KERB_W
+BUILDING_CLEAR = 0.5              # a widened carriageway plus kerb stays this far from every OSM footprint
+CINE_BAKE = os.path.join(ROOT, "scripts", "cine", "CineStageBake.gd")
+OASIS_AREA = 1237984593
+OPUS_AREA = 1115566352
+MALL_ID = 1115566351
+FTOWN3_ID = 819758680
+GINZA_ID = 1502828961
+EAGLE_WATER = 1503809268
+LAWN_PARK = 1114728515
+OASIS_POOL = 1237946034
+OFFICE_ID = 9100000001
+BIG_BEDS = (1114716615, 1507677952, 1507677953)
+SMALL_BEDS = (1114716622,) + tuple(range(1507677941, 1507677952))
+DISPLAY_BY_ID = {   # OSM id beats name: two buildings are called "Tower C"
+    1223402501: "Lumière Boulevard - Tower B", 1223402502: "Masteri Centre Point - Tower C",
+    1224010370: "Lumière Boulevard - Tower C", 1308941543: "Lumière Boulevard - Tower E",
+}
+WATER_DISPLAY = {EAGLE_WATER: "Hồ Đại Bàng"}
+MASTERI_IDS = (1223137339, 1308941553, 1308941542, 1243138600, 1223402502)
+LUMIERE_IDS = (1308941544, 1223402501, 1224010370, 1223353340, 1308941543)
+PODIUM = {"beverly": 2, "oasis": 2, "solari": 2, "glory": 2, "rainbow": 2, "origami": 2, "masteri": 2, "office": 2,
+          "lumiere": 1, "mall": 0, "ginza": 0, "opus": 0}
+CROWN = {"origami": "step3", "glory": "gold_band", "lumiere": "led", "opus": "site"}
+SUB_RE = None
+
+
+def _subdivision(name):
+    """'S3.05', 'Tòa S8.03', 'Tòa nhà S3.03 phân khu ...' -> 3 / 8 / 3; None otherwise."""
+    import re
+    m = re.search(r"\bS(\d+)\.(\d+)", name)
+    return int(m.group(1)) if m else None
+
+
+def real_levels(b):
+    """Storeys of the real-streets pass (brief step 0 item 2). OSM tags win; heights stay levels x 3.2 m for towers."""
+    name, bid = b["name"], b["id"]
+    if bid == MALL_ID:
+        return 5, 28.0                                           # SV4: 4-5 storeys, 25-30 m
+    if bid == FTOWN3_ID:
+        return 7, 28.0                                           # R: 7 floors + basement, office
+    if bid == GINZA_ID:
+        return 4, 16.0                                           # SV2.3: 4-storey block, 15-16 m to the cornice
+    if name.startswith("Tòa OS"):
+        return 33, 33 * STOREY_TOWER                             # R: 32 to 34 storeys
+    sub = _subdivision(name)
+    if sub is not None and b["kind"] == "apartments" and not b.get("_tagged"):
+        if 1 <= sub <= 5:
+            lv = 35 if "S2.05" in name else 30                   # SV2.1 (gate-side tower about 30), R (S2.05 35)
+        else:
+            lv = 22 + bid % 5                                    # SV2.2 "22-28", R "20/26": 22 to 26 by id
+        return lv, lv * STOREY_TOWER
+    return None
+
+
+def skin_of(b, oasis_poly):
+    name, bid = b["name"], b["id"]
+    if bid == MALL_ID:
+        return "mall"
+    if bid == GINZA_ID:
+        return "ginza"
+    if bid in (FTOWN3_ID, OFFICE_ID):
+        return "office"
+    if b["kind"] != "apartments":
+        return None
+    if name.upper().startswith("TÒA BE"):
+        return "beverly"
+    if name.startswith("Tòa OS"):
+        return "opus"
+    if name.startswith("GH"):
+        return "glory"
+    if name.startswith("BS"):
+        c = centroid([tuple(p) for p in b["outer"]])
+        return "oasis" if point_in_poly(c, oasis_poly) else "solari"
+    if bid in MASTERI_IDS or name.startswith("Masteri"):
+        return "masteri"
+    if bid in LUMIERE_IDS or name.startswith("Lumière"):
+        return "lumiere"
+    sub = _subdivision(name)
+    if sub is not None:
+        return "rainbow" if sub <= 5 else "origami"
+    return None
+
+
+def office_tower():
+    """The synthetic 45-storey office tower (brief "Defaults" 1): a 40 x 32 m rectangle centred at (3560, 620)."""
+    cx, cz, hw, hd = 3560.0, 620.0, 20.0, 16.0
+    ring = [[cx - hw, cz - hd], [cx + hw, cz - hd], [cx + hw, cz + hd], [cx - hw, cz + hd], [cx - hw, cz - hd]]
+    return {"id": OFFICE_ID, "source": "synthetic", "name": "Tòa văn phòng 45 tầng", "display": "Tòa văn phòng 45 tầng",
+            "kind": "office", "levels": 45, "height": r2(45 * STOREY_TOWER), "style": "tower", "region": "vinhomes",
+            "area": 1280.0, "outer": ring, "inner": [], "skyline": True}
+
+
+def real_buildings(buildings, areas, els):
+    """Levels, skins, podium, crown and display names of the real-streets pass (brief step 0 items 2, 3, 4, 7)."""
+    oasis_poly = rings_of(els[("way", OASIS_AREA)])[0]
+    buildings.append(office_tower())
+    for b in buildings:
+        if b.get("source") == "msft":
+            continue
+        lv = real_levels(b)
+        if lv:
+            b["levels"], b["height"] = lv[0], r2(lv[1])
+        if b["id"] == FTOWN3_ID:
+            b["style"] = "tower"
+        if b["id"] in DISPLAY_BY_ID:
+            b["display"] = DISPLAY_BY_ID[b["id"]]
+        sk = skin_of(b, oasis_poly)
+        if sk:
+            b["skin"] = sk
+            b["podium"] = 0 if b["name"] == "Tòa BE6" else PODIUM[sk]   # BE6's podium, lobby and site are Wave 10's
+            b["crown"] = CROWN.get(sk, "flat")
+    restored = [b for b in buildings if b.get("skyline")]
+    print("restored / skyline:", len(restored), ", ".join("%s (%d)" % (b["name"] or b["id"], b["levels"]) for b in restored))
+
+
+def cine_points():
+    """Every baked stage spot and its search centre (NightRoads.cine_clear_points), read from CineStageBake.gd."""
+    import re
+    out = []
+    if not os.path.exists(CINE_BAKE):
+        return out
+    src = io.open(CINE_BAKE, encoding="utf-8").read()
+    for m in re.finditer(r'": \[([^\]]*)\]', src):
+        f = [x.strip() for x in m.group(1).split(",")]
+        if len(f) >= 10:
+            out.append((float(f[0]), float(f[2])))
+            out.append((float(f[8]), float(f[9])))
+    return out
+
+
+def poly_dist(pts, poly):
+    """Smallest distance between a polyline and a polygon outline (0 when a polyline vertex is inside)."""
+    d = 1e18
+    for p in pts:
+        if point_in_poly(p, poly):
+            return 0.0
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        for j in range(len(poly) - 1):
+            c, e = poly[j], poly[j + 1]
+            d = min(d, seg_dist(c, a, b), seg_dist(e, a, b), seg_dist(a, c, e), seg_dist(b, c, e))
+    return d
+
+
+def line_dist(pts, q):
+    return min(seg_dist(q, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def _heading(pts):
+    a, b = pts[0], pts[-1]
+    L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+    return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+
+
+def _mid(pts):
+    return centroid(pts)
+
+
+VGP_TEN_M = ["Đường N2", "Đường Hoa Giấy", "Đường D9", "Đường V3", "Đường M1", "Masteri Centre Point"] + \
+    ["Đường T%d" % n for n in (2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18)]
+NX_NORTH = (1187210564, 1215959106, 292072052, 1215959105, 1427314732)
+NX_SOUTH = (32899387, 1187210566)
+D2A_TWO_WAY = (1278461375, 1414545027)
+CV5_JUNCTION = 1501789372
+VGP_D1 = 851355571
+
+
+def _profile(r, ginza_poly):
+    """The road table of the brief with the SV13 corrections; None = untouched. Keys: width, lanes, walk, walk_kind,
+    verge, verge_gap, median, deck_h."""
+    n, rid = r["name"], r["id"]
+    if r["lanes"] <= 0:
+        return None
+    if n.startswith("Cầu cạn Đường vành đai 3"):
+        return {"deck_h": 9.0}                                                            # SV9
+    if n == "Đường D2A":
+        if rid in D2A_TWO_WAY:
+            return {"width": 9.0, "lanes": 2, "walk": 4.0, "walk_kind": "tiles", "verge": "palm"}   # SV6
+        return {"width": 7.0, "lanes": 2, "walk": 4.0, "walk_kind": "tiles", "verge": "palm", "median": "planted"}
+    if n in ("Đường Anh Đào", "Đường Anh Đào 3"):
+        near = ginza_poly and poly_dist([tuple(p) for p in r["points"]], ginza_poly) <= 30.0
+        return {"width": 14.0, "lanes": 4, "walk": 5.0, "walk_kind": "tiles2" if near else "tiles",
+                "verge": "palm" if near else "broadleaf"}                                 # SV2.2, SV2.3, R S25
+    if n == "Đường Anh Đào 2":
+        return {"width": 10.0, "lanes": 2, "walk": 4.0, "walk_kind": "tiles", "verge": "broadleaf"}           # (S)
+    if n == "Đường Anh Đào 5":
+        return {"width": 8.5, "lanes": 2, "walk": 3.5, "walk_kind": "brick", "verge": "broadleaf", "verge_gap": 8.0}  # SV13.3
+    if n == "Đường Hải Đăng":
+        return {"width": 9.5, "lanes": 2, "walk": 4.0, "walk_kind": "tiles", "verge": "broadleaf"}           # SV1, SV13.1
+    if n in ("Đường Cầu Vồng 2", "Đường Cầu Vồng 3", "Đường Cầu Vồng 5"):
+        if rid == CV5_JUNCTION:
+            return {"walk": 3.0, "walk_kind": "tiles"}
+        p = {"width": 8.5, "lanes": 2, "walk": 3.0, "walk_kind": "tiles", "verge": "broadleaf"}             # SV2.1, SV13.4
+        if n == "Đường Cầu Vồng 5":
+            p["verge_gap"] = 7.5                                                          # SV13.4: the tree tunnel
+        return p
+    if n == "Đại lộ mua sắm Rodeo":
+        return {"width": 11.0, "lanes": 2, "walk": 5.0, "walk_kind": "tiles2", "verge": "palm", "verge_gap": 8.0}  # SV3.1, R5.7
+    if n == "Đường N2":
+        return {"width": 14.0, "lanes": 4, "walk": 4.0, "walk_kind": "tiles", "verge": "broadleaf"}          # SV13.2, SV13.11
+    if n in VGP_TEN_M or rid == VGP_D1:
+        m = n == "Masteri Centre Point"
+        return {"width": 10.0, "lanes": 2, "walk": 4.0, "walk_kind": "tiles2" if m else "tiles", "verge": "palm" if m else "broadleaf"}
+    if rid in NX_NORTH:
+        return {"walk": 3.0, "walk_kind": "forecourt", "verge": "none"}                  # SV7.1, SV13.5
+    if rid in NX_SOUTH:
+        return {"width": 7.0, "lanes": 2, "walk": 3.0, "walk_kind": "forecourt", "median": "barrier"}       # SV7.1
+    if n == "Cầu Rạch Hầm" or n == "Phước Thiện":
+        return {"walk": 3.0, "walk_kind": "tiles"}
+    if n == "Nguyễn Văn Tăng":
+        return {"walk": 3.0, "walk_kind": "brick"}                                        # SV13.6 (tiled since 2019)
+    if n == "Đường D2B":
+        return {"walk": 3.5, "walk_kind": "brick"}                                        # SV13.9
+    if n == "Đường D1" and r["region"] == "campus" and r["class"] == "primary" and r["oneway"]:
+        return {"median": "wide"}                                                         # SV8
+    return None
+
+
+def _pair_oneways(roads, ids, max_sep=40.0):
+    """Pairs each one-way way of `ids` with the nearest antiparallel one-way way of the same name (a dual carriageway)."""
+    by_id = {r["id"]: r for r in roads}
+    out = {}
+    for rid in ids:
+        r = by_id[rid]
+        h = _heading(r["points"])
+        m = _mid([tuple(p) for p in r["points"]])
+        best = None
+        for o in roads:
+            if o["id"] == rid or o["name"] != r["name"] or not o["oneway"] or o["id"] not in ids:
+                continue
+            ho = _heading(o["points"])
+            if h[0] * ho[0] + h[1] * ho[1] > -0.7:
+                continue
+            d = line_dist([tuple(p) for p in o["points"]], m)
+            if d <= max_sep and (best is None or d < best[0]):
+                best = (d, o["id"])
+        if best:
+            out[rid] = best
+    return out
+
+
+def road_profiles(roads, buildings):
+    """Real widths, aprons, verges and medians (brief step 0 item 5 + SV13). Runs after the Microsoft merge, so the
+    merge's carriageway test is unchanged. Guards: a widened carriageway plus kerb stays BUILDING_CLEAR m from every
+    OSM footprint (clamped and printed), and no widened road comes within CINE_CLEAR m of a baked cinematic stage."""
+    ginza = next((b for b in buildings if b["id"] == GINZA_ID), None)
+    ginza_poly = [tuple(p) for p in ginza["outer"]] if ginza else None
+    cine = cine_points()
+    osm = [(b, [tuple(p) for p in b["outer"]], bbox_of([tuple(p) for p in b["outer"]])) for b in buildings if b.get("source") != "msft"]
+    stats = {"profiled": 0, "widened": 0, "clamped": [], "cine_kept": [], "pairs": 0}
+    median_ids = {}
+    for r in roads:
+        p = _profile(r, ginza_poly)
+        if not p:
+            continue
+        stats["profiled"] += 1
+        pts = [tuple(q) for q in r["points"]]
+        w = p.pop("width", None)
+        lanes = p.pop("lanes", None)
+        if w is not None and abs(w - r["width"]) > 1e-6 and w < r["width"]:
+            r["width"] = w                                  # narrower (Nguyễn Xiển south): no footprint can collide
+            r["real_width"] = True
+            stats["widened"] += 1
+            if lanes is not None:
+                r["lanes"] = lanes
+        elif w is not None and abs(w - r["width"]) > 1e-6:
+            if cine and min(line_dist(pts, c) for c in cine) - max(w, r["width"]) * 0.5 < CINE_CLEAR:
+                stats["cine_kept"].append(r["id"])
+            else:
+                bb = bbox_of(pts)
+                reach = w * 0.5 + KERB_W + BUILDING_CLEAR
+                clear = 1e18
+                for b, poly, pb in osm:
+                    if pb[2] < bb[0] - reach or pb[0] > bb[2] + reach or pb[3] < bb[1] - reach or pb[1] > bb[3] + reach:
+                        continue
+                    clear = min(clear, poly_dist(pts, poly))
+                if clear < reach:
+                    w2 = math.floor((clear - KERB_W - BUILDING_CLEAR) * 2.0 * 10.0) / 10.0
+                    stats["clamped"].append((r["id"], r["name"], w, w2))
+                    w = max(w2, r["width"])
+                if abs(w - r["width"]) > 1e-6:
+                    r["width"] = w
+                    r["real_width"] = True
+                    stats["widened"] += 1
+                    if lanes is not None:
+                        r["lanes"] = lanes
+        r.update(p)
+        if "median" in p:
+            median_ids[r["id"]] = p["median"]
+    pairs = _pair_oneways(roads, [i for i, k in median_ids.items()])
+    by_id = {r["id"]: r for r in roads}
+    for rid, (sep, other) in pairs.items():
+        by_id[rid]["pair"] = other
+        stats["pairs"] += 1
+    for rid in median_ids:
+        if rid not in pairs:
+            by_id[rid].pop("median", None)            # no partner: a single carriageway has no median
+    stats["medians_opened"] = _open_medians(roads, pairs)
+    # NX south: only the east carriageway carries the shade trees (SV7.1); verge none on the west one
+    east = max(NX_SOUTH, key=lambda i: _mid([tuple(p) for p in by_id[i]["points"]])[0])
+    for i in NX_SOUTH:
+        by_id[i]["verge"] = "shade" if i == east else "none"
+    for c in stats["clamped"]:
+        print("  road clamped to clear the footprints: %d %s %.1f -> %.1f m" % c)
+    if stats["cine_kept"]:
+        print("  roads kept at their width (within %.0f m of a cinematic stage): %s" % (CINE_CLEAR, stats["cine_kept"]))
+    return stats
+
+
+MEDIAN_W = {"planted": 1.5, "barrier": 0.4}   # SV6 (1.5 m planted strip), SV7.1 (0.4 m concrete barrier)
+MEDIAN_TAPER_M = 15.0
+MEDIAN_STEP_M = 20.0
+
+
+def _resample(pts, step):
+    """The polyline with extra vertices every `step` m and at MEDIAN_TAPER_M from both ends (shape unchanged)."""
+    total = _len(pts)
+    marks = sorted(set([0.0, total] + [min(MEDIAN_TAPER_M, total * 0.5), max(total - MEDIAN_TAPER_M, total * 0.5)] +
+                       [k * step for k in range(1, int(total / step) + 1) if k * step < total]))
+    acc, out = 0.0, []
+    for i in range(len(pts) - 1):
+        L = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+        out.append(pts[i])
+        for m in marks:
+            if acc + 0.05 < m < acc + L - 0.05:
+                t = (m - acc) / L
+                out.append((pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t))
+        acc += L
+    out.append(pts[-1])
+    return out
+
+
+def _open_medians(roads, pairs):
+    """OSM draws the D2A and Nguyễn Xiển south carriageways about 7.3 m apart, so two 7 m carriageways would touch and
+    leave no room for the median. Each carriageway of a planted / barrier pair moves outward, away from its partner, by
+    half of what is missing (the gap between the inner kerbs = MEDIAN_W of its kind), tapering to zero over
+    MEDIAN_TAPER_M at both ends: the junction nodes do not move, so the road graph keeps its links. Returns
+    {id: largest shift in metres}."""
+    by_id = {r["id"]: r for r in roads}
+    orig = {rid: [tuple(p) for p in by_id[rid]["points"]] for rid in pairs}
+    moved = {}
+    for rid, (_, other) in pairs.items():
+        r, o = by_id[rid], by_id[other]
+        kind = r.get("median")
+        if kind not in MEDIAN_W:
+            continue
+        need = (r["width"] + o["width"]) * 0.5 + MEDIAN_W[kind] + 2.0 * KERB_W
+        pts = _resample(orig[rid], MEDIAN_STEP_M)
+        partner = orig[other]
+        total = _len(pts)
+        acc, out, big = 0.0, [], 0.0
+        for i, p in enumerate(pts):
+            if i > 0:
+                acc += math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])
+            q = _closest_on_poly(partner, p)
+            d = math.hypot(p[0] - q[0], p[1] - q[1])
+            taper = min(1.0, min(acc, total - acc) / MEDIAN_TAPER_M)
+            if d < 0.5 or d >= need or taper <= 0.0:
+                out.append(p)
+                continue
+            sh = (need - d) * 0.5 * taper
+            out.append((p[0] + (p[0] - q[0]) / d * sh, p[1] + (p[1] - q[1]) / d * sh))
+            big = max(big, sh)
+        r["points"] = [[r2(x), r2(z)] for x, z in out]
+        r["median_w"] = MEDIAN_W[kind]
+        moved[rid] = r2(big)
+    return moved
+
+
+# --- landmarks of the real-streets pass ---------------------------------------------------------------------------
+
+def _along(pts, dist):
+    """Point and unit heading at `dist` metres along a polyline."""
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if acc + L >= dist and L > 0:
+            t = (dist - acc) / L
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        acc += L
+    a, b = pts[-2], pts[-1]
+    L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+    return b, ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+
+
+def _yaw_deg(d):
+    """Yaw (degrees about +Y) that turns a node's -Z onto the map direction d = (dx, dz) (as spawn.yaw_deg)."""
+    return r2(math.degrees(math.atan2(-d[0], -d[1])))
+
+
+def _closest_on_poly(poly, q):
+    best, bd = None, 1e18
+    for i in range(len(poly) - 1):
+        a, b = poly[i], poly[i + 1]
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dz * dz or 1e-9
+        t = max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L2))
+        p = (a[0] + dx * t, a[1] + dz * t)
+        d = math.hypot(p[0] - q[0], p[1] - q[1])
+        if d < bd:
+            best, bd = p, d
+    return best
+
+
+def _area_centroid(poly):
+    a = cx = cz = 0.0
+    for i in range(len(poly) - 1):
+        x0, z0 = poly[i]
+        x1, z1 = poly[i + 1]
+        c = x0 * z1 - x1 * z0
+        a += c
+        cx += (x0 + x1) * c
+        cz += (z0 + z1) * c
+    if abs(a) < 1e-9:
+        return centroid(poly)
+    return (cx / (3.0 * a), cz / (3.0 * a))
+
+
+def _free_spot(q, blds, step=4.0, rmax=60.0):
+    """q, or the nearest point on growing rings that lies outside every footprint."""
+    def free(p):
+        return not any(bb[0] - 1 <= p[0] <= bb[2] + 1 and bb[1] - 1 <= p[1] <= bb[3] + 1 and point_in_poly(p, poly) for poly, bb in blds)
+    if free(q):
+        return q
+    r = step
+    while r <= rmax:
+        for k in range(16):
+            a = k * math.pi / 8.0
+            p = (q[0] + math.cos(a) * r, q[1] + math.sin(a) * r)
+            if free(p):
+                return p
+        r += step
+    return q
+
+
+def real_landmarks(buildings, roads, water, areas, route):
+    """Landmark points of the wave (brief step 0 item 6 and the SV13 route keys). Printed for the streams to check."""
+    P = lambda v: [r2(v[0]), r2(v[1])]
+    lm = {}
+    by_id = {r["id"]: r for r in roads}
+    bld = {b["id"]: b for b in buildings}
+    area_by = {a["id"]: a for a in areas}
+    wat = {w["id"]: w for w in water}
+    for wid, disp in WATER_DISPLAY.items():
+        if wid in wat:
+            wat[wid]["display"] = disp
+    blds = [([tuple(p) for p in b["outer"]], bbox_of([tuple(p) for p in b["outer"]])) for b in buildings]
+    # the gate: on the Cầu Vồng 5 centreline 25 m east of the Nguyễn Xiển junction, yaw along the road into VGP
+    cv5 = [tuple(p) for p in by_id[1034992776]["points"]]
+    if math.hypot(cv5[0][0] - 2154.3, cv5[0][1] - 263.1) > 5.0:
+        cv5.reverse()
+    g, gd = _along(cv5, 25.0)
+    lm["vgp_gate"] = P(g) + [_yaw_deg(gd)]
+    # Golden Eagle: the wing meeting point of the eagle water (the mean of its outline vertices: the wings and the tail
+    # pull the area centroid toward the north-west; the vertex mean sits where they meet, inside the water)
+    eagle = [tuple(p) for p in wat[EAGLE_WATER]["outer"]]
+    ec = centroid(eagle[:-1])
+    if not point_in_poly(ec, eagle):
+        ec = _area_centroid(eagle)
+    lm["golden_eagle"] = P(ec)
+    lm["light_park"] = [3753.0, 97.0]                                   # SV5.2 place pin
+    # the 15 beds of the super trees: [x, z, radius, height]
+    from_osm = {}
+    for a in areas:
+        if a["id"] in BIG_BEDS or a["id"] in SMALL_BEDS:
+            from_osm[a["id"]] = a
+    beds = []
+    for i, bid in enumerate(BIG_BEDS + SMALL_BEDS):
+        a = from_osm.get(bid)
+        if a is None:
+            continue
+        poly = [tuple(p) for p in a["outer"]]
+        c = _area_centroid(poly)
+        h = 17.0 if bid in BIG_BEDS else (13.0 if sorted(SMALL_BEDS).index(bid) % 2 == 0 else 9.0)
+        beds.append(P(c) + [r2(math.sqrt(area(poly) / math.pi)), h])
+    lm["light_trees"] = beds
+    lawn = [tuple(p) for p in area_by[LAWN_PARK]["outer"]]
+    lc = _area_centroid(lawn)
+    lm["central_lawn"] = P(lc) + [r2(math.sqrt(area(lawn) / math.pi))]
+    # the mall entrance: midpoint of the mall edge (20 m or longer) whose outward normal is closest to +z (D2A side)
+    mall = [tuple(p) for p in bld[MALL_ID]["outer"]]
+    mc = _area_centroid(mall)
+    best = None
+    for i in range(len(mall) - 1):
+        a, b = mall[i], mall[i + 1]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 20.0:
+            continue
+        n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if (mid[0] - mc[0]) * n[0] + (mid[1] - mc[1]) * n[1] < 0:
+            n = (-n[0], -n[1])
+        if best is None or n[1] > best[0]:
+            best = (n[1], mid, n)
+    lm["mall_entrance"] = P(best[1]) + [_yaw_deg(best[2])]
+    lm["night_market"] = [3850.0, 180.0, 3910.0, 310.0]                 # R1.5
+    lm["vinbus_depot"] = [3583.0, -510.0, 3649.0, -430.0]               # SV3.1, R5.9
+    lm["oasis_pool"] = P(_area_centroid([tuple(p) for p in area_by[OASIS_POOL]["outer"]]))
+    oasis = [tuple(p) for p in area_by[OASIS_AREA]["outer"]]
+    lm["oasis_sign"] = P(_closest_on_poly(oasis, (3588.0, -508.0)))
+    lm["ginza_block"] = GINZA_ID
+    lm["opus_site"] = [P(p) for p in area_by[OPUS_AREA]["outer"]]
+    # the beach: the longest run (up to 400 m) of lake edge within 300 m of the Light Park on the side facing it
+    lp = lm["light_park"]
+    best_run = []
+    for w in water:
+        if w["kind"] != "area" or w["region"] != "vinhomes":
+            continue
+        poly = [tuple(p) for p in w["outer"]]
+        if area(poly) < 20000.0:
+            continue
+        wc = _area_centroid(poly)
+        ok = []
+        for i in range(len(poly) - 1):
+            a, b = poly[i], poly[i + 1]
+            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1e-9
+            n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)            # one normal; flip it out of the water
+            probe = (mid[0] + n[0] * 0.5, mid[1] + n[1] * 0.5)
+            if point_in_poly(probe, poly):
+                n = (-n[0], -n[1])
+            to = (lp[0] - mid[0], lp[1] - mid[1])
+            ok.append(math.hypot(*to) <= 300.0 and n[0] * to[0] + n[1] * to[1] > 0.0)
+        m = len(ok)
+        if all(ok) or not any(ok):
+            continue
+        start = next(i for i in range(m) if not ok[i])           # walk the ring from a failing edge
+        run = []
+        for k in range(1, m + 1):
+            i = (start + k) % m
+            if ok[i]:
+                run.append(i)
+            else:
+                if len(run) > 0:
+                    pts = [poly[run[0]]] + [poly[j + 1] for j in run]
+                    if _len(pts) > _len(best_run):
+                        best_run = pts
+                run = []
+    if best_run:
+        best_run = _trim(best_run, 400.0, lp)
+        lm["beach_line"] = [P(p) for p in best_run]
+        print("  beach_line candidate: %d points, %.0f m, from %s to %s" % (len(best_run), _len(best_run), P(best_run[0]), P(best_run[-1])))
+    # the footbridge: a straight water crossing of 70 to 110 m within 250 m of the Light Park, if one exists
+    fb = _footbridge(water, lp)
+    if fb:
+        lm["footbridge"] = [P(fb[0]), P(fb[1])]
+        print("  footbridge candidate: %s -> %s (%.0f m)" % (P(fb[0]), P(fb[1]), math.hypot(fb[1][0] - fb[0][0], fb[1][1] - fb[0][1])))
+    else:
+        print("  footbridge: no straight crossing of 70-110 m within 250 m of the Light Park")
+    # --- SV13: the route keys ---
+    lm["mini_roundabouts"] = [_mini_roundabout(roads, q) for q in ((3481.0, -169.0), (3334.0, -236.0), (3209.0, -289.0), (2938.0, -38.0))]
+    # (S) the pinwheel-disc arch over a side road on the east (mall) side of the two-way D2A piece (SV13.2). OSM maps
+    # no side road there, so the arch stands at the piece's midpoint, set back from the kerb toward the mall, spanning a
+    # drive that runs straight out from D2A; yaw: -Z along that drive, away from D2A.
+    d2a_r = by_id[1278461375]
+    d2a = [tuple(p) for p in d2a_r["points"]]
+    am, ah = _along(d2a, _len(d2a) * 0.5)
+    an = (-ah[1], ah[0])
+    if an[0] * (mc[0] - am[0]) + an[1] * (mc[1] - am[1]) < 0:
+        an = (-an[0], -an[1])
+    back = d2a_r["width"] * 0.5 + float(d2a_r.get("walk", 3.0)) + 4.0
+    lm["d2a_arch"] = P((am[0] + an[0] * back, am[1] + an[1] * back)) + [_yaw_deg(an)]
+    # (S) the "Glory Heights" rock-wall sign: the N2 north kerb point nearest the nearest Glory Heights tower
+    n2 = [tuple(p) for p in by_id[853086641]["points"]]
+    gh = min((b for b in buildings if b["name"].startswith("GH")), key=lambda b: poly_dist(n2, [tuple(p) for p in b["outer"]]))
+    gpoly = [tuple(p) for p in gh["outer"]]
+    gp = min(gpoly, key=lambda v: line_dist(n2, v))          # the tower corner nearest N2
+    rp = _closest_on_poly(n2, gp)
+    to_b = (gp[0] - rp[0], gp[1] - rp[1])
+    L = math.hypot(*to_b) or 1.0
+    off = by_id[853086641]["width"] * 0.5 + float(by_id[853086641].get("walk", 3.0)) + 1.5
+    sg = (rp[0] + to_b[0] / L * off, rp[1] + to_b[1] / L * off)
+    lm["glory_sign"] = P(sg) + [_yaw_deg((-to_b[0], -to_b[1]))]
+    # the Nguyễn Xiển x Nguyễn Văn Tăng junction (signalised, SV13.5): centre, the light pole at the south-east corner,
+    # the nearest building of each quadrant (the corner shops: blue pharmacy, pink sign tower, pawn, phone)
+    jc = tuple(by_id[1215959105]["points"][-1]) if math.hypot(by_id[1215959105]["points"][-1][0] - 2034.0, by_id[1215959105]["points"][-1][1] + 155.0) < 3.0 else (2034.0, -155.0)
+    corners = {}
+    for b in buildings:
+        poly = [tuple(p) for p in b["outer"]]
+        c = centroid(poly)
+        d = math.hypot(c[0] - jc[0], c[1] - jc[1])
+        if d > 45.0:
+            continue
+        q = ("s" if c[1] > jc[1] else "n") + ("e" if c[0] > jc[0] else "w")
+        if q not in corners or d < corners[q][0]:
+            corners[q] = (d, b["id"])
+    lm["nvt_junction"] = {"centre": P(jc), "lights": P(_free_spot((jc[0] + 9.0, jc[1] + 9.0), blds)),
+                          "corners": {k: v[1] for k, v in sorted(corners.items())}}
+    # (S) the lattice telecom mast behind the shops near (900, -300), 40 m off Nguyễn Văn Tăng on its north-east side
+    nvt = [tuple(p) for p in by_id[32583376]["points"]]
+    q = _closest_on_poly(nvt, (900.0, -300.0))
+    si = min(range(len(nvt) - 1), key=lambda i: seg_dist(q, nvt[i], nvt[i + 1]))
+    hd = _heading([nvt[si], nvt[si + 1]])
+    nrm = (-hd[1], hd[0])
+    if nrm[0] - nrm[1] < 0:                                   # point it to the north-east (+x, -z)
+        nrm = (-nrm[0], -nrm[1])
+    lm["telecom_mast"] = P(_free_spot((q[0] + nrm[0] * 40.0, q[1] + nrm[1] * 40.0), blds))
+    # the D2B bridge over Rạch Gò Công (the bridge way of Đường D2B nearest the route)
+    br = [r for r in roads if r["name"] == "Đường D2B" and r["bridge"]]
+    if br:
+        b0 = min(br, key=lambda r: min(line_dist(route, tuple(p)) for p in r["points"]))
+        lm["d2b_bridge"] = P(b0["points"][0]) + P(b0["points"][-1])
+    # (S) the D1 overhead sign gantry near the campus corner: on the route at 5380 m, facing the traffic
+    gp2, gd2 = _along(route, 5380.0)
+    lm["d1_gantry"] = P(gp2) + [_yaw_deg((-gd2[0], -gd2[1]))]
+    for k in ("vgp_gate", "golden_eagle", "central_lawn", "mall_entrance", "oasis_pool", "oasis_sign", "mini_roundabouts",
+              "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"):
+        print("  landmark %s = %s" % (k, lm.get(k)))
+    return lm
+
+
+def _len(pts):
+    return sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1)) if len(pts) > 1 else 0.0
+
+
+def _trim(pts, max_len, toward):
+    """Cut a polyline to max_len metres, keeping the part around its point nearest `toward`."""
+    if _len(pts) <= max_len:
+        return pts
+    q = _closest_on_poly(pts, toward)
+    acc, at = 0.0, 0.0
+    for i in range(len(pts) - 1):
+        if seg_dist(q, pts[i], pts[i + 1]) < 1e-6:
+            at = acc + math.hypot(q[0] - pts[i][0], q[1] - pts[i][1])
+            break
+        acc += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+    total = _len(pts)
+    s0 = max(0.0, min(total - max_len, at - max_len * 0.5))
+    out = [_along(pts, s0)[0]]
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        acc += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+        if s0 < acc < s0 + max_len:
+            out.append(pts[i + 1])
+    out.append(_along(pts, s0 + max_len)[0])
+    return out
+
+
+def _footbridge(water, lp):
+    best = None
+    for w in water:
+        if w["kind"] != "area" or w["region"] != "vinhomes":
+            continue
+        poly = [tuple(p) for p in w["outer"]]
+        n = len(poly) - 1
+        per = [0.0]
+        for i in range(n):
+            per.append(per[-1] + math.hypot(poly[i + 1][0] - poly[i][0], poly[i + 1][1] - poly[i][1]))
+        for i in range(n):
+            a = poly[i]
+            if math.hypot(a[0] - lp[0], a[1] - lp[1]) > 250.0:
+                continue
+            for j in range(i + 1, n):
+                b = poly[j]
+                L = math.hypot(b[0] - a[0], b[1] - a[1])
+                if not (70.0 <= L <= 110.0) or math.hypot(b[0] - lp[0], b[1] - lp[1]) > 250.0:
+                    continue
+                along = min(per[j] - per[i], per[n] - (per[j] - per[i]))
+                if along < 3.0 * L:                                # a chord along one shore, not a crossing
+                    continue
+                inside = all(point_in_poly((a[0] + (b[0] - a[0]) * t / 20.0, a[1] + (b[1] - a[1]) * t / 20.0), poly) for t in range(1, 20))
+                if not inside:
+                    continue
+                mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                d = math.hypot(mid[0] - lp[0], mid[1] - lp[1])
+                if best is None or d < best[0]:
+                    best = (d, a, b)
+    return (best[1], best[2]) if best else None
+
+
+def _mini_roundabout(roads, q):
+    """[x, z, island radius] of the small planted roundabout the route loops round near q (SV13)."""
+    near = [r for r in roads if r["lanes"] > 0 and r["oneway"] and not r["name"] and min(math.hypot(p[0] - q[0], p[1] - q[1]) for p in r["points"]) < 12.0]
+    loops = [r for r in near if r["points"][0] == r["points"][-1]]
+    use = loops if loops else [r for r in near if _len(r["points"]) < 20.0]
+    pts = [tuple(p) for r in use for p in r["points"]]
+    if not pts:
+        return [r2(q[0]), r2(q[1]), 5.0]
+    c = centroid(pts)
+    rad = sum(math.hypot(p[0] - c[0], p[1] - c[1]) for p in pts) / len(pts)
+    # the island: the loop's centreline radius minus half the ring road (OSM draws tight loops, centreline r about 5.7 m)
+    return [r2(c[0]), r2(c[1]), r2(max(2.5, rad - 3.0))]
+
+
 def main():
     out_path = OUT
     use_ms = True
@@ -306,6 +1009,7 @@ def main():
         return None
 
     roads, buildings, water, areas, pois = [], [], [], [], []
+    vin_poly = rings_of(els[("way", VINHOMES_LANDUSE_WAY)])[0]
     for e in els.values():
         t = e.get("tags", {})
         if e["type"] == "node":
@@ -339,10 +1043,16 @@ def main():
         elif "building" in t:
             outer = rings[0]
             reg = in_scope(outer)
+            skyline = False
             if not reg:
-                continue
+                # region rule of the real-streets pass: every apartment tower of the VGP compound is kept
+                if t["building"] == "apartments" and point_in_poly(centroid(outer), vin_poly):
+                    reg, skyline = "vinhomes", True
+                else:
+                    continue
             a = area(outer)
             lv = t.get("building:levels")
+            tagged = bool(lv)
             try:
                 lv = int(float(lv)) if lv else None
             except ValueError:
@@ -366,6 +1076,9 @@ def main():
             buildings.append({"id": e["id"], "source": "osm", "name": name, "display": DISPLAY_NAME.get(name, name), "kind": kind, "levels": lv, "height": r2(lv * (3.2 if style in ("tower", "beverly") else 3.6)),
                               "style": style, "region": reg, "area": r2(a), "outer": [[r2(x), r2(z)] for x, z in simplify(outer, 0.3)],
                               "inner": [[[r2(x), r2(z)] for x, z in simplify(r, 0.3)] for r in rings[1:]]})
+            buildings[-1]["_tagged"] = tagged
+            if skyline:
+                buildings[-1]["skyline"] = True
         elif t.get("natural") == "water" or t.get("water") or t.get("waterway") in ("river", "stream", "canal", "riverbank"):
             pts = rings[0]
             reg = in_scope(pts)
@@ -412,6 +1125,11 @@ def main():
     if use_ms:
         added, ms_stats = merge_microsoft(buildings, roads, water, els, plot, hutech_plot)
         buildings.extend(added)
+    real_buildings(buildings, areas, els)
+    profile_stats = road_profiles(roads, buildings)
+    for b in buildings:
+        b.pop("_tagged", None)
+    lm_extra = real_landmarks(buildings, roads, water, areas, route)
     attribution = "Map data (c) OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Derived 2026-10-21."
     if use_ms and ms_stats.get("added", 0) > 0:
         attribution += " " + MS_ATTRIBUTION
@@ -429,6 +1147,7 @@ def main():
             "be6_outer": [[r2(x), r2(z)] for x, z in be6_ring], "be6_center": [r2(be6_c[0]), r2(be6_c[1])],
             "spawn": spawn,
             "d1_roundabout": [81.5, 214.9], "bus_stop_fpt": [-131.9, -29.4], "bus_stop_hutech": [-149.8, 0.1],
+            **lm_extra,
         },
         "route_be6_to_fptu": {"length_m": r2(route_raw["length_m"]), "roads": route_raw["roads"], "points": [[r2(x), r2(z)] for x, z in simplify(route, 0.5)]},
         "roads": roads, "buildings": buildings, "water": water, "areas": areas, "pois": pois,
@@ -443,6 +1162,8 @@ def main():
     print("buildings", len(buildings), Counter(b["region"] for b in buildings), Counter(b["style"] for b in buildings))
     print("water", len(water), "areas", len(areas), Counter(a["kind"] for a in areas), "pois", len(pois))
     print("spawn", spawn)
+    print("real streets: profiles", profile_stats)
+    print("landmarks", sorted(lm_extra.keys()))
 
 
 if __name__ == "__main__":

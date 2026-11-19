@@ -36,6 +36,9 @@ const PATHS: Array[String] = [
 	"res://scripts/look/SkyDome.gd",           # W11 look3
 	"res://scripts/look/RainNight.gd",         # W11 look3
 	"res://scripts/roam/PhotoSpots.gd",        # W11 move
+	"res://scripts/city/RoadDress.gd",         # phố thật roads
+	"res://scripts/city/Landmarks.gd",         # phố thật landmarks
+	"res://scripts/city/ParkLife.gd",          # phố thật parks
 ]
 const META: StringName = &"roam_extras"
 
