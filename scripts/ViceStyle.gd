@@ -294,6 +294,7 @@ static func set_night_layers(root: Node, look: String) -> void:
 ## Look lạ = cổ điển: soft emitter về trạng thái emission gốc (meta "vice_orig"; không có thì bật như đồ hoạ cũ),
 ## vạch sơn tắt phát sáng như gốc, không neon, không đèn cửa sổ.
 static func _night_layers(mats: Array, neon: Array, look: String) -> void:
+	LookSwitch.ensure_loaded()   # W8 city: the saved night set (window / sign energies) before the first light
 	var known: bool = LOOKS.has(look)
 	var p: Dictionary = LOOKS.get(look, {})
 	var soft_on: bool = bool(p.get("soft_emitters", true))

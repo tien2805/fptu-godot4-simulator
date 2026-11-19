@@ -536,6 +536,7 @@ static func building_node_name(b: Dictionary) -> String:
 static func materials() -> Dictionary:
 	if not _mats.is_empty():
 		return _mats
+	LookSwitch.ensure_loaded()   # W8 city: the saved ground set before the ground materials are made
 	var cm: Dictionary = FPTUCampusBuilder.make_materials()
 	var m: Dictionary = _mats
 	for k: String in ["asphalt", "line", "yellow_line", "white", "dark", "granite", "concrete", "pitch", "leaf", "leaf2", "leaf3", "trunk", "palm_trunk", "steel"]:
