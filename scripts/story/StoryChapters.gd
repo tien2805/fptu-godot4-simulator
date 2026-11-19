@@ -31,10 +31,13 @@ const BACKUPS_DIR: String = "user://story_backups"
 const KEEP_DATED: int = 30
 ## Beat kinds listed in the chapter select (day starts are the dN_morning cine beats, choice beats are cine beats).
 ## Phase C: "lair" (a task inside the basement scene; its snapshot resumes at the marker that launches the scene).
-const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair"]
+## Wave 9: "free" (the daytime slot of Days 1 to 6; its row says what the slot was used for).
+const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair", "free"]
 const NEED_PLAY_LINE: String = "Chơi tới cảnh này một lần để mở"
 ## Beat -> the beat right after it, for beats inserted into the chain after release (old unlock files never saw them).
-const INSERTED: Dictionary = {"d2_drift": "d2_bridge"}
+## Wave 9: the six daytime slots came before each day's first mission.
+const INSERTED: Dictionary = {"d2_drift": "d2_bridge", "d1_free": "d1_stakeout", "d2_free": "d2_chase",
+	"d3_free": "d3_sneak", "d4_free": "d4_canteen", "d5_free": "d5_stealth", "d6_free": "d6_shop"}
 ## Story cinematics of the gallery, in story order: [slot, day, title].
 const GALLERY: Array = [
 	["cine_d0_wake", 0, "Tôi là ai, đây là đâu?"],
@@ -315,7 +318,32 @@ static func derived_snapshot(id: String) -> Dictionary:
 	d["tod"] = String(b.get("tod", d.get("tod", "night")))
 	d["objective"] = String(b.get("objective", "")).replace("{name}", who)
 	d["spawn"] = null
+	if String(b.get("kind", "")) == "free" and d.get("week") is Dictionary:
+		# Wave 9: the next beat's state has the day's slot spent; at the free beat's start it is not
+		var w: Dictionary = d["week"]
+		var n: int = int(d["day"])
+		if w.get("slots") is Dictionary:
+			(w["slots"] as Dictionary).erase(n)
+		if w.get("classes") is Array:
+			var keep: Array = []
+			for c: Variant in w["classes"]:
+				if not (c is Dictionary and int((c as Dictionary).get("day", -1)) == n):
+					keep.append(c)
+			w["classes"] = keep
 	return d
+
+
+## Wave 9: a free beat's row, "Ban ngày tự do · Vovinam cấp 2 · hạng A": what the slot went to, read from the next
+## beat's snapshot (the title alone when that is not known).
+static func free_row_title(id: String) -> String:
+	var b: Dictionary = StoryMissions.beat(id)
+	var t: String = String(b.get("title", ""))
+	var nxt: Dictionary = snapshot(String(INSERTED.get(id, ""))) if INSERTED.has(id) else {}
+	var w: Variant = nxt.get("week", null)
+	if not (w is Dictionary) or not ((w as Dictionary).get("slots") is Dictionary):
+		return t
+	var use: Variant = ((w as Dictionary)["slots"] as Dictionary).get(int(b.get("day", -1)), "")
+	return t + " · " + StoryWeek.use_text(String(use)) if use is String and String(use) != "" else t
 
 
 static func save_snapshots(snaps: Dictionary) -> void:
@@ -423,6 +451,8 @@ static func rewind(sd: Node, id: String) -> bool:
 		var held: Dictionary = sd.call("read_save", backup_path, false) if FileAccess.file_exists(backup_path) else {}
 		if progress_of(cur) >= progress_of(held):
 			_copy(save, backup_path)
+	if not snap.has("week"):
+		snap = sd.call("migrate_dict", snap, 1)   # Wave 9: a snapshot from before the week (the legacy Ending F rule)
 	sd.call("from_dict", snap)
 	merge_ranks(sd)                          # a rewind never loses a rank
 	sd.set("active", true)
@@ -467,7 +497,8 @@ static func chapters() -> Array[Dictionary]:
 		var state: String = "locked"
 		if id in beats:
 			state = "open" if snaps.has_section_key("chapters", id) or (INSERTED.has(id) and not snapshot(id).is_empty()) else "need_play"
-		out.append({"id": id, "day": int(b["day"]), "title": String(b["title"]), "state": state, "rank": String(rk.get(id, ""))})
+		var title: String = free_row_title(id) if String(b.get("kind", "")) == "free" else String(b["title"])
+		out.append({"id": id, "day": int(b["day"]), "title": title, "state": state, "rank": String(rk.get(id, ""))})
 	return out
 
 
