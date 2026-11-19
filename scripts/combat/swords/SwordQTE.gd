@@ -72,7 +72,7 @@ func _ready() -> void:
 ## Shows prompts[0] for `window` real seconds, then the next ones on success.
 func start(p: Array = PROMPTS, w: float = 0.9) -> void:
 	prompts = p.duplicate()
-	window = maxf(0.1, w)
+	window = maxf(0.1, w) * Perks.mul("qte_window")   # w9-allies: Linh 2, 15 % longer
 	results.clear()
 	frames_up.clear()
 	wrongs = 0

@@ -124,8 +124,21 @@ func _reads() -> void:
 	_own("perk.coi_thi_3")
 	_check(CommunityService.start_bags() == 7, "CommunityService: Biên bản gọn, 7 bags (%d)" % CommunityService.start_bags())
 	_read_choice()
+	_read_qte()
 	_own("")
 	Perks.enabled = false
+
+
+func _read_qte() -> void:
+	var q := SwordQTE.new()
+	root.add_child(q)
+	_own("")
+	q.start(SwordQTE.PROMPTS, 0.9)
+	_check(is_equal_approx(q.window, 0.9), "SwordQTE: the window as the duel sets it with nothing owned")
+	_own("ally.linh_2")
+	q.start(SwordQTE.PROMPTS, 0.9)
+	_check(is_equal_approx(q.window, 0.9 * 1.15), "SwordQTE: Linh 2 widens it 15 %% (%.3f)" % q.window)
+	q.queue_free()
 
 
 func _read_choice() -> void:
