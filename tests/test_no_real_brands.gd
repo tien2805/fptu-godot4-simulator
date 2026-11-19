@@ -25,7 +25,7 @@ extends SceneTree
 
 const FORBIDDEN: Array[String] = [
 	"7-?eleven", "seven ?eleven", "vin ?bus", "monster", "sting dâu", "indomie", "viettel", "vinaphone", "mobifone",
-	"apple watch", "passio", "win ?mart", "\\bvin ?mart\\b", "\\bgs ?25\\b", "bách h(?:óa|oá) xanh(?! lè)", "vincom",
+	"apple watch", "passio\\b", "win ?mart", "\\bvin ?mart\\b", "\\bgs ?25\\b", "bách h(?:óa|oá) xanh(?! lè)", "vincom",
 	"highlands", "gong ?cha\\b", "long châu", "pharmacity", "decathlon", "napoli", "co\\.? ?op ?(?:food|mart|xtra)",
 	"breadtalk", "king ?food", "mixui", "thegioinem", "hicar\\b", "jabil", "techcombank", "nam a bank", "\\bacb\\b",
 	"honda", "yamaha", "suzuki", "\\bsirius\\b", "\\bjupiter\\b", "exciter", "vinfast",
@@ -46,7 +46,7 @@ const FORBIDDEN_SLUGS: Array[String] = ["seveneleven", "7eleven", "vinbus", "bac
 ## decision) and drops the entry here. The guard notes them instead of failing (no script, scene or tool loads them).
 const PENDING_REMOVAL: Array[String] = ["shop_milano.png"]
 const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · D2", "Monster Energy", "MONSTER x2",
-	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "WinMart+", "GS25", "Bách Hóa XANH",
+	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "Passio", "WinMart+", "GS25", "Bách Hóa XANH",
 	"TTTM Vincom", "Highlands Coffee", "Gong Cha", "Nhà thuốc Long Châu", "Pharmacity", "Decathlon", "Napoli Coffee",
 	"Co.op Food S3.02", "BreadTalk", "King Food Mart", "Mixui", "Thegioinem.com", "Hicar Thủ Đức", "Jabil Vietnam",
 	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike",
@@ -60,7 +60,7 @@ const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "V
 	"Pharmacitea", "Decathlón", "Napoly Coffee", "Cô Óp Food S3.02", "BreadTám", "Vua Food Mart", "Mì Xui", "Thế Giới Nằm",
 	"Vinhomes Grand Park", "The Beverly", "Trường Đại Học FPT", "HUTECH", "Masteri", "Sting", "Sting%d", "grab_item",
 	"Trà xanh Âm Độ", "Wave 7", "Saigon Hi-tech Park", "Apple Color Emoji", "sting", "no sting, toang sting",
-	"Stinger", "grab", "grab_hold", "pineapple", "opponent", "Googly"]
+	"Stinger", "passion", "grab", "grab_hold", "pineapple", "opponent", "Googly"]
 
 var fails: Array[String] = []
 var _res: Array[RegEx] = []
@@ -174,7 +174,10 @@ func _initialize() -> void:
 	if md:
 		for group: Array in [md.pois(), md.areas(), md.buildings()]:
 			for e: Dictionary in group:
+				# MapBuilder shows the raw OSM name when display is empty, so that name is checked instead
 				var disp: String = String(e.get("display", ""))
+				if disp == "":
+					disp = String(e.get("name", ""))
 				if disp == "":
 					continue
 				n_disp += 1
@@ -184,9 +187,11 @@ func _initialize() -> void:
 		_check(n_disp > 100, "scanned the map displays (%d)" % n_disp)
 	# D. texture file names
 	var tex: PackedStringArray = DirAccess.get_files_at("res://assets/textures")
+	var n_tex: int = 0
 	for f: String in tex:
 		if f.ends_with(".import"):
 			continue
+		n_tex += 1
 		var low: String = f.to_lower()
 		var slug: String = ""
 		for i: int in low.length():
@@ -199,7 +204,7 @@ func _initialize() -> void:
 					print("  note: texture file '%s' (%s) waits for git rm at the merge" % [f, bad])
 					continue
 				_check(false, "texture file '%s' names a real brand (%s)" % [f, bad])
-	_check(tex.size() > 50, "scanned the texture folder (%d files)" % tex.size())
+	_check(n_tex > 50, "scanned the texture folder (%d images)" % n_tex)
 	# F. the texture generators' string literals (the text they draw on signs)
 	var pys: Array[String] = []
 	for f2: String in DirAccess.get_files_at("res://"):
@@ -233,7 +238,7 @@ func _initialize() -> void:
 				_check(false, "%s:%d string '%s' names a real brand (%s)" % [path, line3, body3.left(80), b5])
 	_check(pys.size() >= 8 and n_py_lit > 500, "scanned the texture generators (%d files, %d literals)" % [pys.size(), n_py_lit])
 	if fails.is_empty():
-		print("SUCCESS: NO REAL BRANDS (%d scripts / %d literals, %d scene texts, %d map displays, %d texture files, %d generators / %d literals)" % [gds.size(), n_lit, n_txt, n_disp, tex.size(), pys.size(), n_py_lit])
+		print("SUCCESS: NO REAL BRANDS (%d scripts / %d literals, %d scene texts, %d map displays, %d texture images, %d generators / %d literals)" % [gds.size(), n_lit, n_txt, n_disp, n_tex, pys.size(), n_py_lit])
 		quit(0)
 	else:
 		print("FAILED: %d problem(s)" % fails.size())

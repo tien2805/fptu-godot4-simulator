@@ -182,7 +182,7 @@ theme_override_constants/separation = 14
 
 [node name="Title" type="Label" parent="HUD/CenterModals/SevenElevenModal/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.6, 0.35, 1)
+theme_override_colors/font_color = Color(1, 0.329, 0.627, 1)
 theme_override_font_sizes/font_size = 22
 text = "CÓC MART 24H FPTU"
 horizontal_alignment = 1
