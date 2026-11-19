@@ -100,20 +100,20 @@ func _fill_wave(pats: Array) -> void:
 	w.clear()
 	var i: int = 0
 	for p: Array in pats:
-		w.append(guard(i, p[0], p[1], {"sight_m": HorrorStalker.SIGHT, "fov_deg": FOV_DEG, "alerted": false}))
+		w.append(guard(i, p[0], p[1], {"sight_m": patrol_sight(), "fov_deg": FOV_DEG, "alerted": false}))
 		i += 1
 	if bool(Difficulty.pick(true, false)) and not pats.is_empty():
 		var route: Array = pats[0][1]
 		var back: Vector3 = route[0]
 		if route.size() > 1:
 			back = (route[0] as Vector3) - ((route[1] as Vector3) - (route[0] as Vector3)).normalized() * 1.6
-		w.append(guard(i, back, route, {"sight_m": HorrorStalker.SIGHT, "fov_deg": FOV_DEG, "alerted": false}))
+		w.append(guard(i, back, route, {"sight_m": patrol_sight(), "fov_deg": FOV_DEG, "alerted": false}))
 		i += 1
 	role_i = {"sleeper": i, "phone": i + 1}
 	var sd: Dictionary = guard(i, _lair_world(SLEEPER_AT), [], {"ai": false})
 	sd["yaw"] = _lair_yaw(SLEEPER_YAW)
 	w.append(sd)
-	var pd: Dictionary = guard(i + 1, _lair_world(PHONE_AT), [], {"sight_m": HorrorStalker.SIGHT * 0.5, "fov_deg": FOV_DEG, "alerted": false})
+	var pd: Dictionary = guard(i + 1, _lair_world(PHONE_AT), [], {"sight_m": patrol_sight(HorrorStalker.SIGHT * 0.5), "fov_deg": FOV_DEG, "alerted": false})
 	pd["yaw"] = _lair_yaw(PHONE_YAW)
 	w.append(pd)
 
