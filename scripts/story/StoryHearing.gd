@@ -215,6 +215,7 @@ func _ready() -> void:
 		_paused_by_me = true
 	_mouse_was = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE   # the cards are clickable
+	HudSlots.curtain(self, true)   # the HUD layers move away while the hearing is open (as for the rank card)
 	_last_us = Time.get_ticks_usec()
 	if audio:
 		StoryAudio.warm(["toang_sting", "bonk", "sad_trombone", "record_scratch", "ba_dum_tss"])
@@ -329,8 +330,8 @@ func _build() -> void:
 		b.custom_minimum_size = Vector2(164.0, 92.0)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", 13)
-		b.focus_mode = Control.FOCUS_NONE
 		var ok: bool = usable(id)
+		b.focus_mode = Control.FOCUS_ALL if ok else Control.FOCUS_NONE   # a gamepad: left / right, then accept presents
 		var accent: Color = CYAN if ok else (RED if id == "E7" and bribe and id in evidence else MUTED)
 		b.add_theme_stylebox_override("normal", GameFXScript.make_panel_style(Color(accent, 0.7), Color(0.05, 0.07, 0.12, 0.94), 10))
 		b.add_theme_stylebox_override("hover", GameFXScript.make_panel_style(GOLD, Color(0.12, 0.08, 0.2, 0.98), 10))
@@ -469,7 +470,7 @@ func step(dt: float) -> void:
 				_go("nothing")
 		"wrong":
 			if t >= WRONG_HOLD:
-				phase = "claim"   # one more try: the claim's clock keeps running
+				phase = "claim"   # one more try: the claim's clock resumes (it stood still while Mr.T spoke)
 				t = ARM_S
 				_show(reply_label, "")
 		"duy":
@@ -555,6 +556,8 @@ func _claim(i: int) -> void:
 	_show(reply_label, "")
 	_show(prompt_label, T_PROMPT if can_break(i) else "")
 	verdict_label.add_theme_color_override("font_color", FOUND)
+	if can_break(i) and not _usable_cards.is_empty() and is_inside_tree() and not (get_viewport().gui_get_focus_owner() in _usable_cards):
+		_usable_cards[0].grab_focus()   # a gamepad can present with no mouse (left / right, accept)
 	if String(c["id"]) == "E7" and bribe and "E7" in evidence:
 		_go("photo")   # claim 7 opens with Thị Lọ's photo of the wet suitcase
 
@@ -665,6 +668,7 @@ func _close() -> void:
 	if phase == "done":
 		return
 	phase = "done"
+	HudSlots.curtain(self, false)
 	if _paused_by_me and is_inside_tree():
 		get_tree().paused = _was_paused
 	Input.mouse_mode = _mouse_was
@@ -673,7 +677,8 @@ func _close() -> void:
 
 
 func _exit_tree() -> void:
-	if phase != "done":   # freed early (the scene closed): give the pause state back
+	if phase != "done":   # freed early (the scene closed): give the pause state and the HUD back
+		HudSlots.curtain(self, false)
 		Input.mouse_mode = _mouse_was
 		if _paused_by_me and get_tree():
 			get_tree().paused = _was_paused

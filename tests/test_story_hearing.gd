@@ -7,6 +7,8 @@
 #     the same every time;
 #   - StoryDirector.evaluate_ending(state) is the same before and after, and the state is never written;
 #   - the timeout fires at TIMEOUT s; the bribe: Thị Lọ's photo, E7 struck out on its card, the line, the claim stands;
+#   - a skip held inside Anh Duy's help or the photo still gives the count; keys 1-7 and the keypad present; a gamepad's
+#     focus is on a usable card when a claim comes up;
 #   - every text shown is plain (no emoji, no decorative symbol, no ellipsis glyph); the node frees itself and emits
 #     finished once; the tree's pause state comes back.
 # Run:  bash tools/gdtest.sh tests/test_story_hearing.gd
@@ -152,6 +154,7 @@ func _process(_d: float) -> bool:
 					_check((r2.get("help_t", []) as Array).size() == StoryHearing.expected(st2), "first %d: one timeout per refutable claim" % nn)
 			_check(String(sd.call("evaluate_ending", st2)) == before2, "first %d: evaluate_ending untouched" % nn)
 	_bribe_screen()
+	_skips_and_keys()
 	_pause_state()
 	print("  %d hearings played" % runs)
 	if fails.is_empty():
@@ -217,6 +220,57 @@ func _bribe_screen() -> void:
 		and h2.claim_t < StoryHearing.TIMEOUT, "missing E1: Không có gì để phản bác, the claim stands at once")
 	h.queue_free()
 	h2.queue_free()
+
+
+## Review N5: a skip held inside Anh Duy's help and inside Thị Lọ's photo gives the state's count; keys 1-7 and the
+## keypad present through _unhandled_input; a gamepad's focus sits on a usable card when a claim comes up.
+func _skips_and_keys() -> void:
+	for at: String in ["duy", "photo"]:
+		var st: Dictionary = _state(ALL7, at == "photo")
+		var h: StoryHearing = StoryHearing.open(root, st, {"manual": true, "audio": false})
+		var skipped_in: String = ""
+		var n: int = 0
+		while is_instance_valid(h) and h.phase != "end" and h.phase != "done" and n < 4000:
+			if h.phase == "claim" and at == "photo" and h.t >= StoryHearing.ARM_S and h.can_break(h.index):
+				h.present(String((StoryHearing.CLAIMS[h.index] as Dictionary)["id"]))
+			if h.phase == at:
+				h.force_skip_hold = true
+			var was: String = h.phase
+			h.step(DT)
+			if h.skipped and skipped_in == "":
+				skipped_in = was
+			n += 1
+		_check(skipped_in == at, "the skip landed inside %s (%s)" % [at, skipped_in])
+		_check(h.skipped and h.refuted == StoryHearing.expected(st) and h.outcomes.size() == 7 and h.end_label.text == StoryHearing.T_END % StoryHearing.expected(st),
+			"a skip held inside %s: ĐÃ BÁC BỎ %d/7 (%s)" % [at, StoryHearing.expected(st), str(h.outcomes)])
+		_check(not h.outcomes.has("right") or at == "photo", "skip inside %s: the helped claim counts as helped" % at)
+		h.queue_free()
+	var k: StoryHearing = StoryHearing.open(root, _state(ALL7, false), {"manual": true, "audio": false})
+	var m: int = 0
+	while not (k.phase == "claim" and k.t >= StoryHearing.ARM_S) and m < 600:
+		k.step(DT)
+		m += 1
+	_check(root.gui_get_focus_owner() == k.cards["E1"], "a claim comes up: the focus on the first usable card (a gamepad)")
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_1
+	ev.pressed = true
+	k._unhandled_input(ev)
+	_check(k.phase == "right" and k.outcomes.size() == 1 and k.outcomes[0] == "right", "key 1 presents E1 against claim 1 (%s)" % k.phase)
+	m = 0
+	while not (k.phase == "claim" and k.index == 1 and k.t >= StoryHearing.ARM_S) and m < 900:
+		k.step(DT)
+		m += 1
+	var ev2 := InputEventKey.new()
+	ev2.physical_keycode = KEY_KP_2
+	ev2.pressed = true
+	k._unhandled_input(ev2)
+	_check(k.phase == "right" and k.outcomes.size() == 2, "keypad 2 presents E2 against claim 2 (%s)" % k.phase)
+	var ev3 := InputEventKey.new()
+	ev3.physical_keycode = KEY_3
+	ev3.pressed = true
+	k._unhandled_input(ev3)
+	_check(k.outcomes.size() == 2, "a key outside a claim does nothing")
+	k.queue_free()
 
 
 ## The tree's pause state: paused while open, given back on close (and when it was paused before, it stays paused).

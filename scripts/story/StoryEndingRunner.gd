@@ -56,6 +56,8 @@ func _open_hearing() -> bool:
 	var manual: bool = opts is Dictionary and bool((opts as Dictionary).get("manual", false))   # tests step it
 	story.call("_pause", true)
 	_block_pause(true)
+	if story.has_method("_music"):
+		story.call("_music", false)   # the free-roam music stops under the hearing; the first slot brings its own
 	hearing = StoryHearing.open(self, director.call("ending_state"), {"manual": manual, "audio": not manual})
 	hearing_played = true
 	hearing.finished.connect(_on_hearing_done, CONNECT_ONE_SHOT)
