@@ -60,6 +60,10 @@ const BOSS_TIME: float = 8.0
 const GAZE_TELL: float = 0.6
 const GAZE_ON_S: float = 0.9
 const GAZE_GAP: Array[float] = [2.0, 3.0]
+## Level 5: her walk around the middle desks (corners), the legs' lengths and the loop's length.
+const AISLE_LOOP: Array[Vector3] = [Vector3(2.3, 0.0, -2.8), Vector3(2.3, 0.0, 0.4), Vector3(-2.3, 0.0, 0.4), Vector3(-2.3, 0.0, -2.8)]
+const AISLE_LENS: Array[float] = [3.2, 4.6, 3.2, 4.6]
+const AISLE_TOTAL: float = 15.6
 const CODE_CHARS: String = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ## Time of a verb relative to the level's request time (reading a question, two turns of eating, a bubble to read).
 const VERB_K: Dictionary = {"code": 1.0, "nod": 1.0, "hide": 1.0, "answer": 1.3, "eat": 1.5, "ring": 1.0, "relay": 1.2, "copy": 1.0}
@@ -198,13 +202,11 @@ var _last_beat: int = -1
 var drum_at: PackedFloat32Array = PackedFloat32Array()
 ## The input line of a code / relay / roll call ("A B _ _"), rebuilt only on a key (_typed_changed).
 var typed_text: String = ""
+## The last number the request line shows (the roll call's tenths, a count): -1 = redraw.
+var _hud_n: int = -1
 
 
 func _ready() -> void:
-	for n: String in ["TopBar", "SleepPanel", "CenterModals", "ModalOverlay"]:
-		var old: Node = hud.get_node_or_null(n)
-		if old:
-			old.queue_free()
 	_build_lab_402_world()
 	_apply_projector_texture()
 	_build_room_extras()
@@ -515,7 +517,7 @@ func _tick_request(delta: float) -> void:
 					var fa: Array = f
 					if t >= float(fa[0]) and t < float(fa[1]):
 						facing = true
-					elif t >= float(fa[0]) - EAT_TELL and t < float(fa[0]):
+					elif t >= float(fa[0]) - EAT_TELL * _time_k() and t < float(fa[0]):
 						telling = true
 				_set_watch("class" if facing else ("tell" if telling else "board"))
 			if b_held:
@@ -536,8 +538,9 @@ func _tick_request(delta: float) -> void:
 					_pass_part()
 				return
 		"relay":
-			if friend_bubble:
-				friend_bubble.text = String(cur["code"]) if t < RELAY_SHOW * _time_k() else "..."
+			if friend_bubble and not cur.has("mouthed") and t >= RELAY_SHOW * _time_k():
+				cur["mouthed"] = true          # once: the bubble stops showing the code
+				friend_bubble.text = "..."
 	if v == "boss":
 		boss_time_left = maxf(0.0, float(cur["dur"]) - t)
 	if t >= float(cur["dur"]):
@@ -1031,6 +1034,7 @@ func _set_watch(w: String) -> void:
 	match w:
 		"tell":
 			lecturer_bubble.text = "Hửm?"
+			GameFX.play_sfx("tick", -6.0, 0.8)     # the head turn is heard too (a hazard telegraph: colour and sound)
 			tw.tween_property(lecturer, "rotation:y", PI * 0.35, 0.25)
 		"class":
 			tw.tween_property(lecturer, "rotation:y", PI, 0.2)
@@ -1052,6 +1056,7 @@ func _tick_aisle(delta: float) -> void:
 				gaze_t = 0.0
 				if lecturer_bubble and not sim:
 					lecturer_bubble.text = "Hửm?"
+					GameFX.play_sfx("tick", -6.0, 0.8)
 		"tell":
 			if gaze_t >= GAZE_TELL * _time_k():
 				gaze_state = "on"
@@ -1066,20 +1071,17 @@ func _tick_aisle(delta: float) -> void:
 					lecturer_bubble.text = ""
 	if lecturer == null:
 		return
-	var loop: PackedVector3Array = PackedVector3Array([Vector3(2.3, 0.0, -2.8), Vector3(2.3, 0.0, 0.4), Vector3(-2.3, 0.0, 0.4), Vector3(-2.3, 0.0, -2.8)])
 	if gaze_state == "off":
-		aisle_d = fposmod(aisle_d + delta * 0.8, 6.4 + 4.6 + 3.2 + 4.6)
-	var lens: Array[float] = [3.2, 4.6, 3.2, 4.6]
+		aisle_d = fposmod(aisle_d + delta * 0.8, AISLE_TOTAL)
 	var d: float = aisle_d
 	var i: int = 0
-	while i < 3 and d > lens[i]:
-		d -= lens[i]
+	while i < 3 and d > AISLE_LENS[i]:
+		d -= AISLE_LENS[i]
 		i += 1
-	var a: Vector3 = loop[i]
-	var b: Vector3 = loop[(i + 1) % 4]
-	var p: Vector3 = a.lerp(b, clampf(d / lens[i], 0.0, 1.0))
-	if lost == 0 or phase != Phase.FAIL_BEAT:
-		lecturer.position = p
+	var a: Vector3 = AISLE_LOOP[i]
+	var b: Vector3 = AISLE_LOOP[(i + 1) % 4]
+	var p: Vector3 = a.lerp(b, clampf(d / AISLE_LENS[i], 0.0, 1.0))
+	lecturer.position = p
 	var dir: Vector3 = (b - a).normalized()
 	if gaze_state != "off":
 		dir = (HERO_SEAT - p).normalized()
@@ -1152,13 +1154,18 @@ func _fail_beat(reason: String) -> void:
 	if lives <= 0:
 		step = approach.size() - 1
 	var to: Vector3 = approach[step]
-	CharacterBuilder.set_speed(lecturer, 1.3)
 	var tw := create_tween()
-	tw.tween_property(lecturer, "position", to, 0.7)
-	tw.parallel().tween_property(lecturer, "rotation:y", atan2(HERO_SEAT.x - to.x, HERO_SEAT.z - to.z), 0.3)
-	tw.tween_callback(func() -> void:
-		if is_instance_valid(lecturer):
-			CharacterBuilder.set_speed(lecturer, 0.0))
+	if bool(cfg["aisle"]) and lives > 0:
+		# level 5: she stops where she is on her aisle walk and turns to the hero (no step: the walk goes on from here)
+		to = lecturer.position
+		tw.tween_property(lecturer, "rotation:y", atan2(HERO_SEAT.x - to.x, HERO_SEAT.z - to.z), 0.3)
+	else:
+		CharacterBuilder.set_speed(lecturer, 1.3)
+		tw.tween_property(lecturer, "position", to, 0.7)
+		tw.parallel().tween_property(lecturer, "rotation:y", atan2(HERO_SEAT.x - to.x, HERO_SEAT.z - to.z), 0.3)
+		tw.tween_callback(func() -> void:
+			if is_instance_valid(lecturer):
+				CharacterBuilder.set_speed(lecturer, 0.0))
 	lecturer_bubble.text = ["Em kia!", "Lần thứ mấy rồi?", "Cô nhớ mặt em rồi đó.", "Em ra ngoài giùm cô."][clampi(lost - 1, 0, 3)] if lives > 0 else "Em ra ngoài giùm cô."
 	var mate: Node3D = classmates[rng.randi_range(0, classmates.size() - 1)]
 	CharacterBuilder.set_expression(mate, "happy")
@@ -1323,6 +1330,9 @@ func _show_request() -> void:
 	_set_banner(head, T_DONT_HINT if bool(cur["dont"]) else String(VERB_HINT.get(v, "")), bool(cur["dont"]))
 	if sim:
 		return
+	_hud_n = -1
+	if TYPING.has(v):
+		_typed_changed()
 	for d: Label in count_dots:
 		d.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
 	match v:
@@ -1354,24 +1364,24 @@ func _show_request() -> void:
 		phone_mat.emission_enabled = true
 
 
+## Every frame of a request: only what changed is rebuilt (the typed line on a key in _typed_changed, the roll call's
+## seconds once a tenth, the counts when they move); no string is built on a frame where nothing changed.
 func _refresh_request_hud() -> void:
 	if sim or banner_input == null:
 		return
 	var v: String = String(cur["verb"])
-	if v == "code" or v == "relay" or v == "boss":
-		var typed: String = String(cur["typed"])
-		var s: String = ""
-		for i: int in String(cur["code"]).length():
-			s += (typed[i] if i < typed.length() else "_") + " "
-		banner_input.text = s.strip_edges()
-		if v == "boss":
-			banner_input.text += "   (%s giây)" % StageShell.num_vi(boss_time_left)
+	if v == "boss":
+		var tenth: int = int(boss_time_left * 10.0)
+		if tenth != _hud_n:
+			_hud_n = tenth
+			banner_input.text = typed_text + ("   (%s giây)" % StageShell.num_vi(float(tenth) / 10.0))
 	elif v == "eat":
 		eat_bar.value = clampf(float(cur["eaten"]) / EAT_NEED * 100.0, 0.0, 100.0)
-	elif v == "copy":
-		banner_input.text = "%d/%d" % [int(cur["presses"]), COPY_PRESSES]
-	elif v == "nod":
-		banner_input.text = "%d/%d" % [int(cur["good"]), NOD_NEED]
+	elif v == "copy" or v == "nod":
+		var n: int = int(cur["presses"]) if v == "copy" else int(cur["good"])
+		if n != _hud_n:
+			_hud_n = n
+			banner_input.text = "%d/%d" % [n, COPY_PRESSES if v == "copy" else NOD_NEED]
 
 
 ## The typed characters of a code / relay / roll call, "A B _ _" (rebuilt only when the input changes).
@@ -1384,3 +1394,4 @@ func _typed_changed() -> void:
 		s += (typed[i] if i < typed.length() else "_") + " "
 	typed_text = s.strip_edges()
 	banner_input.text = typed_text
+	_hud_n = -1                   # the roll call adds its seconds on the next frame
