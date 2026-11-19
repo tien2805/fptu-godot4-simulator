@@ -3,7 +3,8 @@
 # người chơi đứng cách điểm spawn BE6 < 2 m và không rơi (y > -1), quay lưng vào toà tháp đúng hướng spawn;
 # giữ W 60 frame vật lý -> đi được > 2 m; mount_bike() -> xe hiện, camera chuyển sang xe; dismount_bike();
 # dịch người chơi tới 30 m ngoài cổng chính -> không hotspot nào chạm; đặt lên hotspot cổng sau (Màn 2) ->
-# Area3D thấy người chơi + gợi ý "[E] Chơi ..."; preset đêm đổi hotspot Lab 402 thành Màn 6; phím M bị chặn ở hub.
+# Area3D thấy người chơi + gợi ý "[E] Chơi ..."; Wave 9: chỉ còn hotspot Màn 1, Màn 2, năm lớp học (StoryClasses) thay
+# Màn 3 tới Extra, ban đêm cửa sảnh là Đồ án (thay Lớp học); phím M bị chặn ở hub.
 # Hồi quy (review 2026-10-22):
 #   - [T] đêm -> bình minh -> sáng: ánh sáng môi trường về lại Environment gốc (không dính màu/độ sáng đêm); phong cách
 #     Vice City: ambient theo look dawn / day của ViceStyle, Environment gốc không bị sửa.
@@ -380,7 +381,10 @@ func _process(_delta: float) -> bool:
 		4:
 			if pf >= mark + 3:
 				var hs: Array = roam.get("hotspots")
-				if not _check(hs.size() == 6, "6 hotspots (got %d)" % hs.size()):
+				if not _check(hs.size() == 2, "2 hotspots, Màn 1 and Màn 2 (got %d)" % hs.size()):
+					return true
+				var cls: StoryClasses = roam.get("classes")
+				if not _check(cls != null and cls.markers.size() == 5 and cls.night_door != null, "Wave 9: five class markers and the atrium's night door"):
 					return true
 				var names: Array = []
 				for h: Area3D in hs:
@@ -414,13 +418,13 @@ func _process(_delta: float) -> bool:
 					return true
 				if not _check(bool(sm.get("hub_key_blocked")), "StageManager.hub_key_blocked while roaming"):
 					return true
-				var lab: Area3D = roam.get_node_or_null("Hotspots/Hotspot_STAGE_3_CLASSROOM")
-				if not _check(lab != null, "Lab 402 hotspot is Màn 3 by day"):
+				var cls5: StoryClasses = roam.get("classes")
+				if not _check((cls5.markers["lop_hoc"] as Node3D).visible and not cls5.night_door.visible, "the atrium door is Lớp học by day"):
 					return true
 				roam.call("set_time_of_day", "night")
 				if not _check(String(roam.get("tod_preset")) == "night" and roam.get_meta("visual_preset", "") == "night", "set_time_of_day(night) applied"):
 					return true
-				if not _check(roam.get_node_or_null("Hotspots/Hotspot_STAGE_6_CAPSTONE") != null, "Lab 402 hotspot becomes Màn 6 at night"):
+				if not _check(not (cls5.markers["lop_hoc"] as Node3D).visible and cls5.night_door.visible, "the atrium door becomes Đồ án at night"):
 					return true
 				roam.call("toggle_map")
 				if not _check((roam.get("map_overlay") as Control).visible, "M map overlay toggles on"):
@@ -511,7 +515,7 @@ func _process(_delta: float) -> bool:
 					return true
 				# đi thẳng vào kênh (bắt đầu 3 m dọc bờ, tránh xe vừa đỗ): tường bờ chặn
 				var t := Vector2(-canal_n.y, canal_n.x)
-				var s2: Vector2 = canal_mid + t * 3.0 + canal_n * 1.2
+				var s2: Vector2 = canal_mid + t * 3.0 + canal_n * 2.5   # (from 1.2 m the sprint barely passed the 5 m/s the stamina drains at: 99 % at the base)
 				if not _check(not _in_water(s2), "test setup: walk start on the bank"):
 					return true
 				_place_facing(Vector3(s2.x, 0.0, s2.y), Vector3(-canal_n.x, 0.0, -canal_n.y))
@@ -531,7 +535,7 @@ func _process(_delta: float) -> bool:
 					return true
 				_release_input()
 				var past: float = -(_xz(pp) - canal_mid).dot(canal_n)
-				print("  sprinted 60 frames at the canal from 1.2 m: player at %s (%.2f m past the edge line)" % [str(pp), past])
+				print("  sprinted 60 frames at the canal from 2.5 m: player at %s (%.2f m past the edge line)" % [str(pp), past])
 				if not _check(not _in_water(_xz(pp)) and pp.y > -0.15 and past < 0.0, "bank walls stop the player walking into the canal (%.2f m past the edge)" % past):
 					return true
 				if not _check(past > -0.8, "the player really walked up to the bank wall (stopped %.2f m before the edge)" % -past):
@@ -658,7 +662,7 @@ func _process(_delta: float) -> bool:
 		10:
 			done = true
 			print("  %d process frames for %d physics frames" % [frames, Engine.get_physics_frames() - pf0])
-			print("✅ SUCCESS: FREE ROAM OK (build %d ms, 6 reachable hotspots, bike mount/dismount, canal-safe dismount, low decks guarded + canal rescue, water floor below snap reach + wall slide, night Lab 402 -> Màn 6, retry overlay hidden, map static layer drawn once + dynamic layer at the HUD rate)" % int(roam.get("build_ms")))
+			print("✅ SUCCESS: FREE ROAM OK (build %d ms, 2 reachable hotspots + 5 class markers, bike mount/dismount, canal-safe dismount, low decks guarded + canal rescue, water floor below snap reach + wall slide, night atrium door -> Đồ án, retry overlay hidden, map static layer drawn once + dynamic layer at the HUD rate)" % int(roam.get("build_ms")))
 			quit(0)
 			return true
 	return false

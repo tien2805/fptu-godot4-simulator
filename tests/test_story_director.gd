@@ -559,8 +559,11 @@ func _endings() -> void:
 		[{"evidence": all7, "choices": {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}}, "D"],
 		[{"evidence": all7, "choices": ok}, "A"],
 		[{"evidence": all7, "choices": ok, "study_ranks": {3: "S", 6: "A", 7: "S"}}, "A"],
-		[{"evidence": all7, "choices": ok, "study_ranks": s_ranks}, "F"],
-		[{"evidence": all7, "choices": ok, "study_ranks": {"3": "S", "6": "S", "7": "S"}}, "F"],
+		[{"evidence": all7, "choices": ok, "study_ranks": s_ranks}, "A"],   # Wave 9: the S rule alone is the legacy one
+		[{"evidence": all7, "choices": ok, "study_ranks": s_ranks, "legacy_f": true}, "F"],
+		[{"evidence": all7, "choices": ok, "study_ranks": {"3": "S", "6": "S", "7": "S"}, "legacy_f": true}, "F"],
+		[{"evidence": all7, "choices": ok, "week": {"slots": {}, "classes": [{"day": 1, "id": "vovinam", "level": 1, "rank": "S"}, {"day": 2, "id": "do_an", "level": 1, "rank": "S"}, {"day": 3, "id": "lop_hoc", "level": 1, "rank": "A"}, {"day": 4, "id": "can_tin", "level": 1, "rank": "A"}]}}, "F"],   # GPA 3,75
+		[{"evidence": all7, "choices": {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}, "week": {"slots": {}, "classes": [{"day": 1, "id": "vovinam", "level": 1, "rank": "S"}, {"day": 2, "id": "do_an", "level": 1, "rank": "S"}, {"day": 3, "id": "lop_hoc", "level": 1, "rank": "A"}, {"day": 4, "id": "can_tin", "level": 1, "rank": "A"}]}}, "D"],
 		[{"evidence": all7, "choices": {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}, "study_ranks": s_ranks}, "D"],
 	]
 	for c: Array in cases:
@@ -585,6 +588,7 @@ func _ending_from_progress(all7: Array, ok: Dictionary) -> void:
 	sd.set("evidence", ev)
 	sd.set("choices", ok.duplicate())
 	(sd.get("flags") as Dictionary).erase("study_ranks")
+	(sd.get("flags") as Dictionary)["legacy_f_rule"] = true   # Wave 9: the S rule holds for a save from before the week
 	var auto: Dictionary = {"ending": "auto"}
 	for rank6: String in ["S", "A"]:
 		var cfg := ConfigFile.new()
@@ -604,6 +608,8 @@ func _ending_from_progress(all7: Array, ok: Dictionary) -> void:
 	(sd.get("flags") as Dictionary)["study_ranks"] = {"6": "S"}
 	_check(String(sd.call("resolve_ending", auto)) == "F", "endings: flags.study_ranks merges over best_stats")
 	(sd.get("flags") as Dictionary).erase("study_ranks")
+	(sd.get("flags") as Dictionary).erase("legacy_f_rule")
+	_check(String(sd.call("resolve_ending", auto)) == "A", "endings: without the legacy flag the S ranks alone are A")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	sm.set("best_stats", keep_best)
 	sm.set("wallet", keep_wallet)

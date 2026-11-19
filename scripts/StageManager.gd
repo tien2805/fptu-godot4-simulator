@@ -914,8 +914,11 @@ func consume_item(item_id: String) -> bool:
 func report_stage_result(stage_id: int, result: Dictionary) -> void:
 	# story beat (A2-D11): StoryDirector completes the beat on a win and replaces the card buttons
 	var sd: Node = get_node_or_null("/root/StoryDirector") if int(story_context.get("stage", -1)) == stage_id else null
+	# Wave 9 (stream week): a class (story_context "class", StoryDirector.launch_class) pays through Payouts.class_pay in
+	# StoryDirector.on_class_result, not RANK_COINS; its card replaces "Về campus" in KHÁM PHÁ CAMPUS too
+	var is_class: bool = sd != null and story_context.has("class")
 	var won: bool = result.get("result", "") == "win"
-	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won else 0
+	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won and not is_class else 0
 	result["coins"] = coins
 	run_stats[stage_id] = result
 	var b: Dictionary = best_stats.get(stage_id, {"score": 0, "rank": "", "wins": 0, "plays": 0})
@@ -930,7 +933,9 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 		earn(coins, "stage_%d_rank_%s" % [stage_id, String(result.get("rank", "C"))])   # earn() lưu cả kỷ lục
 	else:
 		save_progress()
-	if sd:
+	if is_class:
+		sd.call("on_class_result", stage_id, result)
+	elif sd:
 		sd.call("on_stage_result", stage_id, result)
 	_refresh_rank_labels()
 	_apply_result_card(result)

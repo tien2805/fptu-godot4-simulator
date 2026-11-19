@@ -11,10 +11,11 @@ const REPLAY_AFTER: float = 0.8
 const REPLAY_LEN: float = 5.0
 
 
-## The story context when it names `stage_id`, else {}.
+## The story context when it names `stage_id`, else {}. A class (Wave 9: the context has "class") is not a story beat:
+## {} (the stage plays its own version; StageShell reads "class" / "level" from StageManager.story_context).
 static func context_for(stage_id: int) -> Dictionary:
 	var c: Dictionary = StoryUtil.stage_context()
-	if c.is_empty() or int(c.get("stage", -1)) != stage_id:
+	if c.is_empty() or int(c.get("stage", -1)) != stage_id or c.has("class"):
 		return {}
 	return c
 

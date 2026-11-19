@@ -158,6 +158,15 @@ var sleep_confirm_label: Label = null
 ## Wave 9: the class marker picked in the phone ("Chỉ đường"): the guidance of a free beat points at it (null = none).
 var picked_target: Node3D = null
 var picked_title: String = ""
+## Wave 9: the five class markers (StoryClasses; shown during a free beat) and the class picked in the phone ("" none):
+## StoryTravel's target in a free beat ("class:<id>").
+var classes: StoryClasses = null
+var picked_class: String = ""
+## Wave 9: the "TỐI NGÀY 3" card when a free beat ends (StoryDirector.take_time_card), faded over TIME_CARD_S.
+const TIME_CARD_S: float = 1.0
+const TIME_CARD_HOLD_S: float = 1.2
+var time_card: Label = null
+var _time_card_t: float = -1.0
 
 
 func setup(r: Node3D) -> void:
@@ -171,6 +180,8 @@ func setup(r: Node3D) -> void:
 	travel = StoryTravel.new()
 	add_child(travel)
 	travel.setup(roam, self, director)
+	TodayPage.ensure()   # Wave 9: the phone's "Hôm nay" tab
+	classes = StoryClasses.attach(roam, self, self)
 	night_events = StoryNightEvents.new()
 	add_child(night_events)
 	night_events.setup(roam, self, director)
@@ -386,6 +397,8 @@ func blips() -> Array[Dictionary]:
 		out.append_array(side_activities.blips())
 	if night_secrets:
 		out.append_array(night_secrets.blips())
+	if classes:
+		out.append_array(classes.blips())
 	return out
 
 
@@ -394,6 +407,8 @@ func map_pins() -> Array:
 	var out: Array = []
 	for id: String in marker_pos.keys():
 		out.append([marker_pos[id], PINK])
+	if classes:
+		out.append_array(classes.map_pins())
 	return out
 
 
@@ -688,6 +703,12 @@ func refresh() -> void:
 	_update_chip()
 	show_objective(String(director.get("objective")))
 	_prepare_upcoming()
+	if picked_class != "" and not bool(director.call("in_free_beat")):
+		picked_class = ""
+		pick_target(null, "")
+	var tc: String = String(director.call("take_time_card")) if director.has_method("take_time_card") else ""
+	if tc != "":
+		show_time_card(tc)
 
 
 ## The next cinematic the current beat b will play, as [slot, anchor id] ([] = none): a cine beat's slot (not a choice
@@ -845,6 +866,7 @@ func _start_cinematic(slot: String, at_id: String) -> CinePlayer:
 		dc.name = "DayCard"
 		dc.days = int(tl.get("days"))
 		dc.left = int(tl.get("left"))
+		dc.report = StoryWeek.day_report(director.get("week"), int(tl.get("days"))) if director else ""   # Wave 9
 		dc.player = cp
 		cards = dc
 		add_child(dc)
@@ -1463,6 +1485,44 @@ func pick_target(node: Node3D, title: String) -> void:
 	_guide_id = -1
 
 
+## "Chỉ đường" in the Hôm nay page: the guidance and the xe ôm (StoryTravel "class:<id>") point at class id. false
+## without that marker.
+func pick_class(id: String) -> bool:
+	var m: Node3D = classes.markers.get(id) if classes != null else null
+	if m == null:
+		return false
+	picked_class = id
+	pick_target(m, StoryClasses.name_of(id))
+	if travel != null and travel.has_method("retarget"):
+		travel.call("retarget")
+	return true
+
+
+## The card "TỐI NGÀY 3" / "TRƯA NGÀY 4" / "NGÀY TỰ DO 2": in at once, held TIME_CARD_HOLD_S, faded over TIME_CARD_S.
+func show_time_card(text: String) -> void:
+	if time_card == null:
+		time_card = _label("", 46, Color("#FFE6F3"))
+		time_card.name = "TimeCard"
+		time_card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		time_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		time_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		time_card.offset_top = 150.0
+		ui.add_child(time_card)
+	time_card.text = text
+	time_card.modulate.a = 1.0
+	time_card.visible = true
+	_time_card_t = TIME_CARD_HOLD_S + TIME_CARD_S
+
+
+func _tick_time_card(delta: float) -> void:
+	_time_card_t -= delta
+	if _time_card_t <= 0.0:
+		_time_card_t = -1.0
+		time_card.visible = false
+		return
+	time_card.modulate.a = clampf(_time_card_t / TIME_CARD_S, 0.0, 1.0)
+
+
 func _input(event: InputEvent) -> void:
 	if not sleep_confirm_open() or not (event is InputEventKey):
 		return
@@ -1502,6 +1562,8 @@ func _update_active() -> void:
 
 
 func _process(delta: float) -> void:
+	if _time_card_t >= 0.0:
+		_tick_time_card(delta)
 	if _run_t >= 0.0:
 		_run_t -= delta
 		if _run_t < 0.0:

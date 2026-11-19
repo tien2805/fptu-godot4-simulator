@@ -137,3 +137,38 @@ static func is_main(n: int, id: String) -> bool:
 
 static func class_name_of(id: String) -> String:
 	return String(CLASS_NAMES.get(id, id))
+
+
+## The friends a hangout names (stream allies may add theirs here).
+const ALLY_NAMES: Dictionary = {"phuc": "Phúc", "linh": "Linh", "duy": "Anh Duy", "chu_bay": "Chú Bảy"}
+
+
+static func ally_name(id: String) -> String:
+	return String(ALLY_NAMES.get(id, id.capitalize()))
+
+
+## A slot's use in words: "Vovinam cấp 2 · hạng A", "đi chơi với Linh", "ngủ nướng" ("" when unused).
+static func use_text(use: String) -> String:
+	if use == "":
+		return ""
+	if use == "sleep":
+		return "ngủ nướng"
+	if use.begins_with("ally:"):
+		return "đi chơi với " + ally_name(use.substr(5))
+	if use.begins_with("class:"):
+		var p: PackedStringArray = use.split(":")
+		if p.size() == 4:
+			return "%s cấp %s · hạng %s" % [class_name_of(p[1]), p[2], p[3]]
+	return use
+
+
+## The morning card's report of the day before (spec 7.5): "Hôm qua: Vovinam cấp 2 · hạng A" and, from Day 2 on, the
+## second line "Buổi học: 2/4 · GPA 3,0" ("" for a day without a slot before it, or one an older save never had).
+static func day_report(week: Dictionary, n: int) -> String:
+	if n < 2 or main_class(n - 1) == "":
+		return ""
+	var use: Variant = (week.get("slots", {}) as Dictionary).get(n - 1, "")
+	if not (use is String) or String(use) == "":
+		return ""   # a save from before Wave 9 had no slot that day
+	var t: String = "Hôm qua: " + use_text(String(use))
+	return t + "\nBuổi học: %d/%d · GPA %s" % [mini(sessions(week), SESSIONS), SESSIONS, fmt_gpa(gpa_so_far(week))]

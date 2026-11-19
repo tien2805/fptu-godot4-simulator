@@ -9,6 +9,10 @@
 #   lost student card   Collectibles                  CARD, CARD_RETURN per five returned
 #   wanted escape       Reactions                     ESCAPE_PER_STAR, at most once per ESCAPE_GAP_S
 #   milestones          ProfilePage                   MILESTONES (25 / 50 / 75 / 100 %)
+#   class level passed  StoryDirector.on_class_result class_pay(id, level, rank, main)   Wave 9: CLASS_* once per level
+#                                                                            and rank ("class.<id>_<level>"), else
+#                                                                            CLASS_AGAIN; StageManager pays no RANK_COINS
+#                                                                            for a class
 # Other streams' rows (pranks: MischiefBook, near-miss chains: RideFeel) keep their own numbers in their files.
 # No GameFX / StageManager / StoryDirector identifiers here (class_name scripts compile before the autoloads in tests).
 class_name Payouts
@@ -61,6 +65,47 @@ static func pay_side(id: String, rank: String) -> int:
 	var r: int = int(SIDE_REPEAT[rank])
 	Progress.earn(r, R_SIDE_AGAIN)
 	return r
+
+
+## Wave 9 (spec 3.2, 7.2): a class level passed. The first pass of a level (or a better rank later, the difference)
+## pays CLASS_BASE + CLASS_PER_LEVEL x level, + CLASS_A on A, + CLASS_S on S, x CLASS_MAIN when it is the day's tiết
+## chính ("class.<id>_<level>"); a pass that pays nothing new pays CLASS_AGAIN. Chuyên cần (Perks "class_bonus_cv") adds
+## its Cóc Vàng to every pass. Returns the amount.
+const CLASS_BASE: int = 50
+const CLASS_PER_LEVEL: int = 25
+const CLASS_A: int = 25
+const CLASS_S: int = 50
+const CLASS_MAIN: float = 1.5
+const CLASS_AGAIN: int = 30
+const R_CLASS: String = "%s cấp %d"
+const R_CLASS_AGAIN: String = "học lại %s"
+const R_CLASS_BONUS: String = "Chuyên cần"
+
+
+## The pay table of one class level: rank -> Cóc Vàng (main: the day's tiết chính, x1.5).
+static func class_table(level: int, main: bool = false) -> Dictionary:
+	var base: int = CLASS_BASE + CLASS_PER_LEVEL * level
+	var m: float = CLASS_MAIN if main else 1.0
+	return {"C": int(round(base * m)), "B": int(round(base * m)), "A": int(round((base + CLASS_A) * m)),
+		"S": int(round((base + CLASS_S) * m))}
+
+
+static func class_pay(id: String, level: int, rank: String, main: bool = false, name: String = "") -> int:
+	var table: Dictionary = class_table(level, main)
+	if id == "" or level < 1 or not table.has(rank):
+		return 0
+	var who: String = name if name != "" else id
+	var source: String = "class.%s_%d" % [id, level]
+	var n: int = Progress.pay_once(source, rank, table, R_CLASS % [who, level])
+	if n <= 0:
+		if Progress.paid(source) == "":
+			return 0   # the [paid] line could not be written: nothing (as pay_side)
+		n = CLASS_AGAIN
+		Progress.earn(n, R_CLASS_AGAIN % who)
+	var bonus: int = int(round(Perks.add("class_bonus_cv")))
+	if bonus > 0:
+		Progress.earn(bonus, R_CLASS_BONUS)
+	return n + maxi(bonus, 0)
 
 
 ## The milestone rows a percentage has reached.
