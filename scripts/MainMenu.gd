@@ -59,6 +59,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Engine.time_scale = 1.0
 	GameFX.reset_all()
+	Progress.load_now()   # w8-base: the profile's first load and catch-up here, at a calm point (its toast waits in the queue)
 	_build_world()
 	_build_ui()
 	GameFX.upgrade_scene_visuals(self, "dawn")
