@@ -434,6 +434,111 @@ def make_hutech_building():
     im.save(os.path.join(OUT_DIR, "hutech_building.png"))
     print("Created hutech_building.png")
 
+# 21. Courtyard plaque "Kiến trúc xanh" (replaces a photo plaque that showed a real architect): a drawn front of the
+# campus in the game's own style (white floors, green planter bands, orange sun shades, stepped roofline), invented text.
+# 512 x 512, shown on a 2.2 x 2.2 m quad.
+def make_green_arch_plaque():
+    W, H = 512, 512
+    paper, ink, green, green_dk, orange = (246, 244, 236), (40, 60, 55), (70, 175, 95), (35, 120, 65), (240, 112, 40)
+    im = Image.new("RGB", (W, H), paper)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([0, 0, W - 1, H - 1], outline=green_dk, width=14)
+    draw.rectangle([22, 22, W - 23, H - 23], outline=(200, 196, 180), width=3)
+    font_big = get_font(54)
+    font_sub = get_font(26)
+    font_small = get_font_regular(20)
+    draw.text((W // 2, 74), "KIẾN TRÚC XANH", fill=green_dk, font=font_big, anchor="mm")
+    draw.text((W // 2, 118), "CAMPUS FPTU", fill=orange, font=font_sub, anchor="mm")
+    # sky panel with the drawn building
+    sx0, sy0, sx1, sy1 = 48, 146, W - 48, 400
+    draw.rectangle([sx0, sy0, sx1, sy1], fill=(205, 232, 245))
+    draw.ellipse([sx1 - 82, sy0 + 14, sx1 - 32, sy0 + 64], fill=(255, 214, 90))
+    # stepped blocks: each floor a white band, a green planter strip on top, windows and orange shades
+    floors = [(sx0 + 20, sx1 - 20), (sx0 + 34, sx1 - 34), (sx0 + 52, sx1 - 52), (sx0 + 74, sx1 - 74), (sx0 + 100, sx1 - 100)]
+    fh = 42
+    base = sy1 - 18
+    for i, (x0, x1) in enumerate(floors):
+        y1 = base - i * fh
+        y0 = y1 - fh + 8
+        draw.rectangle([x0, y0, x1, y1], fill=(250, 250, 248), outline=(150, 150, 150), width=1)
+        draw.rectangle([x0 - 4, y0 - 8, x1 + 4, y0], fill=green)
+        for bx in range(x0 + 6, x1 - 6, 26):
+            draw.ellipse([bx, y0 - 16, bx + 18, y0 - 2], fill=green_dk if (bx // 26) % 2 else green)
+        wx = x0 + 12
+        k = 0
+        while wx + 22 < x1 - 8:
+            draw.rectangle([wx, y0 + 10, wx + 22, y1 - 8], fill=(80, 120, 160))
+            if (k + i) % 3 == 0:
+                draw.rectangle([wx - 2, y0 + 6, wx + 24, y1 - 4], fill=orange)
+            wx += 34
+            k += 1
+    draw.rectangle([sx0, sy1 - 18, sx1, sy1], fill=(120, 190, 90))
+    draw.rectangle([sx0, sy0, sx1, sy1], outline=ink, width=3)
+    draw.text((W // 2, 430), "MỖI TẦNG MỘT LUỐNG CÂY", fill=ink, font=font_small, anchor="mm")
+    draw.text((W // 2, 462), "TRƯỜNG ĐẠI HỌC FPT - TP. HỒ CHÍ MINH", fill=(110, 110, 100), font=font_small, anchor="mm")
+    im.save(os.path.join(OUT_DIR, "fptu_green_arch_plaque.png"))
+    print("Created fptu_green_arch_plaque.png")
+
+# 22. Courtyard board "Hoạt động sinh viên" (replaces a photo of real students): a drawn club poster, six tiles with
+# invented clubs and simple shape icons, no people. 768 x 512, shown on a 3.4 x 2.2 m quad.
+def make_student_life_poster():
+    W, H = 768, 512
+    orange, orange_dk, cream, ink = (243, 112, 33), (190, 80, 20), (255, 246, 232), (45, 40, 40)
+    im = Image.new("RGB", (W, H), cream)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([0, 0, W, 96], fill=orange)
+    draw.rectangle([0, 96, W, 104], fill=orange_dk)
+    font_big = get_font(50)
+    font_small = get_font_regular(20)
+    draw.text((W // 2, 50), "HOẠT ĐỘNG SINH VIÊN FPTU", fill=(255, 255, 255), font=font_big, anchor="mm")
+    tiles = [
+        ("CLB GUITAR CHIỀU", (52, 152, 219)), ("CLB CODE THÂU ĐÊM", (46, 64, 87)), ("CLB VOVINAM", (39, 174, 96)),
+        ("TÌNH NGUYỆN HÈ XANH", (22, 160, 133)), ("NGÀY HỘI CÓC VÀNG", (241, 196, 15)), ("CLB CỜ TƯỚNG", (192, 57, 43)),
+    ]
+    tw, th, gx, gy, x0, y0 = 224, 168, 24, 20, 24, 124
+    for i, (name, col) in enumerate(tiles):
+        c, r = i % 3, i // 3
+        tx, ty = x0 + c * (tw + gx), y0 + r * (th + gy)
+        draw.rounded_rectangle([tx, ty, tx + tw, ty + th], radius=14, fill=col)
+        cx, cy = tx + tw // 2, ty + 62
+        light = (255, 255, 255)
+        if i == 0:   # guitar: two circles and a neck
+            draw.ellipse([cx - 30, cy - 4, cx + 6, cy + 32], fill=light)
+            draw.ellipse([cx - 20, cy - 22, cx + 4, cy + 2], fill=light)
+            draw.line([cx - 4, cy - 12, cx + 40, cy - 52], fill=light, width=7)
+            draw.ellipse([cx - 16, cy + 6, cx - 6, cy + 16], fill=col)
+        elif i == 1:  # code brackets and a moon
+            draw.text((cx - 18, cy), "</>", fill=light, font=get_font(46), anchor="mm")
+            draw.ellipse([cx + 22, cy - 40, cx + 52, cy - 10], fill=(255, 230, 120))
+            draw.ellipse([cx + 32, cy - 44, cx + 60, cy - 16], fill=col)
+        elif i == 2:  # a belt knot
+            draw.rectangle([cx - 50, cy - 6, cx + 50, cy + 6], fill=light)
+            draw.polygon([(cx - 8, cy), (cx - 30, cy + 40), (cx - 16, cy + 42), (cx, cy + 8)], fill=light)
+            draw.polygon([(cx + 8, cy), (cx + 30, cy + 40), (cx + 16, cy + 42), (cx, cy + 8)], fill=light)
+            draw.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=light)
+        elif i == 3:  # a leaf
+            draw.ellipse([cx - 40, cy - 24, cx + 40, cy + 24], fill=light)
+            draw.line([cx - 44, cy + 20, cx + 36, cy - 16], fill=col, width=5)
+        elif i == 4:  # a toad face
+            draw.ellipse([cx - 40, cy - 18, cx + 40, cy + 34], fill=(60, 205, 165), outline=(0, 105, 105), width=4)
+            for ex in (cx - 18, cx + 18):
+                draw.ellipse([ex - 13, cy - 34, ex + 13, cy - 8], fill=(60, 205, 165), outline=(0, 105, 105), width=4)
+                draw.ellipse([ex - 5, cy - 26, ex + 5, cy - 16], fill=(25, 30, 35))
+            draw.arc([cx - 22, cy, cx + 22, cy + 24], start=15, end=165, fill=(0, 105, 105), width=4)
+        else:         # a chess piece disc with a character-like cross
+            draw.ellipse([cx - 36, cy - 36, cx + 36, cy + 36], fill=(250, 235, 200), outline=light, width=4)
+            draw.ellipse([cx - 28, cy - 28, cx + 28, cy + 28], outline=col, width=3)
+            draw.line([cx - 14, cy, cx + 14, cy], fill=col, width=5)
+            draw.line([cx, cy - 16, cx, cy + 16], fill=col, width=5)
+        fs = 26
+        while fs > 14 and draw.textlength(name, font=get_font(fs)) > tw - 20:
+            fs -= 1
+        draw.text((cx, ty + th - 30), name, fill=light, font=get_font(fs), anchor="mm",
+                  stroke_width=2, stroke_fill=tuple(max(0, v - 70) for v in col))
+    draw.text((W // 2, H - 14), "ĐĂNG KÝ TẠI PHÒNG CÔNG TÁC SINH VIÊN - TẦNG TRỆT", fill=ink, font=font_small, anchor="mm")
+    im.save(os.path.join(OUT_DIR, "fptu_student_life_poster.png"))
+    print("Created fptu_student_life_poster.png")
+
 if __name__ == "__main__":
     make_asphalt()
     make_sidewalk()
@@ -455,4 +560,6 @@ if __name__ == "__main__":
     make_vinhomes_gate()
     make_fptu_alpha_facade()
     make_hutech_building()
+    make_green_arch_plaque()
+    make_student_life_poster()
     print("ALL REALISTIC TEXTURES GENERATED SUCCESSFULLY!")

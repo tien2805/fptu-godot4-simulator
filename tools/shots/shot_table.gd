@@ -563,4 +563,11 @@ const SHOTS: Array = [
 	{"id": "bus_side_m1", "group": "w8-brands", "scene": "stage", "session": "w8b_s1", "path": "res://scenes/Main.tscn", "cam": "game", "hud": false, "settle": 260,
 		"steps": [["cam_bus", Vector3(7.5, 1.8, 0.0), 1.6, 55.0]],
 		"place": "Stage 1: the bus stop near the start", "desc": "The city bus that leaves the stop at the start of Man 1, from the side"},
+	# W8 brands fix round: the courtyard plaque and poster (no real person)
+	{"id": "vtn_plaque_court", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 52, 0, 45],
+		"pos": ["campus", 52, 1.8, 36.5], "look": ["campus", 52, 2.6, 32.5], "fov": 62.0,
+		"place": "FPTU courtyard, front wing side", "desc": "The architecture plaque in the courtyard, noon"},
+	{"id": "student_poster_court", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 135, 0, 45],
+		"pos": ["campus", 136.0, 1.8, 36.5], "look": ["campus", 135, 2.6, 32.5], "fov": 62.0,
+		"place": "FPTU courtyard, front wing side", "desc": "The student activities board in the courtyard, noon"},
 ]

@@ -1536,12 +1536,15 @@ static func _build_courtyard(root: Node3D, m: Dictionary) -> void:
 	for sx: float in [-1.0, 1.0]:
 		_sphere(root, toad + Vector3(sx * 0.5, 3.7, 1.2), 0.2, m["dark"])
 	_label(root, toad + Vector3(0.0, 4.6, 0.0), "LINH VẬT CÓC VÀNG FPTU", 22, Color("#FFD32A"), 0.0, true)
-	var mat_vtn := _tex_mat("fptu_vtn_architecture_plaque.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(u0 + 10.0, 1.8, v0 + 2.5), Vector3(2.4, 2.4, 0.15), mat_vtn)
-	_label(root, Vector3(u0 + 10.0, 3.4, v0 + 2.6), "VTN ARCHITECTS – KTS VÕ TRỌNG NGHĨA", 15, Color("#2ECC71"))
-	var mat_stu := _tex_mat("fptu_student_activities_billboard.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
-	_box(root, Vector3(u1 - 12.0, 2.0, v0 + 2.5), Vector3(3.6, 2.4, 0.15), mat_stu)
-	_label(root, Vector3(u1 - 12.0, 3.5, v0 + 2.6), "HOẠT ĐỘNG SINH VIÊN FPTU (ẢNH CHỤP THẬT)", 14, Color("#F37021"))
+	# bảng kiến trúc + bảng CLB: tranh vẽ bằng code (generate_textures.py), không ảnh người thật; khung trơn, tranh dán mặt sân
+	var mat_arch := _tex_mat("fptu_green_arch_plaque.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(u0 + 10.0, 1.8, v0 + 2.5), Vector3(2.4, 2.4, 0.15), m["white"])
+	_quad(root, Vector3(u0 + 10.0, 1.8, v0 + 2.58), Vector2(2.2, 2.2), mat_arch)
+	_label(root, Vector3(u0 + 10.0, 3.4, v0 + 2.6), "KIẾN TRÚC XANH · CAMPUS FPTU", 15, Color("#2ECC71"))
+	var mat_stu := _tex_mat("fptu_student_life_poster.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
+	_box(root, Vector3(u1 - 12.0, 2.0, v0 + 2.5), Vector3(3.6, 2.4, 0.15), m["white"])
+	_quad(root, Vector3(u1 - 12.0, 2.0, v0 + 2.58), Vector2(3.4, 2.2), mat_stu)
+	_label(root, Vector3(u1 - 12.0, 3.5, v0 + 2.6), "HOẠT ĐỘNG SINH VIÊN FPTU", 14, Color("#F37021"))
 	for i: int in range(4):
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.3, v1 - 3.0), Vector3(1.8, 0.1, 0.5), m["granite"])
 		_box(root, Vector3(u0 + 8.0 + i * 11.0, 0.12, v1 - 3.0), Vector3(1.6, 0.24, 0.4), m["granite"])
@@ -2068,7 +2071,7 @@ static func _build_lobby_trong_dong(wing: Node3D, xc: float, zc: float, depth_f:
 		_box(wing, Vector3(ex, 2.6, wall_z0 + 0.31), Vector3(0.5, 0.18, 0.04), _mat(Color("#FF5722"), 0.3, 0.0, 1.0))
 	_label(wing, Vector3(xc - 3.9, 1.9, wall_z0 + 0.32), "G", 48, Color("#F1C40F"), 0.0)
 	_box(wing, Vector3(xc + 2.7, 1.0, wall_z0 + 0.3), Vector3(0.9, 0.9, 0.06), m["board"])
-	var photos: Array = ["fptu_campus_hall_atrium.png", "fptu_student_activities_billboard.png", "fptu_vtn_architecture_plaque.png", "fptu_campus_map_billboard.png"]
+	var photos: Array = ["fptu_campus_hall_atrium.png", "fptu_student_life_poster.png", "fptu_green_arch_plaque.png", "fptu_campus_map_billboard.png"]
 	for i: int in range(photos.size()):
 		var pm: StandardMaterial3D = _tex_mat(String(photos[i]), Color("#DDDDDD"), false, Vector3.ONE, 0.6)
 		var px: float = xc - half_d + 1.8 + float(i) * 3.0

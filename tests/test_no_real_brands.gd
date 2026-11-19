@@ -27,7 +27,7 @@ const FORBIDDEN: Array[String] = [
 	"circle ?k\\b", "family ?mart", "ministop", "starbucks", "phúc long", "trung nguyên", "katinat", "\\bkfc\\b", "lotteria",
 	"jollibee", "mcdonald", "lotte ?mart", "\\baeon\\b", "coca[- ]?cola", "pepsi", "red ?bull", "bò húc",
 	"trà xanh (?:0|không) độ", "phở 24", "thế giới di động", "điện máy xanh", "grab ?(?:bike|car|food)", "shopee", "lazada",
-	"gojek",
+	"gojek", "võ trọng nghĩa", "vtn architects?"
 ]
 const ALLOWED_IDS: Array[String] = ["monster", "indomie", "sting", "SevenElevenStore"]
 ## File-name slugs (lower case, letters and digits only) that must not name a texture.
@@ -38,7 +38,8 @@ const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · 
 	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "WinMart+", "GS25", "Bách Hóa XANH",
 	"TTTM Vincom", "Highlands Coffee", "Gong Cha", "Nhà thuốc Long Châu", "Pharmacity", "Decathlon", "Napoli Coffee",
 	"Co.op Food S3.02", "BreadTalk", "King Food Mart", "Mixui", "Thegioinem.com", "Hicar Thủ Đức", "Jabil Vietnam",
-	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike"]
+	"Honda Wave", "Circle K", "BÒ HÚC", "Trà xanh 0 độ", "PHỞ 24", "GrabBike",
+	"KTS VÕ TRỌNG NGHĨA", "VTN ARCHITECTS"]
 const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "VÈOBUS · D2 → VINHOMES", "Quái Thú",
 	"Chích Dâu", "Mì trộn Inđômì", "4G VIỆT TÈO", "Việt Tèo Post", "đồng hồ Táo Cắn Dở", "Phê Xỉu Coffee", "ThuaMart+",
 	"GS52", "Bách Hoá XANH LÈ", "TTTM VinMall", "VinMall Grand Park", "Lowlands Coffee", "Gong Trà", "Nhà thuốc Long Chầu",
