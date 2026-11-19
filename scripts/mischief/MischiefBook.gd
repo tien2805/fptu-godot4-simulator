@@ -50,6 +50,7 @@ const PAGE_TITLES: Dictionary = {"be6": "Trang BE6", "street": "Trang đường 
 const PAGE_LOCKS: Dictionary = {"street": "Làm 3 trò ở BE6 để mở", "campus": "Làm 6 trò để mở"}
 const PAGE_SOON: String = "Trang này đang được soạn. Quay lại sau nhé."
 const T_CARD: String = "ĐÃ NGHỊCH: %s · +%d Cóc Vàng"
+const T_CARD_NOPAY: String = "ĐÃ NGHỊCH: %s"     # the pay was not saved (a failed write): no "+0" on the card
 const T_COMBO: String = "COMBO BỰA x%d"
 const T_UNLOCK: String = "Mở khóa: %s"
 const BE6_R: float = 150.0
@@ -64,7 +65,7 @@ const ACTOR_CAP: int = 6
 ## [pranks done, unlock id]: the tools and emotes the notebook hands out (spec 9.4, 9.5).
 const REWARDS: Array = [[1, "toy.banana"], [1, "emote.bo_tay"], [3, "emote.tan"], [4, "toy.confetti"]]
 const REWARD_NAMES: Dictionary = {
-	"toy.banana": "Vỏ chuối (giữ [G] để chọn)", "toy.confetti": "Pháo giấy (giữ [G] để chọn)",
+	"toy.banana": "Vỏ chuối (giữ [%s] để chọn)", "toy.confetti": "Pháo giấy (giữ [%s] để chọn)",
 	"emote.bo_tay": "emote Bó tay (giữ [B])", "emote.tan": "emote Tấn Vovinam (giữ [B])",
 }
 const TOYS: Array[String] = ["toy.banana", "toy.confetti"]
@@ -337,7 +338,7 @@ func night() -> bool:
 ## Pedestrians of both tiers (the spawner's list; empty without a crowd).
 func peds() -> Array:
 	var sp: Variant = roam.get("pedestrians") if roam else null
-	if sp is Object and is_instance_valid(sp) and (sp as Object).has_method("pedestrians"):
+	if is_instance_valid(sp) and sp is Object and (sp as Object).has_method("pedestrians"):
 		return (sp as Object).call("pedestrians")
 	return []
 
@@ -361,6 +362,12 @@ func in_vinhomes(p: Vector3) -> bool:
 		if _vin_rects[i].has_point(q) and Geometry2D.is_point_in_polygon(q, _vin_polys[i]):
 			return true
 	return false
+
+
+## The name of an unlock for the card ("toy.banana" -> "Vỏ chuối (giữ [G] để chọn)", the prank key read now).
+static func reward_name(r: String) -> String:
+	var t: String = String(REWARD_NAMES.get(r, r))
+	return t % PrankWheel.key_label() if t.contains("%s") else t
 
 
 static func flat(a: Vector3, b: Vector3) -> float:
@@ -402,9 +409,9 @@ func tick_off(id: String, ctx: Dictionary = {}) -> bool:
 	if combo >= 2:
 		lines.append(T_COMBO % combo)
 	for r: String in _rewards():
-		lines.append(T_UNLOCK % String(REWARD_NAMES.get(r, r)))
+		lines.append(T_UNLOCK % reward_name(r))
 	var head: String = String(ctx.get("headline", ""))
-	show_card(T_CARD % [String(p["title"]), paid], lines, head)
+	show_card(T_CARD % [String(p["title"]), paid] if paid > 0 else T_CARD_NOPAY % String(p["title"]), lines, head)
 	sound("stamp", ppos(), 2.0)
 	log_ticks.append({"id": id, "paid": paid, "combo": combo, "t": clock})
 	PrankReactions.play(self, id, ctx)
@@ -802,6 +809,13 @@ func later_for(n: Object, secs: float, fn: Callable) -> void:
 
 func _tick_later() -> void:
 	if _later.is_empty():
+		return
+	var any_due := false                  # most frames nothing is due: look first, allocate only then
+	for e: Array in _later:
+		if clock >= float(e[0]):
+			any_due = true
+			break
+	if not any_due:
 		return
 	var due: Array = []
 	for i: int in range(_later.size() - 1, -1, -1):

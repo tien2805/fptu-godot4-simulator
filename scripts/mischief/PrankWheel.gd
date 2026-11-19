@@ -63,6 +63,11 @@ static func key() -> Key:
 	return KEY_ALT if UserPrefs.wheel_key == KEY_G else KEY_MAIN
 
 
+## The key's name for texts ("G" or "V"), read each time a text is built.
+static func key_label() -> String:
+	return OS.get_keycode_string(key())
+
+
 func blocked() -> bool:
 	var b: MischiefBook = book()
 	if b == null or not b.armed() or b.modal_open() or roam == null or not is_instance_valid(roam):
@@ -76,7 +81,7 @@ func blocked() -> bool:
 		return true                  # a free-roam fight, as the emote wheel
 	for f: String in ["weapon_wheel", "emote_wheel"]:
 		var o: Variant = roam.get(f)
-		if o is RadialWheel and is_instance_valid(o) and (o as RadialWheel).is_open():
+		if is_instance_valid(o) and o is RadialWheel and (o as RadialWheel).is_open():
 			return true
 	var pl: Variant = roam.get("player")
 	return not (pl is Node3D) or not (pl as Node3D).visible
@@ -134,9 +139,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if k.pressed:
 		key_down()
-	else:
+		if _down:
+			get_viewport().set_input_as_handled()
+	elif _down:                                # only the release of a press this wheel took
 		key_up()
-	if _down or not k.pressed:
 		get_viewport().set_input_as_handled()
 
 

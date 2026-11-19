@@ -27,7 +27,7 @@ const FILM_N: int = 5
 const FILM_RING: float = 3.0
 const FILM_S: float = 6.0
 const WALK_V: float = 1.4
-const META_SLOW: StringName = &"tiptoe_speed"
+const META_SLOW: StringName = &"tiptoe_speed"     # [walk speed before, the slowed speed]
 
 ## The last pardon, Time.get_ticks_msec() (+ skew_ms); -1 = none yet. Static, so a FreeRoam rebuild (a new book) does
 ## not reset the cooldown. skew_ms: tests move this clock forward.
@@ -65,26 +65,36 @@ static func tick(book: MischiefBook) -> void:
 		return
 	var p: Vector3 = book.ppos()
 	for v: Variant in book.peds():
-		if not (v is Pedestrian) or not is_instance_valid(v):
+		if not is_instance_valid(v) or not (v is Pedestrian):
 			continue
 		var ped: Pedestrian = v
 		var d: float = MischiefBook.flat(ped.global_position, p)
+		if ped.has_meta(META_SLOW) and not _still_slowed(ped):
+			ped.remove_meta(META_SLOW)            # recycled by the pool (a new walk speed): forget the old one
 		if d <= TIPTOE_M and not ped.has_meta(META_SLOW) and not ped.lod_far:
-			ped.set_meta(META_SLOW, ped.walk_speed)
-			ped.walk_speed *= TIPTOE_K
+			var slowed: float = ped.walk_speed * TIPTOE_K
+			ped.set_meta(META_SLOW, [ped.walk_speed, slowed])
+			ped.walk_speed = slowed
 		elif d > TIPTOE_M + 2.0 and ped.has_meta(META_SLOW):
 			_restore(ped)
 
 
 static func wake(book: MischiefBook) -> void:
 	for v: Variant in book.peds():
-		if v is Pedestrian and is_instance_valid(v) and (v as Pedestrian).has_meta(META_SLOW):
+		if is_instance_valid(v) and v is Pedestrian and (v as Pedestrian).has_meta(META_SLOW):
 			_restore(v)
 
 
 static func _restore(ped: Pedestrian) -> void:
-	ped.walk_speed = float(ped.get_meta(META_SLOW))
+	if _still_slowed(ped):
+		ped.walk_speed = float((ped.get_meta(META_SLOW) as Array)[0])
 	ped.remove_meta(META_SLOW)
+
+
+## The ped still walks at the speed this file set (not recycled since).
+static func _still_slowed(ped: Pedestrian) -> bool:
+	var m: Variant = ped.get_meta(META_SLOW, null)
+	return m is Array and (m as Array).size() == 2 and is_equal_approx(ped.walk_speed, float((m as Array)[1]))
 
 
 ## The bow to a pursuer. true when it was accepted (the level cleared).
@@ -100,7 +110,7 @@ static func forgive(book: MischiefBook) -> bool:
 		return false
 	var fwd: Vector3 = facing(pl)
 	for v: Variant in w.officers():
-		if not (v is Officer) or not is_instance_valid(v):
+		if not is_instance_valid(v) or not (v is Officer):
 			continue
 		var o: Officer = v
 		var to := Vector3(o.global_position.x - pl.global_position.x, 0.0, o.global_position.z - pl.global_position.z)

@@ -21,11 +21,14 @@ const T_HEAD: String = "SỔ TAY NGHỊCH NGỢM"
 const T_COUNT: String = "Đã nghịch %d/%d · Ví: %d Cóc Vàng"
 const T_DONE: String = "XONG"
 const T_PAY: String = "+%d Cóc Vàng"
-const T_TOOLS: String = "Đồ nghịch (giữ [G] để chọn, chạm [G] để dùng)"
+const T_TOOLS: String = "Đồ nghịch (giữ [%s] để chọn, chạm [%s] để dùng)"   # the prank wheel key, PrankWheel.key_label()
 const T_EMOTES: String = "Emote (giữ [B] để chọn)"
 const T_OWNED: String = "Đã có"
 const T_BUY: String = "Mua · %d Cóc Vàng"
 const T_SHORT: String = "Chưa đủ Cóc Vàng"
+const RIGHT_PAD: int = 16
+const STATUS_W: float = 112.0
+const T_NOSAVE: String = "Hồ sơ chưa lưu được, chưa mua"
 const TOOL_ROWS: Array = [["toy.banana", "Vỏ chuối", "Làm 1 trò để có"], ["toy.confetti", "Pháo giấy", "Làm 4 trò để có"]]
 
 ## The page shown ("be6", "street", "campus").
@@ -34,7 +37,17 @@ static var sub_page: String = "be6"
 static var note: String = ""
 
 
-static func build(list: VBoxContainer, phone: StoryPhone) -> void:
+static func build(outer: VBoxContainer, phone: StoryPhone) -> void:
+	# a right margin: the phone's scroll bar sits over the right edge of its list, the page keeps clear of it
+	var margin := MarginContainer.new()
+	margin.name = "NotebookMargin"
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_right", RIGHT_PAD)
+	outer.add_child(margin)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	margin.add_child(list)
 	list.add_child(phone._label(T_HEAD, 20, PINK, true))
 	var total: int = MischiefBook.PRANKS.size()
 	list.add_child(phone._label(T_COUNT % [Progress.count("prank"), total, Progress.wallet()], 13, GREY, false))
@@ -80,6 +93,9 @@ static func _line_row(p: Dictionary, phone: StoryPhone) -> Control:
 	var st: Label = phone._label(T_DONE if done else T_PAY % int(p["pay"]), 14, PINK if done else GREY, done)
 	st.name = "Status"
 	st.autowrap_mode = TextServer.AUTOWRAP_OFF
+	st.custom_minimum_size.x = STATUS_W
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	t.custom_minimum_size.x = 60.0                 # the title wraps before it pushes the status off the page
 	top.add_child(st)
 	box.add_child(top)
 	box.add_child(phone._label(String(p["line"]), 14, GREY if done else TEXT, false))
@@ -87,7 +103,7 @@ static func _line_row(p: Dictionary, phone: StoryPhone) -> Control:
 
 
 static func _tools(list: VBoxContainer, phone: StoryPhone) -> void:
-	list.add_child(phone._label(T_TOOLS, 15, PINK, true))
+	list.add_child(phone._label(T_TOOLS % [PrankWheel.key_label(), PrankWheel.key_label()], 15, PINK, true))
 	for r: Array in TOOL_ROWS:
 		var have: bool = Progress.has(String(r[0]))
 		list.add_child(phone._label("%s · %s" % [String(r[1]), T_OWNED if have else String(r[2])], 14, CYAN if have else GREY, false))
@@ -122,15 +138,27 @@ static func _go(pg: String, phone: StoryPhone) -> void:
 		phone.refresh()
 
 
-## Buys an emote: Progress.spend, then the unlock. A short wallet leaves a note.
+## Buys an emote: the unlock, then Progress.spend. A short wallet or a profile that cannot be saved leaves a note.
 static func buy(id: String, price: int, name: String) -> bool:
 	if Progress.has(id):
 		return false
-	if not Progress.spend(price, "Emote " + name):
+	if Progress.wallet() < price:
 		note = T_SHORT
 		return false
-	Progress.unlock(id)
+	if not writable():
+		note = T_NOSAVE                       # an unlock that is not kept would be money for nothing
+		return false
+	# the unlock first, then the spend: a crash in between leaves a free emote, never money for nothing. The spend
+	# cannot fail here (the wallet was checked just above, on the same frame).
+	if not Progress.unlock(id):
+		return false
+	Progress.spend(price, "Emote " + name)
 	return true
+
+
+## The profile is kept on disk: not the guard's memory-only run, not a locked, unsaved or newer file.
+static func writable() -> bool:
+	return not Progress.guarded() and Progress.load_now() in ["ok", "recovered", "missing", "corrupt"]
 
 
 static func _buy(id: String, price: int, name: String, phone: StoryPhone) -> void:

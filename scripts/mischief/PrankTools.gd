@@ -1,7 +1,7 @@
 # File: res://scripts/mischief/PrankTools.gd
 # The prank tools of Wave 8 ("Đồ nghịch", spec 9.4), used through PrankWheel ([G]):
 #   Vỏ chuối (toy.banana, the first prank done): drops a peel at the feet (CineFX banana prop), at most PEEL_MAX, each
-#     lives PEEL_S. Checked at 10 Hz (only while a peel lies) against near-tier bodies within CHECK_M: the first
+#     lives PEEL_S. Checked at 10 Hz (only while a peel lies) against near-tier bodies: the first
 #     pedestrian within SLIP_M falls for 2 s (take_hit "bonk", ko 2), an officer is stunned 3 s (Officer._stun), a scooter
 #     stops for 2 s (RoamTraffic.add_stop_zone). The peel is used up; a slide whistle; 1 heat when an officer is within
 #     MischiefBook.SEEN_M. Cooldown 2 s.
@@ -18,7 +18,6 @@ const TOOLS: Array[Dictionary] = [
 ]
 const PEEL_MAX: int = 3
 const PEEL_S: float = 60.0
-const CHECK_M: float = 6.0
 const SLIP_M: float = 0.7
 const PED_KO_S: float = 2.0
 const OFFICER_STUN_S: float = 3.0
@@ -129,13 +128,13 @@ func tick() -> void:
 func _check_peel(peel: Node3D) -> bool:
 	var at: Vector3 = peel.global_position
 	for v: Variant in book.peds():
-		if not (v is Pedestrian) or not is_instance_valid(v):
+		if not is_instance_valid(v) or not (v is Pedestrian):
 			continue
 		var ped: Pedestrian = v
 		if ped.lod_far or ped.is_down() or not ped.is_inside_tree():
 			continue
 		var d: float = MischiefBook.flat(ped.global_position, at)
-		if d > CHECK_M or d > SLIP_M:
+		if d > SLIP_M:
 			continue
 		ped.take_hit({"kind": "bonk", "from": at, "ko": PED_KO_S})
 		_slipped("ped", at, ped)
@@ -143,7 +142,7 @@ func _check_peel(peel: Node3D) -> bool:
 	var w: WantedDirector = book.wanted()
 	if w:
 		for o: Variant in w.officers():
-			if not (o is Officer) or not is_instance_valid(o):
+			if not is_instance_valid(o) or not (o is Officer):
 				continue
 			var off: Officer = o
 			if MischiefBook.flat(off.global_position, at) <= SLIP_M:
@@ -172,7 +171,7 @@ func _slipped(what: String, at: Vector3, who: Node3D) -> void:
 	if w == null:
 		return
 	for o: Variant in w.officers():
-		if o is Node3D and is_instance_valid(o) and MischiefBook.flat((o as Node3D).global_position, at) <= PrankReactions.SEEN_M:
+		if is_instance_valid(o) and o is Node3D and MischiefBook.flat((o as Node3D).global_position, at) <= PrankReactions.SEEN_M:
 			w.add_heat(1.0, at, "banana")
 			return
 

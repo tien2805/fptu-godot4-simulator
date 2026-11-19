@@ -69,7 +69,7 @@ static func make(kind: String) -> Detector:
 static func peds_in_state(book: MischiefBook, p: Vector3, r: float, state: int) -> Array:
 	var out: Array = []
 	for v: Variant in book.peds():
-		if v is Pedestrian and is_instance_valid(v):
+		if is_instance_valid(v) and v is Pedestrian:
 			var ped: Pedestrian = v
 			if ped.state == state and ped.is_inside_tree() and MischiefBook.flat(ped.global_position, p) <= r:
 				out.append(ped)

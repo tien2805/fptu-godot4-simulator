@@ -317,7 +317,7 @@ func _react_bystanders() -> void:
 	var cands: Array = []
 	if targets_fn.is_valid():
 		for n: Variant in targets_fn.call():
-			if n is Pedestrian and is_instance_valid(n) and (n as Pedestrian).is_inside_tree():
+			if is_instance_valid(n) and n is Pedestrian and (n as Pedestrian).is_inside_tree():
 				var p: Pedestrian = n
 				if p.can_react_emote() and WeaponMath.flat(p.global_position, player.global_position) <= REACT_R:
 					cands.append(p)

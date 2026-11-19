@@ -182,7 +182,15 @@ func _core() -> void:
 	_check(Progress._groups.has("prank") and Progress._groups.has("emote") and Progress._groups.has("toy"), "register_groups() alone registers the three groups")
 	MischiefBook.register_static()
 	_check(Progress.has("emote.cui_chao"), "Cúi chào is owned from the start")
-	_check(book.detectors.size() == book.detectors.size(), "detectors armed")
+	_check(book.detectors.size() == MischiefBook.PRANKS.size(), "a detector per line (%d)" % book.detectors.size())
+	# the prank key in texts follows the weapon wheel's key (G, or V when the weapon wheel took G)
+	var k0: Key = UserPrefs.wheel_key
+	UserPrefs.wheel_key = KEY_TAB
+	var g_txt: String = MischiefBook.reward_name("toy.banana")
+	UserPrefs.wheel_key = KEY_G
+	var v_txt: String = MischiefBook.reward_name("toy.banana")
+	UserPrefs.wheel_key = k0
+	_check(g_txt == "Vỏ chuối (giữ [G] để chọn)" and v_txt == "Vỏ chuối (giữ [V] để chọn)", "texts read the prank key: %s / %s" % [g_txt, v_txt])
 	# private API of stream world used here (no public name yet): fail loudly when one is renamed or removed
 	_check(_has_method("res://scripts/wanted/Officer.gd", "_stun"), "Officer._stun(secs, clip) still exists (PrankTools banana)")
 	_check(_has_prop("res://scripts/roam/Pedestrian.gd", "_t"), "Pedestrian._t still exists (PrankReactions loa_phuong dance)")
@@ -255,7 +263,7 @@ func _core() -> void:
 	# no emoji in any text
 	var all := PackedStringArray([MischiefBook.T_CARD, MischiefBook.T_COMBO, MischiefBook.T_UNLOCK, MischiefBook.PAGE_SOON,
 		NotebookPage.T_HEAD, NotebookPage.T_COUNT, NotebookPage.T_DONE, NotebookPage.T_PAY, NotebookPage.T_TOOLS,
-		NotebookPage.T_EMOTES, NotebookPage.T_OWNED, NotebookPage.T_BUY, NotebookPage.T_SHORT])
+		NotebookPage.T_EMOTES, NotebookPage.T_OWNED, NotebookPage.T_BUY, NotebookPage.T_SHORT, NotebookPage.T_NOSAVE])
 	for p: Dictionary in MischiefBook.PRANKS:
 		all.append(String(p["title"]))
 		all.append(String(p["line"]))
@@ -784,6 +792,13 @@ func _shop() -> void:
 	_check(not NotebookPage.buy("emote.ngu_gat", 200, "Ngủ gật") and Progress.wallet() == 500, "shop: a second buy is refused, nothing spent")
 	sm.set("wallet", 0)
 	_check(not NotebookPage.buy("emote.vay_goi", 200, "Vẫy gọi") and Progress.wallet() == 0, "shop: at 0 nothing goes below zero")
+	sm.set("wallet", 500)
+	var ls0: String = Progress.load_state
+	Progress.load_state = "locked"                   # a profile that may not be written: an unlock would not be kept
+	_check(not NotebookPage.buy("emote.vay_goi", 200, "Vẫy gọi") and Progress.wallet() == 500 and not Progress.has("emote.vay_goi")
+		and NotebookPage.note == NotebookPage.T_NOSAVE, "shop: an unsaved profile sells nothing, spends nothing")
+	Progress.load_state = ls0
+	NotebookPage.note = ""
 	var ew := EmoteWheel.new()
 	ew.refresh_slots()
 	var slot: int = -1
@@ -793,3 +808,28 @@ func _shop() -> void:
 	_check(slot >= 0 and ew.is_enabled(slot), "shop: the bought emote lights up on the wheel")
 	ew.free()
 	sm.set("wallet", w_before)
+	# a pay that was not saved (pay_once 0): the card has no "+0 Cóc Vàng"
+	var left: String = ""
+	for pr: Dictionary in MischiefBook.PRANKS:
+		if not Progress.done("prank", String(pr["id"])):
+			left = String(pr["id"])
+	_check(left != "", "card: a line is left for the no-pay check")
+	if left != "":
+		Progress._data().set_value("paid", "prank." + left, "done")   # as if paid before: pay_once gives 0
+		_check(book.tick_off(left) and int(book.log_ticks[-1]["paid"]) == 0, "card: the line ticks, nothing paid")
+		var title: String = String(book.cards[-1]["title"])
+		_check(title == MischiefBook.T_CARD_NOPAY % String(book.prank(left)["title"]) and not title.contains("+0"),
+			"card: no '+0 Cóc Vàng' after an unpaid tick (%s)" % title)
+	# the tiptoe slowdown: restored on wake, but a ped the pool recycled (a new walk speed) keeps its new one
+	var tp: Array = _peds(tpc.global_position + Vector3(40.0, 0.0, 0.0), 2, 3.0, 900)
+	for q: Variant in tp:
+		var ped: Pedestrian = q
+		ped.walk_speed = 1.2
+		ped.set_meta(EmoteEffects.META_SLOW, [1.2, 1.2 * EmoteEffects.TIPTOE_K])
+		ped.walk_speed = 1.2 * EmoteEffects.TIPTOE_K
+	(tp[1] as Pedestrian).walk_speed = 1.6           # recycled while slowed
+	EmoteEffects.wake(book)
+	_check(is_equal_approx((tp[0] as Pedestrian).walk_speed, 1.2) and is_equal_approx((tp[1] as Pedestrian).walk_speed, 1.6)
+		and not (tp[0] as Pedestrian).has_meta(EmoteEffects.META_SLOW) and not (tp[1] as Pedestrian).has_meta(EmoteEffects.META_SLOW),
+		"tiptoe: the slowed ped walks at 1.2 again, the recycled one keeps 1.6 (%.2f, %.2f)"
+		% [(tp[0] as Pedestrian).walk_speed, (tp[1] as Pedestrian).walk_speed])

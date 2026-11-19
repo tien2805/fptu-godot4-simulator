@@ -54,7 +54,7 @@ static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
 	for v: Variant in dancers:
 		if n >= 2:
 			break
-		if v is Pedestrian and is_instance_valid(v) and (v as Pedestrian).state == Pedestrian.State.DANCE:
+		if is_instance_valid(v) and v is Pedestrian and (v as Pedestrian).state == Pedestrian.State.DANCE:
 			var ped: Pedestrian = v
 			# private field of scripts/roam/Pedestrian.gd (stream world; tests/test_mischief.gd checks it is still there)
 			ped.set("_t", -4.0)                  # Pedestrian's state clock: DANCE_TIME more seconds plus 4
@@ -68,7 +68,8 @@ static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
 static func _coi_nua_dem(book: MischiefBook) -> void:
 	var bk: Node3D = book.bike()
 	var at: Vector3 = bk.global_position if bk else book.ppos()
-	book.say(at + Vector3(0.0, 7.0, 0.0), "Tầng 12: Ngủ đi cha nội!", 3.5)
+	# 9 m up: above the world's "[E] ..." labels of the bike and the race marks (about 2-3 m), never on them
+	book.say(at + Vector3(0.0, 9.0, 0.0), "Tầng 12: Ngủ đi cha nội!", 3.5)
 	var side: Vector3 = bk.global_transform.basis.x.normalized() if bk else Vector3.RIGHT
 	var land: Vector3 = at + Vector3(side.x, 0.0, side.z).normalized() * 1.0 + Vector3(0.0, 0.03, 0.0)
 	book.later(0.9, func() -> void:
@@ -131,7 +132,7 @@ static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
 	var best: Officer = null
 	var best_d: float = INF
 	for v: Variant in ctx.get("officers", []):
-		if v is Officer and is_instance_valid(v) and (v as Officer).is_inside_tree():
+		if is_instance_valid(v) and v is Officer and (v as Officer).is_inside_tree():
 			var d: float = MischiefBook.flat((v as Officer).global_position, p)
 			if d < best_d:
 				best_d = d
@@ -211,7 +212,7 @@ static func resident(book: MischiefBook, at: Vector3, away: bool, last: bool) ->
 ## The third door: the resident comes back out with a broom and chases the player for 8 s (never a hit, he stops short).
 static func _bam_chuong(book: MischiefBook, ctx: Dictionary) -> void:
 	var r: Variant = ctx.get("resident")
-	if not (r is Node3D) or not is_instance_valid(r):
+	if not is_instance_valid(r) or not (r is Node3D):
 		return
 	var res: Node3D = r
 	var broom: Node3D = build_broom()
@@ -311,7 +312,7 @@ static func spot_toward(from: Vector3, toward: Vector3, dist: float) -> Vector3:
 static func near_peds(book: MischiefBook, p: Vector3, r: float, n: int, free_only: bool = true) -> Array:
 	var cands: Array = []
 	for v: Variant in book.peds():
-		if not (v is Pedestrian) or not is_instance_valid(v):
+		if not is_instance_valid(v) or not (v is Pedestrian):
 			continue
 		var ped: Pedestrian = v
 		if not ped.is_inside_tree() or ped.lod_far or (free_only and not ped.can_react_emote()):
