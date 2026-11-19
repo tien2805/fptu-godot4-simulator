@@ -30,6 +30,7 @@ static func is_cue(cue: String) -> bool:
 ## Start a worker task for every cue that is neither cached nor pending. Returns the tasks started.
 static func warm(cues: Array = CUES) -> int:
 	poll()
+	SfxVary.warm()   # Wave 8: the variants of the most repeated cues, on their own worker task
 	var n: int = 0
 	for c: Variant in cues:
 		var cue: String = String(c)
@@ -105,17 +106,11 @@ static func is_cached(cue: String) -> bool:
 static func synth(cue: String) -> AudioStreamWAV:
 	match cue:
 		"whoosh_hit":    # a quick air snap: band noise swelling in and cut short
-			var w: PackedFloat32Array = CineAudio._noise(0.12, 0.35, 0.0, 301, 0.7)
-			for i: int in w.size():
-				var u: float = float(i) / float(w.size())
-				w[i] *= sin(u * PI) * (1.0 - u * 0.4)
-			return CineAudio._to_wav(w)
+			return _whoosh_hit(0, 1.0, 1.0)
 		"thud":          # low punchy thump with a click on top
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.22, 120.0, 48.0, 0.85, 14.0),
-				CineAudio._noise(0.05, 0.5, 70.0, 302, 0.35), CineAudio._tone(0.03, 1400.0, 900.0, 0.12, 90.0)]))
+			return _thud(0, 1.0, 1.0)
 		"body":          # meaty slap: mid noise burst over a short tom
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.16, 0.7, 24.0, 303, 0.55),
-				CineAudio._tone(0.25, 190.0, 95.0, 0.5, 11.0)]))
+			return _body(0, 1.0, 1.0)
 		"crowd_oh":      # a crowd's "ồ": 9 detuned vowel voices sliding down, breathy noise under them
 			var n: int = int(0.75 * CineAudio.SR)
 			var buf := PackedFloat32Array()
@@ -182,3 +177,36 @@ static func synth(cue: String) -> AudioStreamWAV:
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.085, 1250.0, 2050.0, 0.42, 26.0),
 				CineAudio._tone(0.05, 2500.0, 4100.0, 0.12, 40.0), CineAudio._noise(0.012, 0.25, 220.0, 323, 0.1)]))
 	return CineAudio._to_wav(CineAudio._tone(0.1, 440.0, 440.0, 0.2, 20.0))
+
+
+## Wave 8 (spec 15.1, SfxVary): variant v (0..2) of whoosh_hit, thud or body: the same recipe with the noise seeds moved
+## by SfxVary.SEED_STEP * v and the start frequencies / decays scaled by SfxVary.variant_k(v). v = 0 is synth(cue).
+static func synth_variant(cue: String, v: int) -> AudioStreamWAV:
+	var k: Vector2 = SfxVary.variant_k(v)
+	var sd: int = SfxVary.SEED_STEP * v
+	match cue:
+		"whoosh_hit":
+			return _whoosh_hit(sd, k.x, k.y)
+		"thud":
+			return _thud(sd, k.x, k.y)
+		"body":
+			return _body(sd, k.x, k.y)
+	return synth(cue)
+
+
+static func _whoosh_hit(sd: int, _kf: float, kd: float) -> AudioStreamWAV:
+	var w: PackedFloat32Array = CineAudio._noise(0.12, 0.35, 0.0, 301 + sd, 0.7)
+	for i: int in w.size():
+		var u: float = float(i) / float(w.size())
+		w[i] *= sin(u * PI) * (1.0 - u * 0.4 * kd)
+	return CineAudio._to_wav(w)
+
+
+static func _thud(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.22, 120.0 * kf, 48.0 * kf, 0.85, 14.0 * kd),
+		CineAudio._noise(0.05, 0.5, 70.0 * kd, 302 + sd, 0.35), CineAudio._tone(0.03, 1400.0 * kf, 900.0 * kf, 0.12, 90.0 * kd)]))
+
+
+static func _body(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.16, 0.7, 24.0 * kd, 303 + sd, 0.55),
+		CineAudio._tone(0.25, 190.0 * kf, 95.0 * kf, 0.5, 11.0 * kd)]))

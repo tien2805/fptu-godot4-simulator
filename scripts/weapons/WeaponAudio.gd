@@ -36,6 +36,7 @@ static func override_file(cue: String) -> String:
 
 ## Fill the cache with every cue, the loa music and the siuuu shout (at load time; cheap once cached).
 static func warm() -> void:
+	SfxVary.warm()   # Wave 8: the variants of the most repeated cues, on their own worker task
 	for c: String in CUES:
 		stream(c)
 	loa_stream()
@@ -78,7 +79,7 @@ static func _gap(secs: float) -> PackedFloat32Array:
 static func synth(cue: String) -> AudioStreamWAV:
 	match cue:
 		"punch":
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.07, 0.7, 50.0, 21, 0.45), CineAudio._tone(0.12, 180.0, 90.0, 0.6, 22.0)]))
+			return _punch(0, 1.0, 1.0)
 		"swish":
 			return CineAudio._to_wav(CineAudio._noise(0.22, 0.35, 10.0, 22, 0.8))
 		"knife_hit":
@@ -91,7 +92,7 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"dry_click":
 			return CineAudio._to_wav(CineAudio._tone(0.03, 3000.0, 2600.0, 0.3, 120.0))
 		"shot_pistol":
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.18, 0.9, 22.0, 31, 0.15), CineAudio._tone(0.12, 220.0, 70.0, 0.7, 20.0)]))
+			return _shot_pistol(0, 1.0, 1.0)
 		"shot_shotgun":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.42, 1.0, 9.0, 32, 0.3), CineAudio._tone(0.3, 120.0, 40.0, 0.9, 9.0)]))
 		"pump":
@@ -123,6 +124,27 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"siuuu":
 			return synth_siuuu()
 	return CineAudio._to_wav(CineAudio._tone(0.08, 800.0, 800.0, 0.3, 20.0))
+
+
+## Wave 8 (spec 15.1, SfxVary): variant v (0..2) of punch or shot_pistol (seeds moved by SfxVary.SEED_STEP * v, start
+## frequencies and decays scaled by SfxVary.variant_k(v)); v = 0 is synth(cue).
+static func synth_variant(cue: String, v: int) -> AudioStreamWAV:
+	var k: Vector2 = SfxVary.variant_k(v)
+	var sd: int = SfxVary.SEED_STEP * v
+	match cue:
+		"punch":
+			return _punch(sd, k.x, k.y)
+		"shot_pistol":
+			return _shot_pistol(sd, k.x, k.y)
+	return synth(cue)
+
+
+static func _punch(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.07, 0.7, 50.0 * kd, 21 + sd, 0.45), CineAudio._tone(0.12, 180.0 * kf, 90.0 * kf, 0.6, 22.0 * kd)]))
+
+
+static func _shot_pistol(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.18, 0.9, 22.0 * kd, 31 + sd, 0.15), CineAudio._tone(0.12, 220.0 * kf, 70.0 * kf, 0.7, 20.0 * kd)]))
 
 
 static func _hz(semi: int) -> float:
