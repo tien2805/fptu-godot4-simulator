@@ -13,6 +13,10 @@
 # (the game itself, a sandboxed windowed script); headless runs and hand-started scripts keep them in memory. Tests point
 # cache_path at a temp file. A cache whose version or clip table differs is rebaked. Budget: under 1.5 s for the first
 # bake, under 0.1 s from the cache (last_bake_ms / last_load_ms).
+# Load time (fix round, review S3): prewarm(parent) bakes (or loads) the men's and the women's skeleton while a stage
+# loads (ThirdPersonController._build calls it before the player's own ensure) and saves the cache once, so a fighter
+# spawned at a wave start neither bakes (about 40 ms) nor writes the file. ensure() stays the lazy fallback; after a
+# prewarm it never saves (the next prewarm, at a load, writes what it baked).
 # Hands (task 9 shots): the retargeter matches the fingers and the wrists by direction only, so a baked punch left the
 # hand open and limp and a hit reaction left claws. An entry with "grip" holds every finger at the body's own pack clip
 # pose instead (the fists of Punch_Right for the three lights, with its straight wrists too ("grip_wrist"), the grip of
@@ -70,6 +74,11 @@ static var enabled: bool = true
 static var last_bake_ms: float = 0.0
 static var last_load_ms: float = 0.0
 static var bakes: int = 0
+## Cache files written (tests: a fighter spawned after prewarm() writes none).
+static var saves: int = 0
+static var prewarmed: bool = false
+static var prewarm_ms: float = 0.0
+static var _dirty: bool = false               # baked after a prewarm, not saved yet
 static var _libs: Dictionary = {}            # skeleton signature -> AnimationLibrary
 static var _cache_tried: bool = false
 
@@ -95,6 +104,9 @@ static func reset() -> void:
 	_libs.clear()
 	_cache_tried = false
 	bakes = 0
+	saves = 0
+	prewarmed = false
+	_dirty = false
 
 
 ## The body's AnimationPlayer (its RigAnimator's), or null (a code-built body, no animator).
@@ -136,9 +148,44 @@ static func ensure(body: Node3D) -> bool:
 			return false
 		bakes += 1
 		_libs[sig] = lib
-		_save_cache()
+		if prewarmed:
+			_dirty = true                     # fix round S3: no synchronous save mid-fight; the next prewarm writes it
+		else:
+			_save_cache()
 	ap.add_animation_library(LIB, lib)
 	return true
+
+
+## Fix round (review S3): during a load, give the library to one throwaway man's body and one woman's body (built under
+## parent, then freed): both skeletons are baked or loaded now, and the cache is saved once. Later calls only write a
+## bake that happened since (_dirty). Returns the number of skeletons baked by this call.
+static func prewarm(parent: Node = null) -> int:
+	if not enabled:
+		return 0
+	if prewarmed:
+		if _dirty:
+			_dirty = false
+			_save_cache()
+		return 0
+	var t0: int = Time.get_ticks_usec()
+	var n0: int = bakes
+	prewarmed = true                          # (ensure below then defers its save to the end of this call)
+	for female: bool in [false, true]:
+		var body: Node3D = CharacterBuilder.build({"preset": "student", "rigged": true, "female": female, "seed": 1,
+			"name": "AnimPrewarm"})
+		if body == null:
+			continue
+		if parent != null and is_instance_valid(parent):
+			parent.add_child(body)
+		ensure(body)
+		if body.get_parent():
+			body.get_parent().remove_child(body)
+		body.free()
+	if bakes > n0 or _dirty:
+		_dirty = false
+		_save_cache()
+	prewarm_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	return bakes - n0
 
 
 ## The skeleton's key: bone names, parents and rest transforms (rounded to 1 mm / 0.001 rad) and the track path prefix.
@@ -298,6 +345,7 @@ static func _save_cache() -> void:
 	if ResourceSaver.save(res, tmp) != OK:
 		DirAccess.remove_absolute(tmp)
 		return
+	saves += 1
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	DirAccess.rename_absolute(tmp, path)

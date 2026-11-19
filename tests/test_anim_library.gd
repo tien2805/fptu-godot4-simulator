@@ -12,7 +12,9 @@
 #   D. the fallback: a wrong clip name leaves that clip out (today's clip plays), a table where nothing resolves gives no
 #      library at all, and nothing crashes;
 #   E. the gun layer: the aim stance raises both hands in front of the chest, a higher pitch lifts them, a lower one drops
-#      them; a shot plays the recoil; a reload moves the hands off the aim pose.
+#      them; a shot plays the recoil; a reload moves the hands off the aim pose;
+#   F. (fix round S3) prewarm() bakes both skeletons and saves the cache once; a fighter spawned after it bakes nothing
+#      and writes nothing (its ensure time printed: the first-fight hitch); a second prewarm does nothing.
 # Run:  bash tools/gdtest.sh tests/test_anim_library.gd
 extends SceneTree
 
@@ -133,6 +135,21 @@ func _initialize() -> void:
 	_check(ok3 and AnimLibrary.bakes == 0, "a fresh start loads the cache instead of baking")
 	_check(load_ms < 100.0, "the cache load is under 0.1 s (%.1f ms)" % load_ms)
 	_check(AnimLibrary.player_of(m3).has_animation("lib/jab"), "the loaded library plays")
+	# --- F: prewarm at load time (fix round S3)
+	AnimLibrary.reset()
+	DirAccess.remove_absolute(path)
+	var nb: int = AnimLibrary.prewarm(world)
+	_check(nb == 2 and AnimLibrary.saves == 1 and FileAccess.file_exists(path),
+		"prewarm bakes both skeletons and saves once (%d baked, %d saves, %.0f ms)" % [nb, AnimLibrary.saves, AnimLibrary.prewarm_ms])
+	var w2: Node3D = _body({"preset": "student_f", "seed": 21, "rigged": true})
+	var m7: Node3D = _body({"preset": "guard", "seed": 22, "rigged": true})
+	var t4: int = Time.get_ticks_usec()
+	var okw: bool = AnimLibrary.ensure(w2) and AnimLibrary.ensure(m7)
+	var spawn_ms: float = float(Time.get_ticks_usec() - t4) / 1000.0
+	print("prewarm %.0f ms; two fighters' ensure after it %.2f ms (the first-fight hitch)" % [AnimLibrary.prewarm_ms, spawn_ms])
+	_check(okw and AnimLibrary.bakes == 2 and AnimLibrary.saves == 1 and spawn_ms < 10.0,
+		"after prewarm spawned fighters bake nothing and save nothing (%.2f ms, %d bakes, %d saves)" % [spawn_ms, AnimLibrary.bakes, AnimLibrary.saves])
+	_check(AnimLibrary.prewarm(world) == 0 and AnimLibrary.saves == 1, "a second prewarm does nothing")
 	# a cache of another clip table is not used
 	AnimLibrary.reset()
 	AnimLibrary.clips_override = {"jab": {"src": "ual1", "a": "Punch_Jab", "from": 0.0, "hit": 0.2}}

@@ -202,6 +202,7 @@ func _build() -> void:
 	model.name = "Model"
 	add_child(model)
 	model.rotation.y = yaw
+	AnimLibrary.prewarm(self)            # fix round S3: both skeletons baked during the load, not at a wave start
 	AnimLibrary.ensure(model)            # Wave 8: the baked fight clips (jab / cross / hook, reactions, the gun stance)
 
 	cam_pivot = Node3D.new()
