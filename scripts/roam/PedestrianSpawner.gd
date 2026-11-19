@@ -173,16 +173,18 @@ func spawn_fleer(at: Vector3, away_from: Vector3) -> Pedestrian:
 
 
 ## Câu càu nhàu của người đi đường (giới hạn: mỗi LINE_GAP_S giây một câu cho cả đám).
-func request_line(ped: Pedestrian, kind: String) -> void:
+## w8-world: true when the line shows (false inside the gap or without a bubble); Reactions asks the "c_*" kinds.
+func request_line(ped: Pedestrian, kind: String) -> bool:
 	var now: float = float(Time.get_ticks_msec()) / 1000.0
 	if now - _line_t < LINE_GAP_S or _bubble == null:
-		return
+		return false
 	_line_t = now
 	var lines: Array = Pedestrian.PED_LINES.get(kind, Pedestrian.PED_LINES["bump"])
 	_bubble.text = String(lines[_rng.randi_range(0, lines.size() - 1)])
 	_bubble_ped = ped
 	_bubble_left = LINE_SHOW_S
 	_bubble.visible = true
+	return true
 
 
 func _physics_process(delta: float) -> void:

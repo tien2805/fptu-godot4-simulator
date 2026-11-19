@@ -357,6 +357,16 @@ func _prune() -> void:
 	_ex_dirty = true
 
 
+## w8-world (spec 10.1, Reactions): a pedestrian points the player out at pos: the search centre moves there and the
+## lose timer starts again (as if an officer had just seen the player). Ignored without a star or outside "free".
+func report_sighting(pos: Vector3) -> void:
+	if stars <= 0 or state != "free":
+		return
+	last_seen = pos
+	seen_t = 0.0
+	_update_search()
+
+
 ## Empty the level (end of community service; tests).
 func clear() -> void:
 	heat = 0.0

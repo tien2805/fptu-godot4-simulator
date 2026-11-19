@@ -83,6 +83,10 @@ static var _pool_mat: StandardMaterial3D = null
 static var _pool_meshes: Dictionary = {}
 
 signal police_arrived(idx: int, at: Vector3)
+## w8-world (spec 10.1): vehicle index has waited BLOCKED_S behind the player or the bike (once per wait). Reactions shows
+## "Tránh ra coi!"; stream sound plays the horn.
+signal blocked(index: int, secs: float)
+const BLOCKED_S: float = 1.5
 
 
 class Vehicle:
@@ -376,7 +380,10 @@ func _physics_process(delta: float) -> void:
 			target = 0.0
 		c.speed = move_toward(c.speed, target, (ACCEL if target > c.speed else BRAKE) * delta)
 		if c.speed < 0.2 and _held(c):
+			var was_t: float = c.stuck_t
 			c.stuck_t += delta
+			if was_t < BLOCKED_S and c.stuck_t >= BLOCKED_S and (c.blocked_by == "player" or c.blocked_by == "bike"):
+				blocked.emit(c.idx, c.stuck_t)
 			if c.stuck_t > STUCK_S:
 				if c.blocked_by == "car":
 					c.ghost_t = GHOST_S       # vòng xe chờ nhau ở ngã tư: bỏ qua xe khác 2 s (vẫn dừng trước người)

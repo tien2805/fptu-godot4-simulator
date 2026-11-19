@@ -99,6 +99,8 @@ func _process(_d: float) -> bool:
 		0:
 			if frames < 5:
 				return false
+			_check(fr.get_node_or_null("Reactions") is Reactions and fr.get_node_or_null("Collectibles") is Collectibles
+				and fr.get_node_or_null("SideHost") is SideHost, "SideHost, Collectibles and Reactions attach in KHÁM PHÁ CAMPUS")
 			_phone_part()
 			Progress.earn(10, "thử")
 			_next(1)
