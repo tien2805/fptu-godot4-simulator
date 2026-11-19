@@ -15,6 +15,8 @@
 # Wave 8 stream ride (spec 8.1): the clock runs in three legs; a leg time-out restarts that leg (HUDManager.leg_restarts).
 # The bot follows the restart (its progress and stuck check start again at the gate) and SLOPPY RESULT prints the
 # restarts and the leg times; "pass" = no restart. A run is lost (ABSENT) only after the third time-out on one leg.
+# The stage rides the owner's bike (33.3 m/s): the bot aims for TOP_TARGET on straights and fires the nitro on a
+# straight once it has the charge (the sloppy bot takes 70 % of those chances).
 # Chạy:  godot --headless --path . --script tests/test_stage1_race.gd
 extends SceneTree
 
@@ -41,7 +43,10 @@ const TRACK_MIN: float = 5300.0
 const TRACK_MAX: float = 5600.0
 # = RoadManager.STAGE_TIME (không tham chiếu class_name RoadManager ở đây: script đó dùng GameFX nên sẽ bị biên dịch
 # trước khi autoload được chèn vào test). Xem lý do con số ở RoadManager: 5,5 km hết ga đã mất 246 s.
-const TIME_LIMIT: float = 300.0
+const TIME_LIMIT: float = 245.0
+const TOP_TARGET: float = 40.0          # m/s on a straight (the bike's own top speed caps it)
+const NITRO_MIN: float = 34.0           # = PlayerBike.NITRO_MIN
+var nitro_t: float = 0.0
 var sloppy: bool = false
 var easy: bool = false
 var rng := RandomNumberGenerator.new()
@@ -251,7 +256,7 @@ func _autopilot() -> void:
 	var t1: Transform3D = curve.sample_baked_with_rotation(minf(off + ahead, track_end))
 	var turn_deg: float = rad_to_deg((-t0.basis.z).angle_to(-t1.basis.z))
 	last_turn_deg = turn_deg
-	var target_speed: float = 30.0
+	var target_speed: float = TOP_TARGET
 	if turn_deg > 25.0:
 		target_speed = lerpf(21.0, 11.0, clampf((turn_deg - 25.0) / 65.0, 0.0, 1.0))
 	if blocked_no_alt:
@@ -294,6 +299,12 @@ func _autopilot() -> void:
 	else:
 		wedged_t = 0.0
 		wedge_from = bike.global_position
+	# the nitro on a clear straight, once charged (a decision a second)
+	nitro_t -= frame_dt
+	if nitro_t <= 0.0:
+		nitro_t = 1.0
+		if bool(bike.get("nitro_enabled")) and float(bike.get("drift_charge")) >= NITRO_MIN and turn_deg < 15.0 and speed > 12.0 				and not blocked_no_alt and ahead_gap > 40.0 and not must_stop and (not sloppy or rng.randf() < 0.7):
+			bike.call("fire_nitro")
 	if backoff_t > 0.0:
 		# reverse with the bars turned away from the free side, so the nose points at it when going forward again
 		backoff_t -= frame_dt
@@ -412,6 +423,10 @@ func _process(_delta: float) -> bool:
 		var elapsed: float = float(hud.get("elapsed_sec"))
 		print("  Kết thúc sau %d frame: reached_finish=%s, track_len=%.0f m, max_offset=%.0f, checkpoints=%d/5, nearmiss=%d, longest_chain=%d, first_nearmiss_frame=%d, drift_boosts=%d, crashes=%d, bonus=%.1f, penalty=%.1f, elapsed=%.1fs" % [
 			frames, str(reached), track_len, max_offset, cps_done, hud.get("near_miss_count"), bike.get("longest_near_miss_chain"), first_near_miss_frame, hud.get("drift_boosts"), hud.get("crashes"), hud.get("bonus_total"), hud.get("penalty_total"), elapsed])
+		var lgs: Object = hud.get("legs")
+		if lgs:
+			var lt0: Array = lgs.get("times")
+			print("  LEGS: %.1f / %.1f / %.1f s, deadlines %s, restarts %d" % [float(lt0[0]), float(lt0[1]), float(lt0[2]), str(lgs.get("deadlines")), int(hud.get("leg_restarts"))])
 		if reached and (first_near_miss_frame < 0 or first_near_miss_frame > 60 * 20):
 			print("⚠️ WARN: first near-miss later than 20 s (target < 15 s) – check cluster placement")
 		var len_ok: bool = track_len >= TRACK_MIN and track_len <= TRACK_MAX

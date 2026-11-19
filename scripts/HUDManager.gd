@@ -6,6 +6,10 @@
 # the bike back at the leg's gate, the race clock back to where the leg began, leg_restarts + 1). The third time-out on
 # one leg: in the story beat d0_race the clock stops and the player rides on to a rank C (T_PASS_LATE); outside the
 # story it is the ABSENT card. The rank counts the total time and RETRY_SCORE per restart.
+# The warm-up (spec 8.1): the clock starts at RoadManager.WARMUP_M; before that one prompt at a time, each cleared by
+# doing it (T_WARM: gas, a drift, a near miss; TrafficSpawner parks a bus and sends one slow oncoming bike there).
+# Medals: Đồng / Bạc / Vàng = B / A / S; the first Vàng pays GOLD_PAY Cóc Vàng once and unlocks the jacket colour
+# "Tay lái lụa" (Progress "jacket.tay_lai_lua", worn through PlayerBike._rider_opts).
 class_name HUDManager
 extends CanvasLayer
 
@@ -115,10 +119,27 @@ const T_PASS_LATE: String = "Phúc: Trễ thì trễ, tới là được!"
 var legs: RaceLegs
 var road_events: Node
 var leg_restarts: int = 0
+## The near misses, crashes and drift boosts at each leg's start (leg -> [near, crashes, drift]): a restart puts them back.
+var leg_tally: Dictionary = {}
 var restarting: bool = false
 ## Story: the third time-out let the player through; the clock is off and the rank is C.
 var pass_late: bool = false
 var leg_fade: ColorRect
+const T_WARM: Array[String] = ["[W] GA", "[SPACE] GIỮ ĐỂ DRIFT Ở KHÚC CUA", "LÁCH SÁT XE ĐỂ CỘNG GIỜ"]
+const T_WARM_GO: String = "XUẤT PHÁT! ĐỒNG HỒ BẮT ĐẦU CHẠY"
+const MEDALS: Dictionary = {"S": "VÀNG", "A": "BẠC", "B": "ĐỒNG"}
+const RANK_S: float = 4400.0
+const RANK_A: float = 3000.0
+const RANK_B: float = 2000.0
+const GOLD_PAY: int = 300
+const GOLD_SOURCE: String = "stage.race_gold"
+const JACKET_ID: String = "jacket.tay_lai_lua"
+## The warm-up runs until the bike passes RoadManager.WARMUP_M; warm_step = the prompt shown (T_WARM index, 3 = all done).
+var warmup: bool = true
+var warm_step: int = -1
+var _warm_near: bool = false
+var medal: String = ""
+var gold_paid: int = 0
 
 func _ready() -> void:
 	absent_overlay.visible = false
@@ -170,7 +191,9 @@ func _ready() -> void:
 
 	legs = RaceLegs.new(stage_duration_sec)
 	_build_leg_fade()
-	_show_notice("[W] GA · [S] PHANH/LÙI · [SPACE]+[A/D] DRIFT · LÁCH SÁT XE = +GIÂY · DỪNG ĐÈN ĐỎ!", Color("#F1C40F"), 4.5)
+	warmup = road_manager is RoadManager
+	if not warmup:
+		_show_notice("[W] GA · [S] PHANH/LÙI · [SPACE]+[A/D] DRIFT · LÁCH SÁT XE = +GIÂY · DỪNG ĐÈN ĐỎ!", Color("#F1C40F"), 4.5)
 
 func _setup_overlays() -> void:
 	# Speed lines (dưới cùng, không chặn chuột)
@@ -340,6 +363,10 @@ func _process(delta: float) -> void:
 
 	if is_game_ended or restarting:
 		return
+	if warmup:
+		_tick_warmup()
+		if warmup:
+			return
 
 	elapsed_sec += delta
 	var progress: float = clampf(elapsed_sec / stage_duration_sec, 0.0, 1.0)
@@ -361,11 +388,37 @@ func _process(delta: float) -> void:
 		_on_leg_timeout()
 
 
+## The untimed first WARMUP_M: the prompts one at a time (each cleared by doing it), then the clock starts.
+func _tick_warmup() -> void:
+	var off: float = float(road_manager.get("finish_offset")) - float(road_manager.get("remaining_m"))
+	var speed: float = absf(float(player_bike.get("current_speed_ms"))) if player_bike else 0.0
+	var step: int = warm_step
+	if step < 0:
+		step = 0
+	if step == 0 and speed > 4.0:
+		step = 1
+	if step == 1 and player_bike and bool(player_bike.get("is_drifting")):
+		step = 2
+	if step == 2 and _warm_near:
+		step = 3
+	if step != warm_step:
+		warm_step = step
+		if step < T_WARM.size():
+			_show_notice(T_WARM[step], Color("#F1C40F"), 30.0)
+		else:
+			notice_banner.visible = false
+	clock_label.text = "07:05:00 · KHỞI ĐỘNG · CHẶNG 1/%d" % legs.count()
+	if off >= RoadManager.WARMUP_M:
+		warmup = false
+		_show_notice(T_WARM_GO, Color("#2ECC71"), 1.8)
+
+
 ## A split gate: the next leg starts on the race clock (its restarts come back here, with these bonus / penalty totals).
 func _on_leg_reached(_leg: int) -> void:
 	if is_game_ended or legs == null:
 		return
 	legs.next_leg(elapsed_sec, bonus_total, penalty_total)
+	leg_tally[legs.leg] = [near_miss_count, crashes, drift_boosts]
 	clock_label.modulate = Color("#2ECC71")
 	var tw := create_tween()
 	tw.tween_property(clock_label, "modulate", Color.WHITE, 0.8)
@@ -404,6 +457,10 @@ func restart_leg() -> void:
 	elapsed_sec = legs.restart_elapsed()
 	bonus_total = legs.entry_bonus[leg]
 	penalty_total = legs.entry_penalty[leg]
+	var tally: Array = leg_tally.get(leg, [0, 0, 0])
+	near_miss_count = int(tally[0])
+	crashes = int(tally[1])
+	drift_boosts = int(tally[2])
 	_refresh_stats()
 	_show_notice(T_LEG_RESTART % [leg + 1, legs.fails[leg], RaceLegs.TRIES - 1], Color("#FF9F43"), 2.6)
 	await get_tree().create_timer(LEG_HOLD_S, false).timeout
@@ -454,6 +511,12 @@ func _on_drift_boost(_duration: float) -> void:
 
 func _on_near_miss(chain: int) -> void:
 	near_miss_count += 1
+	if warmup:   # the warm-up: the prompt clears, no seconds (the clock has not started)
+		_warm_near = true
+		GameFX.popup(RideFeel.popup_text(chain), Color("#00D2D3"), 30, 0.6)
+		_show_chain(chain)
+		_refresh_stats()
+		return
 	# Thưởng theo chuỗi 0.75 / 1.125 / 1.5 s (= 0.5 / 0.75 / 1.0 x1,5 cho tuyến thật 240 s), trần tổng BONUS_CAP
 	var bonus: float = [0.75, 1.125, 1.5][mini(chain, 3) - 1]
 	var granted: float = _grant_bonus(bonus)
@@ -606,15 +669,22 @@ func _on_destination_reached() -> void:
 	score = maxi(0, score - RETRY_SCORE * leg_restarts)   # Wave 8: each leg restart costs RETRY_SCORE
 	# S đòi hỏi ít nhất một chuỗi sát nút 3 (ngưỡng 1100 -> 1250). Wave 2: the bus cut-in, the jam and the flood make a
 	# clean run about 14 s slower (about -560 points): S 1250 -> 700, A 800 -> 380, B 450 -> 180.
-	var rank: String = GameFX.rank_for(float(score), 700.0, 380.0, 180.0)
+	# Wave 8 (the owner's bike, the clusters): 30 to 50 near misses a run; the plain race bot scores about 4 600, the
+	# sloppy one 2 100 to 4 100 on Thường (tests/test_stage1_race.gd): S 4 400, A 3 000, B 2 000.
+	var rank: String = GameFX.rank_for(float(score), RANK_S, RANK_A, RANK_B)
 	if pass_late:
 		rank = "C"   # Wave 8: let through late in the story
+	medal = String(MEDALS.get(rank, ""))
+	if rank == "S":
+		_first_gold()
 	StageManager.report_stage_result(StageManager.StageID.STAGE_1_RACE, {
 		"result": "win", "score": score, "rank": rank,
 		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d restarts=%d%s" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes, leg_restarts, " late" if pass_late else ""]
 	})
 
 	absent_title.text = "ĐIỂM DANH SLOT 1 THÀNH CÔNG [PRESENT]! RANK %s\nCHÀO MỪNG ĐẾN ĐẠI HỌC FPT TP.HCM!\n\nCòn dư %ds · Sát nút %d (chuỗi dài nhất x%d) · Drift boost %d · Va chạm %d · Chạy lại %d chặng · Điểm %d" % [rank, int(time_left), near_miss_count, longest_chain, drift_boosts, crashes, leg_restarts, score]
+	if medal != "":
+		absent_title.text += "\nHUY CHƯƠNG %s%s" % [medal, (" · +%d CV · áo \"Tay lái lụa\"" % gold_paid) if gold_paid > 0 else ""]
 	absent_title.modulate = Color("#4CD137")
 	if next_stage_btn:
 		next_stage_btn.visible = true
@@ -625,6 +695,13 @@ func _on_destination_reached() -> void:
 	if victory_player and victory_player.stream:
 		victory_player.play()
 	GameFX.flash(Color("#2ECC71"), 0.4, 0.5)
+
+## The first Vàng: GOLD_PAY Cóc Vàng once (Progress.pay_once) and the jacket colour "Tay lái lụa" unlocked and worn.
+func _first_gold() -> void:
+	gold_paid = Progress.pay_once(GOLD_SOURCE, "S", {"S": GOLD_PAY}, "Huy chương Vàng Màn 1")
+	if Progress.unlock(JACKET_ID):
+		Progress.equip("jacket", JACKET_ID)
+
 
 func _make_story_recorder() -> void:
 	if is_instance_valid(player_bike):

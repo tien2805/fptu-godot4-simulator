@@ -31,6 +31,8 @@
 # Free look (spec 16.3): mouse motion (captured, this bike's camera current, not locked or parked) turns the chase
 # camera's look offset (BikeCamRig.look); [C] (look_behind) looks behind; the nitro recentres it.
 # reset_on_road(pos, fwd): a standing restart (Màn 1's leg restarts, spec 8.1).
+# The jacket colour "Tay lái lụa" (Màn 1's first Vàng, Progress "jacket.tay_lai_lua" equipped in the slot "jacket") is
+# worn over the default jacket (JACKET_TAY_LAI_LUA; a Tủ đồ pick of SideRewards still wins).
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -58,6 +60,8 @@ const OWNER_STEER: Array[Vector2] = [Vector2(0.0, 1.1), Vector2(6.0, 1.5), Vecto
 const SLIDE_MAX_DEG: float = 15.0
 ## ... blended back toward the nose at this rate per second.
 const SLIDE_BLEND: float = 4.0
+## Màn 1's first gold medal: the jacket colour "Tay lái lụa" (see the header).
+const JACKET_TAY_LAI_LUA: Color = Color("#B0123F")
 const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105,
 	"steer_curve": OWNER_STEER}
 ## Lights (OB-D5): the real headlight only at these presets; the haze cone only at night.
@@ -512,6 +516,8 @@ func _rider_opts() -> Dictionary:
 		for k: String in ["female", "skin", "hair_color", "hair_style", "variant"]:
 			ro[k] = hero[k]
 	SideRewards.apply_rider(ro)   # w4-endings T5e: the helmet / jacket colours picked in the phone's Tủ đồ
+	if not ro.has("shirt_color") and Progress.equipped("jacket") == "jacket.tay_lai_lua":
+		ro["shirt_color"] = JACKET_TAY_LAI_LUA   # Wave 8: Màn 1's first Vàng
 	return ro
 
 

@@ -14,8 +14,8 @@
 # Wave 8 stream ride (spec 8.1, 17.1): the race has three legs, split at the bridge gate and at the D2B gate
 # (SPLIT_GATES); passing one emits leg_reached(leg). restart_leg(leg) puts the bike back at the leg's start (the gate) and
 # re-arms what lies inside the leg (the bus, the dog, the red light, the flood and jam warnings, the gates' banners).
-# The warm-up (WARMUP_M, untimed, HUDManager shows its prompts) has a parked bus at the right kerb and one slow oncoming
-# bike to thread for the first near miss.
+# The warm-up (RoadManager.WARMUP_M, untimed, HUDManager shows its prompts) has a parked bus at the right kerb and one
+# slow oncoming bike to thread for the first near miss (TrafficSpawner).
 class_name RoadEvents
 extends Node3D
 

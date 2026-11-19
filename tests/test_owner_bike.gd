@@ -305,7 +305,7 @@ func _part_profiles() -> void:
 	# Stage 1 scene keeps its values
 	var main: Node = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
 	var sb: PlayerBike = main.get_node_or_null("PlayerBike") as PlayerBike
-	_check(sb != null and is_equal_approx(sb.max_speed_ms, 22.5) and is_equal_approx(sb.slipstream_max_ms, 27.0) and is_equal_approx(sb.engine_accel, 13.5), "Stage 1 (Main.tscn) still caps at 22.5 m/s")
+	_check(sb != null and is_equal_approx(sb.max_speed_ms, 22.5) and is_equal_approx(sb.slipstream_max_ms, 27.0) and is_equal_approx(sb.engine_accel, 13.5), "Main.tscn's bike keeps the scene values (RoadManager applies OWNER_PROFILE at the start, Wave 8)")
 	main.free()
 	_check(is_equal_approx(float(PlayerBike.STAGE_PROFILE["max_speed_ms"]), 22.5) and is_equal_approx(float(PlayerBike.OWNER_PROFILE["max_speed_ms"]), 33.3) and is_equal_approx(float(PlayerBike.OWNER_PROFILE["slipstream_max_ms"]), 36.1), "profiles: stage 22.5, owner 33.3 / 36.1 in a slipstream")
 	# FreeRoam._build_bike applies the owner profile (FreeRoam's script set on a node already in the tree: no world build)

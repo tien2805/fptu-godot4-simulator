@@ -14,7 +14,7 @@
 #   - Kẹp làn theo bề rộng đường thật từng đoạn: road_half_width / road_hard_limit của PlayerBike được cập nhật
 #     theo offset (half_width_at / hard_limit_at); TrafficSpawner và RoadEvents hỏi cùng API (half_width_at,
 #     is_oneway_at, oneway_ranges, route_marks).
-#   - Thời gian: STAGE_TIME = 240 s (HUDManager đọc), vùng tên đường theo mốc thật, vạch đích trước cổng.
+#   - Thời gian: STAGE_TIME = 245 s (HUDManager đọc), vùng tên đường theo mốc thật, vạch đích trước cổng.
 class_name RoadManager
 extends Node3D
 
@@ -26,7 +26,14 @@ signal destination_reached()
 ## đổi) đã mất 246 s khi chạy hết ga không phanh; thêm cua, đèn đỏ Cầu Rạch Hầm và xe cộ, bot/người chơi trung
 ## bình cần ~270-285 s (trừ thưởng sát nút tối đa 12 s). 300 s giữ đúng tỉ lệ "ngân sách / chạy hết ga" của
 ## đường cũ (104 s / 84 s ≈ 1,24).
-const STAGE_TIME: float = 300.0
+## Wave 8 stream ride (spec 8.1): the stage rides the owner's bike (PlayerBike.OWNER_PROFILE with nitro, applied in
+## _place_player_at_start), so the old 300 s budget of the 22.5 m/s bike is scaled down. Tuned with the bots of
+## tests/test_stage1_race.gd: the plain bot rides 212 s (legs 100 / 88 / 24 s), the sloppy one about 220 s (legs 88-101
+## / 103-110 / 25 s). 245 s (Thường 240 s, the plain bot +13 %; RaceLegs.SHARES put the leg deadlines at 104 / 213 /
+## 240 s) makes the sloppy bot restart a leg now and then on Thường and almost never on Dễ (282 s). The first WARMUP_M
+## are untimed.
+const STAGE_TIME: float = 245.0
+const WARMUP_M: float = 120.0
 const SAMPLE_M: float = 8.0           # bước lấy mẫu polyline (= MapBuilder.RIBBON_STEP_M)
 const CORNER_R: float = 6.0           # bán kính bo cua tối đa
 const OVERRUN_M: float = 70.0         # đường chạy thêm sau vạch đích (dọc D1)
@@ -1105,6 +1112,9 @@ func _place_player_at_start() -> void:
 		player_bike.look_at(player_bike.global_position + fwd.normalized(), Vector3.UP)
 	player_bike.set("road_half_width", half_width_at(0.0))
 	player_bike.set("road_hard_limit", hard_limit_at(0.0))
+	if player_bike is PlayerBike:   # Wave 8: the real bike, with its nitro and its steering curve
+		(player_bike as PlayerBike).apply_speed_profile(PlayerBike.OWNER_PROFILE)
+		(player_bike as PlayerBike).set_nitro_enabled(true)
 
 
 # ===========================================================================

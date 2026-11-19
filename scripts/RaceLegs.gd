@@ -10,8 +10,9 @@ class_name RaceLegs
 extends RefCounted
 
 const TRIES: int = 3
-## Each leg's share of the stage budget (tuned with the sloppy bot: tests/test_stage1_race.gd -- --sloppy).
-const SHARES: Array[float] = [0.46, 0.4, 0.14]
+## Each leg's share of the stage budget (Thường deadlines 104 / 213 / 240 s), tuned with the sloppy bot
+## (tests/test_stage1_race.gd -- --sloppy): its legs take 88-101 / 103-110 / 25 s on the owner's bike.
+const SHARES: Array[float] = [0.433, 0.454, 0.113]
 
 var budget: float = 0.0
 var deadlines: Array[float] = []
