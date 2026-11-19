@@ -127,6 +127,7 @@ func _reads() -> void:
 	_read_choice()
 	_read_qte()
 	_read_hack()
+	_read_combat()
 	_read_mission()
 	_read_trace()
 	_own("")
@@ -276,6 +277,13 @@ func stealth_guards() -> Array:
 		m2.abort()
 		_check(t.blips().is_empty(), "StealthTrace: nothing once the mission is over")
 	r.queue_free()
+
+
+func _read_combat() -> void:
+	_own("")
+	var pb: float = CombatData.perfect_block_s()
+	_own("perk.vovinam_3")
+	_check(is_equal_approx(CombatData.perfect_block_s(), pb + 0.04), "CombatData: Vovinam 3 widens the counter window (%.3f from %.3f)" % [CombatData.perfect_block_s(), pb])
 
 
 func _read_qte() -> void:
