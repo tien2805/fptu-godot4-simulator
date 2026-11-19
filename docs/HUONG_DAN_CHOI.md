@@ -45,7 +45,9 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 | [E] | hạ gục kẻ đang choáng; quật kẻ đang đỡ hoặc loạng choạng; nhặt ghế, khay, mũ bảo hiểm dưới đất |
 
 Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Sáng **vàng** kèm tiếng "tích" là đòn thường sắp trúng: bấm
-[Q] ngay để phản đòn (mỗi lúc chỉ một kẻ sáng vàng: kẻ sẽ đánh trúng trước). Bấm chuột lúc đang lăn hoặc đang bị đánh
+[Q] ngay để phản đòn (mỗi lúc chỉ một kẻ sáng vàng: kẻ sẽ đánh trúng trước). Màu vàng chỉ hiện khi bấm [Q] lúc đó còn
+kịp phản đòn: không hiện khi đang bị đánh choáng, đang lăn, đang giữa cú đấm, hay khi đã giữ [Q] từ quá sớm (thả ra rồi
+bấm lại). Bấm chuột lúc đang lăn hoặc đang bị đánh
 trúng thì đòn vẫn ra ngay sau đó. Thua thì bấm THỬ LẠI, đánh lại từ đợt đang dở.
 
 ### Xe máy

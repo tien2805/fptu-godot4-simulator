@@ -9,6 +9,9 @@
 #     hit lands = perfect block: automatic counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.25 s: no
 #     mashing). Telegraphed heavies go through any block. Wave 7 counter cue (cue_enemy): the attacker whose light hit lands
 #     first inside that window glows gold, the HUD rings it with "[Q]" and a rising tick plays: gold = block now, red = roll.
+#     The cue shows only while a [Q] press would counter that hit (_counter_open: never in a flinch, a roll, a finisher or
+#     a throw, nor in a move still before its cancel point when the hit lands; Q up long enough to re-arm, or held from a
+#     press that still covers the hit).
 #     A block still held keeps guarding through the start of its own counter-strike;
 #   - Space in a fight (an encounter runs, or a hostile is within 6 m): dodge-roll (0.35 s invulnerable) through
 #     ThirdPersonController.jump_filter. Wave 7 input rules: a press the state cannot take yet (the cooldown, a flinch, a
@@ -789,14 +792,15 @@ func _guard_through_counter() -> bool:
 	return state == St.COUNTER and _q_prev
 
 
-## Wave 7 counter cue, once per physics frame. Of the enemies whose light hit lands inside the counter window
-## (CombatData.perfect_block_s()), the one that lands first is the cue enemy; nobody is while the player cannot block (not in
-## control, down, on the floor). One attacker at a time: when its hit resolves, the cue moves to the next one inside the
-## window. No allocation.
+## Wave 7 counter cue, once per physics frame (after _block_held). Of the enemies whose light hit lands inside the counter
+## window (CombatData.perfect_block_s()), the one that lands first is the cue enemy, but only while a [Q] press would counter
+## it (_counter_open); nobody is while the player cannot block (not in control, down, on the floor). One attacker at a
+## time: when its hit resolves, the cue moves to the next one inside the window. No allocation.
 func _update_cue(can: bool) -> void:
 	var best: MeleeEnemy = null
 	if can and state != St.DOWN and not player.is_knocked_down():
-		var bt: float = CombatData.perfect_block_s()
+		var win: float = CombatData.perfect_block_s()
+		var bt: float = win
 		for e: Variant in enemies:
 			if not is_instance_valid(e) or not (e is MeleeEnemy) or not (e as MeleeEnemy).is_inside_tree():
 				continue
@@ -804,8 +808,27 @@ func _update_cue(can: bool) -> void:
 			if eta <= bt:
 				bt = eta
 				best = e
+		if best != null and not _counter_open(bt, win):
+			best = null
 	if best != cue_enemy:
 		_set_cue(best)
+
+
+## Wave 7 fix round (review item 2): [Q] pressed now, or the press still held, counters a light hit landing in eta s.
+## The state must be able to block before the hit: IDLE; a move that is past its cancel point (its hit + CHAIN_AFTER_HIT,
+## nothing queued: _attacking lets a held block cancel it there) at least one frame before the hit lands; the
+## counter-strike with Q held (_guard_through_counter). A flinch, a roll, a finisher or a throw never shows it. The press
+## must arm: Q up at least BLOCK_REARM_S (_block_held), or held from a press that still covers the hit.
+func _counter_open(eta: float, win: float) -> bool:
+	var ok: bool = state == St.IDLE
+	if state == St.LIGHT or state == St.HEAVY or state == St.COUNTER:
+		var cancel_t: float = float(move.get("hit", 0.0)) + CombatData.CHAIN_AFTER_HIT
+		ok = (queued == "" and state_t + eta >= cancel_t + _dt) or (state == St.COUNTER and _q_prev)
+	if not ok:
+		return false
+	if _q_prev:
+		return _block_press_t > -90.0 and _t - _block_press_t + eta <= win + 1e-4
+	return _t - _q_release_t >= CombatData.BLOCK_REARM_S
 
 
 ## The cue lands on e (gold body overlay, the HUD's ring, the rising tick) or goes off (null).

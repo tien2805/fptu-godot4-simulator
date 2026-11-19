@@ -12,8 +12,10 @@
 #     the armed cooldown is 0.35 s, a roll out of cover (move_lock) goes where the keys point.
 #   D the counter: the window is 0.3 s on Thường and 0.4 s on Dễ (data and behaviour); the gold cue lands on the attacker
 #     as the window opens, with one rising tick, and goes off when the hit resolves; of two attackers the one that lands
-#     first is gold, then the other; a held block also counters a second attacker 0.05 s later (it used to be a free hit);
-#     behind the camera the cue is a gold edge marker.
+#     first is gold, then the other (with [Q] held through the first counter); a held block also counters a second
+#     attacker 0.05 s later (it used to be a free hit); behind the camera the cue is a gold edge marker. The cue never lies
+#     (fix round, review item 2): no cue in a flinch, in a jab whose cancel point comes after the hit, with [Q] held from
+#     too early, or before [Q] has re-armed; [Q] pressed in those cases does not counter, and where the cue shows it does.
 #   E gun handling: the mouse look is scaled x0.67 at full aim (FOV 50 against 70) and not at all without aim; taking
 #     cover slides to the slot over 0.15 s (no jump of a metre in one frame).
 #   F legs: aiming or blocking while moving sideways / backwards plays the strafe / back clips, a Ctrl-walk plays Walk,
@@ -172,6 +174,8 @@ func _on_physics() -> void:
 			_d_two(t)
 		"d_double":
 			_d_double(t)
+		"d_gate":
+			_d_gate(t)
 		"d_edge":
 			_d_edge(t)
 		"d_pressure":
@@ -467,7 +471,8 @@ func _c_cover(t: int) -> void:
 # D: the counter window and its cue
 # ---------------------------------------------------------------------------
 ## One light attack per round: the cue, and a block pressed `mark["press_at"]` seconds before the impact.
-## Rounds: Thường 0.27 s (perfect), Thường 0.37 s (too early: a plain block), Dễ 0.37 s (perfect).
+## Rounds: Thường 0.27 s (perfect), Thường 0.37 s (too early: a plain block, and no cue: the held press cannot counter),
+## Dễ 0.37 s (perfect).
 func _d_window(t: int) -> void:
 	if t == 1:
 		_check(is_equal_approx(CombatData.perfect_block_s(), 0.3) and is_equal_approx(CombatData.BLOCK_REARM_S, 0.25), "Thường: the counter window is 0.3 s, re-arm 0.25 s")
@@ -478,7 +483,7 @@ func _d_window(t: int) -> void:
 		combat.fight_active = true
 		mark["round"] = 0
 		mark["rt"] = t
-	var rounds: Array = [[false, 0.27, "perfect"], [false, 0.37, "blocked"], [true, 0.37, "perfect"]]
+	var rounds: Array = [[false, 0.27, "perfect", true], [false, 0.37, "blocked", false], [true, 0.37, "perfect", true]]
 	var ri: int = int(mark["round"])
 	if ri >= rounds.size():
 		Difficulty.set_easy(false)
@@ -492,7 +497,7 @@ func _d_window(t: int) -> void:
 		_place(e, Vector3(0.0, 0.0, -1.2))
 		Difficulty.set_easy(bool(rd[0]))
 		combat.block_override = false
-		for key: String in ["cue_at", "pressed", "done", "n", "ticks", "cues"]:
+		for key: String in ["cue_at", "pressed", "done", "n", "ticks", "cues", "lied"]:
 			mark.erase(key)
 	if k == 40:
 		_check(e.st == MeleeEnemy.St.HOLD and combat.cue_enemy == null and not e.cue_on and is_inf(e.light_eta()), "round %d: no attack, no cue" % ri)
@@ -503,7 +508,9 @@ func _d_window(t: int) -> void:
 	if k > 40 and not mark.has("done"):
 		var eta: float = e.light_eta()
 		var win: float = CombatData.perfect_block_s()
-		if not mark.has("cue_at"):
+		if combat.cue_enemy == e and not bool(rd[3]):
+			mark["lied"] = eta
+		if not mark.has("cue_at") and bool(rd[3]):
 			if combat.cue_enemy == e:
 				mark["cue_at"] = eta
 				_check(eta <= win + 1e-4 and eta > win - 1.5 / 60.0, "round %d: the cue lands as the %.1f s window opens (%.3f s to the hit)" % [ri, win, eta])
@@ -516,11 +523,11 @@ func _d_window(t: int) -> void:
 		if e.results.size() > int(mark["n"]):
 			mark["done"] = k
 			_check(e.results.back() == String(rd[2]), "round %d (%s, block pressed %.2f s before the hit): %s (got %s)" % [ri, "Dễ" if bool(rd[0]) else "Thường", float(rd[1]), String(rd[2]), e.results.back()])
-			_check(mark.has("cue_at"), "round %d: the cue showed before the hit" % ri)
+			_check(mark.has("cue_at") == bool(rd[3]) and not mark.has("lied"), "round %d: %s (%s)" % [ri, "the cue showed before the hit" if bool(rd[3]) else "no cue: [Q] held from 0.37 s cannot counter", str(mark.get("lied", ""))])
 			_check(is_equal_approx(combat.hp, 100.0), "no damage")
 	if mark.has("done") and k == int(mark["done"]) + 3:
 		_check(combat.cue_enemy == null and not e.cue_on, "round %d: the cue goes off when the hit has resolved" % ri)
-		_check(combat.cue_ticks == int(mark["ticks"]) + 1, "one tick for the whole attack (%d)" % (combat.cue_ticks - int(mark["ticks"])))
+		_check(combat.cue_ticks == int(mark["ticks"]) + (1 if bool(rd[3]) else 0), "%s for the whole attack (%d)" % ["one tick" if bool(rd[3]) else "no tick", combat.cue_ticks - int(mark["ticks"])])
 		combat.block_override = false
 	if mark.has("done") and k == int(mark["done"]) + 90:
 		mark["round"] = ri + 1
@@ -530,7 +537,8 @@ func _d_window(t: int) -> void:
 		mark["round"] = rounds.size()
 
 
-## Two attackers 0.1 s apart, no block: the first to land is gold, the other only after it; never both.
+## Two attackers 0.1 s apart, no block: the first to land is gold; its hit's flinch covers the second one's window, and
+## a [Q] press cannot block in a flinch, so the second is never gold (review item 2: the cue never lies); never both.
 func _d_two(t: int) -> void:
 	if t == 1:
 		_reset_player()
@@ -543,6 +551,7 @@ func _d_two(t: int) -> void:
 		mark["order"] = []
 		mark["both"] = false
 		mark["rings"] = 0
+		mark["fl"] = 0
 		e.force_attack("light")
 	if t == 46:
 		e3.force_attack("light")
@@ -553,19 +562,23 @@ func _d_two(t: int) -> void:
 			order.append(cur)
 		if e.cue_on and e3.cue_on:
 			mark["both"] = true
+		if combat.state == PlayerCombat.St.HITSTUN and e3.light_eta() <= CombatData.perfect_block_s():
+			mark["fl"] = int(mark["fl"]) + 1
+			_check(combat.cue_enemy != e3 and not e3.cue_on, "in the flinch the second attacker is not gold (%.3f s to its hit)" % e3.light_eta())
 		if combat.cue_enemy == e and e3.incoming() == 1:
 			mark["rings"] = maxi(int(mark["rings"]), combat.hud.light_rings)
 			_check(not e3.cue_on, "the later attacker is not gold while the first still is")
 	if t == 120:
-		_check(mark["order"] == ["e", "e3"], "two attackers: the cue is on the first to land, then on the second (%s)" % str(mark["order"]))
-		_check(not bool(mark["both"]) and combat.cue_ticks == int(mark["ticks"]) + 2, "never two gold attackers; one tick each (%d)" % (combat.cue_ticks - int(mark["ticks"])))
+		_check(mark["order"] == ["e"] and int(mark["fl"]) >= 3, "two attackers, no block: the cue is on the first only; the second lands in the flinch (%s, %d frames)" % [str(mark["order"]), int(mark["fl"])])
+		_check(not bool(mark["both"]) and combat.cue_ticks == int(mark["ticks"]) + 1, "never two gold attackers; one tick (%d)" % (combat.cue_ticks - int(mark["ticks"])))
 		_check(int(mark["rings"]) == 1 and combat.hud.visible, "the HUD rings the other light attack in amber meanwhile (%d)" % int(mark["rings"]))
 		_check(combat.cue_enemy == null and not e.cue_on and not e3.cue_on, "no cue left when both have resolved")
 		combat.god = false
 		_next("d_double")
 
 
-## Two attackers 0.05 s apart, [Q] pressed and held 0.2 s before the first hit: both are countered.
+## Two attackers 0.05 s apart, [Q] pressed and held 0.2 s before the first hit: both are countered, and the cue goes from
+## the first to the second (the held press still covers the second hit).
 func _d_double(t: int) -> void:
 	if t == 1:
 		_reset_player()
@@ -576,9 +589,19 @@ func _d_double(t: int) -> void:
 		_check(e.st == MeleeEnemy.St.HOLD and e3.st == MeleeEnemy.St.HOLD, "test setup: both stand in guard (%s, %s)" % [e.state_name(), e3.state_name()])
 		mark["n"] = e.results.size()
 		mark["n3"] = e3.results.size()
+		mark["ticks"] = combat.cue_ticks
+		mark["order"] = []
+		mark["both"] = false
 		e.force_attack("light")
 	if t == 63:
 		e3.force_attack("light")
+	if t > 60 and t < 140 and mark.has("order"):
+		var order: Array = mark["order"]
+		var cur: String = "e" if combat.cue_enemy == e else ("e3" if combat.cue_enemy == e3 else "")
+		if cur != "" and (order.is_empty() or String(order.back()) != cur):
+			order.append(cur)
+		if e.cue_on and e3.cue_on:
+			mark["both"] = true
 	if t > 60 and not mark.has("pressed") and e.light_eta() <= 0.2:
 		mark["pressed"] = true
 		combat.block_override = true
@@ -589,11 +612,122 @@ func _d_double(t: int) -> void:
 		_check(is_equal_approx(combat.hp, 100.0), "no damage from either (%.1f)" % combat.hp)
 	if t == 200:
 		_check(mark.has("done"), "both attacks resolved")
+		_check(mark["order"] == ["e", "e3"] and not bool(mark["both"]) and combat.cue_ticks == int(mark["ticks"]) + 2, "[Q] held: the cue is on the first, then on the second, never both, one tick each (%s, %d)" % [str(mark["order"]), combat.cue_ticks - int(mark["ticks"])])
 		combat.block_override = null
 		combat.remove_enemy(e3)
 		sibs.erase(e3)
 		e3.queue_free()
+		_next("d_gate")
+
+
+## Review item 2: the cue shows only while a [Q] press would counter. One light attack per round (0.45 s from its start
+## to the hit), the player in god mode, [Q] pressed where the round says; the hit's result shows whether it countered.
+## The jab keeps its timing but whiffs (reach cut for the test: a jab that lands staggers the attacker and cancels its punch).
+##   flinch    the player is hit 0.25 s before the attack lands: no cue in the flinch; [Q] pressed in it: "hit".
+##   swing     a jab started 0.2 s before the hit (its cancel point, 0.24 s, comes after the hit): no cue; [Q]: "hit".
+##   swing_ok  a jab started with the attack (its cancel point 0.21 s before the hit): the cue shows in the swing; [Q]
+##             pressed 0.25 s before the hit: "perfect".
+##   held      [Q] held from before the attack: no cue at any time; "blocked".
+##   rearm     [Q] let go as the attack starts: no cue until BLOCK_REARM_S has passed, then the cue; [Q] at it: "perfect".
+func _d_gate(t: int) -> void:
+	var rounds: Array = [["flinch", "hit"], ["swing", "hit"], ["swing_ok", "perfect"], ["held", "blocked"], ["rearm", "perfect"]]
+	if t == 1:
+		mark.clear()
+		mark["round"] = 0
+		mark["rt"] = t
+		combat.fight_active = true
+	var ri: int = int(mark["round"])
+	if ri >= rounds.size():
+		combat.god = false
+		combat.block_override = null
+		combat.light_moves = CombatData.LIGHT
 		_next("d_edge")
+		return
+	var rn: String = String(rounds[ri][0])
+	var k: int = t - int(mark["rt"])
+	var win: float = CombatData.perfect_block_s()
+	if k == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -1.2))
+		combat.god = true
+		combat.block_override = rn == "held" or rn == "rearm"
+		var jab: Dictionary = (CombatData.LIGHT[0] as Dictionary).duplicate()
+		jab["reach"] = -1.0
+		combat.light_moves = [jab]
+		for key: String in ["n", "ticks", "lied", "pressed", "done", "seen", "cued", "hit_me", "jab"]:
+			mark.erase(key)
+	if k == 40:
+		mark["n"] = e.results.size()
+		mark["ticks"] = combat.cue_ticks
+		mark["seen"] = 0
+		if rn == "rearm":
+			combat.block_override = false
+		if rn == "swing_ok":
+			combat.light_override = true
+		e.force_attack("light")
+	if k > 40 and not mark.has("done") and mark.has("n"):
+		var eta: float = e.light_eta()
+		var cued: bool = combat.cue_enemy == e
+		if cued:
+			mark["cued"] = true
+		match rn:
+			"flinch":
+				if not mark.has("hit_me") and eta <= 0.25:
+					mark["hit_me"] = true
+					combat.receive_attack(e, {"damage": 5.0})
+				elif mark.has("hit_me") and combat.state == PlayerCombat.St.HITSTUN and eta <= win:
+					mark["seen"] = int(mark["seen"]) + 1
+					if cued:
+						mark["lied"] = eta
+					if not mark.has("pressed"):
+						mark["pressed"] = true
+						combat.block_override = true
+			"swing":
+				if not mark.has("jab") and eta <= 0.2:
+					mark["jab"] = true
+					combat.light_override = true
+				elif mark.has("jab") and combat.state == PlayerCombat.St.LIGHT and combat.state_t > 0.001 and eta <= win:   # (the cue is read one frame late)
+					mark["seen"] = int(mark["seen"]) + 1
+					if cued:
+						mark["lied"] = eta
+					if not mark.has("pressed"):
+						mark["pressed"] = true
+						combat.block_override = true
+			"swing_ok":
+				if combat.state == PlayerCombat.St.LIGHT and eta <= win and cued:
+					mark["seen"] = int(mark["seen"]) + 1
+				if not mark.has("pressed") and eta <= 0.25:
+					mark["pressed"] = true
+					combat.block_override = true
+			"held":
+				if eta <= win:
+					mark["seen"] = int(mark["seen"]) + 1
+					if cued:
+						mark["lied"] = eta
+			"rearm":
+				var rearmed: bool = combat._t - combat._q_release_t >= CombatData.BLOCK_REARM_S
+				if eta <= win and not rearmed:
+					mark["seen"] = int(mark["seen"]) + 1
+					if cued:
+						mark["lied"] = eta
+				if not mark.has("pressed") and cued:
+					mark["pressed"] = true
+					combat.block_override = true
+		if e.results.size() > int(mark["n"]):
+			mark["done"] = k
+			var want: String = String(rounds[ri][1])
+			_check(e.results.back() == want, "%s: [Q] gives %s (got %s)" % [rn, want, e.results.back()])
+			_check(int(mark["seen"]) >= 3 and not mark.has("lied"), "%s: %s (%d frames%s)" % [rn, "the cue showed in the swing" if rn == "swing_ok" else "no cue while [Q] cannot counter", int(mark["seen"]), "" if not mark.has("lied") else ", gold at %.3f s" % float(mark["lied"])])
+			if rn == "rearm" or rn == "swing_ok":
+				_check(mark.has("cued") and combat.cue_ticks == int(mark["ticks"]) + 1, "%s: the cue showed once it was true, one tick (%d)" % [rn, combat.cue_ticks - int(mark["ticks"])])
+	if mark.has("done") and k == int(mark["done"]) + 3:
+		combat.block_override = false
+	if mark.has("done") and k == int(mark["done"]) + 90:
+		mark["round"] = ri + 1
+		mark["rt"] = t
+	if k == 400:
+		_check(false, "%s never resolved (%s)" % [rn, str(mark)])
+		mark["round"] = rounds.size()
 
 
 ## The cue enemy behind the camera: an amber edge marker before the window, gold (kind 3) inside it.
