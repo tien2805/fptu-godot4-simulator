@@ -267,7 +267,7 @@ func _on_player_crashed() -> void:
 	crashes += 1
 	_refresh_stats()
 	if damage_flash:
-		damage_flash.color.a = 0.45
+		damage_flash.color.a = 0.45 * UserPrefs.flash   # the "Chớp sáng" setting (0 = none)
 		var tween: Tween = create_tween()
 		tween.tween_property(damage_flash, "color:a", 0.0, 0.35)
 
