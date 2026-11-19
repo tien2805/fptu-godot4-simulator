@@ -156,6 +156,11 @@ func _core() -> void:
 		totals[String(g["id"])] = int(g["total"])
 	_check(int(totals.get("prank", -1)) == 8 and int(totals.get("emote", -1)) == 6 and int(totals.get("toy", -1)) == 2,
 		"groups prank 8 / emote 6 / toy 2: %s" % str(totals))
+	for gid: String in ["prank", "emote", "toy"]:
+		Progress._groups.erase(gid)
+	MischiefBook.register_groups()                  # the name the main-menu profile page calls
+	_check(Progress._groups.has("prank") and Progress._groups.has("emote") and Progress._groups.has("toy"), "register_groups() alone registers the three groups")
+	MischiefBook.register_static()
 	_check(Progress.has("emote.cui_chao"), "Cúi chào is owned from the start")
 	_check(book.detectors.size() == book.detectors.size(), "detectors armed")
 	var w0: int = Progress.wallet()

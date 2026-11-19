@@ -120,6 +120,11 @@ static func live() -> MischiefBook:
 ## The phone page and the completion groups. Safe to call again (a registration replaces itself).
 static func register_static() -> void:
 	PhonePages.register("notebook", "Sổ tay", int(PhonePages.ORDER["notebook"]), NotebookPage.build, "always")
+	register_groups()
+
+
+## The three completion groups only (the main-menu profile page calls this name, or register_static).
+static func register_groups() -> void:
 	Progress.register_group("prank", "Sổ tay nghịch ngợm", PRANKS.size(), int(GROUP_ORDER["prank"]))
 	Progress.register_group("emote", "Emote", EMOTE_IDS.size(), int(GROUP_ORDER["emote"]), emotes_owned)
 	Progress.register_group("toy", "Đồ nghịch", TOYS.size(), int(GROUP_ORDER["toy"]), toys_owned)
