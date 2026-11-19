@@ -36,8 +36,9 @@
 #   (_is_front_edge: a carriageway within SHOP_FRONT_REACH_M along its outward normal, never a courtyard, never an edge
 #   under SHOP_FRONT_MIN_M) is split into n = max(1, round(length / 4 m)) whole bays; every bay shows one hashed front
 #   cell, u = [f / 8, (f + 1) / 8] inset half a texel, the same cell on every storey: ground storey v 0.5 -> 0.25 (the
-#   shop), upper storeys v 0.25 -> 0 (the windows). Every other edge shows the side row: u continuous along the ring at
-#   32 m per atlas width from a hashed start, ground storey v 1 -> 0.75, upper storeys v 0.75 -> 0.5 (inset half a
+#   shop), upper storeys v 0.25 -> 0 (the windows). Every other edge shows the side row: u continuous round every corner
+#   at 32 m per atlas width from a hashed start (up or down the ring, whichever keeps u growing to the right; one seam
+#   where the ring closes), ground storey v 1 -> 0.75, upper storeys v 0.75 -> 0.5 (inset half a
 #   texel at the row edge). u still grows to the viewer's right (never mirrored). The plaster is near white: every
 #   shophouse wall vertex carries one of SHOP_TINTS (by building id) as its colour, the material multiplies it in
 #   (vertex_color_use_as_albedo).
@@ -2262,7 +2263,7 @@ static func _emit_facade(b: Batch, ring: PackedVector2Array, height: float, leve
 
 
 ## Shophouse walls of one ring (header "SHOPHOUSE ATLAS"): front edges in whole bays on hashed front cells, every other
-## edge (and every courtyard) on the side row, u continuous along the ring.
+## edge (and every courtyard) on the side row, u continuous round the corners.
 static func _emit_shop_facade(b: Batch, ring: PackedVector2Array, height: float, levels: int, tile_w: float, u0: float, inward: bool) -> void:
 	var sh: float = height / float(levels)
 	var sgn: float = 1.0 if _signed_area(ring) > 0.0 else -1.0
@@ -2297,8 +2298,10 @@ static func _emit_shop_facade(b: Batch, ring: PackedVector2Array, height: float,
 				_shop_storeys(b, a.lerp(c, float(k) / float(bays)), a.lerp(c, float(k + 1) / float(bays)), sh, levels,
 					ur if flip else ul, ul if flip else ur, row - iv, row * 0.5, iv, want)
 		else:
-			var u1: float = u_side + len / tile_w
-			_shop_storeys(b, a, c, sh, levels, u1 if flip else u_side, u_side if flip else u1, 1.0 - iv, 1.0 - row * 0.5, row + iv, want)
+			# u grows to the viewer's right; on a flipped ring that is against a -> c, so u runs down along the ring and
+			# each corner still meets the next edge at the same u (one seam per ring, where it closes)
+			var u1: float = u_side - len / tile_w if flip else u_side + len / tile_w
+			_shop_storeys(b, a, c, sh, levels, u_side, u1, 1.0 - iv, 1.0 - row * 0.5, row + iv, want)
 			u_side = u1
 
 
