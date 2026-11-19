@@ -245,6 +245,7 @@ func _ready() -> void:
 	add_child(random_scares)
 	random_scares.setup(self)
 	add_child(FxPool.new())   # Q3 VFX pool (group "fx_pool")
+	RoamExtras.attach_all(self)   # w8-base: the optional free-roam systems (spec 2.4), after the mayhem and the story
 	player.camera.make_current()
 	var sm: Node = get_node_or_null("/root/StageManager")
 	if sm:
