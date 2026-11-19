@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_people.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_people.gd
 # Ảnh người PS2 (phong cách Vice City) – cần cửa sổ render:
 #   godot --path . --script tests/preview_people.gd          (PREVIEW_DIR=<thư mục tuyệt đối> thay user://preview)

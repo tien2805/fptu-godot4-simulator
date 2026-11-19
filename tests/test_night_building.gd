@@ -31,6 +31,8 @@
 # Run:  godot --headless --path . --script tests/test_night_building.gd
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
 var fails: Array[String] = []
 var placed_log: Array[int] = []
 var checkpoints: int = 0
@@ -88,9 +90,11 @@ func _run() -> void:
 	await _scare_events()
 	if fails.is_empty():
 		print("✅ SUCCESS: NIGHT BUILDING (build, random reachable fuses, fuse box checkpoints, catch and retry, doors, escape, Dolly, catch scares, breath bar, SOS alarm and rush, fake-outs, reduced scares, Dolly's toilet monologue, scare events)")
+		TmpUser.cleanup()
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())
+		TmpUser.cleanup()
 		quit(1)
 
 
@@ -428,9 +432,8 @@ func _wc_wait_start(l: NightBuilding, cap: int = 240) -> bool:
 
 
 func _dolly_wc() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(("user://test_wc_none_%d/" % OS.get_process_id())))
 	Engine.time_scale = 4.0
-	var la: NightBuilding = await _wc_level(5, ("user://test_wc_none_%d/" % OS.get_process_id()))
+	var la: NightBuilding = await _wc_level(5, TmpUser.dir("wc_none"))
 	_check(la.wc != null and la.wc.stream == null, "WC: no monologue file in the test folder: subtitles only")
 	var d: HorrorStalker = la.dolly
 	la.kit.catch_enabled = false
@@ -525,7 +528,7 @@ func _dolly_wc() -> void:
 	await _frames(2)
 
 	# seen -> catch even with the breath held
-	var lb: NightBuilding = await _wc_level(6, ("user://test_wc_none_%d/" % OS.get_process_id()))
+	var lb: NightBuilding = await _wc_level(6, TmpUser.dir("wc_none"))
 	var db: HorrorStalker = lb.dolly
 	var ss: HidingSpot = _stall(lb, "WCA", 2)
 	var ex: Vector3 = ss.exit_point()
@@ -548,7 +551,7 @@ func _dolly_wc() -> void:
 	await _frames(2)
 
 	# the clones too: a clone walks into the block (unseen), only one monologue at a time, nobody else interrupts it
-	var lc: NightBuilding = await _wc_level(7, ("user://test_wc_none_%d/" % OS.get_process_id()))
+	var lc: NightBuilding = await _wc_level(7, TmpUser.dir("wc_none"))
 	var clone: HorrorStalker = null
 	for st3: HorrorStalker in lc.stalkers:
 		if not st3.is_dolly and clone == null:
@@ -595,8 +598,7 @@ func _dolly_wc() -> void:
 	await _frames(2)
 
 	# with the monologue file: Dolly's voice plays from her, release() stops it
-	var dir: String = ("user://test_wc_sfx_%d/" % OS.get_process_id())
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var dir: String = TmpUser.dir("wc_sfx")
 	StoryAudio.synth("whisper_bed").save_to_wav(dir + "dolly_wc_full.wav")
 	var ld: NightBuilding = await _wc_level(8, dir)
 	_check(ld.wc.stream != null, "WC: the monologue file is found")
@@ -610,7 +612,7 @@ func _dolly_wc() -> void:
 	_check(not ld.wc.voice.playing and not ld.wc.running, "WC: release() stops the monologue")
 	ld.queue_free()
 	await _frames(2)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + "dolly_wc_full.wav"))
+	TmpUser.cleanup()   # both WC folders (they used to stay behind in the owner's user:// as test_wc_*)
 	Engine.time_scale = 1.0
 
 

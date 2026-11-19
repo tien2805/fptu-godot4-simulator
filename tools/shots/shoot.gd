@@ -251,6 +251,14 @@ func _apply_render(s: Dictionary) -> void:
 	fx.call("_apply_global_quality")
 	if String(fx.get("art_style")) != style:
 		fx.call("set_art_style", style, false)
+	# SHOTS_ASPECT=expand | keep: the stretch aspect for this run (default: the game's default), in memory only
+	var aspect: String = OS.get_environment("SHOTS_ASPECT")
+	if aspect != "" and fx.has_method("set_option"):
+		fx.call("set_option", "aspect_expand", aspect == "expand", false)
+	# SHOTS_SCALE=0.5 .. 1.0: the 3D render scale (the "Độ phân giải 3D" setting), in memory only
+	var scale: String = OS.get_environment("SHOTS_SCALE")
+	if scale != "" and fx.has_method("set_option"):
+		fx.call("set_option", "render_scale", float(scale), false)
 
 
 func _close_session() -> void:

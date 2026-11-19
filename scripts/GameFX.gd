@@ -45,7 +45,7 @@ void fragment() {
 
 # ---------------------------------------------------------------------------
 # CÀI ĐẶT (lưu user://settings.cfg): mức đồ hoạ 0 thấp / 1 trung bình / 2 cao, toàn màn hình,
-# phong cách đồ hoạ "vice" (Vice City, mặc định – ViceStyle.gd) / "classic" (đường render SDFGI cũ), vệt sáng (trails)
+# phong cách đồ hoạ "vice" (Vice City, mặc định – ViceStyle.gd) / "classic" (đường render SDFGI cũ); Wave 7: OPTIONS
 # ---------------------------------------------------------------------------
 const SETTINGS_PATH: String = "user://settings.cfg"
 const ART_STYLES: Array[String] = ["vice", "classic"]
@@ -55,7 +55,7 @@ const ART_STYLE_HINT: String = "Áp dụng ngay cho màn đang mở · Cổ đi�
 ## SSR / sương thể tích, mức chỉ đổi bóng nắng (2 / 4 lớp, tầm xa) và khử răng cưa (MSAA) nên không quảng cáo chúng.
 const QUALITY_NAMES: Array[String] = ["THẤP", "TRUNG BÌNH", "CAO"]
 const QUALITY_DESC: Dictionary = {
-	"vice": ["bóng cơ bản", "bóng 4 lớp", "bóng xa + khử răng cưa"],
+	"vice": ["nhẹ máy nhất, bóng đơn giản", "bóng 4 lớp, mềm vừa", "bóng xa, mềm, nét nhất"],
 	"classic": ["không GI, bóng cơ bản", "SSAO + phản xạ, không SDFGI", "SDFGI + SSIL + sương thể tích"],
 }
 ## Phát sau set_art_style() (kể cả khi chọn lại phong cách đang dùng): menu làm mới chú thích nút mức đồ hoạ.
@@ -64,7 +64,8 @@ var visual_quality: int = 2
 var fullscreen: bool = false
 ## Phong cách đồ hoạ (video/art_style). Đổi qua set_art_style() để áp lại cảnh hiện tại.
 var art_style: String = "vice"
-## Vệt sáng kiểu PS2 lúc hoàng hôn / ban đêm (video/trails). Hiện chỉ lưu cờ; hiệu ứng ở Task VC-7.
+## "Vệt sáng" (video/trails): an old flag with no effect and, since Wave 7, no toggle. Still loaded and saved so an old
+## settings.cfg round-trips, and still passed to ViceStyle.apply (which only records it in a meta).
 var trails_enabled: bool = true
 ## Q3 "Viền sáng nhân vật" (video/rim_light, default on): the fresnel rim on enemies and pickups (Readability).
 var rim_light: bool = true
@@ -81,9 +82,155 @@ var volumes: Dictionary = {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 0.9}
 var _ui_pool: Array[AudioStreamPlayer] = []
 var _ui_pool_idx: int = 0
 
+# ----- Wave 7 options (set_option / get_option; saved in settings.cfg; a file without them loads the defaults) -----
+## Frame caps offered (0 = unlimited). 60 by default: bodies move on the 60 Hz physics tick, so at 60 fps every frame
+## shows one step (a 144 Hz panel shows them in an uneven 2-3-2-3 pattern when uncapped, which reads as judder).
+const FRAME_CAPS: Array[int] = [30, 60, 120, 144, 0]
+const RENDER_SCALE_MIN: float = 0.5
+## name -> [settings.cfg section, key, default]. The four "video" ones live here; the rest in UserPrefs (statics that
+## gameplay code reads without the autoload).
+const OPTIONS: Dictionary = {
+	"frame_cap": ["video", "frame_cap", 60],
+	"vsync": ["video", "vsync", true],
+	"render_scale": ["video", "render_scale", 1.0],
+	"aspect_expand": ["video", "aspect_expand", false],
+	"mouse_sens": ["controls", "mouse_sens", 1.0],
+	"invert_y": ["controls", "invert_y", false],
+	"wheel_key": ["controls", "wheel_key", KEY_TAB],
+	"shake": ["comfort", "shake", 1.0],
+	"flash": ["comfort", "flash", 1.0],
+}
+## Emitted after set_option changed a value (the settings panels refresh; nothing else needs it).
+signal option_changed(name: String)
+var frame_cap: int = 60
+var vsync: bool = true
+## 3D render scale 0.5..1.0 (the HUD is drawn at full resolution on top).
+var render_scale: float = 1.0
+## false = keep 16:9 with black bars on other screens (the layout every screen was built for); true = fill the window
+## (16:10 laptops, ultrawide): the canvas grows sideways or downward and anchored HUD follows.
+var aspect_expand: bool = false
+## Music bus offsets asked by gameplay (scares): owner key -> dB below the player's Music volume. The bus is always the
+## slider plus the deepest of these, so a duck never overwrites the slider and a slider move during a duck is kept.
+var _music_ducks: Dictionary = {}
+
+
+## The value of option `name` (OPTIONS), sanitized.
+func get_option(name: String) -> Variant:
+	match name:
+		"frame_cap": return frame_cap
+		"vsync": return vsync
+		"render_scale": return render_scale
+		"aspect_expand": return aspect_expand
+		"mouse_sens": return UserPrefs.mouse_sens
+		"invert_y": return UserPrefs.invert_y
+		"wheel_key": return int(UserPrefs.wheel_key)
+		"shake": return UserPrefs.shake
+		"flash": return UserPrefs.flash
+	return null
+
+
+## Sets option `name`, applies it at once and saves (persist). Unknown names and out-of-range values are made safe.
+func set_option(name: String, value: Variant, persist: bool = true) -> void:
+	if not OPTIONS.has(name):
+		return
+	_assign_option(name, value)
+	if name in ["frame_cap", "vsync", "render_scale", "aspect_expand"]:
+		_apply_display()
+	if persist:
+		save_settings()
+	option_changed.emit(name)
+
+
+func _assign_option(name: String, value: Variant) -> void:
+	match name:
+		"frame_cap":
+			var v: int = int(value)
+			frame_cap = v if v in FRAME_CAPS else 60
+		"vsync":
+			vsync = bool(value)
+		"render_scale":
+			render_scale = snappedf(clampf(float(value), RENDER_SCALE_MIN, 1.0), 0.01)
+		"aspect_expand":
+			aspect_expand = bool(value)
+		"mouse_sens":
+			UserPrefs.mouse_sens = clampf(float(value), UserPrefs.SENS_MIN, UserPrefs.SENS_MAX)
+		"invert_y":
+			UserPrefs.invert_y = bool(value)
+		"wheel_key":
+			UserPrefs.wheel_key = (int(value) if UserPrefs.wheel_key_valid(int(value)) else KEY_TAB) as Key
+		"shake":
+			UserPrefs.shake = clampf(float(value), 0.0, 1.0)
+		"flash":
+			UserPrefs.flash = clampf(float(value), 0.0, 1.0)
+
+
+## What _apply_display() sets, as data (tests read it; nothing is applied headless).
+func display_plan() -> Dictionary:
+	return {
+		"max_fps": frame_cap,
+		"vsync": DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED,
+		"scale": render_scale,
+		# FSR 1 sharpens the upscaled picture; at 100 % plain bilinear (no scaling pass at all)
+		"scale_mode": Viewport.SCALING_3D_MODE_FSR if render_scale < 0.995 else Viewport.SCALING_3D_MODE_BILINEAR,
+		"aspect": Window.CONTENT_SCALE_ASPECT_EXPAND if aspect_expand else Window.CONTENT_SCALE_ASPECT_KEEP,
+	}
+
+
+## Frame cap, V-Sync, 3D render scale and the stretch aspect. Never headless: tests count frames and must not be capped.
+func _apply_display() -> void:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	var p: Dictionary = display_plan()
+	Engine.max_fps = int(p["max_fps"])
+	DisplayServer.window_set_vsync_mode(p["vsync"])
+	var vp: Viewport = get_viewport()
+	if vp:
+		vp.scaling_3d_mode = p["scale_mode"]
+		vp.scaling_3d_scale = float(p["scale"])
+	var win: Window = get_tree().root
+	if win:
+		win.content_scale_aspect = p["aspect"]
+
+
+## Asks for the Music bus `db` (<= 0) below the player's volume on behalf of `owner_key`; 0 releases it.
+func set_music_duck(owner_key: String, db: float) -> void:
+	if db >= -0.001:
+		if not _music_ducks.has(owner_key):
+			return
+		_music_ducks.erase(owner_key)
+	else:
+		if _music_ducks.has(owner_key) and float(_music_ducks[owner_key]) == db:
+			return   # a held duck asks again every frame: nothing to apply
+		_music_ducks[owner_key] = db
+	_apply_volumes()
+
+
+## The deepest duck asked for right now (dB, <= 0).
+func music_duck_db() -> float:
+	var d: float = 0.0
+	for v: Variant in _music_ducks.values():
+		d = minf(d, float(v))
+	return d
+
+## true for the real settings.cfg in a run that may not use the owner's files (headless, or a --script run outside the
+## launcher's sandbox: SaveFile.user_files_ok): it is neither read (a test starts from the defaults, not from what the
+## owner picked) nor written. Tests point settings_path at a temp file.
+func _settings_guarded() -> bool:
+	return settings_path == SETTINGS_PATH and not SaveFile.user_files_ok()
+
 func load_settings() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(settings_path) == OK:
+	# a damaged settings.cfg is read from its backup (.bak); with neither, the defaults stand. Never silently: the
+	# main menu shows settings_notice. Reading changes nothing on disk (SaveFile.read)
+	var r: Dictionary = SaveFile.read(settings_path) if not _settings_guarded() else {"cfg": null, "state": "missing", "damaged": false}
+	var cfg: ConfigFile = r["cfg"]
+	_settings_unread = String(r["state"]) == "locked"
+	if String(r["state"]) == "recovered" and bool(r["damaged"]):
+		settings_notice = "File cài đặt (%s) bị lỗi. Game đang dùng bản sao lưu gần nhất của cài đặt." % settings_path.get_file()
+	elif String(r["state"]) == "corrupt":
+		settings_notice = "File cài đặt (%s) bị lỗi và không đọc được: game dùng cài đặt mặc định. File lỗi không bị xoá." % settings_path.get_file()
+	elif _settings_unread:
+		settings_notice = "Không mở được file cài đặt (%s) lúc này: một chương trình khác đang giữ file. Game dùng cài đặt mặc định và không lưu thay đổi cài đặt trong lần chơi này." % settings_path.get_file()
+	if cfg != null:
 		visual_quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 2)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
 		var st: String = String(cfg.get_value("video", "art_style", "vice"))
@@ -95,13 +242,31 @@ func load_settings() -> void:
 		Difficulty.set_easy(String(cfg.get_value("gameplay", "difficulty", "normal")) == "easy")
 		for b: String in AUDIO_BUSES:
 			volumes[b] = clampf(float(cfg.get_value("audio", "vol_" + b.to_lower(), volumes[b])), 0.0, 1.0)
+		for name: String in OPTIONS.keys():   # a file from before Wave 7 has none of these: the defaults stand
+			var o: Array = OPTIONS[name]
+			_assign_option(name, cfg.get_value(String(o[0]), String(o[1]), o[2]))
 	_apply_global_quality()
 	_apply_window_mode()
+	_apply_display()
+	if perf != null:
+		perf.call("refresh_threshold")   # the hitch threshold follows the frame cap
 	_apply_volumes()
 	_apply_art_style_statics()
 	Readability.set_enabled(rim_light)
 
+## What is wrong with settings.cfg, in Vietnamese, for the main menu to show once ("" = nothing).
+var settings_notice: String = ""
+## true while the last load could not open settings.cfg (held by another program): nothing is written over it.
+var _settings_unread: bool = false
+
+func take_settings_notice() -> String:
+	var t: String = settings_notice
+	settings_notice = ""
+	return t
+
 func save_settings() -> void:
+	if _settings_guarded() or _settings_unread:
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "quality", visual_quality)
 	cfg.set_value("video", "fullscreen", fullscreen)
@@ -113,7 +278,10 @@ func save_settings() -> void:
 	cfg.set_value("gameplay", "difficulty", Difficulty.id())
 	for b: String in AUDIO_BUSES:
 		cfg.set_value("audio", "vol_" + b.to_lower(), float(volumes[b]))
-	cfg.save(settings_path)
+	for name: String in OPTIONS.keys():
+		var o: Array = OPTIONS[name]
+		cfg.set_value(String(o[0]), String(o[1]), get_option(name))
+	SaveFile.write(cfg, settings_path)   # temp file, then rename; the previous good file stays as .bak
 
 # --- Bus âm thanh: Master (limiter) <- Music / SFX / UI. Tạo lúc chạy vì dự án không có bus layout riêng.
 func _setup_audio_buses() -> void:
@@ -139,12 +307,14 @@ func _apply_volumes() -> void:
 			continue
 		var v: float = clampf(float(volumes.get(b, 1.0)), 0.0, 1.0)
 		AudioServer.set_bus_mute(idx, v <= 0.001)
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)) + (music_duck_db() if b == "Music" else 0.0))
 
-func set_volume(bus_name: String, linear: float) -> void:
+## persist = false: applied at once, not saved yet (a slider being dragged saves when the drag ends).
+func set_volume(bus_name: String, linear: float, persist: bool = true) -> void:
 	volumes[bus_name] = clampf(linear, 0.0, 1.0)
 	_apply_volumes()
-	save_settings()
+	if persist:
+		save_settings()
 
 func get_volume(bus_name: String) -> float:
 	return float(volumes.get(bus_name, 1.0))
@@ -178,82 +348,19 @@ func play_ui(name_or_path: String, volume_db: float = -8.0, pitch: float = 1.0) 
 	p.pitch_scale = pitch
 	p.play()
 
-## Hàng thanh trượt âm lượng cho bảng cài đặt (menu chính & tạm dừng)
-func build_audio_settings(parent: Control) -> void:
-	var names: Dictionary = {"Master": "Tổng", "Music": "Nhạc", "SFX": "Hiệu ứng", "UI": "Giao diện"}
-	for b: String in AUDIO_BUSES:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		parent.add_child(row)
-		var lbl: Label = make_label(String(names[b]), 15, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-		lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		lbl.custom_minimum_size = Vector2(130, 0)
-		row.add_child(lbl)
-		var slider := HSlider.new()
-		slider.min_value = 0.0
-		slider.max_value = 1.0
-		slider.step = 0.05
-		slider.value = get_volume(b)
-		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slider.custom_minimum_size = Vector2(260, 24)
-		slider.focus_mode = Control.FOCUS_ALL
-		row.add_child(slider)
-		var pct: Label = make_label("%d%%" % int(round(get_volume(b) * 100.0)), 14, FPT_YELLOW, HORIZONTAL_ALIGNMENT_RIGHT)
-		pct.autowrap_mode = TextServer.AUTOWRAP_OFF
-		pct.custom_minimum_size = Vector2(52, 0)
-		row.add_child(pct)
-		slider.value_changed.connect(func(v: float) -> void:
-			set_volume(b, v)
-			pct.text = "%d%%" % int(round(v * 100.0))
-			play_ui("tick", -12.0, 1.0 + v * 0.5))
+# ----- Settings rows. The panel itself is scripts/settings/SettingsPanel.gd (four tabs, used by the main menu and the
+# pause menu); these three build the rows that existed before Wave 7 under any parent and stay for callers and tests.
+const SETTINGS_PANEL_SCRIPT: String = "res://scripts/settings/SettingsPanel.gd"
+## Textures drawn once by code for the settings panel (the switch icons). A member, freed with the autoload.
+var ui_tex_cache: Dictionary = {}
 
-## Hàng "Phong cách đồ hoạ" (OptionButton Vice City / Cổ điển) + "Vệt sáng (trails)" (CheckButton) + dòng gợi ý cho
-## bảng cài đặt (menu chính & tạm dừng). Node tên ArtStyleOption / TrailsCheck để sync_style_settings() tìm lại.
+## The four volume sliders (Tổng, Nhạc, Hiệu ứng, Giao diện).
+func build_audio_settings(parent: Control) -> void:
+	load(SETTINGS_PANEL_SCRIPT).call("build_audio_rows", self, parent)
+
+## "Phong cách đồ hoạ" (ArtStyleOption, in ArtStyleRow, with ArtStyleHint) and "Viền sáng nhân vật" (RimLightCheck).
 func build_style_settings(parent: Control) -> void:
-	var row := HBoxContainer.new()
-	row.name = "ArtStyleRow"
-	row.add_theme_constant_override("separation", 12)
-	parent.add_child(row)
-	var lbl: Label = make_label("Phong cách đồ hoạ", 15, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-	lbl.custom_minimum_size = Vector2(130, 0)
-	row.add_child(lbl)
-	var opt := OptionButton.new()
-	opt.name = "ArtStyleOption"
-	for i: int in range(ART_STYLES.size()):
-		opt.add_item(String(ART_STYLE_NAMES[ART_STYLES[i]]), i)
-		opt.set_item_metadata(i, ART_STYLES[i])
-	opt.custom_minimum_size = Vector2(150, 30)
-	opt.add_theme_font_size_override("font_size", 15)
-	opt.focus_mode = Control.FOCUS_ALL
-	row.add_child(opt)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	var trails := CheckButton.new()
-	trails.name = "TrailsCheck"
-	trails.text = "Vệt sáng (trails)"
-	trails.add_theme_font_size_override("font_size", 15)
-	row.add_child(trails)
-	var rim := CheckButton.new()
-	rim.name = "RimLightCheck"
-	rim.text = "Viền sáng nhân vật"
-	rim.tooltip_text = "Viền sáng mờ quanh kẻ địch (đỏ cam) và vật nhặt được (vàng) để dễ nhìn thấy"
-	rim.add_theme_font_size_override("font_size", 15)
-	row.add_child(rim)
-	var hint: Label = make_label(ART_STYLE_HINT, 12, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
-	hint.name = "ArtStyleHint"
-	parent.add_child(hint)
-	sync_style_settings(row)
-	opt.item_selected.connect(func(idx: int) -> void:
-		set_art_style(String(opt.get_item_metadata(idx)))
-		play_ui("pop", -6.0))
-	trails.toggled.connect(func(on: bool) -> void:
-		set_trails(on)
-		play_ui("tick", -10.0, 1.3))
-	rim.toggled.connect(func(on: bool) -> void:
-		set_rim_light(on)
-		play_ui("tick", -10.0, 1.3))
+	load(SETTINGS_PANEL_SCRIPT).call("build_style_rows", self, parent)
 
 ## Đồng bộ các hàng do build_style_settings() dựng (dưới `root`) với cài đặt hiện tại, không phát tín hiệu.
 func sync_style_settings(root: Node) -> void:
@@ -262,9 +369,6 @@ func sync_style_settings(root: Node) -> void:
 	var opt: OptionButton = root.find_child("ArtStyleOption", true, false) as OptionButton
 	if opt:
 		opt.select(maxi(0, ART_STYLES.find(art_style)))
-	var trails: CheckButton = root.find_child("TrailsCheck", true, false) as CheckButton
-	if trails:
-		trails.set_pressed_no_signal(trails_enabled)
 	var rim: CheckButton = root.find_child("RimLightCheck", true, false) as CheckButton
 	if rim:
 		rim.set_pressed_no_signal(rim_light)
@@ -277,53 +381,16 @@ func sync_style_settings(root: Node) -> void:
 	var easy: CheckButton = root.find_child("EasyModeCheck", true, false) as CheckButton
 	if easy:
 		easy.set_pressed_no_signal(Difficulty.easy)
+	for b: String in AUDIO_BUSES:
+		var vol: HSlider = root.find_child("Volume" + b, true, false) as HSlider
+		if vol:
+			vol.set_value_no_signal(get_volume(b))
 
 
-## Story settings (main-menu settings and the pause settings): CheckButtons "Giảm hù dọa" (ReduceScaresCheck), "Hù dọa
-## ngẫu nhiên" (RandomScaresCheck, random free-roam scares in both modes) and "Chế độ Dễ" (EasyModeCheck, Q6 Difficulty). compact: the checks join the ArtStyleRow built by
-## build_style_settings (the pause card must stay inside 720 px), no hint label.
-func build_story_settings(parent: Control, compact: bool = false) -> void:
-	var row: HBoxContainer = parent.find_child("ArtStyleRow", false, false) as HBoxContainer if compact else null
-	if row == null:
-		compact = false
-		row = HBoxContainer.new()
-		row.name = "StorySettingsRow"
-		row.add_theme_constant_override("separation", 12)
-		parent.add_child(row)
-	var scares := CheckButton.new()
-	scares.name = "ReduceScaresCheck"
-	scares.text = "Giảm hù dọa"
-	scares.tooltip_text = "Cốt truyện TOOL ĐEN: bỏ tiếng rít và đèn chớp, cuộc gọi 3 giờ sáng không rung / loé, âm thanh kinh dị nhỏ hơn"
-	scares.add_theme_font_size_override("font_size", 15)
-	scares.set_pressed_no_signal(reduce_scares)
-	row.add_child(scares)
-	var rnd := CheckButton.new()
-	rnd.name = "RandomScaresCheck"
-	rnd.text = "Hù dọa ngẫu nhiên"
-	rnd.tooltip_text = "Thế giới mở (cốt truyện và khám phá campus): thỉnh thoảng có cảnh hù bất ngờ"
-	rnd.add_theme_font_size_override("font_size", 15)
-	rnd.set_pressed_no_signal(random_scares)
-	row.add_child(rnd)
-	rnd.toggled.connect(func(on: bool) -> void:
-		set_random_scares(on)
-		play_ui("tick", -10.0, 1.3))
-	var easy := CheckButton.new()
-	easy.name = "EasyModeCheck"
-	easy.text = "Chế độ Dễ"
-	easy.tooltip_text = "Đánh nhau, đua xe và đấu súng nhẹ tay hơn (mặc định: Thường, khó)"
-	easy.add_theme_font_size_override("font_size", 15)
-	easy.set_pressed_no_signal(Difficulty.easy)
-	row.add_child(easy)
-	easy.toggled.connect(func(on: bool) -> void:
-		set_easy_mode(on)
-		play_ui("tick", -10.0, 1.3))
-	if not compact:
-		var hint: Label = make_label("(cốt truyện: bớt cảnh hù, âm thanh kinh dị nhỏ hơn)", 12, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
-		hint.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.add_child(hint)
-	scares.toggled.connect(func(on: bool) -> void:
-		set_reduce_scares(on)
-		play_ui("tick", -10.0, 1.3))
+## "Chế độ Dễ" (EasyModeCheck), "Giảm hù dọa" (ReduceScaresCheck) and "Hù dọa ngẫu nhiên" (RandomScaresCheck), one row
+## each with its own hint.
+func build_story_settings(parent: Control) -> void:
+	load(SETTINGS_PANEL_SCRIPT).call("build_story_rows", self, parent)
 
 
 ## Q3 rim light on enemies / pickups: Readability adds or removes it on everything alive at once.
@@ -380,16 +447,6 @@ func quality_caption(q: int, style: String = "") -> PackedStringArray:
 	var desc: Array = QUALITY_DESC.get(st, QUALITY_DESC["vice"])
 	return PackedStringArray([QUALITY_NAMES[qi], String(desc[qi])])
 
-## Vệt sáng: hiện chỉ lưu cờ (hiệu ứng ở Task VC-7); ở phong cách vice áp lại cảnh để meta "vice_trails" đúng ngay.
-func set_trails(on: bool, persist: bool = true) -> void:
-	trails_enabled = on
-	if persist:
-		save_settings()
-	var tree: SceneTree = get_tree()
-	var cs: Node = tree.current_scene if tree else null
-	if art_style == "vice" and cs and cs.has_meta("visual_preset"):
-		upgrade_scene_visuals(cs, String(cs.get_meta("visual_preset")))
-
 ## Kiểu nhân vật theo phong cách: cổ điển = toon + viền, đầu 1.3; Vice City = người PS2 (CharacterBuilder.ps2: thân
 ## Quaternius + đầu PS2 tỉ lệ thật, không viền) theo spec 2026-10-22-vice-people-and-movement-design.md.
 func _apply_art_style_statics() -> void:
@@ -413,26 +470,42 @@ func _apply_window_mode() -> void:
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 
-## Các thiết lập toàn cục (MSAA, FXAA, kích thước shadow map) theo mức chất lượng
+## What tier q (0 thấp / 1 trung bình / 2 cao) sets on the engine, as data (tests read it). Tier 2 = the values of
+## project.godot. Tier 0 is really cheaper on every axis (Wave 7; before, the tiers only changed MSAA and the sun atlas):
+## no MSAA, small shadow atlases, the cheapest soft-shadow filters (the 4 soft sun splits were the main fill cost left),
+## 2x anisotropy, no debanding pass, meshes switch to lower detail sooner.
+static func quality_plan(q: int) -> Dictionary:
+	match clampi(q, 0, 2):
+		0:
+			return {"msaa": Viewport.MSAA_DISABLED, "sun_atlas": 2048, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+				"lamp_atlas": 2048, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+				"aniso": Viewport.ANISOTROPY_2X, "debanding": false, "lod": 2.0}
+		1:
+			return {"msaa": Viewport.MSAA_2X, "sun_atlas": 4096, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+				"lamp_atlas": 4096, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+				"aniso": Viewport.ANISOTROPY_4X, "debanding": true, "lod": 1.0}
+	return {"msaa": Viewport.MSAA_2X, "sun_atlas": 8192, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+		"lamp_atlas": 8192, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+		"aniso": Viewport.ANISOTROPY_8X, "debanding": true, "lod": 1.0}
+
+
+## Các thiết lập toàn cục (MSAA, FXAA, shadow map, lọc bóng mềm, lọc dị hướng) theo mức chất lượng: quality_plan().
 func _apply_global_quality() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var vp: Viewport = get_viewport()
 	if vp == null:
 		return
-	match visual_quality:
-		0:
-			vp.msaa_3d = Viewport.MSAA_DISABLED
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-			RenderingServer.directional_shadow_atlas_set_size(2048, true)
-		1:
-			vp.msaa_3d = Viewport.MSAA_2X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-			RenderingServer.directional_shadow_atlas_set_size(4096, true)
-		_:
-			vp.msaa_3d = Viewport.MSAA_2X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-			RenderingServer.directional_shadow_atlas_set_size(8192, true)
+	var p: Dictionary = quality_plan(visual_quality)
+	vp.msaa_3d = p["msaa"]
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vp.use_debanding = bool(p["debanding"])
+	vp.anisotropic_filtering_level = p["aniso"]
+	vp.mesh_lod_threshold = float(p["lod"])
+	vp.positional_shadow_atlas_size = int(p["lamp_atlas"])
+	RenderingServer.directional_shadow_atlas_set_size(int(p["sun_atlas"]), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(p["sun_soft"])
+	RenderingServer.positional_soft_shadow_filter_set_quality(p["lamp_soft"])
 
 ## Nạp ảnh từ res:// an toàn cho cả editor lẫn bản EXPORT (đọc byte thô qua FileAccess rồi giải mã,
 ## vì ProjectSettings.globalize_path("res://...") không dùng được khi tài nguyên nằm trong PCK).
@@ -485,6 +558,8 @@ static func _trails() -> bool:
 	return true
 
 var music: MusicDirector
+## The F3 frame-time overlay and the hitch log (scripts/settings/PerfOverlay.gd, loaded by path).
+var perf: Control = null
 
 ## Nhạc nền = file của chủ game user://music/<slot>.ogg|.mp3 (không có file thì im lặng; không tổng hợp nhạc bằng code).
 ## Slot: MusicDirector.SLOTS (menu, roam_day, roam_night, stage1_race... stage_extra_exam, mission_*); crossfade 1.2 s.
@@ -546,6 +621,9 @@ func _ready() -> void:
 	_flash_rect.color = Color(1, 1, 1, 0)
 	_layer.add_child(_flash_rect)
 
+	perf = (load("res://scripts/settings/PerfOverlay.gd") as Script).new()
+	_layer.add_child(perf)
+
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -592,6 +670,9 @@ func reset_all() -> void:
 		_flash_rect.color.a = 0.0
 	_slowmo_token += 1
 	Engine.time_scale = 1.0
+	if not _music_ducks.is_empty():   # a new scene: no duck of the old one may hold the music down
+		_music_ducks.clear()
+		_apply_volumes()
 	if _popup_root:
 		for c: Node in _popup_root.get_children():
 			c.queue_free()
@@ -620,7 +701,7 @@ func _process_shake(delta: float) -> void:
 		return
 	if _shake_trauma > 0.0:
 		_shake_trauma = maxf(_shake_trauma - delta * 2.6, 0.0)
-		var s: float = _shake_trauma * _shake_trauma * 0.25
+		var s: float = _shake_trauma * _shake_trauma * 0.25 * UserPrefs.shake   # "Rung màn hình" (0 = none)
 		cam.h_offset = randf_range(-s, s)
 		cam.v_offset = randf_range(-s, s)
 	elif cam.h_offset != 0.0 or cam.v_offset != 0.0:
@@ -633,7 +714,7 @@ func _process_shake(delta: float) -> void:
 # FLASH & VIGNETTE
 # ---------------------------------------------------------------------------
 func flash(color: Color = Color.WHITE, alpha: float = 0.55, duration: float = 0.28) -> void:
-	_flash_rect.color = Color(color.r, color.g, color.b, alpha)
+	_flash_rect.color = Color(color.r, color.g, color.b, alpha * UserPrefs.flash)   # "Chớp sáng" (0 = none)
 	var tw := create_tween()
 	tw.tween_property(_flash_rect, "color:a", 0.0, duration)
 

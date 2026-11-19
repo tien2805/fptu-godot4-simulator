@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_stage_people.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_stage_people.gd
 # Chụp NGƯỜI & ĐỒ VẬT trong từng màn (cần cửa sổ render, KHÔNG dùng --headless):
 #   godot --path . --script tests/preview_stage_people.gd      (PEOPLE_ONLY=s2 để chỉ chụp 1 màn)

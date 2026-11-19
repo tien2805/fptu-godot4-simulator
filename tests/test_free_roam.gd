@@ -1088,8 +1088,8 @@ func _phase_pause_open() -> bool:
 	var scroll: Control = sm.get("pause_controls_scroll")
 	if not _check(scroll is ScrollContainer, "pause controls live in a ScrollContainer"):
 		return false
-	scroll.visible = true
-	return true
+	sm.call("open_pause_tab", "controls")   # the key guide is the settings panel's "Điều khiển" tab
+	return _check(scroll.is_visible_in_tree(), "the controls tab shows the key guide")
 
 
 func _phase_pause_check() -> bool:

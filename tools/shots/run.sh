@@ -10,7 +10,8 @@
 # SHOTS_MAX_S (time limit of one Godot run, default 420), SHOTS_MAX_RUNS (default 12), GODOT (the binary, default "godot").
 # What it does:
 #   - sets APPDATA to the sandbox, so Godot's user:// is a throwaway folder: the owner's settings, saves and local music
-#     are never read or written (shoot.gd refuses to run without it);
+#     are never read or written (shoot.gd refuses to run without it), and FPTU_SANDBOX_USER=1, which tells the game that
+#     user:// is a sandbox: a windowed --script run only uses its user files with it (SaveFile.user_files_ok);
 #   - writes Godot's output to <logs>/run_*.log (never piped through grep / head);
 #   - runs Godot in short runs (SHOTS_MAX_S each, killed 60 s later if it hangs) until every selected shot is saved; a
 #     shot that crashed, hung or timed out a run is skipped on the next run (its id is in <out>/.current) and listed in
@@ -40,7 +41,7 @@ while [ "$run" -lt "$MAX_RUNS" ]; do
 	run=$((run + 1))
 	log="$LOGS/run_$(date +%H%M%S)_$run.log"
 	rm -f "$OUT/.current"
-	APPDATA="$SANDBOX_W" SHOTS_OUT="$OUT_W" SHOTS_GROUP="$GROUPS_CSV" SHOTS_SKIP="$(paste -sd, "$SKIP")" \
+	APPDATA="$SANDBOX_W" FPTU_SANDBOX_USER=1 SHOTS_OUT="$OUT_W" SHOTS_GROUP="$GROUPS_CSV" SHOTS_SKIP="$(paste -sd, "$SKIP")" \
 		SHOTS_MAX_S="$MAX_S" SHOTS_RESUME=1 SHOTS_REDO="$redo" \
 		timeout -k 10 "$((MAX_S + 60))" "$GODOT" --path . --resolution "$RES" --script tools/shots/shoot.gd > "$log" 2>&1
 	code=$?

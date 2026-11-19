@@ -16,7 +16,7 @@ const GATE_MS: float = 3.0
 const WINDOW: int = 120
 const START_S: float = 990.0
 const PEAK_S: float = LairCanal.BARGE_S - BoatData.BARGE_FROM + 6.0   # the rockets fly from here
-const TMP: String = "user://test_canal_perf.cfg"
+var TMP: String = "user://test_canal_perf_%d.cfg" % OS.get_process_id()   # per process: two runs never share it
 
 class Tail extends Node:
 	var on_tail: Callable

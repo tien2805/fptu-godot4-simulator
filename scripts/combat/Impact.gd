@@ -599,7 +599,7 @@ static func _stream(cue: String) -> AudioStream:
 ## The red screen-edge flash: strength now, fading to 0 over secs.
 func flash_edge(color: Color, strength: float, secs: float) -> void:
 	_ensure_edge()
-	_edge_s = clampf(maxf(_edge_s, strength), 0.0, 1.0)
+	_edge_s = clampf(maxf(_edge_s, strength * UserPrefs.flash), 0.0, 1.0)   # the "Chớp sáng" setting
 	_edge_decay = _edge_s / maxf(secs, 0.05)
 	_edge_mat.set_shader_parameter("tint", Color(color.r, color.g, color.b, 1.0))
 	_edge_mat.set_shader_parameter("strength", _edge_s)

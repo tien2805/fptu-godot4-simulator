@@ -5,8 +5,8 @@ rerun rule. A test that fails the same way when re-run alone is a real failure, 
 
 How to re-run: `bash tools/rerun_failed.sh <logdir>` re-runs every failed test of a regression log directory (the one
 `w_regress.sh` writes: one `<test>.log` per test) one at a time and prints FLAKY or REAL for each. It does not re-run the
-perf gates (see below). By hand: `godot --headless --path . --script tests/<test>.gd > <log> 2>&1`, then grep the log
-for `SUCCESS`, `FAIL`, `SCRIPT ERROR` and `ERROR:`. Never pipe Godot output into grep.
+perf gates (see below). By hand: `bash tools/gdtest.sh tests/<test>.gd <log>` (a throwaway user folder, one summary
+line), then grep the log for `SUCCESS`, `FAIL`, `SCRIPT ERROR` and `ERROR:`. Never pipe Godot output into grep.
 
 General rules:
 
@@ -22,6 +22,7 @@ General rules:
 |---|---|---|
 | Exit code 139 after the log printed `SUCCESS` | The known crash on exit of Godot 4.7.2 (also seen on the first `--import` of a fresh project). The test already passed. | Count it as a pass. Exit 139 without `SUCCESS` in the log is a real crash: re-run once alone; if it crashes again, it is real. |
 | `ERROR: File 'user://test_story_video_<pid>/ai_intro_f.ogv' has no video stream.` (from `video_stream_theora.cpp`) | `tests/test_story_cines.gd` (`_video`, the fake file at line 322) and `tests/test_story_endings.gd` (line 271) write a text file named `.ogv` to check that StoryVideo only picks a file that exists. Theora then fails to open it. | Expected. Do not count these lines when grepping for `ERROR:`. Any other `ERROR:` line in those logs still counts. |
+| `ERROR: ConfigFile parse error at ...` followed by `at: _parse (core/io/config_file.cpp)` | `tests/test_save_safety.gd` and `tests/test_settings.gd` feed deliberately broken save and settings files to `SaveFile.read` to check that they are recovered from the backup and kept aside. The engine prints one such line per broken file. | Expected in those two logs only. In any other log it means a real damaged file. |
 
 ## Flaky tests
 
@@ -53,6 +54,19 @@ General rules:
   thrower state machine is broken); or the wave-2 or flip checks just before it fail too.
 - **Rerun rule.** Re-run alone, up to 2 times. Fix direction if it repeats: keep the wave-2 enemies away from the
   thrower line during the bun checks, and wait one physics frame after each teleport before the throw.
+
+### test_weapons_core: the FreeRoam checks after the dismount (suspected, one failure seen)
+
+- **Symptom.** Failed once on "the weapon HUD is back on foot" and "after the cinematic the wheel opens again"
+  (`tests/test_weapons_core.gd:301`, `:311`) on 2026-11-17, with two test workers of the same agent and three other
+  agents running Godot. Passed alone right after, with no code change.
+- **Cause (suspected).** The test mounts the bike at frame 60, dismounts at frame 64 and checks at frame 68. Under load
+  the four frames are not enough for the dismount to finish, so the weapon HUD is still hidden and the wheel is still
+  blocked as "riding".
+- **Flake or real.** Flake: only these two checks fail and the test passes alone. Real: it fails alone, or "riding: the
+  wheel is blocked" fails too.
+- **Rerun rule.** Re-run alone, up to 2 times. Fix direction if it repeats: wait for the dismount to end (a state, not
+  a frame count) before the two checks.
 
 ### The perf gates
 

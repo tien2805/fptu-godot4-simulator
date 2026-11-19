@@ -152,7 +152,7 @@ func update(delta: float, _speed_factor: float) -> void:
 	if b.camera_shake_trauma > 0.0:
 		b.camera_shake_trauma = maxf(b.camera_shake_trauma - CameraRules.BIKE_TRAUMA_DECAY * dt, 0.0)
 	var k: float = b.camera_shake_trauma * b.camera_shake_trauma
-	var amp: float = CameraRules.BIKE_TRAUMA_M * k + CameraRules.BIKE_ROAD_SHAKE * u * u
+	var amp: float = (CameraRules.BIKE_TRAUMA_M * k + CameraRules.BIKE_ROAD_SHAKE * u * u) * UserPrefs.shake
 	cam.h_offset = CameraRules.shake_noise(_clock, 10) * amp + d.off.x
 	cam.v_offset = CameraRules.shake_noise(_clock, 11) * amp + d.off.y
 	_snap = false

@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_peds.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_peds.gd
 # Ảnh đám đông + xe chạy FreeRoam (cần cửa sổ render): vice_roam_peds_1 (trước sảnh BE6, khu dân cư), vice_roam_peds_2
 # (cổng chính campus), vice_roam_peds_3 (lề đường Nguyễn Xiển). fps của từng ảnh là cổng hiệu năng của spec.

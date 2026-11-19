@@ -12,10 +12,11 @@ ra kẻ đứng sau "tool đen" và tự minh oan. Truyện vui, nhiều meme, c
 | CHỌN CẢNH | tua truyện về một cảnh đã chơi, hoặc xem lại phim (mục 4) |
 | KHÁM PHÁ CAMPUS | chơi tự do không cốt truyện, vào các màn học (đua xe, Roll call FAP, Vovinam, căn tin, Capstone, coi thi EOS) |
 | HƯỚNG DẪN ĐIỀU KHIỂN | bảng phím của các màn học và thế giới mở |
-| CÀI ĐẶT ĐỒ HOẠ | chất lượng, toàn màn hình, phong cách hình, "Giảm hù dọa", "Hù dọa ngẫu nhiên", "Chế độ Dễ" |
+| CÀI ĐẶT | bốn thẻ: Hiển thị, Âm thanh, Điều khiển, Lối chơi (mục 5) |
 
-Trong lúc chơi: **[Esc]** mở menu tạm dừng (cài đặt, CHỌN CẢNH, về menu chính). Trong cảnh phim, **giữ [Esc] hoặc [Enter]**
-khoảng nửa giây để bỏ qua.
+Trong lúc chơi: **[Esc]** mở menu tạm dừng (bên trái là các nút, bên phải là cài đặt và bảng phím; THOÁT GAME hỏi lại và
+tự lưu vị trí trước khi thoát). Game cũng tự tạm dừng khi bạn chuyển sang cửa sổ khác. Trong cảnh phim, **giữ [Esc] hoặc
+[Enter]** khoảng nửa giây để bỏ qua. **[F3]** bật / tắt bảng đo khung hình (FPS, thời gian mỗi khung hình, 1% thấp).
 
 ## 2. Điều khiển
 
@@ -31,7 +32,7 @@ khoảng nửa giây để bỏ qua.
 | [M] | bản đồ |
 | [P] | điện thoại: tin nhắn, bằng chứng, nhiệm vụ đang làm (có nút gọi xe ôm, cuối ngày là "Gọi xe về BE6") |
 | Giữ [T] | (cốt truyện) gọi xe ôm chở thẳng tới cột hồng của nhiệm vụ. Miễn phí. Chỉ tới được nơi bạn đã từng tới (kể cả tới trong một nhiệm vụ); không gọi được khi đang bị truy nã hoặc đang làm nhiệm vụ |
-| Giữ chuột giữa | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh |
+| Giữ chuột giữa hoặc giữ [Tab] | vòng chọn vũ khí (thế giới mở); lăn chuột để đổi nhanh. Đổi phím trong Cài đặt, thẻ Điều khiển |
 
 Tìm đường trong cốt truyện: **cột sáng hồng** cao trên trời là nơi câu chuyện tiếp tục; **vạch xanh** trên mặt đường,
 trên radar và trên bản đồ [M] dẫn bạn tới đó. Đang chạy xe vào cột hồng thì bấm **[E]** để xuống xe và nhận nhiệm vụ luôn.
@@ -147,10 +148,27 @@ Ba thẻ:
 - **KẾT THÚC:** các kết bạn đã xem.
 - Cảnh chưa chơi hiện "???" ("Chơi tới cảnh này một lần để mở").
 
-## 5. Độ khó và "Giảm hù dọa"
+## 5. Cài đặt: độ khó, "Giảm hù dọa", khung hình, chuột
 
-Trong CÀI ĐẶT ĐỒ HOẠ (menu chính hoặc menu tạm dừng):
+CÀI ĐẶT (menu chính hoặc menu tạm dừng) có bốn thẻ. Mọi thay đổi áp dụng ngay và được lưu.
 
+**Hiển thị**
+
+- **Mức đồ hoạ** Thấp / Trung bình / Cao. Mức Thấp giờ nhẹ hơn hẳn (bóng đổ đơn giản, không khử răng cưa).
+- **Lấp đầy màn hình:** bỏ hai viền đen trên màn 16:10 (ví dụ 1920x1200) và màn siêu rộng.
+- **Giới hạn khung hình:** mặc định 60. Nhân vật và xe chuyển động theo nhịp 60 lần mỗi giây, nên ở 60 khung hình mỗi
+  giây chuyển động đều nhất; trên màn 144 Hz để "Không giới hạn" có thể thấy hình hơi giật dù FPS cao. Có 30 / 120 /
+  144 / Không giới hạn để thử. Màn 144 Hz không chia hết cho 60: nếu ở 60 vẫn thấy hơi giật, thử đặt màn hình trong
+  Windows về 120 Hz (hoặc 60 Hz), hoặc tắt V-Sync. Bảng đo [F3] ghi tần số màn hình đang dùng.
+- **V-Sync:** chống xé hình. **Độ phân giải 3D** 50-100%: giảm để máy nhẹ hơn, chữ và HUD vẫn nét.
+
+**Điều khiển**
+
+- **Độ nhạy chuột**, **Đảo trục dọc**, **Phím vòng vũ khí** (Tab, V, G hoặc chỉ dùng chuột giữa), và bảng phím.
+
+**Lối chơi**
+
+- **Rung màn hình** và **Chớp sáng** 0-100%: 0% là tắt hẳn rung camera / chớp sáng toàn màn hình.
 - **Chế độ Dễ:** đánh nhau, đua xe, đấu súng nhẹ tay hơn. Mặc định là **Thường**, khá khó: lần đầu thua 1-3 lần ở một
   nhiệm vụ là bình thường. Đổi lúc nào cũng được; đổi giữa một trận đang đánh thì độ khó mới áp dụng từ lần thử lại
   sau, riêng các trận đánh tay không của cốt truyện thì từ nhiệm vụ sau.

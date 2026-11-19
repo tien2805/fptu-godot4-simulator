@@ -1,3 +1,6 @@
+# RUN ONLY THROUGH THE LAUNCHER (Wave 7): GDTEST_WINDOW=1 GDTEST_KEEP=1 bash tools/gdtest.sh tests/preview_rig_debug.gd
+# It gives the run a throwaway user:// (the images land in <the kept sandbox>/.../preview, the launcher prints where); a
+# bare `godot --script` run would write into the owner's user folder and rotate the owner's engine logs.
 # File: res://tests/preview_rig_debug.gd
 # Soi viền của thân rigged: viền next_pass rộng 0.04 / viền bằng MeshInstance3D riêng chung xương.
 #   godot --path . --script tests/preview_rig_debug.gd
