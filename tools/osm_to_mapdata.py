@@ -7,7 +7,7 @@ Origin (0,0) = FPT University HCMC campus centroid (10.8414168 N, 106.8100745 E)
 
 Scope (first open-world build, decided by the owner 2026-10-21):
   * campus region      : everything within CAMPUS_R metres of the origin
-  * Vinhomes region    : everything within VIN_R metres of tower BE6 (The Beverly, Vincom, VinBus, golf, parks)
+  * Vinhomes region    : everything within VIN_R metres of tower BE6 (The Beverly, the mall, the bus station, golf, parks)
   * corridor           : everything within CORR_R metres of the real BE6 -> FPTU route (roads + low-detail blocks)
 
 Run:  python tools/osm_to_mapdata.py
@@ -42,12 +42,35 @@ ROAD_CLASS = {  # width in metres of ONE carriageway (oneway ways are one carria
     "motorway_link": (6.0, 1), "trunk_link": (6.0, 1), "primary_link": (6.0, 1), "secondary_link": (6.0, 1), "tertiary_link": (6.0, 1),
     "pedestrian": (4.0, 0), "footway": (2.0, 0), "path": (1.5, 0), "cycleway": (2.5, 0), "steps": (2.0, 0),
 }
-# brand names shown in game are fictionalised (trademark safety); streets, areas, universities, towers keep their public names
+# Brand and shop names shown in game are fictional (owner decision D5, spec 2026-11-17-waves-8-9 section 18): every
+# commercial POI, area and building gets a parody of a chain or an invented name from scripts/roam/StreetNames.gd (by
+# kind). Streets, areas, universities, towers, parks and the bus stops named after them keep their public names.
+# tests/test_no_real_brands.gd checks the display fields of the output.
 DISPLAY_NAME = {
-    "Vincom Mega Mall": "VinMall Grand Park", "Highlands Coffee": "Lowlands Coffee", "Gong Cha": "Gong Trà", "Pharmacity": "Pharmacitea",
-    "Nhà thuốc Long Châu": "Nhà thuốc Long Chầu", "Techcombank": "TechcomBank", "ACB Lite - Vinhomes Grand Park": "ACB Nhẹ",
-    "Nam A Bank": "Nam Á Bank", "Viettel Post": "Việt Tèo Post", "VinMart": "VinMắt", "Bách Hóa XANH": "Bách Hoá XANH LÈ",
-    "Napoli Coffee": "Napoly Coffee", "Decathlon": "Decathlón", "Passio Coffee FPT": "Passion Coffee", "7-Eleven": "7-Elevenn",
+    # chains: parodies (spec 18.2)
+    "Vincom Mega Mall": "VinMall Grand Park", "TTTM Vincom": "TTTM VinMall", "Đối diện TTTM Vincom": "Đối diện TTTM VinMall",
+    "Highlands Coffee": "Lowlands Coffee", "Gong Cha": "Gong Trà", "Pharmacity": "Pharmacitea",
+    "Nhà thuốc Long Châu": "Nhà thuốc Long Chầu", "Viettel Post": "Việt Tèo Post", "Bách Hóa XANH": "Bách Hoá XANH LÈ",
+    "Napoli Coffee": "Napoly Coffee", "Decathlon": "Decathlón", "Passio Coffee FPT": "Phê Xỉu Coffee", "7-Eleven": "Cóc Mart 24h",
+    "WinMart+": "ThuaMart+", "VinMart": "ThuaMart+", "GS25": "GS52", "Co.op Food S3.02": "Cô Óp Food S3.02",
+    "BreadTalk Vinhomes Grand Park": "BreadTám Vinhomes Grand Park", "King Food Mart - S10.02 Vinhomes Grand Park": "Vua Food Mart - S10.02",
+    "Mixui": "Mì Xui", "Thegioinem.com": "Thế Giới Nằm", "Hicar Thủ Đức II": "Tiệm Sửa Xe Tư Lốp",
+    "Jabil Vietnam": "Khu công nghệ cao (cổng B)", "Trạm xe bus điện VinBus": "Trạm VèoBus",
+    "Techcombank": "Ngân Hàng Cóc Vàng", "ACB Lite - Vinhomes Grand Park": "Ngân Hàng Cóc Vàng", "Nam A Bank": "Ngân Hàng Cóc Vàng",
+    "Công ty CP DV Công nghệ Tin học HPT Vietnam": "Tòa văn phòng Khu công nghệ cao",
+    # small real businesses: an invented name of the same kind (spec 18.3)
+    "CH Nhỏ : 38 Đường số 12 . Long Thạnh Mỹ . Q9": "Tạp Hóa Cô Ba (không bán chịu)", "Cam Táo Mart": "Tạp Hóa Cô Ba (không bán chịu)",
+    "HiepDoanShop": "Cóc Mart 24h", "Gạo Nước Thiên An": "Gạo Ngon Hết Sẩy",
+    "Phở Hân": "Phở Tái Lăn Tăn", "Motto Pho": "Phở Tái Lăn Tăn", "Bún Bò Phú Lộc": "Bún Bò Bà Tám Lắm Lời",
+    "Cơm tấm Út Thương 3": "Cơm Tấm Sườn Khổng Lồ", "Hủ tiếu Mỹ Tho": "Hủ Tiếu Gõ Không Gõ", "Dê Song Quán": "Lẩu Dê Ông Nội",
+    "Lẩu dê Ông Bố": "Lẩu Dê Ông Nội", "Lẩu bò Năm Cảnh": "Cá Viên Chiên Cổng Trường", "Hải sản Đậu Đậu": "Ốc Đêm Không Ngủ",
+    "Ẩm thực 581": "Chè Bà Ba Mươi", "City Food": "Bánh Mì Ổ Bự", "Ẩm thực Panda Garden": "Bánh Tráng Trộn Cô Hai Lúa",
+    "Chill Coffee & Tea": "Cà Phê Thức Tới Sáng", "Vintage Taste Deli Cafe": "Cà Phê Võng Ngủ Quên",
+    "Style Barber Shop": "Cắt Tóc Chú Ba Kéo", "Hà Nội tóc": "Cắt Tóc Chú Ba Kéo", "Vinhair": "Cắt Tóc Chú Ba Kéo",
+    "Nhà thuốc Thiên An": "Nhà Thuốc Uống Là Khỏi", "Nhà Sách Khánh An": "Nhà Sách Còn Nguyên Seal",
+    "mr khiem bank": "Ngân Hàng Cóc Vàng", "Điện Nước Phú Thành": "Điện Nước Rò Rỉ",
+    "KIKAHI GARDEN": "Nội Thất Ế Ẩm", "Trang trí Nội thất Hoàng Duy": "Nội Thất Ế Ẩm", "Sắc màu decor": "Nội Thất Ế Ẩm",
+    "Màn cửa Đức Phát": "Nội Thất Ế Ẩm", "Đồ gỗ Huỳnh Phúc": "Nội Thất Ế Ẩm", "Thế giới gạch khổ lớn An Gia": "Nội Thất Ế Ẩm",
 }
 
 
