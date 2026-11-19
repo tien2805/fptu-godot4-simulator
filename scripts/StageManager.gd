@@ -943,6 +943,8 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 ## chồng); classic chỉ gỡ khối cũ nếu có. Màn chơi gọi report_stage_result ngay trước khi hiện thẻ nên khối có sẵn khi
 ## thẻ mờ dần lên.
 func _apply_result_card(result: Dictionary) -> void:
+	if bool(result.get("shell", false)):
+		return   # Wave 9: a stage on StageShell shows the story's rank card, not this one
 	var vb: VBoxContainer = _result_card_box()
 	if vb == null:
 		return
