@@ -126,6 +126,10 @@ func _reads() -> void:
 	_read_choice()
 	_read_qte()
 	_own("")
+	var r0: float = BulletTime.refill_rate()
+	_own("perk.do_an_5")
+	_check(is_equal_approx(BulletTime.refill_rate(), r0 * 1.15), "BulletTime: Đồ án 5 refills Focus 15 %% faster (%.2f)" % BulletTime.refill_rate())
+	_own("")
 	Perks.enabled = false
 
 

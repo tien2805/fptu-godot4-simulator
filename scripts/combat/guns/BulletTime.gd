@@ -102,7 +102,7 @@ static func cost() -> float:
 
 
 static func refill_rate() -> float:
-	return float(Difficulty.pick(REFILL.x, REFILL.y))
+	return float(Difficulty.pick(REFILL.x, REFILL.y)) * Perks.mul("focus_refill")   # w9-allies: Đồ án 5
 
 
 static func ko_bonus() -> float:
