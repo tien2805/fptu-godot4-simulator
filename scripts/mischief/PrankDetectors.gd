@@ -59,6 +59,8 @@ static func make(kind: String) -> Detector:
 			return TamHoBoi.new()
 		"BamHetTang":
 			return BamHetTang.new()
+		"BamChuong":
+			return BamChuong.new()
 		_:
 			return null
 
@@ -295,3 +297,87 @@ class BamHetTang extends Detector:
 		if entry > 0:
 			Interact.remove(entry)
 			entry = 0
+
+
+## "Bấm chuông rồi chạy": [E] on an intercom of BE6Site.intercoms() (Interact, on foot) rings it; REVEAL_S later a
+## resident in pyjamas comes out and looks both ways. The ring counts when the player is then over AWAY_M away or out of
+## sight (a ray from the intercom to his head hits something). NEED different doors inside WINDOW s tick the line. The
+## reveal runs at the 2 Hz tick; the resident and his line are part of the joke whether it counts or not.
+class BamChuong extends Detector:
+	const RADIUS: float = 2.0
+	const LABEL: String = "Bấm chuông"
+	const REVEAL_S: float = 3.0
+	const AWAY_M: float = 15.0
+	const WINDOW: float = 90.0
+	const NEED: int = 3
+	var spots: Array[Vector3] = []
+	var posts: Array[Node3D] = []
+	var due: Dictionary = {}       # door index -> clock time of the reveal
+	var counted: Dictionary = {}   # door index -> clock time it counted
+	var entries: Array[int] = []
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		ticks = true
+		spots = BE6Site.intercoms(b.roam)
+		for k: int in spots.size():
+			var post: Node3D = LiftPanel.build_post("intercom")
+			post.name = "Intercom_%d" % k
+			b.add_child(post)
+			post.global_position = spots[k]
+			posts.append(post)
+			var at: Vector3 = spots[k]
+			entries.append(Interact.add(b, func() -> Vector3: return at, RADIUS,
+				func() -> String: return "" if due.has(k) else LABEL, ring.bind(k), {"rim": post}))
+
+	func ring(k: int) -> bool:
+		if due.has(k) or book == null or not is_instance_valid(book):
+			return false
+		due[k] = book.clock + REVEAL_S
+		book.sound("doorbell", spots[k], 0.0)
+		return true
+
+	func doors_counted() -> int:
+		var n: int = 0
+		for k: Variant in counted.keys():
+			if book.clock - float(counted[k]) <= WINDOW:
+				n += 1
+		return n
+
+	func tick() -> void:
+		if due.is_empty():
+			return
+		for k: Variant in due.keys():
+			if book.clock >= float(due[k]):
+				due.erase(k)
+				_reveal(int(k))
+
+	func hidden_from(at: Vector3) -> bool:
+		var pl: Node3D = book.player()
+		if pl == null:
+			return true
+		var head: Vector3 = pl.global_position + Vector3(0.0, 1.5, 0.0)
+		if MischiefBook.flat(head, at) > AWAY_M:
+			return true
+		if not pl.is_inside_tree():
+			return false
+		var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 1.5, 0.0), head)
+		if pl is CollisionObject3D:
+			q.exclude = [(pl as CollisionObject3D).get_rid()]
+		return not pl.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+	func _reveal(k: int) -> void:
+		var at: Vector3 = spots[k]
+		var away: bool = hidden_from(at)
+		if away:
+			counted[k] = book.clock
+		var n: int = doors_counted() if away else 0
+		var res: Node3D = PrankReactions.resident(book, at, away, n >= NEED and not done())
+		if away and n >= NEED and not done() and fire({"door": k, "resident": res}):
+			counted.clear()
+
+	func disarm() -> void:
+		super.disarm()
+		for id: int in entries:
+			Interact.remove(id)
+		entries.clear()

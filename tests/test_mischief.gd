@@ -45,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift, _bell]
 
 
 func _process(_d: float) -> bool:
@@ -579,6 +579,58 @@ func _lift() -> void:
 	_check(panel.is_open(), "lift: it can be played again after the line is done")
 	panel.close()
 	_check(tpc.controls_enabled, "lift: closing gives the controls back")
+
+
+# ---------------------------------------------------------------------------
+# bam_chuong: ring three different intercoms within 90 s and be gone when they open
+# ---------------------------------------------------------------------------
+func _bell() -> void:
+	print("  bam_chuong")
+	var det: PrankDetectors.BamChuong = book.detector("bam_chuong") as PrankDetectors.BamChuong
+	var ics: Array[Vector3] = BE6Site.intercoms(roam)
+	_check(ics.size() == 3 and book.get_node_or_null("Intercom_2") != null, "bell: three intercom posts")
+	# close by: the resident opens to the player's face, it does not count
+	tpc.teleport(ics[0] + Vector3(1.0, 0.0, 0.0), 0.0)
+	_check(String(Interact.best(tpc.global_position, false, roam).get("label", "")) == "Bấm chuông", "bell: [E] offers Bấm chuông")
+	_check(Interact.press(tpc.global_position, false, roam), "bell: [E] rings")
+	_check(Interact.best(tpc.global_position, false, roam).is_empty(), "bell: no second ring while the bell is pending")
+	for k: int in 36:
+		book.advance(0.1)
+	_check(_said("Bấm chuông chi vậy con?") and det.doors_counted() == 0, "bell: still there: the resident asks why, no count")
+	# ring and run: counts
+	_ring_and_run(0, ics)
+	_check(det.doors_counted() == 1, "bell: rang and gone 20 m: one door")
+	for k: int in 16:
+		book.advance(0.1)
+	_check(_said("Ai đó?!"), "bell: the resident looks both ways: Ai đó?!")
+	book.advance(91.0)
+	_ring_and_run(1, ics)
+	_ring_and_run(2, ics)
+	_check(det.doors_counted() == 2 and not Progress.done("prank", "bam_chuong"), "bell: a door 91 s ago is out of the window")
+	_ring_and_run(1, ics)
+	_check(not Progress.done("prank", "bam_chuong"), "bell: the same door twice is still two doors")
+	_ring_and_run(0, ics)
+	_check(Progress.done("prank", "bam_chuong"), "bell: three different doors within 90 s tick the line")
+	var res: Node3D = null
+	for a: Node3D in book.actors():
+		if a.find_child("Broom", true, false) != null:
+			res = a
+	_check(res != null, "bell: the third resident has a broom")
+	if res:
+		var d0: float = MischiefBook.flat(res.global_position, tpc.global_position)
+		for k: int in 40:
+			book.advance(0.1)
+		var d1: float = MischiefBook.flat(res.global_position, tpc.global_position) if is_instance_valid(res) else -1.0
+		_check(d1 >= 0.0 and d1 < d0 - 3.0, "bell: he chases the player (%.1f -> %.1f m)" % [d0, d1])
+
+
+## Rings intercom k from beside it, runs 20 m off, waits for the door to open.
+func _ring_and_run(k: int, ics: Array[Vector3]) -> void:
+	tpc.teleport(ics[k] + Vector3(1.0, 0.0, 0.0), 0.0)
+	Interact.press(tpc.global_position, false, roam)
+	tpc.teleport(ics[k] + Vector3(20.0, 0.0, 0.0), 0.0)
+	for i: int in 36:
+		book.advance(0.1)
 
 
 # ---------------------------------------------------------------------------

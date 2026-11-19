@@ -30,6 +30,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_tam_ho_boi(book)
 		"bam_het_tang":
 			_bam_het_tang(book, ctx)
+		"bam_chuong":
+			_bam_chuong(book, ctx)
 		_:
 			pass
 
@@ -187,6 +189,82 @@ static func _bam_het_tang(book: MischiefBook, ctx: Dictionary) -> void:
 			if o is Node3D and MischiefBook.flat((o as Node3D).global_position, p) <= SEEN_M:
 				one_star(book)
 				break
+
+
+## The resident who answers an intercom (PrankDetectors.BamChuong, every ring): pyjamas, out of the door, a look to
+## each side and "Ai đó?!" when the player got away; "Bấm chuông chi vậy con?" to his face when he did not. `last`: the
+## third door, who stays longer (the broom of _bam_chuong).
+static func resident(book: MischiefBook, at: Vector3, away: bool, last: bool) -> Node3D:
+	var pl: Node3D = book.player()
+	var pp: Vector3 = pl.global_position if pl else book.ppos()
+	var d := Vector3(pp.x - at.x, 0.0, pp.z - at.z)
+	d = d.normalized() if d.length_squared() > 1e-4 else Vector3.FORWARD
+	var side: Vector3 = d.cross(Vector3.UP)
+	var r: Node3D = book.spawn_actor("resident", _ground(at, pp) + d * 0.6, at + d * 3.0, 14.0 if last else 7.0)
+	if not away:
+		book.face(r, pp)
+		book.say(r, "Bấm chuông chi vậy con?", 2.6)
+		return r
+	book.face(r, at + side * 3.0)
+	book.later(0.7, func() -> void:
+		if is_instance_valid(r):
+			book.face(r, at - side * 3.0))
+	book.later(1.4, func() -> void:
+		if is_instance_valid(r):
+			book.face(r, at + d * 3.0)
+			book.say(r, "Ai đó?!", 2.2))
+	return r
+
+
+## The third door: the resident comes back out with a broom and chases the player for 8 s (never a hit, he stops short).
+static func _bam_chuong(book: MischiefBook, ctx: Dictionary) -> void:
+	var r: Variant = ctx.get("resident")
+	if not (r is Node3D) or not is_instance_valid(r):
+		return
+	var res: Node3D = r
+	var broom: Node3D = build_broom()
+	broom.name = "Broom"
+	var m: Node3D = book.actor_model(res)
+	(m if m else res).add_child(broom)
+	broom.position = Vector3(0.32, 0.95, -0.15)
+	broom.rotation = Vector3(0.0, 0.0, deg_to_rad(-20.0))
+	book.later(1.9, func() -> void:
+		if not is_instance_valid(res):
+			return
+		book.say(res, "Đứng lại! Thằng nhỏ kia!", 2.5)
+		var pl: Node3D = book.player()
+		if pl:
+			book.chase(res, pl, 4.2, 8.0, 1.4, func() -> void:
+				if is_instance_valid(res):
+					book.play_clip(res, "facepalm", 1.6)))
+
+
+## A code-built broom: a wooden stick and a straw head (about 1.2 m), origin at the grip.
+static func build_broom() -> Node3D:
+	var root := Node3D.new()
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.55, 0.38, 0.2)
+	var straw := StandardMaterial3D.new()
+	straw.albedo_color = Color(0.86, 0.72, 0.36)
+	var stick := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.018
+	cm.bottom_radius = 0.018
+	cm.height = 1.0
+	stick.mesh = cm
+	stick.material_override = wood
+	stick.position = Vector3(0.0, -0.2, 0.0)
+	root.add_child(stick)
+	var head := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.04
+	hm.bottom_radius = 0.16
+	hm.height = 0.32
+	head.mesh = hm
+	head.material_override = straw
+	head.position = Vector3(0.0, -0.84, 0.0)
+	root.add_child(head)
+	return root
 
 
 ## Raises the wanted level to at least one star (a no-op at one star or more, busted or in service).
