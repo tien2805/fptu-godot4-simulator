@@ -1,7 +1,10 @@
 # File: res://tests/test_anim_library.gd
 # Wave 8 stream fight (plan 2026-11-17-w8-fight.md task 2, spec 16.5): the baked library of gameplay clips.
 #   A. the bake gives every clip of AnimLibrary.CLIPS on a man's and on a woman's body; the men share one bake, the women
-#      another; the first bake of both skeletons fits the 1.5 s budget;
+#      another; the first bake of both skeletons fits the 1.5 s budget; the punches, the pistol clips and the reactions
+#      hold the body's own finger pose (the fists of Punch_Right with its wrists, the grip of Idle_Gun_Pointing, the loose
+#      hands of HitRecieve); the pistol clips keep the retargeted wrists (the gun's aim); the hook does half of Melee_Hook's
+#      deep lunge (its hips stay well above the clip's own 0.4 m low point);
 #   B. CharacterBuilder.play plays "lib/<id>" for a swapped game clip, and CombatData.play_clip fits the baked clip by its
 #      own from / hit (the jab's impact on the move's hit time, the same on the woman's body: a baked clip is not stretched);
 #      the jab's left fist is out in front at the impact; the body is never left in its rest pose;
@@ -72,6 +75,38 @@ func _initialize() -> void:
 			if not ap.has_animation("lib/" + id):
 				missing.append(id)
 		_check(missing.is_empty(), "%s: every clip baked (missing %s)" % ["man" if b == man else "woman", str(missing)])
+	for b3: Node3D in [man, woman]:
+		var apg: AnimationPlayer = AnimLibrary.player_of(b3)
+		var skg: Skeleton3D = b3.get_meta("skeleton") as Skeleton3D
+		var fp: NodePath = NodePath(String(apg.get_node(apg.root_node).get_path_to(skg)) + ":Index2.R")
+		var who: String = "man" if b3 == man else "woman"
+		for pair: Array in [["lib/jab", "Punch_Right"], ["lib/hook", "Punch_Right"], ["lib/pistol_aim", "Idle_Gun_Pointing"], ["lib/hit_head", "HitRecieve"]]:
+			var la: Animation = apg.get_animation(String(pair[0]))
+			var pk: Animation = apg.get_animation(String(pair[1]))
+			var li: int = la.find_track(fp, Animation.TYPE_ROTATION_3D)
+			var pki: int = pk.find_track(fp, Animation.TYPE_ROTATION_3D)
+			_check(li >= 0 and pki >= 0 and la.track_get_key_count(li) == 1
+				and la.rotation_track_interpolate(li, 0.1).is_equal_approx(pk.rotation_track_interpolate(pki, pk.length * 0.5)),
+				"%s: %s holds the finger pose of the body's own %s" % [who, pair[0], pair[1]])
+		var wp: NodePath = NodePath(String(fp).replace(":Index2.R", ":Wrist.L"))
+		var ja: Animation = apg.get_animation("lib/jab")
+		var jw: int = ja.find_track(wp, Animation.TYPE_ROTATION_3D)
+		_check(jw >= 0 and ja.track_get_key_count(jw) == 1, "%s: the jab holds a straight wrist (the pack's)" % who)
+		var hk: Animation = apg.get_animation("lib/hook")
+		var hp: NodePath = NodePath(String(fp).replace(":Index2.R", ":Body"))
+		var hki: int = hk.find_track(hp, Animation.TYPE_POSITION_3D)
+		var cr: Animation = apg.get_animation("lib/cross")
+		var cri: int = cr.find_track(hp, Animation.TYPE_POSITION_3D)
+		var low: float = INF
+		if hki >= 0:
+			for k: int in hk.track_get_key_count(hki):
+				low = minf(low, (hk.track_get_key_value(hki, k) as Vector3).y)
+		var stand: float = cr.position_track_interpolate(cri, 0.0).y if cri >= 0 else 0.0
+		print("%s: the hook's lowest hips %.2f, the cross's stance %.2f" % [who, low, stand])
+		_check(hki >= 0 and cri >= 0 and low > stand * 0.6, "%s: the hook does half the lunge (hips %.2f of %.2f)" % [who, low, stand])
+		var pa: Animation = apg.get_animation("lib/pistol_aim")
+		var pw: int = pa.find_track(wp, Animation.TYPE_ROTATION_3D)
+		_check(pw >= 0 and pa.track_get_key_count(pw) > 1, "%s: the pistol stance keeps the retargeted wrists" % who)
 	var guard: Node3D = _body({"preset": "guard", "seed": 9, "rigged": true})
 	guard.position = Vector3(-3.0, 0.0, 0.0)
 	var t1: int = Time.get_ticks_usec()

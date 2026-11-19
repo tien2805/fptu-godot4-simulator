@@ -13,6 +13,15 @@
 # (the game itself, a sandboxed windowed script); headless runs and hand-started scripts keep them in memory. Tests point
 # cache_path at a temp file. A cache whose version or clip table differs is rebaked. Budget: under 1.5 s for the first
 # bake, under 0.1 s from the cache (last_bake_ms / last_load_ms).
+# Hands (task 9 shots): the retargeter matches the fingers and the wrists by direction only, so a baked punch left the
+# hand open and limp and a hit reaction left claws. An entry with "grip" holds every finger at the body's own pack clip
+# pose instead (the fists of Punch_Right for the three lights, with its straight wrists too ("grip_wrist"), the grip of
+# Idle_Gun_Pointing for the pistol clips, the loose hands of HitRecieve / Death for the reactions), sampled at
+# "grip_at" (share of its length).
+# The hook (task 9 shots): Melee_Hook is a deep lunge (the hips drop to 0.4 m), so at its impact the head was at the
+# target's belt and the fist out of sight. "calm": [other id, weight] blends every bone but the arms and hands (the
+# shoulders down) toward another baked clip with the impacts aligned: the hook keeps its swing and does half the lunge
+# on the cross's stance.
 # GunLayer (batch 1): the upper-body pistol stance on the player's body, after the RigAnimator (process_priority 11):
 # the aim pose blended by pitch (Aim_Down / Aim_Neutral / Aim_Up), the ready stance while standing (Pistol_Idle), the
 # recoil of Pistol_Shoot added per shot, Pistol_Reload fitted to the reload time. WeaponDirector drives it.
@@ -20,29 +29,31 @@
 class_name AnimLibrary
 extends RefCounted
 
-const VERSION: int = 1
+const VERSION: int = 2
 const CACHE_PATH: String = "user://cache/anim_lib_v1.res"
 const LIB: String = "lib"
 const FPS: float = 30.0
 ## our clip id -> {"src": CineRetarget source, "a": the library clip, "from" / "hit": clip seconds of the start and of the
 ## impact (CombatData.play_clip fits "hit" to the move's hit time), "y": keep the hips' vertical travel (falls, crouches),
-## "loop", "fit": the default play time in seconds (the getting up: the gameplay's 0.9 s)}.
+## "loop", "fit": the default play time in seconds (the getting up: the gameplay's 0.9 s), "grip" / "grip_at" /
+## "grip_wrist": the pack clip whose finger (and wrist) pose the clip holds, "calm": [id, weight] (see the header)}.
 const CLIPS: Dictionary = {
 	# batch 2, melee: the three lights, the reactions, the fall and getting up
-	"jab": {"src": "ual1", "a": "Punch_Jab", "from": 0.0, "hit": 0.22},
-	"cross": {"src": "ual1", "a": "Punch_Cross", "from": 0.1, "hit": 0.28},
-	"hook": {"src": "ual2", "a": "Melee_Hook", "from": 0.0, "hit": 0.26, "y": true},
-	"hit_head": {"src": "ual1", "a": "Hit_Head", "from": 0.0, "hit": 0.06},
-	"hit_chest": {"src": "ual1", "a": "Hit_Chest", "from": 0.0, "hit": 0.06},
-	"knockback": {"src": "ual2", "a": "Hit_Knockback", "from": 0.08, "y": true},
-	"lay_to_idle": {"src": "ual2", "a": "LayToIdle", "from": 0.0, "y": true, "fit": 0.9},
+	"jab": {"src": "ual1", "a": "Punch_Jab", "from": 0.0, "hit": 0.22, "grip": "Punch_Right", "grip_wrist": true},
+	"cross": {"src": "ual1", "a": "Punch_Cross", "from": 0.1, "hit": 0.28, "grip": "Punch_Right", "grip_wrist": true},
+	"hook": {"src": "ual2", "a": "Melee_Hook", "from": 0.0, "hit": 0.26, "y": true, "grip": "Punch_Right", "grip_wrist": true,
+		"calm": ["cross", 0.5]},
+	"hit_head": {"src": "ual1", "a": "Hit_Head", "from": 0.0, "hit": 0.06, "grip": "HitRecieve"},
+	"hit_chest": {"src": "ual1", "a": "Hit_Chest", "from": 0.0, "hit": 0.06, "grip": "HitRecieve"},
+	"knockback": {"src": "ual2", "a": "Hit_Knockback", "from": 0.08, "y": true, "grip": "Death"},
+	"lay_to_idle": {"src": "ual2", "a": "LayToIdle", "from": 0.0, "y": true, "fit": 0.9, "grip": "Death"},
 	# batch 1, guns (upper body, GunLayer)
-	"pistol_idle": {"src": "ual1", "a": "Pistol_Idle", "loop": true},
-	"pistol_aim": {"src": "ual1", "a": "Pistol_Aim_Neutral"},
-	"pistol_aim_up": {"src": "ual1", "a": "Pistol_Aim_Up"},
-	"pistol_aim_down": {"src": "ual1", "a": "Pistol_Aim_Down"},
-	"pistol_shoot": {"src": "ual1", "a": "Pistol_Shoot"},
-	"pistol_reload": {"src": "ual1", "a": "Pistol_Reload"},
+	"pistol_idle": {"src": "ual1", "a": "Pistol_Idle", "loop": true, "grip": "Idle_Gun_Pointing"},
+	"pistol_aim": {"src": "ual1", "a": "Pistol_Aim_Neutral", "grip": "Idle_Gun_Pointing"},
+	"pistol_aim_up": {"src": "ual1", "a": "Pistol_Aim_Up", "grip": "Idle_Gun_Pointing"},
+	"pistol_aim_down": {"src": "ual1", "a": "Pistol_Aim_Down", "grip": "Idle_Gun_Pointing"},
+	"pistol_shoot": {"src": "ual1", "a": "Pistol_Shoot", "grip": "Idle_Gun_Pointing"},
+	"pistol_reload": {"src": "ual1", "a": "Pistol_Reload", "grip": "Idle_Gun_Pointing"},
 }
 ## game clip (CharacterBuilder.play / CombatData.play_clip name) -> CLIPS id played instead where the body has it.
 ## "jab" / "cross" / "hook" are the player's three lights (CombatData.LIGHT; their PACK_CLIP fallbacks are today's left
@@ -149,10 +160,41 @@ static func bake(sk: Skeleton3D, ap: AnimationPlayer, prefix: String) -> Animati
 		var e: Dictionary = table[id]
 		var anim: Animation = _bake_clip(bd, sk, prefix, String(e["src"]), String(e["a"]), bool(e.get("y", false)), bool(e.get("loop", false)))
 		if anim != null:
+			if e.has("grip"):
+				_grip(anim, ap, sk, prefix, String(e["grip"]), float(e.get("grip_at", 0.5)), bool(e.get("grip_wrist", false)))
 			lib.add_animation(id, anim)
+	for id2: String in table.keys():
+		var c: Array = (table[id2] as Dictionary).get("calm", [])
+		if c.size() == 2 and lib.has_animation(id2) and lib.has_animation(String(c[0])):
+			var other: Dictionary = table.get(String(c[0]), {})
+			var k: float = float(other.get("hit", 0.0)) / maxf(float((table[id2] as Dictionary).get("hit", 0.0)), 0.01)
+			_calm(lib.get_animation(id2), lib.get_animation(String(c[0])), float(c[1]), k if k > 0.0 else 1.0)
 	if lib.get_animation_list().is_empty():
 		return null
 	return lib
+
+
+## Every track of `anim` but the arms and hands (Shoulder, UpperArm, LowerArm, Wrist and the fingers keep theirs) blended
+## toward `other` by w: key time t reads `other` at t * t_scale (the impacts aligned).
+static func _calm(anim: Animation, other: Animation, w: float, t_scale: float) -> void:
+	for ti: int in anim.get_track_count():
+		var bone: String = String(anim.track_get_path(ti)).get_slice(":", 1)
+		if bone.begins_with("Shoulder") or bone.begins_with("UpperArm") or bone.begins_with("LowerArm") or bone.begins_with("Wrist") \
+				or bone.begins_with("Index") or bone.begins_with("Middle") or bone.begins_with("Ring") or bone.begins_with("Pinky") \
+				or bone.begins_with("Thumb"):
+			continue
+		var typ: int = anim.track_get_type(ti)
+		var oi: int = other.find_track(anim.track_get_path(ti), typ as Animation.TrackType)
+		if oi < 0:
+			continue
+		for k: int in anim.track_get_key_count(ti):
+			var to: float = clampf(anim.track_get_key_time(ti, k) * t_scale, 0.0, other.length)
+			if typ == Animation.TYPE_ROTATION_3D:
+				var q: Quaternion = anim.track_get_key_value(ti, k)
+				anim.track_set_key_value(ti, k, q.slerp(other.rotation_track_interpolate(oi, to), w))
+			elif typ == Animation.TYPE_POSITION_3D:
+				var v: Vector3 = anim.track_get_key_value(ti, k)
+				anim.track_set_key_value(ti, k, v.lerp(other.position_track_interpolate(oi, to), w))
 
 
 static func _bake_clip(bd: Dictionary, sk: Skeleton3D, prefix: String, src: String, clip: String, keep_y: bool, loop: bool) -> Animation:
@@ -190,6 +232,35 @@ static func _bake_clip(bd: Dictionary, sk: Skeleton3D, prefix: String, src: Stri
 	if rot_t.is_empty():
 		return null
 	return out
+
+
+## The finger bones (Index / Middle / Ring / Pinky / Thumb, both hands; with `wrist` the Wrist bones too) of `anim` held at
+## their pose in the body's own pack clip `pack` at `at` (share of its length): one key each. Bones the pack clip does not
+## animate keep the retarget.
+static func _grip(anim: Animation, ap: AnimationPlayer, sk: Skeleton3D, prefix: String, pack: String, at: float, wrist: bool = false) -> int:
+	if ap == null or not ap.has_animation(pack):
+		return 0
+	var src: Animation = ap.get_animation(pack)
+	var t: float = src.length * clampf(at, 0.0, 1.0)
+	var n: int = 0
+	for b: int in sk.get_bone_count():
+		var bn: String = sk.get_bone_name(b)
+		if not (bn.begins_with("Index") or bn.begins_with("Middle") or bn.begins_with("Ring") or bn.begins_with("Pinky") or bn.begins_with("Thumb")
+				or (wrist and bn.begins_with("Wrist"))):
+			continue
+		var path := NodePath(prefix + ":" + bn)
+		var si: int = src.find_track(path, Animation.TYPE_ROTATION_3D)
+		if si < 0:
+			continue
+		var q: Quaternion = src.rotation_track_interpolate(si, t)
+		var ti: int = anim.find_track(path, Animation.TYPE_ROTATION_3D)
+		if ti >= 0:
+			anim.remove_track(ti)
+		ti = anim.add_track(Animation.TYPE_ROTATION_3D)
+		anim.track_set_path(ti, path)
+		anim.rotation_track_insert_key(ti, 0.0, q)
+		n += 1
+	return n
 
 
 # ---------------------------------------------------------------------------
