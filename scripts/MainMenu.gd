@@ -210,6 +210,7 @@ func _build_ui() -> void:
 	subtitle.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.9))
 	col.add_child(subtitle)
 	var tagline: Label = GameFX.make_label("Cốt truyện TOOL ĐEN: 7 ngày minh oan.", 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
+	tagline.name = "Tagline"
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tagline.custom_minimum_size = Vector2(440, 0)
 	col.add_child(tagline)

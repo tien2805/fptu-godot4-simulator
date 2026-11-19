@@ -8,7 +8,7 @@
 #   - lightning flashes and their booms only without "Giảm hù dọa"; the calm variant still validates at the same length;
 #   - skippable (held skip ends it, finished(true));
 #   - the story: StoryMissions.FIRST is d0_cold (kind cine, slot cold_open, next d0_wake), StoryChapters.INSERTED derives
-#     its snapshot from d0_wake's, the gallery lists it first, the main-menu tagline is the short one.
+#     its snapshot from d0_wake's, the gallery lists it first, the built main menu's tagline is the short one.
 # Run:  bash tools/gdtest.sh tests/test_cold_open.gd
 extends SceneTree
 
@@ -69,6 +69,7 @@ func _run() -> void:
 	CineMoves.max_tier = 3
 	await _skip(tl)
 	_story()
+	await _tagline()
 	_end()
 
 
@@ -160,9 +161,34 @@ func _story() -> void:
 		and int(b.get("day", -1)) == 0 and String(b.get("at", "x")) == "", "d0_cold: a Day 0 cine beat, cold_open, then d0_wake")
 	_check(String(StoryChapters.INSERTED.get("d0_cold", "")) == "d0_wake", "INSERTED: d0_cold before d0_wake (old saves derive it)")
 	_check(String((StoryChapters.GALLERY[0] as Array)[0]) == "cold_open", "the gallery lists the cold open first")
-	_check(FileAccess.get_file_as_string("res://scripts/MainMenu.gd").contains("\"Cốt truyện TOOL ĐEN: 7 ngày minh oan.\""), "the menu tagline is the short one")
+
 	var doc: String = FileAccess.get_file_as_string("res://docs/cinematics/music_to_download.md")
 	_check(doc.contains("`cold_open_`"), "music_to_download.md has the cold_open row")
+
+
+## The main menu as built: its tagline label reads the short line (temp save, settings and unlock files).
+func _tagline() -> void:
+	var pid: int = OS.get_process_id()
+	var sd: Node = root.get_node("StoryDirector")
+	var fx: Node = root.get_node("GameFX")
+	var keep: Array = [sd.get("save_path"), fx.get("settings_path"), StoryChapters.unlocks_path, StoryChapters.chapters_path]
+	sd.set("save_path", "user://test_cold_open_save_%d.cfg" % pid)
+	fx.set("settings_path", "user://test_cold_open_settings_%d.cfg" % pid)
+	StoryChapters.unlocks_path = "user://test_cold_open_unlocks_%d.cfg" % pid
+	StoryChapters.chapters_path = "user://test_cold_open_chapters_%d.cfg" % pid
+	var menu: Node = (load("res://scenes/MainMenu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	await process_frame
+	var tag: Label = menu.find_child("Tagline", true, false) as Label
+	_check(tag != null and tag.text == "Cốt truyện TOOL ĐEN: 7 ngày minh oan." and tag.is_visible_in_tree(), "the menu shows the short tagline (%s)" % (tag.text if tag else "none"))
+	menu.queue_free()
+	await process_frame
+	for p: String in [String(sd.get("save_path")), String(fx.get("settings_path")), StoryChapters.unlocks_path, StoryChapters.chapters_path]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	sd.set("save_path", keep[0])
+	fx.set("settings_path", keep[1])
+	StoryChapters.unlocks_path = keep[2]
+	StoryChapters.chapters_path = keep[3]
 
 
 func _end() -> void:

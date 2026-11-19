@@ -508,6 +508,8 @@ static func ensure_seeded(save: Dictionary) -> bool:
 	var choices: Dictionary = save.get("choices", {}) if save.get("choices", {}) is Dictionary else {}
 	var cines: Array = []
 	for i: int in idx:
+		if ch[i] == "d0_cold":
+			continue   # w9-hearing: an old save never saw the cold open; its gallery row stays locked (as for an unlock file)
 		for s: String in _beat_cines(StoryMissions.beat(ch[i]), choices):
 			if not (s in cines):
 				cines.append(s)

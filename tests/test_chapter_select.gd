@@ -499,7 +499,7 @@ func _seeding() -> void:
 	_check(not StoryChapters.is_beat_unlocked("d1_end"), "old save: later beats stay locked")
 	for s: String in ["cine_d0_wake", "cine_d0_brief", "cine_d0_exam", "cine_d0_midnight", "ai_intro", "cine_day_start", "cine_d1_intro", "seg_d1_brawl", "cine_d1_corridor", "cine_d1_choice"]:
 		_check(StoryChapters.is_cine_unlocked(s), "old save: cinematic %s unlocked" % s)
-	for s2: String in ["cine_d1_choice_cover", "cine_d1_choice_report", "cine_d1", "cine_d4"]:
+	for s2: String in ["cine_d1_choice_cover", "cine_d1_choice_report", "cine_d1", "cine_d4", "cold_open"]:
 		_check(not StoryChapters.is_cine_unlocked(s2), "old save: cinematic %s not unlocked" % s2)
 	var own: Dictionary = _snap("d1_choice_tail")
 	_check(String(own.get("step", "")) == "d1_choice_tail" and (own.get("evidence", []) as Array) == ["E1", "E2"] and not own.has("seeded"), "old save: the current beat's snapshot is the save")

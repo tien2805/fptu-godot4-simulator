@@ -253,7 +253,7 @@ func show_tab(which: String) -> void:
 		else "Chưa có đoạn phim nào. Chơi cốt truyện để mở các đoạn phim."
 	restore_btn.visible = StoryChapters.has_backup(_director())
 	var focus: Button = first if first else (tab_buttons[tab] as Button)
-	focus.call_deferred("grab_focus")
+	_focus_later(focus)
 
 
 func _row(r: Dictionary) -> Button:
@@ -374,7 +374,7 @@ func ask_restore() -> void:
 func _open_confirm() -> void:
 	_fx("play_ui", ["pop", -6.0])
 	confirm_dim.visible = true
-	confirm_no.call_deferred("grab_focus")   # the safe default for the keyboard
+	_focus_later(confirm_no)   # the safe default for the keyboard
 
 
 func close_confirm() -> void:
