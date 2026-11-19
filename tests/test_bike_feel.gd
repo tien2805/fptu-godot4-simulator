@@ -10,7 +10,8 @@
 #   - a hit on the player: the red screen edge, the bike wobble, a camera shake;
 #   - Wave 8 steering (spec 16.1): the circle radii (speed / turn rate) at 20, 40, 80 and 120 km/h on the owner profile
 #     (about 4 to 9 m in town, about 30 m at the top), one measured circle, the stage profile on the old formula, and
-#     speed_profile() handing the curve back.
+#     speed_profile() handing the curve back; the drift slide (the travel direction lags the nose by up to 15 degrees
+#     with the lane clamp off, catches up after the drift, none with the lane clamp on).
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_bike_feel.gd
 extends SceneTree
@@ -84,6 +85,7 @@ func _run() -> void:
 	bike.global_position = Vector3(0.0, -0.13, 190.0)
 	bike.chase_cam.make_current()
 	await _steering()
+	await _slide()
 	_check(BikeCombatData.TAKEDOWN_CAUSES.has("counter") and BikeCombatData.STICK_SWINGS == 3 and is_equal_approx(BikeCombatData.COUNTER_WINDOW, 0.25), "data: counter is a takedown, 3 stick swings, 0.25 s window")
 	chase = _chase(["rider", "rider", "stick", "heavy"])
 	chase.start()
@@ -140,6 +142,58 @@ func _steering() -> void:
 	_check(bike.steer_curve.is_empty(), "the stage profile clears the curve")
 	var old: float = bike.steer_speed * clampf(clampf((40.0 / 3.6) / 22.5, 0.0, 1.2), 0.25, 1.0)
 	_check(is_equal_approx(bike.turn_rate_for(40.0 / 3.6), old) and is_equal_approx(bike.turn_rate_for(2.0), bike.steer_speed * 0.25), "the stage profile keeps the old turn rate (%.2f rad/s at 40 km/h)" % old)
+	bike.apply_speed_profile(prof0)
+	bike.current_speed_ms = 0.0
+	bike.global_position = Vector3(0.0, -0.13, 190.0)
+	bike.rotation = Vector3.ZERO
+	bike.velocity = Vector3.ZERO
+	await _frames(10)
+
+
+## Angle (rad) from the bike's nose to its ground velocity, + = to the left.
+func _travel_vs_nose() -> float:
+	var nose: Vector3 = -bike.global_transform.basis.z
+	var v: Vector3 = Vector3(bike.velocity.x, 0.0, bike.velocity.z)
+	if v.length() < 0.5:
+		return 0.0
+	return Vector2(nose.x, nose.z).angle_to(Vector2(v.x, v.z)) * -1.0
+
+
+## Spec 16.1: the drift slides with the lane clamp off; the slide ends after the drift; the lane clamp keeps it off.
+func _slide() -> void:
+	var prof0: Dictionary = bike.speed_profile()
+	bike.apply_speed_profile(PlayerBike.OWNER_PROFILE)
+	bike.speed_cap = 15.0
+	bike.current_speed_ms = 15.0
+	Input.action_press("gas")
+	Input.action_press("steer_left")
+	Input.action_press("drift")
+	var peak: float = 0.0
+	var gap: float = 0.0
+	for i: int in 45:
+		await physics_frame
+		peak = maxf(peak, absf(bike.slide_yaw))
+		gap = maxf(gap, absf(_travel_vs_nose()))
+	var drifting: bool = bike.is_drifting
+	Input.action_release("drift")
+	Input.action_release("steer_left")
+	_check(drifting and peak > deg_to_rad(5.0) and peak <= deg_to_rad(PlayerBike.SLIDE_MAX_DEG) + 0.001, "a drift slides: the travel lags the nose (peak %.1f deg, at most %.0f)" % [rad_to_deg(peak), PlayerBike.SLIDE_MAX_DEG])
+	_check(gap > deg_to_rad(5.0), "... the velocity really points off the nose (%.1f deg)" % rad_to_deg(gap))
+	await _frames(60)
+	_check(bike.slide_yaw == 0.0 and absf(_travel_vs_nose()) < deg_to_rad(1.0), "after the drift the travel is back on the nose (%.2f deg)" % rad_to_deg(bike.slide_yaw))
+	bike.lane_clamp_enabled = true
+	Input.action_press("steer_left")
+	Input.action_press("drift")
+	var peak_on: float = 0.0
+	for i: int in 30:
+		await physics_frame
+		peak_on = maxf(peak_on, absf(bike.slide_yaw))
+	Input.action_release("drift")
+	Input.action_release("steer_left")
+	Input.action_release("gas")
+	bike.lane_clamp_enabled = false
+	_check(peak_on == 0.0, "with the lane clamp on (a road-path stage) the drift does not slide")
+	bike.speed_cap = INF
 	bike.apply_speed_profile(prof0)
 	bike.current_speed_ms = 0.0
 	bike.global_position = Vector3(0.0, -0.13, 190.0)

@@ -24,6 +24,9 @@
 # "steer_curve" (points (m/s, rad/s), linear; OWNER_PROFILE has the owner's: a 4-9 m circle in town, about 30 m at
 # 120 km/h); a profile without one (the stage, the chase, the duels) keeps the old turn rate
 # steer_speed x clamp(speed / max_speed, 0.25, 1), so no tuned mission changes. turn_rate_for(speed).
+# The drift slide: with the lane clamp off, the travel direction lags the nose by up to SLIDE_MAX_DEG while drifting
+# (blended back at SLIDE_BLEND per second, twice that once the drift ends), so the bike visibly slides (slide_yaw);
+# road-path stages (the lane clamp on) keep the old drift.
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -47,6 +50,10 @@ signal nitro_ended
 const STAGE_PROFILE: Dictionary = {"max_speed_ms": 22.5, "slipstream_max_ms": 27.0, "engine_accel": 13.5, "air_drag": 0.015}
 ## The owner profile's turn rate at full lock by speed (m/s, rad/s): 0 1.1, 6 1.5, 14 1.5, 22 1.35, 33 1.1 (spec 16.1).
 const OWNER_STEER: Array[Vector2] = [Vector2(0.0, 1.1), Vector2(6.0, 1.5), Vector2(14.0, 1.5), Vector2(22.0, 1.35), Vector2(33.0, 1.1)]
+## Drift slide (spec 16.1): the travel direction lags the nose by up to this while drifting with the lane clamp off ...
+const SLIDE_MAX_DEG: float = 15.0
+## ... blended back toward the nose at this rate per second.
+const SLIDE_BLEND: float = 4.0
 const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105,
 	"steer_curve": OWNER_STEER}
 ## Lights (OB-D5): the real headlight only at these presets; the haze cone only at night.
@@ -130,6 +137,8 @@ static var _owner_tasks: Dictionary = {}   # file path -> {"task": int, "box": [
 var current_speed_ms: float = 0.0
 ## Wave 8: the profile's steering curve (empty = the old formula; see the header).
 var steer_curve: PackedVector2Array = PackedVector2Array()
+## Wave 8: the drift slide, the travel direction minus the nose (rad, + = to the left of the nose).
+var slide_yaw: float = 0.0
 ## Wave 2: a hard speed cap applied in the physics step after every boost (RoadSetPieces' flood water; INF = none).
 var speed_cap: float = INF
 ## Wave 2: physics frame of the last counted crash per collider (one crash per collider per CRASH_COOLDOWN_S).
@@ -1265,6 +1274,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y -= gravity * delta
 		move_and_slide()
 		_set_drifting(false)
+		slide_yaw = 0.0
 		_update_chase_camera(delta, clampf(absf(current_speed_ms) / max_speed_ms, 0.0, 1.2))
 		emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, false)
 		return
@@ -1366,6 +1376,14 @@ func _physics_process(delta: float) -> void:
 		var dir_sign: float = 1.0 if current_speed_ms >= 0.0 else -1.0
 		yaw_step = steer_input * turn_rate_for(current_speed_ms) * steer_mult * delta * dir_sign
 		rotate_y(yaw_step)
+	# the drift slide: the travel direction keeps its heading while the nose turns, then catches up
+	if is_drifting and not lane_clamp_enabled and current_speed_ms > 0.0:
+		var lim: float = deg_to_rad(SLIDE_MAX_DEG)
+		slide_yaw = clampf((slide_yaw - yaw_step) * exp(-SLIDE_BLEND * delta), -lim, lim)
+	elif slide_yaw != 0.0:
+		slide_yaw *= exp(-SLIDE_BLEND * 2.0 * delta)
+		if absf(slide_yaw) < 0.002:
+			slide_yaw = 0.0
 
 	# Văng đuôi xe: khi drift hoặc khi vừa phanh gấp vừa bẻ lái
 	var skid_yaw: float = 0.0
@@ -1396,6 +1414,8 @@ func _physics_process(delta: float) -> void:
 
 	# 5. Di chuyển & va chạm xe lưu thông
 	var forward_dir: Vector3 = -global_transform.basis.z
+	if slide_yaw != 0.0:
+		forward_dir = forward_dir.rotated(Vector3.UP, slide_yaw)
 	velocity.x = forward_dir.x * current_speed_ms
 	velocity.z = forward_dir.z * current_speed_ms
 	move_and_slide()
@@ -1590,6 +1610,7 @@ func _perform_road_respawn(closest_offset: float) -> void:
 	is_slipstream_boosting = false
 	_set_drifting(false)
 	drift_boost_timer = 0.0
+	slide_yaw = 0.0
 	_end_nitro()
 	_coast_cap = 0.0
 	respawn_invulnerable_timer = 1.5
