@@ -236,7 +236,11 @@ func _part_c() -> void:
 	_check(got1.size() == 1 and String((got1[0] as Dictionary).get("rank", "")) == m1.rank and m1.rank != "", "C: a manual run emits done at once with the rank (%s)" % str(got1))
 	var c1: StoryRankCard = m1.rank_card
 	_check(c1 != null and c1.is_inside_tree() and c1.is_open and c1.letter == m1.rank, "C: the card shows the letter %s" % m1.rank)
-	_check(c1.line_texts.size() == 3 and c1.line_texts[0].begins_with(StoryRank.LABELS["time"]), "C: one line per criterion (%s)" % str(c1.line_texts))
+	# one line per criterion, then (w8-world) the money line when record_rank paid: "Thưởng: +N Cóc Vàng"
+	var sd1: Node = root.get_node_or_null("StoryDirector")
+	var paid1: int = int(sd1.get("last_pay")) if sd1 != null else 0
+	_check(c1.line_texts.size() == (4 if paid1 > 0 else 3) and c1.line_texts[0].begins_with(StoryRank.LABELS["time"]), "C: one line per criterion (%s)" % str(c1.line_texts))
+	_check(paid1 <= 0 or c1.line_texts[3] == "Thưởng: +%d Cóc Vàng" % paid1, "C: the pay line names what the rank paid (%d)" % paid1)
 	var bad: Array[String] = []
 	for t: String in c1.texts():
 		if not plain(t):
