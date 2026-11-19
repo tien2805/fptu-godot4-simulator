@@ -10,6 +10,7 @@ extends SceneTree
 const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 
 var fails: Array[String] = []
+var _own_n: int = 0
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -104,6 +105,60 @@ func _shipped_table() -> void:
 	Perks.enabled = false
 
 
+## w9-allies read lines (spec 7.4): Perks on, a fresh registry owning only `src` ("" = nothing owned).
+func _own(src: String) -> void:
+	Progress.reset_for_test()
+	_own_n += 1
+	Progress.path = TmpUser.file("perks_reads_%d.cfg" % _own_n)   # a new file each time: the registry reloads from disk
+	Perks.reset()
+	Perks.enabled = true
+	if src != "":
+		Progress.unlock(src, true)
+
+
+## One case per consumer file (each commit of task 6 and 7 adds its own).
+func _reads() -> void:
+	_read_wanted()
+	_own("")
+	Perks.enabled = false
+
+
+func _read_wanted() -> void:
+	var w := WantedDirector.new()
+	root.add_child(w)
+	w.set_physics_process(false)
+	w.is_campus_fn = func(_p: Vector3) -> bool: return true
+	w.setup({"is_campus_fn": w.is_campus_fn})
+	w.stars = 2
+	_own("")
+	var lose0: float = w.lose_s()
+	var r0: float = w.search_radius()
+	_check(is_equal_approx(lose0, 20.0) and is_equal_approx(r0, 40.0), "WantedDirector: nothing owned, LOSE_S and SEARCH_R as tuned")
+	_own("ally.duy_2")
+	_check(is_equal_approx(w.lose_s(), 20.0 * 0.85), "WantedDirector: Camera phường loses stars 15 %% sooner (%.2f)" % w.lose_s())
+	_own("perk.coi_thi_5")
+	_check(is_equal_approx(w.search_radius(), 40.0 * 0.85), "WantedDirector: Coi thi 5 shrinks the search circle (%.2f)" % w.search_radius())
+	w.stars = 1
+	_own("")
+	_check(not w.star1_safe() and is_equal_approx(w.lose_s(), 12.0), "WantedDirector: one star on campus is a real chase without Người nhà")
+	_own("ally.bay_1")
+	_check(w.star1_safe() and is_equal_approx(w.lose_s(), 6.0), "WantedDirector: Người nhà, a telling-off that fades twice as fast (%.2f)" % w.lose_s())
+	w.stars = 2
+	_check(not w.star1_safe(), "WantedDirector: Người nhà only covers the first star")
+	w.stars = 1
+	w.is_campus_fn = func(_p: Vector3) -> bool: return false
+	_check(not w.star1_safe(), "WantedDirector: Người nhà only on campus")
+	_own("ally.duy_2")
+	var o := Officer.new()
+	w._officers.append(o)
+	w.add_child(o)
+	o.global_position = Vector3(3.0, 0.0, 4.0)
+	_check(w.blips().size() == 1 and w.blips()[0]["pos"] == Vector2(3.0, 4.0), "WantedDirector: Camera phường shows the pursuers on the radar")
+	_own("")
+	_check(w.blips().is_empty(), "WantedDirector: no pursuer blips without Camera phường")
+	w.queue_free()
+
+
 static func _has_emoji(s: String) -> bool:
 	for i: int in s.length():
 		var c: int = s.unicode_at(i)
@@ -115,6 +170,7 @@ static func _has_emoji(s: String) -> bool:
 func _run() -> void:
 	_check(not Perks.enabled, "headless: Perks.enabled is false by default")
 	_shipped_table()
+	_reads()
 	Perks.table = {}   # the mechanism on an empty table, as in Wave 8
 	_neutral("off")
 	Perks.enabled = true

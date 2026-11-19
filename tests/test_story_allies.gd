@@ -197,7 +197,7 @@ func _hangouts() -> void:
 	for src: String in keys.keys():
 		var k: Array = keys[src]
 		Progress.reset_for_test()
-		Progress.path = TmpUser.file("allies_perks.cfg")
+		Progress.path = TmpUser.file("allies_perks_%s.cfg" % src.replace(".", "_"))
 		var before: Variant = _read(String(k[0]), String(k[1]))
 		Progress.unlock(src, true)
 		var after: Variant = _read(String(k[0]), String(k[1]))
