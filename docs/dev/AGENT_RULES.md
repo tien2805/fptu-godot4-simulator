@@ -101,6 +101,9 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
   `docs/superpowers/specs/2026-10-29-quality-overhaul-and-phase-d-plan.md`.
 - Tune difficulty with the sloppy bot, never the perfect one. The target is 1-3 fails per mission on Thường.
 - Readability first: the player must always see where to go and where the enemies are (GPS line, edge arrows, markers).
+- HUD: no fixed pixel positions. A HUD piece claims a slot with `HudSlots.claim` (`scripts/ui/HudSlots.gd`, the one owner
+  of HUD positions; a mission or side activity calls `HudSlots.hold` so the free-roam layer goes quiet; a modal card calls
+  `HudSlots.curtain`). `tests/test_hud_overlap.gd` fails on any visible HUD unit that covers another, claimed or not.
 - Every cinematic stays skippable and keeps each subject's head and torso inside the 8 % safe area; the fight
   cinematics pass the strict shot check in `tests/support/cine_frame.gd`.
 

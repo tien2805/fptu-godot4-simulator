@@ -42,11 +42,7 @@ func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
 
 func begin() -> void:
 	super.begin()
-	if keep_top:
-		var top: Control = hud.get_node_or_null("Top") as Control if hud else null
-		if top:
-			top.offset_top = GunHUD.TOP + GunHUD.PANEL.y + 10.0
-	else:
+	if not keep_top:   # keep_top: HudSlots stacks the title panel under the gunfight panel (Wave 7)
 		hide_top_panel()
 	_quiet_crowd(true)
 

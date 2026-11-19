@@ -314,7 +314,11 @@ class WheelView extends Control:
 		var h: int = wheel.highlight
 		var title: String = String(wheel.slots[h].get("name", "")) if h >= 0 and h < n else wheel.hint
 		var info: String = String(wheel.info_fn.call(h)) if wheel.info_fn.is_valid() and h >= 0 else ""
-		draw_string(font, c + Vector2(-RadialWheel.R_IN, -4.0), title, HORIZONTAL_ALIGNMENT_CENTER, RadialWheel.R_IN * 2.0, 20, Color.WHITE)
+		# Wave 7: a long centre line (a hint, a long weapon name) shrinks to fit the hole instead of being cut off
+		var room: float = RadialWheel.R_IN * 2.0 - 28.0
+		var tw: float = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+		var ts: int = 20 if tw <= room else maxi(12, int(floor(20.0 * room / tw)))
+		draw_string(font, c + Vector2(-RadialWheel.R_IN, -4.0), title, HORIZONTAL_ALIGNMENT_CENTER, RadialWheel.R_IN * 2.0, ts, Color.WHITE)
 		draw_string(font, c + Vector2(-RadialWheel.R_IN, 22.0), info, HORIZONTAL_ALIGNMENT_CENTER, RadialWheel.R_IN * 2.0, 18, rim)
 		if wheel.stick.length() >= RadialWheel.DEAD_ZONE:
 			draw_circle(c + wheel.stick.normalized() * (RadialWheel.R_IN - 14.0), 5.0, hi)

@@ -24,6 +24,7 @@ Environment variables of `run.sh`:
 | `SHOTS` | all | comma-separated shot ids |
 | `SHOTS_REDO` | 0 | 1 = retake images that already exist (otherwise a run only takes what is missing) |
 | `SHOTS_RES` | `1600x900` | window size = image size |
+| `SHOTS_ASPECT` | project setting (`keep`) | `expand` = the "expand" stretch aspect for this run (with `SHOTS_RES=1920x1200` the HUD is laid out on 1280x800 design pixels, no bars) |
 | `SHOTS_QUALITY` / `SHOTS_STYLE` | `2` / `vice` | `GameFX.visual_quality` and art style for shots that do not set their own |
 | `SHOTS_ASPECT` | the game's default | `expand` or `keep`: the stretch aspect (the "Lấp đầy màn hình" setting), to check layouts at 16:10 with `SHOTS_RES=1920x1200` |
 | `SHOTS_SCALE` | the game's default (1.0) | 0.5 to 1.0: the 3D render scale (the "Độ phân giải 3D" setting) |

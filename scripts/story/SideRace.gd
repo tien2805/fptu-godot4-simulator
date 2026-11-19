@@ -393,9 +393,11 @@ func _build_hud() -> void:
 	add_child(hud)
 	top_label = GameFXScript.make_label("", 22, Color("#3FF2FF"))
 	top_label.name = "Top"
-	top_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	top_label.position.y = 18.0
+	top_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hud.add_child(top_label)
+	# Wave 7 (stream hud): a HudSlots claim of the top-centre stack, under the HP / bike panel of the activity (it used
+	# to sit at y 18 on top of that panel)
+	HudSlots.claim(top_label, HudSlots.TOP_CENTER, 2, {"fit": true})
 	big_label = GameFXScript.make_label("", 72, Color("#F1C40F"))
 	big_label.name = "Big"
 	big_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -403,9 +405,9 @@ func _build_hud() -> void:
 	if rivals:
 		pos_label = GameFXScript.make_label("", 30, Color("#F1C40F"))
 		pos_label.name = "Place"
-		pos_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-		pos_label.position.y = 54.0
+		pos_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		hud.add_child(pos_label)
+		HudSlots.claim(pos_label, HudSlots.TOP_CENTER, 3, {"fit": true})
 
 
 ## The podium: a centred panel with the standings (name and time, "chưa về" for a rival still on the road).

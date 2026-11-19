@@ -41,6 +41,9 @@ const MOUNTED_PREFIX: String = "[E] Xuống xe · "
 const CHECK_S: float = 0.1
 const OBJECTIVE_S: float = 6.0
 const TOAST_S: float = 3.5
+## Wave 7: widths of the objective bar (bottom centre) and of the phone toast (top-right column).
+const BAR_W: float = 640.0
+const TOAST_W: float = 300.0
 const RUN_DELAY: float = 0.5
 const RETURN_M: float = 3.5
 const WARM: Array[String] = ["phone_ring_3am", "whisper_bed", "static_burst", "heartbeat", "breath", "violin_screech",
@@ -86,7 +89,22 @@ var _hud_saved: Dictionary = {}
 var _audio_wait: float = 0.0
 var _marker_info: Dictionary = {}   # beat id -> {"kind", "title"} (hint_text without a beat lookup per tick)
 var _toasts: Array[Array] = []        # queued [text, cue] while a toast is showing
+var _won_id: String = ""              # the beat its win completed under the rank card (StoryMission.won)
+var _toast_cur: Array = []             # the [text, cue] on the toast now
 var toast_typer: StoryRadio = null    # Q5: a phone text types out with the sender's voice (UI bus)
+## Wave 7 (stream hud): guidance to the story marker drawn on the HUD. `guide` (OffscreenMarkers on the story UI layer)
+## puts an arrow with the marker's title and its metres on the screen edge while the marker is off screen (a small diamond
+## over it while on screen, nothing inside GUIDE_NEAR_M); goal_m is the distance, shown under the objective
+## (ViceHUD.set_distance, the classic line) every GUIDE_TEXT_S; the radar's fixed BE6 to FPTU route stays only while the
+## marker is at one end of that road. (The 3D beam and the road line belong to stream travel.)
+const GUIDE_NEAR_M: float = 14.0
+const GUIDE_Y: float = 8.0
+const GUIDE_TEXT_S: float = 0.5
+const ROUTE_END_M: float = 450.0
+var guide: OffscreenMarkers
+var goal_m: float = -1.0
+var _guide_id: int = -1
+var _guide_t: float = 0.0
 ## Phase B: the running roam mission (StoryMission), the fail card, extra mission opts (tests: manual, clock_scale,
 ## manual_replay), side markers (side id -> side dict) and whether the current step was entered while this roam ran.
 var mission_node: StoryMission = null
@@ -149,7 +167,7 @@ func setup(r: Node3D) -> void:
 	side_activities = StorySideActivities.new()
 	add_child(side_activities)
 	side_activities.setup(roam, self, director)
-	day7_clock = Day7Clock.attach(self, director, hud_should_show)   # Day 7 (w4-day7): the 08:00 countdown, shown on Day 7 only
+	day7_clock = Day7Clock.attach(self, director, _clock_should_show)   # Day 7 (w4-day7): the 08:00 countdown, shown on Day 7 only
 	if director:
 		director.connect("objective_changed", _on_objective)
 		director.connect("text_received", _on_text)
@@ -328,6 +346,7 @@ func _make_marker(id: String, pos: Vector3, title: String, _kind: String) -> Nod
 		l.outline_modulate = Color(0.1, 0.02, 0.1, 0.95)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position = Vector3(0.0, float(pair[3]), 0.0)
+		MapBuilder.as_world_label(l)   # fix round: hidden under the open map (and in cinematics) like the world names
 		root.add_child(l)
 	return root
 
@@ -391,12 +410,7 @@ func _build_ui() -> void:
 	add_child(watch)
 	objective_panel = PanelContainer.new()
 	objective_panel.name = "Objective"
-	objective_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	objective_panel.offset_left = -380.0
-	objective_panel.offset_right = 380.0
-	objective_panel.offset_top = -156.0
-	objective_panel.offset_bottom = -118.0
-	objective_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	objective_panel.custom_minimum_size = Vector2(BAR_W, 0.0)
 	objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.02, 0.12, 0.82)
@@ -410,43 +424,58 @@ func _build_ui() -> void:
 	objective_panel.add_theme_stylebox_override("panel", sb)
 	objective_panel.visible = false
 	ui.add_child(objective_panel)
+	# Wave 7 (stream hud): HudSlots places every piece. The 6 s objective bar sits in the bottom-centre stack above the
+	# key strip, the stamina bar and a bike's kick hints; the classic-style day chip and objective are one top-left
+	# claim of the free-roam layer (hidden while a mission holds the screen); the phone toast closes the top-right stack.
+	HudSlots.claim(objective_panel, HudSlots.BOTTOM_CENTER, 3, {"fit": true})
 	objective_label = _label("", 18, Color("#FFE6F3"))
 	objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	objective_panel.add_child(objective_label)
+	var classic := VBoxContainer.new()
+	classic.name = "ClassicStory"
+	classic.add_theme_constant_override("separation", 0)
+	classic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(classic)
+	HudSlots.claim(classic, HudSlots.TOP_LEFT, 2, {"roam": true, "fit": true})
 	day_label = _label("", 16, PINK)
 	day_label.name = "DayChipClassic"
-	day_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	day_label.offset_left = 26.0
-	day_label.offset_top = 92.0
-	ui.add_child(day_label)
-	objective_line = _label("", 14, Color("#FFE6F3"))
+	classic.add_child(day_label)
+	objective_line = _label("", 16, Color("#FFFFFF"))
 	objective_line.name = "ObjectiveLine"
-	objective_line.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	objective_line.offset_left = 26.0
-	objective_line.offset_top = 116.0
-	objective_line.custom_minimum_size = Vector2(420.0, 0.0)
+	objective_line.custom_minimum_size = Vector2(ViceHUD.STORY_W, 0.0)
 	objective_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui.add_child(objective_line)
+	classic.add_child(objective_line)
 	toast_panel = PanelContainer.new()
 	toast_panel.name = "Toast"
-	toast_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	toast_panel.offset_left = -400.0
-	toast_panel.offset_right = -28.0
-	toast_panel.offset_top = 176.0
-	toast_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	toast_panel.custom_minimum_size = Vector2(TOAST_W, 0.0)
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tb := sb.duplicate() as StyleBoxFlat
 	tb.border_color = Color("#3FF2FF")
 	toast_panel.add_theme_stylebox_override("panel", tb)
 	toast_panel.visible = false
 	ui.add_child(toast_panel)
+	HudSlots.claim(toast_panel, HudSlots.TOP_RIGHT, 20, {"fit": true})
 	toast_label = _label("", 16, Color("#F4F1FF"))
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast_panel.add_child(toast_label)
+	guide = OffscreenMarkers.make(ui, roam.get("player"))
+	guide.name = "GoalGuide"
 	phone = StoryPhone.new()
 	phone.setup(director, roam.get("player"), roam)
 	ui.add_child(phone)
-	phone.opened_changed.connect(func(_o: bool) -> void: _update_chip())
+	phone.opened_changed.connect(_on_phone_toggled)
+
+
+## Wave 7 (stream hud): the open phone hides the roam HUD (clock, money, story column, radar, place name) as the map
+## does; the key strip hides through FreeRoam._hint_text and phone texts wait (_toast_waits).
+func _on_phone_toggled(open: bool) -> void:
+	_update_chip()
+	var vh: ViceHUD = roam.get("vice_hud")
+	var map: Control = roam.get("map_overlay")
+	if vh:
+		vh.suppressed = open or (map != null and map.visible)
+	roam.set("_hud_timer", 0.0)
 
 
 func _label(text: String, size: int, col: Color) -> Label:
@@ -473,24 +502,81 @@ func _update_chip() -> void:
 	var obj: String = String(director.get("objective"))
 	if vh:
 		vh.set_objective(obj)
-	objective_line.text = obj
+		vh.set_distance(distance_text(goal_m))
+	objective_line.text = obj + (" · " + distance_text(goal_m) if goal_m >= 0.0 else "")
 	objective_line.visible = not ViceHUD.style_active() and obj != ""
 
 
-func show_objective(text: String) -> void:
-	if text == "":
+## "320 m" / "1,2 km" ("" for a negative distance): whole metres under 100 m, tens of metres under 1 km.
+static func distance_text(m: float) -> String:
+	if m < 0.0:
+		return ""
+	if m < 100.0:
+		return "%d m" % int(round(m))
+	if m < 1000.0:
+		return "%d m" % (int(round(m / 10.0)) * 10)
+	return ("%.1f km" % (m / 1000.0)).replace(".", ",")
+
+
+## Wave 7: the HUD guidance to the current beat's marker (10 Hz from _process; see `guide`).
+func _sync_guidance() -> void:
+	var id: String = String(director.get("step")) if director else ""
+	var node: Node3D = null
+	if mission_node == null and not HudSlots.quiet() and markers.has(id) and is_instance_valid(markers[id]):
+		node = markers[id] as Node3D          # (quiet: a side activity runs, it has its own markers)
+	var nid: int = node.get_instance_id() if node != null else 0
+	if nid != _guide_id:
+		_guide_id = nid
+		guide.clear()
+		if node != null:
+			guide.track(node, "goal", String((_marker_info.get(id, {}) as Dictionary).get("title", "")), GUIDE_Y)
+		_sync_radar_route(node)
+		_guide_t = 0.0
+	if node == null:
+		if goal_m >= 0.0:
+			goal_m = -1.0
+			_update_chip()
 		return
+	var p: Vector3 = roam.call("roam_position")
+	goal_m = Vector2(p.x, p.z).distance_to(marker_pos[id])
+	guide.ref = roam.get("bike") if bool(roam.get("mounted")) else roam.get("player")
+	guide.set_on(node, goal_m > GUIDE_NEAR_M)
+	_guide_t -= CHECK_S
+	if _guide_t <= 0.0:
+		_guide_t = GUIDE_TEXT_S
+		_update_chip()
+
+
+## The radar's fixed BE6 to FPTU route helps only when the marker is at one end of that road; elsewhere it pointed the
+## wrong way (the review's finding), so it is not drawn.
+func _sync_radar_route(node: Node3D) -> void:
+	var vh: ViceHUD = roam.get("vice_hud")
+	var md: MapData = roam.get("md")
+	if vh == null or vh.radar == null or md == null:
+		return
+	var pts: PackedVector2Array = md.route_points(40.0)
+	var on_road: bool = false
+	if node != null and pts.size() >= 2:
+		var mp := Vector2(node.global_position.x, node.global_position.z)
+		on_road = mp.distance_to(pts[0]) <= ROUTE_END_M or mp.distance_to(pts[pts.size() - 1]) <= ROUTE_END_M
+	vh.radar.route = pts if on_road else PackedVector2Array()
+
+
+func show_objective(text: String) -> void:
+	if text == "" or mission_node != null or HudSlots.quiet():
+		return   # Wave 7: no free-roam objective bar under a mission HUD (it hid the bike's kick prompts)
 	objective_label.text = text
 	objective_panel.visible = true
 	_obj_t = OBJECTIVE_S
 
 
 func toast(text: String, cue: String = "phone_buzz") -> void:
-	if toast_panel.visible and _toast_t > 0.0:
+	if (toast_panel.visible and _toast_t > 0.0) or _toast_waits(cue):
 		_toasts.append([text, cue])   # two texts from one beat both show, one after the other
 		return
 	toast_label.text = text
 	toast_panel.visible = true
+	_toast_cur = [text, cue]
 	_type_toast(text, cue)
 	_toast_t = maxf(TOAST_S, toast_typer.min_secs())
 	if cue != "" and roam.is_inside_tree():
@@ -500,6 +586,26 @@ func toast(text: String, cue: String = "phone_buzz") -> void:
 		add_child(sp)
 		sp.play()
 		sp.finished.connect(sp.queue_free)
+
+
+## Wave 7 (stream hud): a phone text ("phone_buzz") waits while a mission runs (it used to pop over the weapon box in
+## the middle of a boss fight) or while the phone covers the corner; mission feedback (evidence, win lines) shows at once.
+func _toast_waits(cue: String) -> bool:
+	var rc: StoryRankCard = mission_node.rank_card if mission_node != null and is_instance_valid(mission_node) else null
+	if rc != null and is_instance_valid(rc) and rc.is_open:
+		return true   # fix round: nothing pops (and plays its cue) under the rank card
+	return cue == "phone_buzz" and (mission_node != null or (phone != null and phone.is_open()))
+
+
+## Fix round: the first queued toast that need not wait, taken out of the queue ([] = none): a phone text waiting for
+## the mission to end no longer holds back the mission's own toasts queued after it.
+func _next_toast() -> Array:
+	for i: int in _toasts.size():
+		if not _toast_waits(String(_toasts[i][1])):
+			var nx: Array = _toasts[i]
+			_toasts.remove_at(i)
+			return nx
+	return []
 
 
 ## Q5: a text message "Sender: text" types out with the sender's blip voice; other toasts show at once.
@@ -1003,11 +1109,20 @@ func start_mission(b: Dictionary) -> bool:
 	running = String(b["id"])
 	mission_beat = b
 	mission_node = m
+	_obj_t = 0.0                      # Wave 7: the free-roam objective bar never stays under a mission HUD
+	if toast_panel.visible:           # fix round: nor a toast begun before it (a phone text comes back after the mission)
+		if _toast_cur.size() == 2 and String(_toast_cur[1]) == "phone_buzz" and _toast_t > 0.0:
+			_toasts.push_front(_toast_cur)
+		toast_panel.visible = false
+		_toast_t = 0.0
+	objective_panel.visible = false
 	_clear_markers()
 	roam.add_child(m)
 	m.setup(roam, b, o)
 	m.done.connect(_on_mission_done.bind(b), CONNECT_ONE_SHOT)
+	m.won.connect(_on_mission_won.bind(b), CONNECT_ONE_SHOT)
 	m.failed.connect(_on_mission_failed)
+	_won_id = ""
 	m.begin()
 	_mission_music(b)
 	warm_mission_music(StoryMissions.beat(String(b.get("next", ""))))   # an auto mission may follow right after
@@ -1054,10 +1169,7 @@ func _free_mission(roam_track: bool = true) -> void:
 ## The beat completes (autosave) before its "after" cinematic: quitting during the cinematic never replays the fight or
 ## the walk; Continue simply goes on without the cinematic. busy holds the next beat until the cinematic ends.
 func _on_mission_done(info: Dictionary, b: Dictionary) -> void:
-	var fl: Dictionary = director.get("flags") if director else {}
-	for k: Variant in (b.get("flag_by_info", {}) as Dictionary).keys():   # Phase C: d3_all_crates (the optional E4)
-		if bool(info.get(k, false)):
-			fl[String(b["flag_by_info"][k])] = true
+	_win_flags(info, b)
 	var after: String = String(b.get("after", ""))
 	var nb: Dictionary = StoryMissions.beat(String(b.get("next", "")))
 	# no roam track in between when an "after" cinematic (it restores roam itself) or an auto mission follows (review I1)
@@ -1069,7 +1181,7 @@ func _on_mission_done(info: Dictionary, b: Dictionary) -> void:
 		if cp != null:
 			running = String(b["id"])
 			roam.connect("cinematic_finished", _on_after_done.bind(b), CONNECT_ONE_SHOT)
-			director.call("complete_step", String(b["id"]))
+			_complete_once(b)
 			return
 		_music(true)   # the "after" cinematic could not be staged: back to the roam track
 	busy = false
@@ -1087,9 +1199,37 @@ func _on_after_done(_slot: String, _skipped: bool, b: Dictionary) -> void:
 
 
 func _complete_mission(b: Dictionary) -> void:
-	director.call("complete_step", String(b["id"]))
+	_complete_once(b)
 	if b.has("win_line"):
 		toast(String(b["win_line"]), "")
+
+
+func _win_flags(info: Dictionary, b: Dictionary) -> void:
+	var fl: Dictionary = director.get("flags") if director else {}
+	for k: Variant in (b.get("flag_by_info", {}) as Dictionary).keys():   # Phase C: d3_all_crates (the optional E4)
+		if bool(info.get(k, false)):
+			fl[String(b["flag_by_info"][k])] = true
+
+
+## Fix round: the win while the rank card holds `done`: the beat completes (autosave) now, so quitting or going to the
+## menu under the card keeps it. busy stays on, so the next beat (marker, cinematic) waits for the card; the "after"
+## cinematic plays from _on_mission_done when it closes.
+func _on_mission_won(info: Dictionary, b: Dictionary) -> void:
+	if director == null:
+		return
+	_win_flags(info, b)
+	_won_id = String(b["id"])
+	director.call("complete_step", _won_id)
+
+
+## Completes beat b, unless its win already did under the rank card: then the step change it held is run now.
+func _complete_once(b: Dictionary) -> void:
+	var id: String = String(b["id"])
+	if _won_id == id:
+		_won_id = ""
+		_on_step(String(director.get("step")))
+		return
+	director.call("complete_step", id)
 
 
 func _on_mission_failed(title: String, reason: String) -> void:
@@ -1099,7 +1239,8 @@ func _on_mission_failed(title: String, reason: String) -> void:
 		add_child(fail_ui)
 		fail_ui.retry_pressed.connect(retry_mission)
 		fail_ui.leave_pressed.connect(abort_mission)
-	fail_ui.show_fail(title, reason)
+		fail_ui.easy_pressed.connect(restart_mission)
+	fail_ui.show_fail(title, reason, mission_node)   # Wave 7: the mission's tip, and Chế độ Dễ from the third fail
 
 
 ## THỬ LẠI: the mission back at the beat's checkpoint.
@@ -1108,6 +1249,23 @@ func retry_mission() -> void:
 		fail_ui.visible = false
 	if mission_node and is_instance_valid(mission_node) and mission_node.state == "failed":
 		mission_node.retry()
+
+## CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI: the mission starts again from its beat, the path a fresh start takes, so it builds
+## with the Dễ values (retry() keeps what a mission read at its start). The earlier tries still count in its rank.
+func restart_mission() -> void:
+	if fail_ui:
+		fail_ui.visible = false
+	var b: Dictionary = mission_beat
+	if b.is_empty() or mission_node == null or not is_instance_valid(mission_node):
+		return
+	var c: Dictionary = mission_node.carry()
+	_free_mission(false)
+	busy = false
+	running = ""
+	if start_mission(b):
+		mission_node.carry_over(c)
+	else:
+		refresh()
 
 
 ## VỀ THẾ GIỚI MỞ: the mission ends without a result; its marker comes back (the beat stays).
@@ -1118,6 +1276,8 @@ func abort_mission() -> void:
 	busy = false
 	running = ""
 	refresh()
+	if director:
+		show_objective(String(director.get("objective")))   # back in free roam: say again where to go
 
 
 ## Phase C: the container yard exists while the current beat is a yard beat (or `force`): built under FreeRoam, freed
@@ -1233,7 +1393,8 @@ func _process(delta: float) -> void:
 			run_step()
 	if _obj_t > 0.0:
 		_obj_t -= delta
-		if _obj_t <= 0.0:
+		if _obj_t <= 0.0 or HudSlots.quiet():   # (quiet: a mission or a side activity holds the screen)
+			_obj_t = 0.0
 			objective_panel.visible = false
 	if toast_typer != null:
 		toast_typer.step(delta)
@@ -1241,14 +1402,16 @@ func _process(delta: float) -> void:
 		_toast_t -= delta
 		if _toast_t <= 0.0:
 			toast_panel.visible = false
-			if not _toasts.is_empty():
-				var nx: Array = _toasts.pop_front()
-				toast(String(nx[0]), String(nx[1]))
+	if _toast_t <= 0.0 and not _toasts.is_empty():
+		var nx: Array = _next_toast()
+		if not nx.is_empty():
+			toast(String(nx[0]), String(nx[1]))
 	_check_t -= delta
 	if _check_t > 0.0:
 		return
 	_check_t = CHECK_S
 	_update_active()
+	_sync_guidance()
 	if mission_node != null and _wanted_not_free():
 		abort_mission()   # defensive: a bust mid-mission would run the chore under the mission (markers come back)
 		roam.call("flash_hint", WANTED_ABORT_HINT)
@@ -1266,6 +1429,11 @@ func hud_should_show() -> bool:
 	if mission_node != null and is_instance_valid(mission_node):
 		return mission_node.hud_visible()
 	return not busy
+
+
+## The Day 7 countdown shows with the story HUD, but not under the open phone (Wave 7: the phone covers that corner).
+func _clock_should_show() -> bool:
+	return hud_should_show() and not (phone != null and phone.is_open())
 
 
 ## PROCESS_MODE_ALWAYS helper: keeps the story HUD visibility right while the tree is paused (one bool read per frame).

@@ -57,16 +57,16 @@ var prompt_text: String = ""
 
 func _ready() -> void:
 	layer = 1
-	panel = _make(Panel_.new(), "BikePanel", Control.PRESET_CENTER_TOP)
-	panel.offset_left = -PANEL_SIZE.x * 0.5
-	panel.offset_right = PANEL_SIZE.x * 0.5
-	panel.offset_top = PANEL_TOP
-	panel.offset_bottom = PANEL_TOP + PANEL_SIZE.y
-	hints = _make(Hints.new(), "BikeKickHints", Control.PRESET_CENTER_BOTTOM)
-	hints.offset_left = -HINT_SIZE.x * 0.5
-	hints.offset_right = HINT_SIZE.x * 0.5
-	hints.offset_top = -HINT_BOTTOM - HINT_SIZE.y
-	hints.offset_bottom = -HINT_BOTTOM
+	# Wave 7 (stream hud): the panel and the kick hints are HudSlots claims (top-centre order 0, bottom-centre order 2:
+	# above the key strip, under the story objective bar that used to cover them)
+	panel = _make(Panel_.new(), "BikePanel", Control.PRESET_TOP_LEFT)
+	panel.custom_minimum_size = PANEL_SIZE
+	panel.size = PANEL_SIZE
+	HudSlots.claim(panel, HudSlots.TOP_CENTER, 0)
+	hints = _make(Hints.new(), "BikeKickHints", Control.PRESET_TOP_LEFT)
+	hints.custom_minimum_size = HINT_SIZE
+	hints.size = HINT_SIZE
+	HudSlots.claim(hints, HudSlots.BOTTOM_CENTER, 2)
 	warn_l = _make(Warn.new(), "BikeWarnLeft", Control.PRESET_CENTER_LEFT)
 	(warn_l as Warn).right = false
 	warn_l.offset_left = 12.0

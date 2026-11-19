@@ -26,6 +26,7 @@ var centre: Vector3 = Vector3.ZERO
 var kind: String = "d1"
 var arena: ArenaDressing
 var escalated: bool = false
+var _tuned_easy: bool = false          # the difficulty the waves are tuned for (see _reset)
 
 
 ## W5 sloppy-bot tuning (tests/sim_story_brawls.gd, plan 2026-11-03-w5-complete.md T5), per fight kind:
@@ -55,6 +56,7 @@ static func d1_backup() -> int:
 ## Fight centre: opts "centre" (Vector3, tests / StoryRoam: the beat anchor), else the player's spot.
 func _start() -> void:
 	kind = String(beat.get("fight", "d1"))
+	_tuned_easy = Difficulty.easy
 	var c: Variant = opts.get("centre", null)
 	centre = c if c is Vector3 else (player.global_position if player else Vector3.ZERO)
 	var face: Variant = opts.get("face", null)
@@ -174,6 +176,14 @@ func _on_lost() -> void:
 func _reset() -> void:
 	if arena:
 		arena.reset()
+	if fight and Difficulty.easy != _tuned_easy:
+		# Wave 7: the fail card can switch to Chế độ Dễ and retry. The waves were tuned for the difficulty the fight
+		# started on, so tune them again for the retry (it used to apply only from the next mission).
+		_tuned_easy = Difficulty.easy
+		for w: Variant in fight.waves:
+			for s: Variant in (w as Array):
+				var d: Dictionary = s
+				(d["opts"] as Dictionary).merge(tuned(kind, String(d.get("archetype", ""))), true)
 	if fight:
 		fight.retry()
 	if fight and fight.wave < 1:

@@ -72,6 +72,12 @@ const HINT_FLASH_S: float = 2.5
 const HUD_REFRESH: float = 0.2
 const MAP_TOP: float = 66.0              # bản đồ [M] bắt đầu dưới bảng giờ / FPS (cao ~56 px)
 const MAP_BOTTOM: float = 30.0
+## Wave 7 (stream hud): width of the bottom key strip (HudSlots leaves 296 px columns beside it at 1280), how long the
+## plain key list stays before it fades, and the FPS chip switch (off by default; stream system's F3 overlay replaces it).
+const HINT_W: float = 640.0
+const HINT_STAY_S: float = 8.0
+const HINT_FADE_S: float = 0.6
+static var show_stats: bool = false
 const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
 const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [M] bản đồ · [ESC] tạm dừng"
@@ -152,6 +158,13 @@ var _lab_hotspot: Area3D = null
 var _base_env: Environment = null
 var _hint_flash: String = ""
 var _hint_flash_t: float = 0.0
+var world_labels: WorldLabels
+## Wave 7: the strip's mode (see _hint_text), the mode shown and the seconds since it changed.
+var _hint_mode: String = ""
+var _hint_mode_shown: String = ""
+var _hint_age: float = 0.0
+var _strip_src: String = "<unset>"     # strip_lines cache: the last text and its lines
+var _strip_out: String = ""
 var _probe_capsule: CapsuleShape3D
 var _bike_probe: CapsuleShape3D
 ## Lưới an toàn dưới kênh: chỗ khô cuối cùng (chân người / bánh xe đang chạm sàn khô), thời gian đã ở dưới nước.
@@ -1266,10 +1279,13 @@ func toggle_map() -> void:
 	if hint_holder:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
 	if vice_hud:
-		vice_hud.suppressed = map_overlay.visible        # bản đồ phủ cả radar / cột giờ - ví
+		# bản đồ phủ cả radar / cột giờ - ví (Wave 7: the open story phone keeps it hidden too)
+		vice_hud.suppressed = map_overlay.visible or (story_roam != null and story_roam.phone != null and story_roam.phone.is_open())
 	if wanted:
 		wanted.hud_hidden = map_overlay.visible          # Phase W: the classic star row too
 		wanted.refresh_hud()
+	if world_labels:
+		world_labels.refresh()
 	if map_overlay.visible:
 		_hud_timer = HUD_REFRESH
 		_update_map_dynamic()
@@ -1316,20 +1332,26 @@ func flash_hint(text: String) -> void:
 
 
 func _build_hud() -> void:
-	var hint_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24)
+	# Wave 7 (stream hud): every piece is a HudSlots claim (no fixed pixels): the key strip at the bottom centre, the
+	# stamina bar above it, the classic clock top left, the stats chip (off by default) under the top-left stack.
+	var hint_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(HINT_W, 0), 0)
 	hint_holder = hint_panel.get_parent() as Control
 	hint_label = GameFXScript.make_label(HINT_DEFAULT, 15, Color("#F4F5F6"))
 	hint_panel.add_child(hint_label)
-	var tod_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(0, 0), 20, Color("#F1C40F"))
+	HudSlots.claim(hint_holder, HudSlots.BOTTOM_CENTER, 0, {"fit": true})
+	var tod_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(0, 0), 0, Color("#F1C40F"))
 	tod_label = GameFXScript.make_label("—", 14, Color("#F1C40F"), HORIZONTAL_ALIGNMENT_LEFT)
 	tod_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	tod_panel.add_child(tod_label)
 	tod_holder = tod_panel.get_parent() as Control
-	var stats_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(0, 0), 20, Color("#2ECC71"))
-	stats_label = GameFXScript.make_label("FPS — · Cổng FPTU — m", 14, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_RIGHT)
+	HudSlots.claim(tod_holder, HudSlots.TOP_LEFT, 0, {"fit": true})
+	var stats_panel: PanelContainer = GameFXScript.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(0, 0), 0, Color("#2ECC71"))
+	stats_label = GameFXScript.make_label("FPS —", 14, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_RIGHT)
 	stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	stats_panel.add_child(stats_label)
 	stats_holder = stats_panel.get_parent() as Control
+	stats_holder.visible = show_stats
+	HudSlots.claim(stats_holder, HudSlots.TOP_LEFT, 9, {"fit": true})
 	map_overlay = RoamMap.new()
 	map_overlay.name = "MapOverlay"
 	map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1349,14 +1371,12 @@ func _build_hud() -> void:
 	# cao 63 px + lề 24 -> đỉnh bảng ở 87 px từ đáy; thanh cách 2 px, vẫn dưới tên khu vực của ViceHUD ở 104 px)
 	stamina_bar = GameFXScript.make_bar(100.0, Color("#3FF2FF"), 10)
 	stamina_bar.name = "StaminaBar"
-	stamina_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	stamina_bar.offset_left = -110.0
-	stamina_bar.offset_right = 110.0
-	stamina_bar.offset_top = -99.0
-	stamina_bar.offset_bottom = -89.0
+	stamina_bar.custom_minimum_size = Vector2(220.0, 10.0)
 	stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stamina_bar.visible = false
 	hud.add_child(stamina_bar)
+	HudSlots.claim(stamina_bar, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
+	world_labels = WorldLabels.attach(self)   # Wave 7: no floating building names in cinematics, missions, under the map
 
 
 ## ViceHUD (nút con của cảnh, lớp vẽ 0 dưới HUD): tên khu vực nằm trên dòng gợi ý 2 dòng ở đáy (đáy 104 px).
@@ -1364,7 +1384,7 @@ func _build_vice_hud() -> void:
 	vice_hud = ViceHUD.new()
 	vice_hud.name = "ViceHUD"
 	vice_hud.md = md
-	vice_hud.area_margin = Vector2(34.0, 104.0)
+	vice_hud.use_slots = true     # Wave 7: HudSlots places the columns, the radar and the place name
 	add_child(vice_hud)
 	vice_hud.radar.route = md.route_points(40.0)
 	var fx: Node = get_node_or_null("/root/GameFX")
@@ -1384,9 +1404,7 @@ func _apply_hud_style() -> void:
 	if tod_holder:
 		tod_holder.visible = not vice
 	if stats_holder:
-		stats_holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT if vice else Control.PRESET_TOP_RIGHT)
-		stats_holder.grow_horizontal = Control.GROW_DIRECTION_END if vice else Control.GROW_DIRECTION_BEGIN
-		stats_holder.grow_vertical = Control.GROW_DIRECTION_END
+		HudSlots.claim(stats_holder, HudSlots.TOP_LEFT if vice else HudSlots.TOP_RIGHT, 9, {"fit": true})
 		stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if vice else HORIZONTAL_ALIGNMENT_RIGHT
 	if vice_hud:
 		vice_hud.suppressed = map_overlay != null and map_overlay.visible
@@ -1417,23 +1435,87 @@ func _update_vice_hud(blips_too: bool) -> void:
 	vice_hud.radar.blips = bl
 
 
+## The bottom strip's text. Wave 7 (stream hud): it also names the strip's mode in _hint_mode. A prompt ("flash",
+## "marker", "hotspot", "mount") stays while it applies; a plain key list ("foot", "far", "ride", "mission") shows for
+## HINT_STAY_S after the mode changed, then fades (_refresh_hint). While a mission holds the screen (HudSlots.quiet) the
+## free-roam keys are not listed at all: only the mission's own riding keys; "" hides the strip (also under the phone).
 func _hint_text() -> String:
+	if story_roam and story_roam.phone and story_roam.phone.is_open():
+		_hint_mode = "phone"                 # the phone panel reaches the strip: nothing under it
+		return ""
 	if _hint_flash_t > 0.0:
+		_hint_mode = "flash"
 		return _hint_flash
 	if story_roam:
 		var sh: String = story_roam.hint_text()
 		if sh != "":
+			_hint_mode = "marker"
 			return sh
 	var base: String = HINT_STORY if story_mode else HINT_DEFAULT
 	if active_hotspot:
+		_hint_mode = "hotspot"
 		return "[E] Chơi %s" % _stage_title(int(active_hotspot.get_meta("stage_id")))
+	if HudSlots.quiet():
+		_hint_mode = "mission"
+		return (riding_hint if riding_hint != "" else HINT_RIDING) if mounted else ""
 	if mounted:
+		_hint_mode = "ride"
 		return riding_hint if riding_hint != "" else HINT_RIDING
 	if bike_parked:
 		if can_mount():
-			return "[F] lên xe máy · " + base
+			_hint_mode = "mount"
+			return "[F] lên xe máy · " + base if _hint_age < HINT_STAY_S else "[F] lên xe máy"
+		_hint_mode = "far"
 		return base.replace("[F] xe máy", "[F] xe máy cách %d m" % bike_distance_m())
+	_hint_mode = "foot"
 	return base
+
+
+## Fix round: a key list too wide for the strip goes on lines broken only at a " · " (the label's own wrap broke between
+## a key and its label: "[F]" at the end of a line, "xe máy" on the next). Cached per text.
+func strip_lines(text: String) -> String:
+	if text == _strip_src:
+		return _strip_out
+	_strip_src = text
+	_strip_out = text
+	if hint_label == null or not text.contains(" · "):
+		return text
+	var f: Font = hint_label.get_theme_font("font")
+	var fs: int = hint_label.get_theme_font_size("font_size")
+	var w: float = (hint_label.size.x if hint_label.size.x > 100.0 else HINT_W - 32.0) - 8.0
+	if f == null or f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= w:
+		return text
+	var lines: PackedStringArray = PackedStringArray()
+	var cur: String = ""
+	for item: String in text.split(" · "):
+		var next: String = item if cur == "" else cur + " · " + item
+		if cur != "" and f.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			lines.append(cur)
+			cur = item
+		else:
+			cur = next
+	if cur != "":
+		lines.append(cur)
+	_strip_out = "\n".join(lines)
+	return _strip_out
+
+
+## Wave 7: the strip's text, and its fade (a plain key list goes after HINT_STAY_S and returns on a mode change).
+func _refresh_hint() -> void:
+	var text: String = _hint_text()
+	if _hint_mode != _hint_mode_shown:
+		_hint_mode_shown = _hint_mode
+		_hint_age = 0.0
+		if _hint_mode == "mount":
+			text = _hint_text()
+	hint_label.text = strip_lines(text)
+	var plain: bool = _hint_mode == "foot" or _hint_mode == "far" or _hint_mode == "ride" or _hint_mode == "mission"
+	var a: float = clampf((HINT_STAY_S + HINT_FADE_S - _hint_age) / HINT_FADE_S, 0.0, 1.0) if plain else 1.0
+	var panel: Control = hint_label.get_parent() as Control
+	panel.modulate.a = a
+	var want: bool = text != "" and a > 0.0
+	if panel.visible != want:
+		panel.visible = want
 
 
 func _physics_process(delta: float) -> void:
@@ -1451,18 +1533,19 @@ func _physics_process(delta: float) -> void:
 		weapons.set_held_hidden("service", wanted != null and wanted.state == "service")
 	if _hint_flash_t > 0.0:
 		_hint_flash_t -= delta
+	_hint_age += delta
 	_hud_timer -= delta
 	if _hud_timer > 0.0:
 		_update_vice_hud(false)
+		if hint_label and _hint_age > HINT_STAY_S and _hint_age < HINT_STAY_S + HINT_FADE_S + 0.1:
+			_refresh_hint()            # the 0.6 s fade runs every frame; the text at the HUD cadence
 		return
 	_hud_timer = HUD_REFRESH
 	_update_vice_hud(true)
-	var pos: Vector3 = roam_position()
-	var dist: float = Vector2(pos.x, pos.z).distance_to(gate_xz)
-	if stats_label:
-		stats_label.text = "FPS %d · Cổng FPTU %s m" % [int(Engine.get_frames_per_second()), _thousands(int(dist))]
+	if stats_label and stats_holder.visible:
+		stats_label.text = "FPS %d" % int(Engine.get_frames_per_second())   # Wave 7: no fixed "Cổng FPTU" distance
 	if hint_label:
-		hint_label.text = _hint_text()
+		_refresh_hint()
 	if map_overlay and map_overlay.visible:
 		_update_map_dynamic()   # chỉ lớp động; lớp tĩnh không vẽ lại theo nhịp HUD
 
@@ -1498,13 +1581,11 @@ func _build_mayhem() -> void:
 	classic_stars.name = "ClassicStars"
 	classic_stars.cells = 3
 	classic_stars.align_right = false
-	classic_stars.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	classic_stars.offset_left = 24.0
-	classic_stars.offset_top = 64.0
-	classic_stars.offset_right = 24.0 + 3.0 * 22.0
-	classic_stars.offset_bottom = 64.0 + 22.0
+	classic_stars.custom_minimum_size = Vector2(3.0 * 22.0, 22.0)
+	classic_stars.size = classic_stars.custom_minimum_size
 	classic_stars.visible = false
 	hud.add_child(classic_stars)
+	HudSlots.claim(classic_stars, HudSlots.TOP_LEFT, 1)
 	if vice_hud:
 		vice_hud.stars.cells = 3
 		vice_hud.stars.custom_minimum_size = Vector2(3.0 * ViceHUD.STAR_CELL, ViceHUD.STAR_CELL)

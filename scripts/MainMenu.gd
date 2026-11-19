@@ -214,7 +214,7 @@ func _build_ui() -> void:
 	col.add_child(tagline)
 
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 14)
+	spacer.custom_minimum_size = Vector2(0, 6)   # Wave 7 (hud): with a save there are seven buttons; the footer must fit
 	col.add_child(spacer)
 
 	btn_continue = _menu_button("TIẾP TỤC – NGÀY 0", GameFX.FPT_ORANGE)
@@ -247,8 +247,10 @@ func _build_ui() -> void:
 	var spacer2 := Control.new()
 	spacer2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer2)
-	var footer: Label = GameFX.make_label("↑↓ chọn · Enter xác nhận · Godot 4\nẢnh tham chiếu & texture mặt tiền: ảnh chụp thật, không dùng AI tạo ảnh", 11, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
-	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Wave 7 (hud): one line (the second line was cut off at the bottom edge when a save adds TIẾP TỤC and CHỌN CẢNH)
+	var footer: Label = GameFX.make_label("↑↓ chọn · Enter xác nhận · Ảnh tham chiếu: ảnh chụp thật, không dùng AI", 11, Color("#95A5A6"), HORIZONTAL_ALIGNMENT_LEFT)
+	footer.name = "Footer"
+	footer.autowrap_mode = TextServer.AUTOWRAP_OFF
 	footer.custom_minimum_size = Vector2(440, 0)
 	col.add_child(footer)
 

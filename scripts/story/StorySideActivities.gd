@@ -259,6 +259,7 @@ func start(id: String) -> bool:
 			return false
 	current_id = id
 	near_id = ""
+	HudSlots.hold(current)   # Wave 7: a side activity is a mission for the HUD (the hold ends when the node is freed)
 	_clear_markers()
 	if story:
 		story.set("busy", true)
