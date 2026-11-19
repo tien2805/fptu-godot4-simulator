@@ -86,6 +86,15 @@ const BIKE_ROAD_SHAKE_TOP: float = 33.3    # m/s (120 km/h)
 const BIKE_TRAUMA_DECAY: float = 2.4       # PlayerBike.camera_shake_trauma per second
 const BIKE_TRAUMA_M: float = 0.16          # m of shake at trauma 1 (trauma squared)
 const BIKE_PROBE_R: float = 0.2            # SpringArm3D sphere
+## Free look on the bike (Wave 8 spec 16.3, BikeCamRig.look): the mouse offset's limits, the idle time before it springs
+## back and the spring, and the yaw range over which the camera turns from the point ahead to the bike itself.
+const BIKE_LOOK_YAW_MAX: float = 150.0     # deg each way
+const BIKE_LOOK_PITCH_MIN: float = -10.0   # deg (camera lower)
+const BIKE_LOOK_PITCH_MAX: float = 25.0    # deg (camera higher, looking down at the bike)
+const BIKE_LOOK_IDLE_S: float = 1.5
+const BIKE_LOOK_OMEGA: float = 4.0
+const BIKE_LOOK_AT_BIKE_FROM: float = 25.0 # deg of offset: still the point ahead ...
+const BIKE_LOOK_AT_BIKE_TO: float = 70.0   # ... the bike itself from here on (and looking behind)
 ## Bike combat framing (BikeCamRig.set_combat_framing, plan 2026-10-30-d2-playtest-fixes.md): while enemies ride near, a bit
 ## higher and wider so both flanks show, eased in and out.
 const BIKE_COMBAT_UP: float = 0.4          # m higher

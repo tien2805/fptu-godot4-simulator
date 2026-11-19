@@ -28,6 +28,8 @@
 # (blended back at SLIDE_BLEND per second, twice that once the drift ends), so the bike visibly slides (slide_yaw);
 # road-path stages (the lane clamp on) keep the old drift.
 # boost_for(sec): a short boost on the slipstream path (RideFeel's chain of 5, spec 16.2); boost_left().
+# Free look (spec 16.3): mouse motion (captured, this bike's camera current, not locked or parked) turns the chase
+# camera's look offset (BikeCamRig.look); [C] (look_behind) looks behind; the nitro recentres it.
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -287,7 +289,8 @@ func _ensure_input_map() -> void:
 		"horn": [KEY_H, KEY_B],
 		"high_beam": [KEY_L],
 		"nitro": [KEY_SHIFT],
-		"duck": [KEY_CTRL]
+		"duck": [KEY_CTRL],
+		"look_behind": [KEY_C]
 	}
 	for action: String in bindings.keys():
 		if not InputMap.has_action(action):
@@ -846,6 +849,8 @@ func fire_nitro() -> bool:
 	_nitro_punch = NITRO_PUNCH_S
 	_coast_cap = 0.0
 	add_camera_shake(0.35)
+	if cam_rig:
+		cam_rig.recentre()                 # spec 16.3: the free look snaps back when the nitro fires
 	if chase_cam:
 		chase_cam.fov += NITRO_FOV_PUNCH   # the kick lands on this frame, the lerp holds it
 	if nitro_fx:
@@ -1695,6 +1700,14 @@ func _update_chase_camera(delta: float, speed_factor: float) -> void:
 		cam_rig.update(delta, speed_factor)
 	if _nitro_punch > 0.0:
 		_nitro_punch = maxf(0.0, _nitro_punch - delta)
+
+
+## Spec 16.3: the mouse turns the chase camera's look offset while this bike is ridden.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseMotion) or cam_rig == null or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if chase_cam and chase_cam.current and not is_controls_locked and not parked and can_process():
+		cam_rig.look((event as InputEventMouseMotion).relative)
 
 
 ## Q1: the 0.12 s whip of the chase camera toward a world direction (a kick hit; CameraDirector.punch with a dir).
