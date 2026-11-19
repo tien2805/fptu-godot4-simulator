@@ -71,7 +71,7 @@ static func attach_one(roam: Node3D, path: String) -> Node:
 		return null
 	PerfOverlay.mark("roam extra " + path.get_file())
 	var r: Variant = s.call("attach", roam)
-	if not (r is Node) or not is_instance_valid(r):
+	if not is_instance_valid(r) or not (r is Node):
 		return null
 	var n: Node = r
 	if n.get_parent() == null:

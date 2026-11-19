@@ -5,6 +5,8 @@
 # the phone open, unless "always"; a side-activity spot (yield_fns) outranks it; press runs the action; remove, clear
 # and a freed owner; the gold rim within 12 m. On the real FreeRoam: the hint strip shows "[E] <label>", [E] runs the
 # action, and an entry on a stage hotspot wins over the hotspot (precedence of spec 2.5), which then comes back.
+# Fix round: a freed rim prop, rims that follow the refusals / when / "" labels and never strip another system's
+# rim, a story marker outranks Interact, set_roam for the two-argument calls, FreeRoam's frame keeps the rims.
 # Run:  bash tools/gdtest.sh tests/test_interact.gd
 extends SceneTree
 
@@ -18,6 +20,8 @@ var wait_until: int = 0
 var ran: Array = []
 var roam: Node3D
 var hs: Area3D
+var wait_ms: int = 0
+var rim_prop: Node3D
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -37,7 +41,7 @@ func _process(_d: float) -> bool:
 		fails.append("watchdog (phase %d)" % phase)
 		_finish()
 		return true
-	if frames < wait_until:
+	if frames < wait_until or Time.get_ticks_msec() < wait_ms:
 		return false
 	match phase:
 		0:
@@ -50,10 +54,19 @@ func _process(_d: float) -> bool:
 			wait_until = frames + 5
 			phase = 2
 		2:
-			_roam_hint()
-			wait_until = frames + 20
+			_roam_rim_start()
+			wait_ms = Time.get_ticks_msec() + 700
 			phase = 3
 		3:
+			_roam_rim_hold()
+			wait_ms = Time.get_ticks_msec() + 700
+			phase = 4
+		4:
+			_roam_rim_end()
+			_roam_hint()
+			wait_until = frames + 20
+			phase = 5
+		5:
 			_roam_hotspot()
 			_finish()
 			return true
@@ -155,9 +168,163 @@ func _unit() -> void:
 	owner_c.free()
 	_check(Interact.count() == 2, "a freed owner's entry drops out (%d left: the empty-label and the when entries)" % Interact.count())
 	_check(Interact.best(Vector3(5.0, 0.0, 0.0), false, stub).is_empty(), "nothing offered at the freed owner's spot")
+	_fix_round(stub, owner_a)
 	for n: Node in [stub, owner_a, map, prop]:
 		n.queue_free()
 	Interact.reset()
+
+
+## A prop with one mesh, never in the tree (freeing it leaves no deferred work behind).
+func _prop() -> Node3D:
+	var prop := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.0, 1.0, 1.0)
+	mi.mesh = bm
+	prop.add_child(mi)
+	return prop
+
+
+## The review's fix round: freed rim props (S4), rims that follow the refusals and only ever strip their own (S5),
+## a story marker outranks Interact (S6), the roam of set_roam (S7).
+func _fix_round(stub: Node3D, owner_a: Node) -> void:
+	var near := Vector3(5.0, 0.0, 0.0)
+	var far := Vector3(5.0 + Interact.RIM_M + 3.0, 0.0, 0.0)
+	# S4: the rim prop is freed while rimmed: no script error, the count goes, the entry stays
+	var p1: Node3D = _prop()
+	var id1: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Tủ đồ"), _act("p1"), {"rim": p1})
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p1) > 0 and Interact.rims_held() == 1, "the prop is rimmed")
+	p1.free()
+	Interact.update_rims(near, stub)
+	_check(Interact.rims_held() == 0, "a freed rim prop: Interact lets its rim go (%d)" % Interact.rims_held())
+	_check(String(Interact.best(near, false, stub).get("label", "")) == "Tủ đồ", "the entry of a freed rim prop is still offered")
+	Interact.remove(id1)
+	# S5: _prune takes the rim off a freed owner's prop
+	var p2: Node3D = _prop()
+	var owner_d := Node.new()
+	Interact.add(owner_d, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Bảng tin"), _act("p2"), {"rim": p2})
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p2) > 0, "rimmed before the owner goes")
+	owner_d.free()
+	Interact.count()
+	_check(Readability.rimmed_count(p2) == 0 and not p2.is_in_group(Readability.GROUP), "a pruned entry takes its rim off")
+	# S5: refusals, "when" and "" labels turn the rim off; "always" keeps it
+	var cond: Array = [true]
+	var lab: Array = ["Quầy nước"]
+	var p3: Node3D = _prop()
+	var id3: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, func() -> String: return String(lab[0]), _act("p3"),
+			{"rim": p3, "when": func() -> bool: return bool(cond[0])})
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) > 0, "an offered entry: rimmed")
+	var w: Object = stub.get("wanted")
+	w.set("state", "chase")
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) == 0, "refused (wanted): no rim")
+	w.set("state", "free")
+	HudSlots.hold(owner_a)
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) == 0, "a mission HUD hold: no rim")
+	HudSlots.drop(owner_a)
+	stub.set("cine_player", owner_a)
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) == 0, "a cinematic: no rim")
+	stub.set("cine_player", null)
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) > 0, "back in free roam: rimmed again")
+	cond[0] = false
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) == 0, "when false: no rim")
+	cond[0] = true
+	lab[0] = ""
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p3) == 0, "label \"\": no rim")
+	lab[0] = "Quầy nước"
+	Interact.remove(id3)
+	_check(Readability.rimmed_count(p3) == 0, "remove takes the rim off")
+	var p4: Node3D = _prop()
+	var id4: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Cứu hộ"), _act("p4"), {"rim": p4, "always": true})
+	w.set("state", "chase")
+	Interact.update_rims(near, stub)
+	_check(Readability.rimmed_count(p4) > 0, "an always entry keeps its rim while refused")
+	w.set("state", "free")
+	Interact.remove(id4)
+	# S5: another system's rim is never stripped
+	var p5: Node3D = _prop()
+	Readability.rim(p5, "enemy")
+	var id5: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Kẻ lạ"), _act("p5"), {"rim": p5})
+	Interact.update_rims(near, stub)
+	_check(Interact.rims_held() == 0, "a node another system rims is not taken over")
+	Interact.update_rims(far, stub)
+	Interact.remove(id5)
+	_check(p5.is_in_group(Readability.GROUP) and String(p5.get_meta("rim_kind", "")) == "enemy" and Readability.rimmed_count(p5) > 0,
+			"another system's rim stays on")
+	# S5: two entries on one node share one rim
+	var p6: Node3D = _prop()
+	var id6a: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Cửa A"), _act("6a"), {"rim": p6})
+	var id6b: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Cửa B"), _act("6b"), {"rim": p6})
+	Interact.update_rims(near, stub)
+	Interact.remove(id6a)
+	_check(Readability.rimmed_count(p6) > 0, "one of two entries on a node goes: the rim stays")
+	Interact.remove(id6b)
+	_check(Readability.rimmed_count(p6) == 0, "the last one goes: the rim goes")
+	# S5: rim_tick runs update_rims at most every RIM_EVERY_S
+	var p7: Node3D = _prop()
+	var id7: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Quạt"), _act("p7"), {"rim": p7})
+	Interact._rim_ms = -1000000
+	Interact.rim_tick(near, stub)
+	_check(Readability.rimmed_count(p7) > 0, "rim_tick updates the rims")
+	Interact.rim_tick(far, stub)
+	_check(Readability.rimmed_count(p7) > 0, "rim_tick right after: throttled")
+	Interact.remove(id7)
+	# S6: a story marker in reach outranks Interact
+	var id8: int = Interact.add(owner_a, _at(Vector3(5.0, 0.0, 0.0)), 2.0, _label("Hàng rong"), _act("p8"))
+	var story: Object = StubRoam.FakeStory.new()
+	stub.set("story_roam", story)
+	story.set("active_marker", "d1_cong_truong")
+	_check(Interact.yields(stub) and Interact.best(near, false, stub).is_empty(), "a story marker in reach: Interact yields")
+	story.set("active_marker", "")
+	_check(not Interact.yields(stub) and String(Interact.best(near, false, stub).get("label", "")) == "Hàng rong", "no marker: offered again")
+	# S7: the roam of set_roam applies to the two-argument calls
+	Interact.set_roam(stub)
+	_check(Interact.current_roam() == stub, "set_roam: current_roam")
+	w.set("state", "chase")
+	_check(Interact.best(near, false).is_empty() and Interact.refused(), "best(pos, mounted) applies the set roam's refusals")
+	w.set("state", "free")
+	story.set("active_marker", "d1_cong_truong")
+	_check(Interact.yields() and not Interact.press(near, false), "yields() and press(pos, mounted) read the set roam too")
+	story.set("active_marker", "")
+	stub.set("story_roam", null)
+	var gone := Node.new()
+	Interact.set_roam(gone)
+	gone.free()
+	_check(Interact.current_roam() == null and String(Interact.best(near, false).get("label", "")) == "Hàng rong", "a freed roam: no roam, no refusals")
+	Interact.set_roam(null)
+	Interact.remove(id8)
+	for n: Node3D in [p2, p3, p4, p5, p6, p7]:
+		n.free()
+
+
+## FreeRoam sets itself as Interact's roam, and its physics frame keeps the rims (fix round S5, S7).
+func _roam_rim_start() -> void:
+	_check(Interact.current_roam() == roam, "FreeRoam calls Interact.set_roam(self)")
+	var p: CharacterBody3D = roam.get("player")
+	rim_prop = _prop()
+	roam.add_child(rim_prop)
+	rim_prop.global_position = p.global_position + Vector3(4.0, 0.0, 0.0)
+	var at: Vector3 = rim_prop.global_position
+	Interact.add(rim_prop, _at(at), 2.0, _label("Máy bán nước"), _act("vend"), {"rim": rim_prop})
+
+
+func _roam_rim_hold() -> void:
+	_check(Readability.rimmed_count(rim_prop) > 0, "FreeRoam's frame puts the rim on")
+	HudSlots.hold(rim_prop)
+
+
+func _roam_rim_end() -> void:
+	_check(Readability.rimmed_count(rim_prop) == 0, "a mission HUD hold in FreeRoam: the rim goes off")
+	HudSlots.drop(rim_prop)
+	Interact.clear(rim_prop)
 
 
 func _roam_hint() -> void:
@@ -203,7 +370,7 @@ func _finish() -> void:
 	if roam and is_instance_valid(roam):
 		roam.queue_free()
 	if fails.is_empty():
-		print("SUCCESS: INTERACT (range, priority, mounted, refusals, yield, press, rim, FreeRoam hint and key)")
+		print("SUCCESS: INTERACT (range, priority, mounted, refusals, yield, press, rim ownership and refusals, set_roam, FreeRoam hint, key and rims)")
 		quit(0)
 	else:
 		print("FAILED: %d issues" % fails.size())

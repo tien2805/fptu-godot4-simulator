@@ -246,6 +246,7 @@ func _ready() -> void:
 	random_scares.setup(self)
 	add_child(FxPool.new())   # Q3 VFX pool (group "fx_pool")
 	Progress.load_now()   # w8-base: the profile loads (and any catch-up is paid) before the free-roam systems read it
+	Interact.set_roam(self)   # w8-base: Interact's two-argument calls apply this roam's refusals (spec 2.5)
 	RoamExtras.attach_all(self)   # w8-base: the optional free-roam systems (spec 2.4), after the mayhem and the story
 	player.camera.make_current()
 	var sm: Node = get_node_or_null("/root/StageManager")
@@ -1453,7 +1454,7 @@ func _hint_text() -> String:
 		if sh != "":
 			_hint_mode = "marker"
 			return sh
-	var ia: Dictionary = Interact.poll(roam_position(), mounted, self)   # w8-base: the open world's [E] (spec 2.5)
+	var ia: Dictionary = Interact.best(roam_position(), mounted, self)   # w8-base: the open world's [E] (spec 2.5)
 	if not ia.is_empty():
 		_hint_mode = "interact"
 		return "[E] " + String(ia["label"])
@@ -1542,6 +1543,7 @@ func _physics_process(delta: float) -> void:
 	if _hint_flash_t > 0.0:
 		_hint_flash_t -= delta
 	_hint_age += delta
+	Interact.rim_tick(roam_position(), self)   # w8-base: the [E] rims, 4 Hz, outside the strip's early returns
 	_hud_timer -= delta
 	if _hud_timer > 0.0:
 		_update_vice_hud(false)
