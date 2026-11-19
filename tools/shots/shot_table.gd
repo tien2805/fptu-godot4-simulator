@@ -329,7 +329,7 @@ const SHOTS: Array = [
 		"steps": [["until", "mission:*", 600], ["run", 240]], "settle": 20,
 		"place": "Day 5: the server basement", "desc": "Day 5: the stealth in the server basement, lights on"},
 	{"id": "d5_server_blackout", "group": "story", "scene": "lair", "beat": "d5_stealth", "cam": "game", "hud": true,
-		"steps": [["call", "mission", "_blackout"], ["run", 240]], "settle": 20,
+		"steps": [["until", "mission:*", 600], ["call", "mission", "_blackout"], ["run", 240]], "settle": 20,
 		"place": "Day 5: the server basement", "desc": "Day 5: the server basement in the blackout (guards with torches)"},
 	{"id": "d5_server_fire", "group": "story", "scene": "lair", "beat": "d5_duel", "cam": "game", "hud": true,
 		"steps": [["until", "mission:*", 600], ["run", 300]], "settle": 20,
