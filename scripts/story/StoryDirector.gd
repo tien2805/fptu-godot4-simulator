@@ -437,6 +437,9 @@ const T_CLASS_FAIL_LINE: String = "%s cấp %d · chưa đạt. Buổi ban ngày
 const T_CLASS_FAIL_FREE: String = "%s cấp %d · chưa đạt."
 const T_TO_NIGHT: String = "TỚI TỐI LUÔN"
 const T_TO_NOON: String = "TỚI TRƯA LUÔN"
+const T_RETRY: String = "THỬ LẠI"
+const T_REPLAY: String = "CHƠI LẠI"
+const T_ROAM_BACK: String = "VỀ THẾ GIỚI MỞ"
 const T_MORE: String = "ĐI CHƠI TIẾP"
 const T_BACK_CAMPUS: String = "VỀ CAMPUS"
 const T_GPA_PASS_TEXT: String = "Bảng điểm đẹp đó em. Giữ vậy tới phiên họp là thầy đề xuất học bổng."
@@ -494,7 +497,10 @@ func launch_class(id: String, level: int = -1, xf: Variant = null) -> bool:
 ## StageManager.report_stage_result forwards here while story_context names a class (no RANK_COINS for a class): a pass
 ## (a win with a rank letter) raises the class level (Progress "class.<id>"), unlocks the level's reward, pays
 ## Payouts.class_pay (x1.5 on the day's tiết chính), spends the daytime slot on a story day (the week's GPA) and
-## autosaves; the result gets "story" and "coins" (the card's +N line) and the class card replaces the stage's buttons.
+## autosaves; the result gets "class" and "coins" (the card's +N line), never "story" (a class fail reads "TRƯỢT MÔN" /
+## "BỊ BẮT", not the story's "TOANG!"). A stage on stream class's StageShell (result "shell") shows StageShell's rank card,
+## whose keys come from class_card_actions and whose GPA line from gpa_line(); any other stage gets the director's class
+## card in place of its own buttons.
 func on_class_result(stage_id: int, result: Dictionary) -> void:
 	var sm: Node = _sm()
 	var ctx: Dictionary = sm.get("story_context") if sm else {}
@@ -505,7 +511,6 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 	var rank: String = String(result.get("rank", ""))
 	var won: bool = String(result.get("result", "")) == "win" and StoryWeek.POINTS.has(rank)
 	var slot: bool = bool(ctx.get("slot", false)) and active and in_free_beat() and not slot_used()
-	result["story"] = "win" if won else "fail"
 	result["class"] = id
 	var info: Dictionary = {"id": id, "level": lv, "rank": rank, "won": won, "pay": 0, "reward": "", "slot": slot,
 		"first": false, "story": active}
@@ -531,7 +536,48 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 			save_game()
 		ProfilePage.check_milestones()
 	class_result = info
+	if bool(result.get("shell", false)):
+		pct_at_launch = -1
+		return   # StageShell's card (class_card_actions)
 	show_class_result(info)
+
+
+## A class pass on a story day (not the free day) can end the free beat at once ("TỚI TỐI LUÔN").
+func _class_night_ok(info: Dictionary) -> bool:
+	return bool(info.get("won", false)) and bool(info.get("story", false)) and in_free_beat() and step != StoryMissions.FREE_DAY
+
+
+## "TỚI TRƯA LUÔN" on a beat whose free time ends at noon (Day 4), else "TỚI TỐI LUÔN".
+func _class_night_text() -> String:
+	return T_TO_NOON if String(beat().get("after_tod", "")) == "noon" else T_TO_NIGHT
+
+
+## Stream class's StageShell (class mode) asks this for its rank card's keys, after on_class_result: a pass on a story
+## day [Enter] TỚI TỐI LUÔN (Day 4 TỚI TRƯA LUÔN) and [V] ĐI CHƠI TIẾP (free roam, the slot used); a pass on the free day
+## or in KHÁM PHÁ [Enter] ĐI CHƠI TIẾP / VỀ CAMPUS; every pass [R] CHƠI LẠI (the same level, pays the repeat); a fail
+## [Enter] THỬ LẠI (the same level, the slot kept) and [V] the way back. [{"key", "label", "fn"}], the same buttons as
+## show_class_result.
+func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
+	var info: Dictionary = class_result
+	var story: bool = bool(info.get("story", false))
+	var out: Array = []
+	if not bool(info.get("won", false)):
+		out.append({"key": "Enter", "label": T_RETRY, "fn": retry_stage})
+		out.append({"key": "V", "label": T_ROAM_BACK if story else T_BACK_CAMPUS, "fn": leave_class})
+		return out
+	var more: String = T_MORE if story else T_BACK_CAMPUS
+	if _class_night_ok(info):
+		out.append({"key": "Enter", "label": _class_night_text(), "fn": class_to_night})
+		out.append({"key": "V", "label": more, "fn": leave_class})
+	else:
+		out.append({"key": "Enter", "label": more, "fn": leave_class})
+	out.append({"key": "R", "label": T_REPLAY, "fn": retry_stage})
+	return out
+
+
+## The week's GPA line on a class card (StageShell asks it; TodayPage's line): "" outside the story and on the free day.
+func gpa_line() -> String:
+	return TodayPage.gpa_line(self) if active else ""
 
 
 ## The card line under the title: "Vovinam cấp 2 · hạng A · +150 Cóc Vàng · mở "Phản đòn chuẩn"" and the GPA on a
@@ -563,16 +609,15 @@ func show_class_result(info: Dictionary) -> void:
 	result_title.add_theme_color_override("font_color", Color("#3FF2FF") if won else Color("#FF3B5C"))
 	result_sub.text = class_result_line(info)
 	result_sub.visible = true
-	var night: bool = won and story and in_free_beat() and step != StoryMissions.FREE_DAY
-	var noon: bool = String(beat().get("after_tod", "")) == "noon"
+	var night: bool = _class_night_ok(info)
 	(result_buttons["continue"] as Button).visible = false
 	(result_buttons["night"] as Button).visible = night
-	(result_buttons["night"] as Button).text = T_TO_NOON if noon else T_TO_NIGHT
+	(result_buttons["night"] as Button).text = _class_night_text()
 	(result_buttons["more"] as Button).visible = won
 	(result_buttons["more"] as Button).text = T_MORE if story else T_BACK_CAMPUS
 	(result_buttons["retry"] as Button).visible = not won
 	(result_buttons["roam"] as Button).visible = not won
-	(result_buttons["roam"] as Button).text = "VỀ THẾ GIỚI MỞ" if story else T_BACK_CAMPUS
+	(result_buttons["roam"] as Button).text = T_ROAM_BACK if story else T_BACK_CAMPUS
 	result_layer.visible = true
 	_hide_card_buttons.call_deferred()
 	var focus: Button = result_buttons["night"] if night else (result_buttons["more"] if won else result_buttons["retry"])

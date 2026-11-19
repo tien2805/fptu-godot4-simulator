@@ -85,14 +85,30 @@ func _ctx() -> Dictionary:
 	return sm.get("story_context")
 
 
-func _report(stage: int, rank: String, won: bool = true) -> Dictionary:
+func _report(stage: int, rank: String, won: bool = true, extra: Dictionary = {}) -> Dictionary:
 	var r: Dictionary = {"result": "win" if won else "fail", "rank": rank, "score": 100}
+	r.merge(extra)
 	sm.call("report_stage_result", stage, r)
 	return r
 
 
 func _btn(id: String) -> Button:
 	return (sd.get("result_buttons") as Dictionary).get(id)
+
+
+## StoryDirector.class_card_actions as "Key LABEL" strings (stream class's StageShell card keys).
+func _keys() -> Array[String]:
+	var out: Array[String] = []
+	for a: Dictionary in sd.call("class_card_actions", 0, {}):
+		out.append("%s %s" % [String(a["key"]), String(a["label"])])
+	return out
+
+
+func _key_fn(key: String) -> Callable:
+	for a: Dictionary in sd.call("class_card_actions", 0, {}):
+		if String(a["key"]) == key:
+			return a["fn"]
+	return Callable()
 
 
 func _to_free(n: int) -> void:
@@ -113,6 +129,10 @@ func _statics() -> void:
 	_check(int(t1["C"]) == 75 and int(t1["B"]) == 75 and int(t1["A"]) == 100 and int(t1["S"]) == 125, "pay table level 1: %s" % str(t1))
 	_check(int(Payouts.class_table(1, true)["S"]) == 188 and int(Payouts.class_table(3)["A"]) == 150, "tiết chính x1,5 and level 3")
 	_check(StoryClasses.next_perk("vovinam", 2) == [3, "Phản đòn chuẩn"] and StoryClasses.next_perk("vovinam", 6).is_empty(), "the next perk")
+	var hub: Array = (sm.get("_rank_labels") as Dictionary).keys()
+	hub.sort()
+	var note: Node = (sm.get("modal_layer") as Node).find_child("HubClassesNote", true, false) if sm.get("modal_layer") else null
+	_check(hub == [1, 2] and note != null, "the Campaign Hub lists Màn 1 and Màn 2 only, with the classes note (%s)" % str(hub))
 
 
 func _explore() -> void:
@@ -126,7 +146,9 @@ func _explore() -> void:
 	_check(not bool(sd.call("launch_class", "nope", -1, xf)), "an unknown class is refused")
 	var w0: int = int(sm.get("wallet"))
 	var r: Dictionary = _report(4, "A")
-	_check(int(r.get("coins", -1)) == 100 and String(r.get("story", "")) == "win", "the pass pays class_pay A level 1 = 100, no RANK_COINS (%s)" % str(r.get("coins")))
+	_check(int(r.get("coins", -1)) == 100 and String(r.get("class", "")) == "vovinam", "the pass pays class_pay A level 1 = 100, no RANK_COINS (%s)" % str(r.get("coins")))
+	_check(not r.has("story") and String(sm.call("result_banner_title", r)) == "QUA MÔN!", "a class result is not a story beat's: the stage headline")
+	_check(_keys() == ["Enter VỀ CAMPUS", "R CHƠI LẠI"] and String(sd.call("gpa_line")) == "", "KHÁM PHÁ: the shell card's keys (%s), no GPA line" % str(_keys()))
 	_check(int(sm.get("wallet")) - w0 == 100, "the wallet got exactly 100 (%d)" % (int(sm.get("wallet")) - w0))
 	_check(Progress.level("class.vovinam") == 1 and Progress.has("perk.vovinam_1") and Progress.paid("class.vovinam_1") == "A", "level 1 passed, the perk unlocked, paid at A")
 	var info: Dictionary = sd.get("class_result")
@@ -141,14 +163,16 @@ func _explore() -> void:
 	_check(bool(sd.call("launch_class", "vovinam", 1, xf)), "a repeat of level 1")
 	c = _ctx()
 	_check(int(c.get("level", 0)) == 1 and int(c.get("max_level", 0)) == 2 and bool(c.get("practice_ok", false)), "practice: level 1, max 2 (%s)" % str(c))
-	r = _report(4, "A")
+	r = _report(4, "A", true, {"shell": true})
 	_check(int(r.get("coins", -1)) == 30 and Progress.level("class.vovinam") == 1, "the repeat pays 30 (%s), the level stays" % str(r.get("coins")))
+	_check(not layer.visible and String((sd.get("class_result") as Dictionary).get("rank", "")) == "A", "a StageShell stage (result shell): no director card, the result kept for its keys")
 	sd.call("leave_class")
 	# a fail in KHÁM PHÁ: THỬ LẠI and VỀ CAMPUS, nothing paid
 	sd.call("launch_class", "can_tin", -1, xf)
 	r = _report(5, "C", false)
 	_check(int(r.get("coins", -1)) == 0 and Progress.level("class.can_tin") == 0 and _btn("retry").visible and _btn("roam").visible and _btn("roam").text == "VỀ CAMPUS", "a fail: no pay, THỬ LẠI / VỀ CAMPUS")
-	sd.call("back_to_roam")
+	_check(String(sm.call("result_banner_title", r)) == "TRƯỢT MÔN" and _keys() == ["Enter THỬ LẠI", "V VỀ CAMPUS"], "a class fail reads TRƯỢT MÔN (not TOANG!), keys %s" % str(_keys()))
+	_key_fn("V").call()
 	_check(String(sd.get("last_nav")) == "roam" and _ctx().is_empty(), "the fail's way back")
 
 
@@ -167,6 +191,7 @@ func _story() -> void:
 	_check(int(sd.call("unread_count", "Số lạ")) >= 1, "Số lạ texts after a class on Day 3")
 	_check(_btn("night").visible and _btn("night").text == "TỚI TỐI LUÔN" and _btn("more").visible and _btn("more").text == "ĐI CHƠI TIẾP", "the story card: TỚI TỐI LUÔN and ĐI CHƠI TIẾP")
 	_check(String((sd.get("result_sub") as Label).text).contains("GPA tuần: 4,0 (1 buổi)"), "the GPA line: %s" % (sd.get("result_sub") as Label).text)
+	_check(_keys() == ["Enter TỚI TỐI LUÔN", "V ĐI CHƠI TIẾP", "R CHƠI LẠI"] and String(sd.call("gpa_line")).contains("4,0"), "the shell card's keys on a story day (%s), the GPA line %s" % [str(_keys()), String(sd.call("gpa_line"))])
 	_check(not bool(sd.call("launch_class", "vovinam", -1, xf)), "the slot is used: no second class today")
 	sd.call("class_to_night")
 	_check(String(sd.get("step")) == "d3_sneak" and String(sd.get("last_nav")) == "roam" and String(sd.call("take_time_card")) == "TỐI NGÀY 3", "TỚI TỐI LUÔN: the night beat, the TỐI NGÀY 3 card")
@@ -176,11 +201,12 @@ func _story() -> void:
 	sd.call("launch_class", "can_tin", -1, xf)
 	_report(5, "B", false)
 	_check(String(sd.call("slot_of", 4)) == "" and String(sd.get("step")) == "d4_free" and _btn("retry").visible, "a fail keeps the slot")
+	_check(_keys() == ["Enter THỬ LẠI", "V VỀ THẾ GIỚI MỞ"], "a story fail's keys: %s" % str(_keys()))
 	sd.call("back_to_roam")
 	sd.call("launch_class", "can_tin", -1, xf)
 	_report(5, "A")
-	_check(_btn("night").text == "TỚI TRƯA LUÔN" and String(sd.get("tod")) == "noon", "Day 4: TỚI TRƯA LUÔN, noon")
-	sd.call("leave_class")
+	_check(_btn("night").text == "TỚI TRƯA LUÔN" and String(sd.get("tod")) == "noon" and _keys()[0] == "Enter TỚI TRƯA LUÔN", "Day 4: TỚI TRƯA LUÔN, noon")
+	_key_fn("V").call()
 	_check(String(sd.get("step")) == "d4_free" and String(sd.get("last_nav")) == "roam", "ĐI CHƠI TIẾP: the free beat goes on")
 	# Day 5: the GPA passes 3,2 -> Mr.T's text once
 	sd.call("end_free_beat")
@@ -217,7 +243,8 @@ func _free_days() -> void:
 	_check(String(sd.call("day_chip_text")) == "NGÀY TỰ DO 1" and bool(sd.call("in_free_beat")) and String(sd.call("take_time_card")) == "NGÀY TỰ DO 1", "the chip and card NGÀY TỰ DO 1")
 	_check(bool(sd.call("launch_class", "vovinam", -1, xf)) and not bool(_ctx().get("slot", true)), "a class on a free day uses no slot")
 	_report(4, "B")
-	_check(_btn("more").visible and not _btn("night").visible, "the free day's card: ĐI CHƠI TIẾP only")
+	_check(_btn("more").visible and not _btn("night").visible and _keys() == ["Enter ĐI CHƠI TIẾP", "R CHƠI LẠI"] and String(sd.call("gpa_line")) == "",
+		"the free day's card: ĐI CHƠI TIẾP only (%s), no GPA line" % str(_keys()))
 	sd.call("leave_class")
 	_check(bool(sd.call("launch_class", "vovinam", -1, xf)), "another class the same free day")
 	sd.call("leave_class")

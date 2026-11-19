@@ -1062,6 +1062,9 @@ func _refresh_rank_labels() -> void:
 # ---------------------------------------------------------------------------
 # CAMPAIGN HUB UI (anchors chuẩn Godot 4)
 # ---------------------------------------------------------------------------
+## Wave 9 (stream week, spec 7.1): Màn 3 to Extra are the five classes, started from their cyan markers, not the hub.
+const HUB_CLASSES_NOTE: String = "Lớp học, Võ đường Vovinam, Ca phụ căn tin, Đồ án Capstone, Trợ giảng coi thi: vào KHÁM PHÁ CAMPUS và tới điểm đánh dấu màu xanh (hoặc tab \"Hôm nay\" trên điện thoại trong cốt truyện)."
+
 func _create_stage_select_ui() -> void:
 	modal_layer = CanvasLayer.new()
 	modal_layer.layer = 120
@@ -1127,6 +1130,8 @@ func _create_stage_select_ui() -> void:
 	scroll.add_child(list_vbox)
 
 	for stage_id: int in stage_info.keys():
+		if StoryClasses.class_of_stage(stage_id) != "":
+			continue   # Wave 9 (stream week): the five classes leave the hub; their markers start them (HUB_CLASSES_NOTE)
 		var info: Dictionary = stage_info[stage_id]
 		var item_panel := PanelContainer.new()
 		list_vbox.add_child(item_panel)
@@ -1165,6 +1170,14 @@ func _create_stage_select_ui() -> void:
 		play_btn.add_theme_font_size_override("font_size", 15)
 		play_btn.pressed.connect(func() -> void: change_stage(stage_id)) # từ hub: from_roam = false
 		hbox.add_child(play_btn)
+
+	var classes_note := Label.new()
+	classes_note.name = "HubClassesNote"
+	classes_note.text = HUB_CLASSES_NOTE
+	classes_note.add_theme_font_size_override("font_size", 14)
+	classes_note.add_theme_color_override("font_color", Color("#3FF2FF"))
+	classes_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	list_vbox.add_child(classes_note)
 
 	var bottom_hbox := HBoxContainer.new()
 	bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
