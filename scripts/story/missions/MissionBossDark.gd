@@ -10,7 +10,8 @@
 #     the beam is the defence.
 # The way out: the two breakers on the side walls (points.breakers): hold [E] next to one for HOLD_S (the progress stays
 # when let go); both on = the power back, the lights on, Lọ runs to the roof: done {"staggers", "hits"}.
-# Down (the player's HP 0) = "TOANG!"; THỬ LẠI = power off again, both breakers off, Lọ back at his desk, HP full.
+# Down (the player's HP 0) = "TOANG!"; THỬ LẠI = power off again, Lọ back at his desk, HP full; the breakers off, except
+# (Wave 8, spec 17.1: the checkpoint after the first breaker) the ones already switched on stay on (cp_breakers).
 # "Giảm hù dọa" (GameFX.reduce_scares): slower stalking, a longer telegraph, softer hits, no laugh, the gentle flashlight,
 # a softer crack, a smaller speaker pulse and a lighter blackout (LOOK_GENTLE: brighter ambient and fill).
 # T2 polish: the telegraph cracks the nearest vase still whole (one by one; the ones phase 1 broke are gone); every line he
@@ -96,6 +97,9 @@ var _laugh_i: int = 0
 var _info_n: int = -1
 var _pulse_t: float = 0.0
 var _cracked: Array[Node3D] = []             # the vases this try cracked (mended on THỬ LẠI)
+## Wave 8 (spec 17.1): the breakers switched on so far (a retry keeps them on; tests may clear it), the retries that did.
+var cp_breakers: Array[bool] = [false, false]
+var resumes: int = 0
 
 
 func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
@@ -105,6 +109,7 @@ func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
 
 
 func _start() -> void:
+	cp_breakers = [false, false]
 	flashlight = HorrorFlashlight.new()
 	flashlight.auto_tick = false            # no battery drain in the boss fight
 	add_child(flashlight)
@@ -226,6 +231,7 @@ func _tick_breakers(dt: float) -> void:
 	set_meter(hold[near] / hold_s() * 100.0, T_BREAKER)
 	if hold[near] >= hold_s():
 		restored[near] = true
+		cp_breakers[near] = true                # Wave 8: the checkpoint
 		_set_breaker(near, true)
 		play_cue("door_bang", -10.0)
 		_refresh_info()
@@ -511,6 +517,17 @@ func _far_spot() -> Vector3:
 
 func _reset() -> void:
 	_fresh()
+	if not (cp_breakers[0] or cp_breakers[1]):
+		return
+	resumes += 1                               # Wave 8: the breakers already on stay on
+	for i: int in 2:
+		if cp_breakers[i]:
+			restored[i] = true
+			hold[i] = hold_s()
+			_set_breaker(i, true)
+	_next_goal()
+	_refresh_info()
+	popup(T_CHECKPOINT, 1.8)
 
 
 func _cleanup() -> void:

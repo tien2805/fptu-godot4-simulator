@@ -2,7 +2,7 @@
 # Day 7 floor 3, the server floor (plan 2026-11-01-w4-day7.md T1 / T3): Lê Minh Za Mẫn is back with a cheaper katana
 # ("katana 49 nghìn", freeship). MissionDuel's SwordDuel (the player's staff against KatanaBoss) without the sprinklers
 # (no fire on this floor) (his HP x KATANA_HP_K: Day 5's HP after the T5 sloppy-bot runs; 0.75 was too soft; on Thường KATANA_PACE), the QTE finisher
-# at 0 HP as on Day 5. `won` = done; down = "TOANG!" -> retry() = a fresh Za Mẫn.
+# at 0 HP as on Day 5. `won` = done; down = "TOANG!" -> retry() = Za Mẫn again (Wave 8: from his last phase mark).
 # w5-day7 T1, his return beat (D7Beat): he stands staged; a preview cut on him (the low server room: CUT_OPTS), then (once:
 # flag za_man_back_card) his return card (CastD7 "za_man_back") over the cut's frozen last frame; the duel starts after it.
 # opts: "points" (start, start_yaw, boss_at, boss_yaw), "manual_card", "seed".
@@ -39,7 +39,8 @@ func _start() -> void:
 	duel = SwordDuel.new()
 	duel.name = "Duel"
 	add_child(duel)
-	var o: Dictionary = {"roam": roam, "start_line": START_LINE, "seed": int(opts.get("seed", 5)),
+	var o: Dictionary = {"roam": roam, "start_line": START_LINE, "seed": int(opts.get("seed", 5)), "phase_marks": true,
+		"sprinklers": false,
 		"boss": {"label": "Lê Minh Za Mẫn", "body_fn": func(_look: Dictionary) -> Node3D: return StoryCast.build("za_man"),
 			"hp_scale": float(Difficulty.pick(SwordData.HP_SCALE, SwordData.HP_SCALE_EASY)) * KATANA_HP_K,
 			"stats": {} if Difficulty.easy else KATANA_PACE.duplicate()}}
@@ -83,8 +84,11 @@ func _on_lost() -> void:
 
 func _reset() -> void:
 	if duel:
+		var r0: int = duel.resumes
 		duel.retry()
 		duel.sprinkler_starts = 1
+		if duel.resumes > r0:
+			popup(T_CHECKPOINT, 1.8)
 
 
 func _cleanup() -> void:

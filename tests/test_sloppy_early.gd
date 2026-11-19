@@ -371,6 +371,8 @@ func _play_chase(ch: MissionChase) -> void:
 	var start: Vector3 = _player().global_position
 	# from the start spot onto the path behind him
 	ps = -MissionChase.flat(start, ch.pts[0])
+	if ch.cp_clock >= 0.0:
+		ps = ch.resume_d()                       # Wave 8: a retry from the checkpoint starts on the path behind him
 	var t: float = 0.0
 	while ch.state == "running" and not ch.ended and t < 150.0:
 		var dist_path: float = ch.s - ps

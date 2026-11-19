@@ -3,8 +3,13 @@
 # Đỏ bolts from the handover spot along PATH (campus-plot local points, measured clear with rays at 0.5 and 1.2 m): through
 # the back-wing passage into the courtyard (the evening crowd), a loop round the courtyard, back out to the parking lane,
 # west along it, down the west lane to the west gate. Stay within leash_m() of him; farther than that for leash_grace()
-# s = fail ("TOANG!", retry from the start). His speed rubber-bands with the distance (fast when the player is close, slow
-# when far, a taunting stop when very far) and is capped so he reaches the tackle stretch no earlier than min_s().
+# s = fail ("TOANG!", retry from the start, or from the checkpoint below). His speed rubber-bands with the distance (fast
+# when the player is close, slow when far, a taunting stop when very far) and is capped so he reaches the tackle stretch
+# no earlier than min_s().
+# Wave 8 (spec 17.1): one checkpoint where the route leaves the courtyard (PATH[CP_I], the loop's way out): once he has
+# passed it, a retry starts him there with the player CP_LEAD_M behind on the path, the mission clock as he passed it
+# (his speed cap goes on from there), the set pieces before it as they were (the knocked-over cans stay down with their
+# slow zone, the crowd stays parted) and the leash reset (a fresh LEASH_START_S head start).
 # Set pieces along the path (OBSTACLES, path distances in m):
 #   - parkour: benches and a railing ("vault") and barrier poles ("slide") across the way, with collision: [Space] within
 #     vault_m() in front of one vaults it (VAULT_S arc), [Ctrl] in front of a barrier slides under it (SLIDE_S); going
@@ -48,6 +53,9 @@ const TACKLE_FROM_U: float = 0.75
 const TACKLE_S: float = 0.5
 const END_EXTRA_S: float = 12.0
 const LEASH_START_S: float = 6.0
+## Wave 8: the checkpoint is PATH[CP_I] (back at the courtyard's mouth after the loop); the player restarts this far behind.
+const CP_I: int = 7
+const CP_LEAD_M: float = 7.0
 const T_LOST: String = "Mất dấu shipper rồi!"
 const T_SLIP: String = "Ét o ét!"
 const T_TAUNT: String = "Lêu lêu, đuổi không kịp!"
@@ -94,6 +102,11 @@ var _hop_t: float = -1.0
 var _prev_filter: Callable
 var _filter_set: bool = false
 var _in_slow: bool = false
+## Wave 8: the mission clock when he passed the checkpoint (-1 = not yet; tests may clear it), the retries that resumed
+## there, and the clock from which the leash counts.
+var cp_clock: float = -1.0
+var resumes: int = 0
+var _leash_from: float = LEASH_START_S
 
 
 ## Difficulty-tuned numbers (Thường, Dễ).
@@ -168,18 +181,22 @@ func _start() -> void:
 		_prev_filter = player.jump_filter
 		player.jump_filter = _jump_filter
 		_filter_set = true
+	cp_clock = -1.0
 	_reset()
 
 
 func _reset() -> void:
-	s = 0.0
+	var resume: bool = cp_clock >= 0.0
+	var cp_d: float = checkpoint_d()
+	s = cp_d if resume else 0.0
 	slipped = false
 	slip_t = 0.0
 	far_t = 0.0
 	ended = false
 	tackled = false
 	tackling = false
-	shortcut_used = false
+	if not resume:
+		shortcut_used = false
 	if not _move.is_empty() and _move.get("body") is PhysicsBody3D and is_instance_valid(_move["body"]) and player:
 		player.remove_collision_exception_with(_move["body"])
 	_move = {}
@@ -189,8 +206,14 @@ func _reset() -> void:
 	bubble.visible = false
 	slow_zones.clear()
 	for o: Dictionary in obstacles:
+		if resume and float(o["d"]) < cp_d:
+			if o["state"] == "down":
+				slow_zones.append(o["at"])      # behind the checkpoint: as he left it
+			continue
 		_stand_obstacle(o)
 	for c: Dictionary in crowd:
+		if resume and float(c["d"]) < cp_d:
+			continue
 		c["parted"] = false
 		(c["node"] as Node3D).global_position = c["home"]
 		(c["line"] as Label3D).visible = false
@@ -200,9 +223,28 @@ func _reset() -> void:
 	_in_slow = false
 	CharacterBuilder.stop_clip(courier)
 	_place(0.0)
+	if resume:
+		resumes += 1
+		clock = cp_clock                       # his speed cap goes on from where he passed it
+		_leash_from = clock + LEASH_START_S
+		var at: Vector3 = point_at(cp_d - CP_LEAD_M)
+		teleport_player(free_spot(at), yaw_of(dir_at(cp_d - CP_LEAD_M)))
+		popup(T_CHECKPOINT + ". Đuổi tiếp!", 2.0, Color("#FFE66D"))
+		return
+	_leash_from = LEASH_START_S
 	var st: Vector3 = campus(START)
 	teleport_player(free_spot(st), yaw_of(pts[0] - st))
 	popup("Mũ Đỏ bỏ chạy! Đuổi theo!", 2.0, Color("#FFE66D"))
+
+
+## Wave 8: the path distance of the checkpoint (where the route leaves the courtyard).
+func checkpoint_d() -> float:
+	return cum[CP_I] if CP_I < cum.size() else 0.0
+
+
+## The player's path distance at a retry from the checkpoint (the bots' start).
+func resume_d() -> float:
+	return checkpoint_d() - CP_LEAD_M
 
 
 ## Point at path distance d (clamped).
@@ -559,8 +601,8 @@ func _tick(dt: float) -> void:
 	_tick_crowd()
 	_tick_shortcut()
 	var dist: float = distance()
-	# leash (not in the first LEASH_START_S: he starts with a head start on the player)
-	if dist > leash_m() and clock > LEASH_START_S:
+	# leash (not in the first LEASH_START_S, from the start or the checkpoint: he starts with a head start on the player)
+	if dist > leash_m() and clock > _leash_from:
 		far_t += dt
 		if far_t >= leash_grace():
 			CharacterBuilder.set_speed(courier, 0.0)
@@ -589,6 +631,8 @@ func _tick(dt: float) -> void:
 		courier.rotation.y = yaw_of(player.global_position - courier.global_position)
 	var s0: float = s
 	s = minf(s + v * dt, length_m)
+	if cp_clock < 0.0 and s >= checkpoint_d() and s0 < checkpoint_d():
+		cp_clock = clock                       # Wave 8: he left the courtyard: the checkpoint
 	_place(v)
 	if v <= 0.0:
 		courier.rotation.y = yaw_of(player.global_position - courier.global_position)

@@ -23,7 +23,7 @@
 #   duel.phase_changed.connect(func(phase: int): ...)   # 2 at 66 % HP, 3 at 33 %
 #   duel.start()
 #   duel.retry()                                # a fresh Za Mẫn (phase 1, straight katana), HP 100, the player back at the
-#                                               #   start spot
+#                                               #   start spot (Wave 8: with opts "phase_marks", at the last phase mark)
 #   duel.stop()                                 # end without a result: boss freed, unarmed moves and wheel back
 #   duel.state                                  # "idle" | "running" | "won" | "lost"; duel.phase (1..3); duel.boss
 # The staff (and the staff move set: LMB 3 slashes, RMB thrust, hold Q block, perfect block = parry, Space dodge within
@@ -51,6 +51,9 @@
 # Day 7 (w4-day7, additive): opts "rain" (true: wet from start() / retry() for the whole run: the puddles, the slide, the
 # lunges, the look and the rain loop, without the ceiling heads, their water, the cut or the popup; the host brings its
 # own rain), "look" (the look preset instead of LOOK), "qte_prompts" (SwordQTE prompts instead of SwordQTE.PROMPTS).
+# Wave 8 (spec 17.1): opts "phase_marks" (true: the story's duels): retry() starts the boss at the last phase mark he
+# reached in this duel (SwordData.PHASES: 66 % / 33 % of his HP, KatanaBoss.resume_at; mark_frac, resumes); at or under
+# SPRINKLE_AT the sprinklers come on again. opts "sprinklers" (false: the 50 % trigger never fires; Day 7's floor).
 # ===========================================
 class_name SwordDuel
 extends Node3D
@@ -120,6 +123,12 @@ var qte_rearms: int = 0
 var rain_mode: bool = false
 var look_preset: String = LOOK
 var qte_prompts: Array = SwordQTE.PROMPTS
+## Wave 8 (spec 17.1): retries from the last phase mark (opts "phase_marks"), the lowest mark reached (1.0 = none), the
+## retries that resumed there; the 50 % sprinkler trigger (opts "sprinklers").
+var phase_marks: bool = false
+var mark_frac: float = 1.0
+var resumes: int = 0
+var sprinklers_enabled: bool = true
 
 
 func setup(opts: Dictionary) -> void:
@@ -154,6 +163,8 @@ func setup(opts: Dictionary) -> void:
 	_build_sprinklers(opts.get("steam_at", []))
 	qte_on = bool(opts.get("qte", true))
 	qte_window = float(Difficulty.pick(0.9, 1.2))
+	phase_marks = bool(opts.get("phase_marks", false))
+	sprinklers_enabled = bool(opts.get("sprinklers", true))
 	qte = SwordQTE.new()
 	add_child(qte)
 	qte.prompt_shown.connect(_on_qte_prompt)
@@ -223,10 +234,17 @@ func _on_wave(_i: int) -> void:
 		boss.hp_changed.connect(_on_hp)
 		boss.qte_armed = qte_on
 		boss.qte_reached.connect(_on_qte_reached)
+		if phase_marks and mark_frac < 1.0 and state == "running":
+			resumes += 1                         # Wave 8: a retry from the last phase mark
+			boss.resume_at(mark_frac)
+			phase = boss.phase
+			_on_hp(mark_frac)
 
 
 func _on_phase(ph: int) -> void:
 	phase = ph
+	if ph >= 2 and ph <= SwordData.PHASES.size():
+		mark_frac = minf(mark_frac, float(SwordData.PHASES[ph - 1]["at"]))
 	phase_changed.emit(ph)
 
 
@@ -402,7 +420,8 @@ func _qte_exit() -> void:
 # T5: the sprinklers
 # ---------------------------------------------------------------------------
 func _on_hp(frac: float) -> void:
-	if frac <= SPRINKLE_AT and frac > 0.0 and not in_qte and not sprinklers_on and state == "running" and sprinkler_starts == 0:
+	if frac <= SPRINKLE_AT and frac > 0.0 and not in_qte and not sprinklers_on and state == "running" and sprinkler_starts == 0 \
+			and sprinklers_enabled:
 		_sprinklers(true)
 
 

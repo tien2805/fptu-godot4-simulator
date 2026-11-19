@@ -7,8 +7,12 @@
 #   step(dt)                                 advances the typing on the host's clock (missions: their mission clock)
 #   reveal() / done() / min_secs()           the whole text at once / typing finished / the time a line needs on screen
 # StoryMission.radio() / radio_as() use it; SCRIPTS holds the chatter each mission beat plays on its own clock (lines cut
-# from the dialogue cinematics, Q5 pacing): [t (mission seconds), speaker id, line, dich ("" = none)]. A line waits while
-# another radio line is on screen. Mission streams may add or replace a beat's lines here.
+# from the dialogue cinematics, Q5 pacing): [t (mission seconds), speaker id, line, dich ("" = none), keep]. A line waits
+# while another radio line is on screen. Mission streams may add or replace a beat's lines here.
+# Wave 8 (spec 17.1): the optional fifth field `true` = "keep on retry": after THỬ LẠI only the lines that carry an
+# instruction play again (StoryMission skips the others, keep_on_retry()). The Day 7 lines live in CastD7.RADIO (four
+# fields): there Anh Duy's lines are the instructions (each has its "Dịch:" line) and Lọ's are taunts, so lines() gives
+# Anh Duy's the fifth field.
 class_name StoryRadio
 extends Node
 
@@ -17,35 +21,35 @@ const PREFIX: Dictionary = {"anh_duy": "ANH DUY (bộ đàm)", "mr_t": "MR.T (đ
 	"thi_lo": "THỊ LỌ (loa)"}
 const READ_PAD: float = 1.6     # seconds a line stays after it finished typing (min_secs)
 const VOICE_DB: float = -10.0
-## beat id -> [[t, speaker, line, dich], ...] (mission clock seconds, in order)
+## beat id -> [[t, speaker, line, dich (, keep on retry)], ...] (mission clock seconds, in order)
 const SCRIPTS: Dictionary = {
 	"d1_stakeout": [
-		[9.0, "mr_t", "Chụp rõ mặt shipper đủ 3 cảnh là được. Đừng xông vào nha em.", ""],
-		[24.0, "mr_t", "Bãi xe có bảo vệ đi tuần đó em. Thấy ổng thì núp phía bên kia xe.", ""]],
+		[9.0, "mr_t", "Chụp rõ mặt shipper đủ 3 cảnh là được. Đừng xông vào nha em.", "", true],
+		[24.0, "mr_t", "Bãi xe có bảo vệ đi tuần đó em. Thấy ổng thì núp phía bên kia xe.", "", true]],
 	"d1_chase": [
 		[12.0, "chu_bay", "Thằng mũ đỏ chạy về phía cổng Tây đó con! Lu đuổi không kịp!", ""]],
 	"d2_chase": [
 		[14.0, "anh_duy", "Tụi nó ping nhau 2h, payload trên Nguyễn Xiển, chạy convoy.", "Hàng đi cả đoàn trên Nguyễn Xiển."],
-		[46.0, "anh_duy", "Con Sói Xám lag 200ms đó e, aggro nó là nó tilt liền.", "Chọc tức nó là nó chạy ẩu."]],
+		[46.0, "anh_duy", "Con Sói Xám lag 200ms đó e, aggro nó là nó tilt liền.", "Chọc tức nó là nó chạy ẩu.", true]],
 	"d2_bridge": [
 		[8.0, "anh_duy", "Đàn em nó về hết rồi, gầm cầu chỉ còn mình nó, 1v1 đi e.", "Chỉ còn mình nó, đánh tay đôi đi."]],
 	"d3_gunfight": [
 		[16.0, "anh_duy", "Hàng của Alexander order từ một IP lạ lắm, a đang trace.", "Có người khác đứng sau Alexander."]],
 	"d3_crates": [
-		[20.0, "anh_duy", "Mỗi thùng kính là một suất thi hộ đó e, smash hết.", "Đập hết, đừng chừa thùng nào."]],
+		[20.0, "anh_duy", "Mỗi thùng kính là một suất thi hộ đó e, smash hết.", "Đập hết, đừng chừa thùng nào.", true]],
 	"d5_stealth": [
-		[10.0, "anh_duy", "Server nằm sau phòng UPS, ping 10.13.0.7 là đúng chỗ.", "Đi tới phòng máy cuối hầm."]],
+		[10.0, "anh_duy", "Server nằm sau phòng UPS, ping 10.13.0.7 là đúng chỗ.", "Đi tới phòng máy cuối hầm.", true]],
 	"d5_gunfight": [
-		[12.0, "anh_duy", "Za Mẫn deploy guard theo sprint đó e, hết wave là hết.", "Bắn hết đợt này là xong."]],
+		[12.0, "anh_duy", "Za Mẫn deploy guard theo sprint đó e, hết wave là hết.", "Bắn hết đợt này là xong.", true]],
 	"d6_shop": [
-		[24.0, "anh_duy", "Cam quán push lên cloud của bả 5s một lần, a loop feed cũ rồi, e cứ diễn tự nhiên.", "Anh che camera rồi, cứ làm như nhân viên thật."],
+		[24.0, "anh_duy", "Cam quán push lên cloud của bả 5s một lần, a loop feed cũ rồi, e cứ diễn tự nhiên.", "Anh che camera rồi, cứ làm như nhân viên thật.", true],
 		[58.0, "phuc", "Tao ngồi quán cà phê đối diện nè. Bả cứ ngó ra cửa hoài, chắc đang chờ hàng.", ""]],
 	"d6_backroom": [
-		[4.0, "anh_duy", "Hộp nhạc trong đó hay tự kêu, con guard sẽ chạy lại tắt. Lúc nó quay lưng thì men tường trái ra két.", "Hộp nhạc kêu thì bảo vệ ra tắt: lúc đó đi sát tường trái ra két."],
-		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. E đứng sát rồi giữ E là xong.", "Đứng sát két, giữ E, anh lo phần mã."]],
+		[4.0, "anh_duy", "Hộp nhạc trong đó hay tự kêu, con guard sẽ chạy lại tắt. Lúc nó quay lưng thì men tường trái ra két.", "Hộp nhạc kêu thì bảo vệ ra tắt: lúc đó đi sát tường trái ra két.", true],
+		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. E đứng sát rồi giữ E là xong.", "Đứng sát két, giữ E, anh lo phần mã.", true]],
 	"d6_boat": [
-		[16.0, "anh_duy", "Cano bả độ máy, top speed hơn e một xíu. Đừng nhả ga là bám được.", "Cano bà ta nhanh hơn chút, cứ giữ ga."],
-		[44.0, "phuc", "Tao đứng trên cầu thấy tụi mày nè! Phía trước có sà lan bắn pháo bông, coi chừng pháo lạc!", ""]],
+		[16.0, "anh_duy", "Cano bả độ máy, top speed hơn e một xíu. Đừng nhả ga là bám được.", "Cano bà ta nhanh hơn chút, cứ giữ ga.", true],
+		[44.0, "phuc", "Tao đứng trên cầu thấy tụi mày nè! Phía trước có sà lan bắn pháo bông, coi chừng pháo lạc!", "", true]],
 }
 
 var label: Label
@@ -60,9 +64,21 @@ var blips: int = 0
 var player: AudioStreamPlayer
 
 
-## The radio lines of a beat (copy; [] when it has none).
+## The radio lines of a beat (copy; [] when it has none). Day 7 lines: CastD7 (w4-day7), Anh Duy's kept on retry.
 static func lines(beat_id: String) -> Array:
-	return (SCRIPTS.get(beat_id, CastD7.RADIO.get(beat_id, [])) as Array).duplicate(true)   # Day 7 lines: CastD7 (w4-day7)
+	if SCRIPTS.has(beat_id):
+		return (SCRIPTS[beat_id] as Array).duplicate(true)
+	var out: Array = (CastD7.RADIO.get(beat_id, []) as Array).duplicate(true)
+	for row: Variant in out:
+		var r: Array = row
+		if r.size() == 4:
+			r.append(String(r[1]) == "anh_duy")
+	return out
+
+
+## Wave 8 (spec 17.1): a line that plays again after THỬ LẠI (its fifth field; rows without one do not).
+static func keep_on_retry(row: Array) -> bool:
+	return row.size() > 4 and bool(row[4])
 
 
 static func prefix(speaker_id: String) -> String:

@@ -18,6 +18,7 @@
 # W3 T6: with qte_armed (SwordDuel) 0 HP does not start the finale at once: he holds at 0 HP, frozen and invulnerable
 # (staged, St.IDLE), and emits `qte_reached` (qte_ready() is true); qte_pass() then plays the snap finale, qte_recover(frac)
 # gives him frac of his HP back and the duel goes on (the QTE comes again at the next 0).
+# Wave 8 (spec 17.1): resume_at(frac) = a retry from a phase mark (SwordDuel "phase_marks").
 class_name KatanaBoss
 extends MeleeEnemy
 
@@ -524,3 +525,13 @@ func stand_down() -> void:
 	if katana:
 		katana.set_glint(false)
 	super.stand_down()
+
+
+## Wave 8 (spec 17.1): a retry from a phase mark: his HP at frac of the bar, the phase of frac (its speed, recovery and
+## patterns), the katana bent as far as frac; no popup and no taunt (the duel opens as a fresh one would).
+func resume_at(frac: float) -> void:
+	frac = clampf(frac, 0.01, 1.0)
+	hp = max_hp * frac
+	_apply_phase(SwordData.phase_of(frac))
+	if katana:
+		katana.set_stage(SwordData.bend_stage_of(frac))

@@ -41,6 +41,8 @@
 #   Boss: {"boss": "forklift", ..., "opts": {"ai": false}} sits still (villain card, cinematic); boss.activate() starts
 #   its AI loop; boss.force_attack("charge" | "toss") triggers one attack (see ForkliftBoss).
 #   fight.start(); fight.checkpoint(); fight.retry(); fight.stop()
+#   Wave 8 (spec 17.1): setup opts "boss_marks" (true: the story's boss fights): retry() respawns the boss at the last
+#   phase mark (GunData.NAME_AT: 66 % / 33 % of his bar) he reached in this fight (boss_mark; boss_resumes counts them).
 #   fight.alive() -> Array; fight.shooters() -> int; fight.boss (ForkliftBoss or null); fight.state ("idle" | "running" |
 #   "won" | "lost"); fight.wave; fight.cover_ctl (PlayerCover); fight.hud (GunHUD); fight.bullet_time (BulletTime or null:
 #   .enabled, .active(), .focus, .refill(n); full focus at start / retry, stopped on won / lost / retry / stop / free, a
@@ -101,6 +103,11 @@ var max_shooters: int:
 var _shooters_set: int = -1
 var auto_checkpoint: bool = true
 var start_alerted: bool = false
+## Wave 8 (spec 17.1): retries from the boss's last phase mark (opts "boss_marks"); the lowest mark reached (1.0 = none)
+## and the bosses respawned from one.
+var boss_marks: bool = false
+var boss_mark: float = 1.0
+var boss_resumes: int = 0
 ## Tests: >= 0 = every gunman's hit chance.
 var accuracy_override: float = -1.0
 var fight_seed: int = 1
@@ -174,6 +181,7 @@ func setup(opts: Dictionary) -> void:
 	_shooters_set = int(opts.get("max_shooters", -1))
 	auto_checkpoint = bool(opts.get("auto_checkpoint", true))
 	start_alerted = bool(opts.get("start_alerted", false))
+	boss_marks = bool(opts.get("boss_marks", false))
 	accuracy_override = float(opts.get("accuracy_override", -1.0))
 	fight_seed = int(opts.get("seed", 1))
 	if opts.has("cover"):
@@ -240,6 +248,7 @@ func start() -> void:
 	state = "running"
 	fail_wave = -1
 	fail_streak = 0
+	boss_mark = 1.0
 	combat.revive()
 	_engage(true)
 	_off_bike()
@@ -526,6 +535,9 @@ func _spawn_boss(d: Dictionary) -> void:
 	var o: Dictionary = (d.get("opts", {}) as Dictionary).duplicate()
 	if not o.has("seed"):
 		o["seed"] = fight_seed * 1000 + _spawned
+	if boss_marks and boss_mark < 1.0:
+		o["resume_frac"] = boss_mark            # Wave 8: a retry from his last phase mark
+		boss_resumes += 1
 	_spawned += 1
 	var at: Vector3 = d.get("at", global_position)
 	var yaw: float
@@ -541,9 +553,19 @@ func _spawn_boss(d: Dictionary) -> void:
 	b.set_yaw(yaw)
 	b.bind(self)
 	b.ko.connect(_on_ko)
+	b.hp_changed.connect(_on_boss_hp)
 	enemies.append(b)
 	boss = b
 	boss_spawned.emit(b)
+
+
+## Wave 8: the lowest phase mark (GunData.NAME_AT) his bar has reached in this fight (the name intro's refill does not undo
+## it).
+func _on_boss_hp(hp: float, max_hp: float) -> void:
+	var f: float = hp / maxf(max_hp, 1.0)
+	for m: float in GunData.NAME_AT:
+		if f <= m + 1e-6 and m < boss_mark:
+			boss_mark = m
 
 
 ## An external enemy of the level (wave entry {"target": node}; Phase C: the Day 3 smart-glasses crates): duck-typed like a

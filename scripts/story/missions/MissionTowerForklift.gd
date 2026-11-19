@@ -2,8 +2,8 @@
 # Day 7 floor 2, the warehouse (plan 2026-11-01-w4-day7.md T1 / T3): Alexander ABCXYZ is back on a new forklift (bought on
 # instalments). MissionForklift's joust in LairTower's warehouse: the boss wave (ForkliftBoss, Alexander's StoryCast body),
 # the player's own forklift (PlayerForklift: [F] in / out, rams on his side / back while his forks are up), his tossed
-# crates thrown back; no yard crane here (the warehouse has none). Down = "TOANG!", retry = a fresh boss and both forklifts
-# reset.
+# crates thrown back; no yard crane here (the warehouse has none). Down = "TOANG!", retry = the boss from his last phase
+# mark (Wave 8) and both forklifts reset.
 # w5-day7 T1, his return beat (D7Beat): on the first attempt a preview cut on Alexander in his seat, then (once: flag
 # alexander_back_card) his return card (CastD7 "alexander_back") over the cut's frozen last frame.
 # w5-day7 T5: no crane on this floor to skip a phase, so a ram takes RAM_FRAC of his bar (ForkliftBoss opt "ram_frac";
@@ -22,7 +22,7 @@ var beat_fx: D7Beat = null
 
 func _start() -> void:
 	place_player()
-	make_fight({"start_alerted": true})
+	make_fight({"start_alerted": true, "boss_marks": true})
 	var at: Vector3 = pts.get("boss_at", player.global_position + Vector3(0.0, 0.0, -12.0) if player else Vector3.ZERO)
 	var o: Dictionary = {"body_fn": func(_look: Dictionary) -> Node3D: return StoryCast.build("alexander"),
 		"hp": float(Difficulty.pick(GunData.BOSS_HP, GunData.BOSS_HP * 0.8)), "joust": true, "ram_frac": RAM_FRAC}

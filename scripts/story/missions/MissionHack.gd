@@ -12,8 +12,11 @@
 #   - typing finished before 0 = win: the core rack sparks and shakes, the room catches fire for good (LairBasement.
 #     set_fire), "blow" is marked, the short replay seg_d5_hack (focus: the core rack), then done {"kills", "leaks",
 #     "breach_clean"} (breach_clean: no damage taken in the breaches);
-#   - at 0 the gas fires: "TOANG!"; any retry (the gas, the leaks, a down in a breach) restarts the typing: full timer,
-#     fire stage 0, no breach done.
+#   - at 0 the gas fires: "TOANG!"; a retry (the gas, the leaks, a down in a breach) before any breach is cleared
+#     restarts the typing: full timer, fire stage 0, no breach done.
+#   - Wave 8 (spec 17.1): each cleared breach is a checkpoint (`checkpoint`: the seconds left, the breaches and their
+#     damage, the typing progress). A retry after one comes back to "[E] quay lại máy" at the desk with at least
+#     CP_MIN_S on the clock, the fire at the stage of that time, the terminal as it was when the breach was cleared.
 # opts: "level" (LairBasement), "points" (spot, spot_yaw, breach, breach_door, cover, fires, smoke), "manual" also steps
 # StoryHack (tests: hack.manual).
 class_name MissionHack
@@ -42,6 +45,8 @@ const PACE_EASY: float = 0.55
 ## Guards per breach (Thường / Dễ).
 const BREACH_GUARDS: int = 3
 const BREACH_GUARDS_EASY: int = 2
+## Wave 8 (spec 17.1): a retry from the checkpoint has at least this many seconds on the clock.
+const CP_MIN_S: float = 30.0
 
 var hack: StoryHack
 var core: Node3D
@@ -67,6 +72,10 @@ var _alarm: AudioStreamPlayer = null
 var _shown_s: int = -1
 ## T9 readability: the breach guards off screen as edge chevrons, the desk as the goal on the way back.
 var guide: BasementGuide = null
+## Wave 8 (spec 17.1): the last cleared breach ({} = none yet; tests may clear it): time_left, breaches, breach_dmg and
+## StoryHack's hp, leaks, kills, typos, max_combo at that moment. resumes = retries that came back to it.
+var checkpoint: Dictionary = {}
+var resumes: int = 0
 
 
 func _start() -> void:
@@ -115,6 +124,7 @@ func _start() -> void:
 	hack.manual = manual
 	hack.won.connect(_on_won)
 	hack.lost.connect(_on_lost)
+	checkpoint = {}
 	_fresh_run(int(opts.get("seed", 5)))
 	radio("Ok e, terminal mở r, gõ tên process nào kill process đó, xong thì rm -rf. Lẹ lên, phòng cháy r!", "Gõ đúng tên tiến trình để xóa tool, trước khi khí chữa cháy xả.")
 
@@ -136,10 +146,61 @@ func _fresh_run(seed_val: int) -> void:
 		fire.set_stage(0)
 	_alarm_on(true)
 	_to_desk()
-	hack.hp_max = StoryHack.MAX_HP * float(Difficulty.pick(TYPING_LOAD, TYPING_LOAD_EASY))   # the typing load (T8 tuned)
-	hack.pace = float(Difficulty.pick(PACE, PACE_EASY))
+	_tune_hack()
 	hack.start(seed_val)
 	set_prompt("")
+	_refresh_countdown()
+
+
+## The typing load (T8 tuned) and the pace of the difficulty now.
+func _tune_hack() -> void:
+	hack.hp_max = StoryHack.MAX_HP * float(Difficulty.pick(TYPING_LOAD, TYPING_LOAD_EASY))
+	hack.pace = float(Difficulty.pick(PACE, PACE_EASY))
+
+
+## Wave 8 (spec 17.1): a cleared breach is the checkpoint.
+func _save_checkpoint() -> void:
+	checkpoint = {"time_left": time_left, "breaches": breaches_started, "breach_dmg": breach_dmg, "hp": hack.hp,
+		"leaks": hack.leaks, "kills": hack.kills, "typos": hack.typos, "max_combo": hack.max_combo}
+
+
+## A retry from the checkpoint: the clock (at least CP_MIN_S), the fire stage of that time, the breaches done, the
+## terminal's progress (paused until [E]); the player at the desk with "[E] quay lại máy".
+func _resume_run(seed_val: int) -> void:
+	var cp: Dictionary = checkpoint
+	resumes += 1
+	time_left = maxf(float(cp["time_left"]), CP_MIN_S)
+	breaches_started = int(cp["breaches"])
+	breaches_cleared = breaches_started
+	breach_dmg = float(cp["breach_dmg"])
+	_shown_s = -1
+	_shake_t = -1.0
+	if core:
+		core.position = _core_home
+	_end_fight()
+	_set_crates(false)
+	if fire:
+		fire.set_stage(fire_stage_of(time_left))
+	_alarm_on(true)
+	_tune_hack()
+	hack.start(seed_val)
+	hack.hp = clampf(float(cp["hp"]), 1.0, hack.hp_max)      # at least a sliver: the last kill still opens the final command
+	hack.leaks = int(cp["leaks"])
+	hack.kills = int(cp["kills"])
+	hack.typos = int(cp["typos"])
+	hack.max_combo = int(cp["max_combo"])
+	hack._refresh()
+	_to_desk()
+	hack.paused = true
+	phase = "return"
+	if player:
+		player.controls_enabled = true
+	if pts.has("spot"):
+		_desk_ring = goal_marker(pts["spot"], 0.8)
+		if guide:
+			guide.set_goal(pts["spot"], T_DESK)
+	set_prompt(T_RETURN)
+	popup(T_CHECKPOINT, 1.8)
 	_refresh_countdown()
 
 
@@ -304,6 +365,7 @@ func _on_fight_won() -> void:
 		return
 	breaches_cleared = breaches_started     # a joined breach is cleared with the one it joined
 	phase = "return"
+	_save_checkpoint()
 	popup("Dọn xong! Quay lại máy!", 1.8)
 	set_prompt(T_RETURN)
 	if pts.has("spot"):
@@ -451,12 +513,17 @@ func _on_fight_lost() -> void:
 	super._on_fight_lost()
 
 
-## Any retry restarts the typing (full timer, fire stage 0, no breach done).
+## A retry before any cleared breach restarts the typing (full timer, fire stage 0, no breach done); after one it comes
+## back to the checkpoint (Wave 8).
 func _reset() -> void:
 	replay_wait = -1.0
 	last_ko = null
-	if hack:
+	if hack == null:
+		return
+	if checkpoint.is_empty():
 		_fresh_run(int(opts.get("seed", 5)) + retries)
+	else:
+		_resume_run(int(opts.get("seed", 5)) + retries)
 
 
 func _cleanup() -> void:

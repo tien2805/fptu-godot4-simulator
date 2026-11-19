@@ -14,6 +14,8 @@
 # may be FreeRoam or a lair scene (StoryBasement) with the same fields (player, weapons, combat, mounted).
 # Q5 (plan 2026-10-29-w2-story T4): radio lines type out with the speaker's blip voice (StoryRadio); radio_as(speaker, ...)
 # for other speakers (Mr.T on the phone, Linh, Chú Bảy); the beat's StoryRadio.SCRIPTS lines play on the mission clock.
+# Wave 8 (spec 17.1): after a retry only the lines marked "keep on retry" (StoryRadio.keep_on_retry) play again; the
+# missions with a checkpoint (the hack, the chase, the bosses) say T_CHECKPOINT when a retry resumes from it.
 # Wave 3 ranks (plan 2026-10-30-w3-shared.md T7): `stats` feeds StoryRank. The base fills "time" (seconds on the mission
 # clock while running, failed attempts included, short replays not), "fails" (retries) and "dmg" (every drop of the
 # host's combat.hp, sampled each tick and at a fail: no mission needs code for damage); subclasses call add_stat("ko") per
@@ -37,6 +39,8 @@ const T_TOANG: String = "TOANG!"
 const T_LO: String = "BỊ LỘ"
 ## Wave 8 (spec 16.4): the rank card's headshot line (shown only when there were some; it does not move the score).
 const T_HEADSHOTS: String = "Trúng đầu"
+## Wave 8 (spec 17.1): the popup of a retry that resumes from a mission's checkpoint.
+const T_CHECKPOINT: String = "Tiếp tục từ điểm lưu"
 const PINK := Color("#FF4FA3")
 const INK := Color("#F4F1FF")
 const WARN := Color("#FF5C7A")
@@ -75,6 +79,7 @@ var _radio_t: float = 0.0
 var radio_typer: StoryRadio = null
 var _radio_script: Array = []
 var _radio_i: int = 0
+var _radio_retry: bool = false            # Wave 8: a retry is running: only the kept lines play
 ## Wave 3 ranks: the run's stats (StoryRank.report reads them).
 var stats: Dictionary = {"time": 0.0, "fails": 0, "dmg": 0.0}
 var _ko_base: int = 0                    # stats.ko at the encounter's retry checkpoint (a fail rolls back to it)
@@ -114,6 +119,7 @@ func begin() -> void:
 	state = "running"
 	_radio_script = StoryRadio.lines(String(beat.get("id", "")))
 	_radio_i = 0
+	_radio_retry = false
 	_start()
 
 
@@ -121,7 +127,8 @@ func begin() -> void:
 func retry() -> void:
 	retries += 1
 	clock = 0.0
-	_radio_i = 0   # the beat's scripted radio lines play again after a fail
+	_radio_i = 0   # the beat's scripted radio lines with an instruction play again after a fail
+	_radio_retry = true
 	_lock_weapons(true)
 	_off_bike()
 	state = "running"
@@ -257,6 +264,8 @@ func advance(dt: float) -> void:
 	if replay == null:
 		stats["time"] = float(stats.get("time", 0.0)) + dt
 	_sample_hp()
+	while _radio_retry and _radio_i < _radio_script.size() and not StoryRadio.keep_on_retry(_radio_script[_radio_i]):
+		_radio_i += 1
 	if _radio_i < _radio_script.size() and _radio_t <= 0.0 and clock >= float(_radio_script[_radio_i][0]):
 		var rl: Array = _radio_script[_radio_i]
 		_radio_i += 1
