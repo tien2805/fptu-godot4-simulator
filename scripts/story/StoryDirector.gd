@@ -18,6 +18,10 @@
 # which only grows); a loaded save's ranks are mirrored there too. StoryMission.finish records a ranked mission; the
 # horror beat d4_escape (not a StoryMission) is ranked here from its catches only (its time cannot be measured across a
 # Continue, so it is not a criterion); its card shows in StoryNightEscape (w5-complete).
+# Wave 9 stream week (spec 5, 7.1, 7.5; plan 2026-11-17-w9-week.md): `week` (StoryWeek: the daytime slots, the classes
+# passed in them, the hangouts) is part of the save; SAVE_VERSION 2, older versions go through migrate_dict (a chain:
+# v1 -> v2 adds the default week and flags.legacy_f_rule), a newer one is refused. A "free" beat (the daytime slot) ends
+# with end_free_beat; use_slot records its one use; launch_class / on_class_result run a class (StoryClasses).
 extends Node
 
 const GameFXScript: Script = preload("res://scripts/GameFX.gd")
@@ -29,7 +33,7 @@ signal text_received(msg: Dictionary)
 signal step_changed(step: String)
 
 const SAVE_PATH: String = "user://story_save.cfg"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const CREATOR_SCENE: String = "res://scenes/story/CharacterCreator.tscn"
 const DAYS: int = 7
 const NAME_MAX: int = 16
@@ -50,6 +54,8 @@ var spawn: Variant = null
 var ending: String = ""
 ## Wave 3: the best rank per ranked beat {beat id: "S" | "A" | "B" | "C"}.
 var ranks: Dictionary = {}
+## Wave 9: the student week (StoryWeek.default_week shape): slots per day, classes passed in a slot, hangouts.
+var week: Dictionary = StoryWeek.default_week()
 
 # ----- runtime -----
 ## Save file (tests point it at a temp file).
@@ -93,6 +99,7 @@ func reset_state() -> void:
 	spawn = null
 	ending = ""
 	ranks = {}
+	week = StoryWeek.default_week()
 
 
 ## Starts a new story with the creator's protagonist {female, name, variant, hair_style, hair_color, skin}; autosaves.
@@ -276,7 +283,8 @@ func day_chip_text() -> String:
 func to_dict() -> Dictionary:
 	return {"active": active, "day": day, "tod": tod, "step": step, "evidence": evidence.duplicate(),
 		"choices": choices.duplicate(true), "flags": flags.duplicate(true), "protagonist": protagonist.duplicate(true),
-		"texts": texts.duplicate(true), "objective": objective, "spawn": spawn, "ending": ending, "ranks": ranks.duplicate()}
+		"texts": texts.duplicate(true), "objective": objective, "spawn": spawn, "ending": ending, "ranks": ranks.duplicate(),
+		"week": week.duplicate(true)}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -310,6 +318,7 @@ func from_dict(d: Dictionary) -> void:
 			if StoryRank.is_ranked(str(k)) and letter in StoryRank.LETTERS:   # an edited save cannot add junk
 				ranks[str(k)] = letter
 	StoryChapters.record_ranks(ranks)
+	week = StoryWeek.clean(d.get("week", {}))
 	_read_old_days()
 	migrated = false
 	var mig: String = StoryMissions.migrate(step)
@@ -375,9 +384,10 @@ static func take_save_notice() -> String:
 ##   "unknown_step"  the right version, but its beat does not exist in this build (a save of a newer or older build);
 ##   "corrupt"       it parses but holds no story (no version, no data, no step).
 ## The two middle answers are intact saves of another build: SaveFile leaves them exactly where they are.
+## Older versions (1 .. SAVE_VERSION - 1) are this build's saves too: _save_data migrates them (migrate_dict).
 static func _judge_save(cfg: ConfigFile) -> String:
-	var ver: int = int(cfg.get_value("story", "version", 0))
-	if ver != SAVE_VERSION and ver != 0:
+	var ver: int = _version_of(cfg)
+	if ver > SAVE_VERSION or ver < 0:
 		return "version:%d" % ver
 	if ver == 0:
 		return "corrupt"
@@ -388,14 +398,40 @@ static func _judge_save(cfg: ConfigFile) -> String:
 
 
 static func _save_data(cfg: ConfigFile) -> Dictionary:
-	if int(cfg.get_value("story", "version", 0)) != SAVE_VERSION:
+	var ver: int = _version_of(cfg)
+	if ver < 1 or ver > SAVE_VERSION:
 		return {}
 	var v: Variant = str_to_var(String(cfg.get_value("story", "data", "")))
 	if not (v is Dictionary) or not (v as Dictionary).has("step"):
 		return {}
 	if StoryMissions.beat(StoryMissions.migrate(String(v["step"]))).is_empty():
 		return {}   # an old placeholder step (d2_wait, d5_locked...) is valid: from_dict migrates it
-	return v
+	return migrate_dict(v, ver) if ver < SAVE_VERSION else v
+
+
+static func _version_of(cfg: ConfigFile) -> int:
+	var v: Variant = cfg.get_value("story", "version", 0)
+	return int(v) if (v is int or v is float) else 0
+
+
+## Wave 9 (spec 5.4): brings a saved state of version `from_version` up to SAVE_VERSION, one step at a time. Never
+## refuses and never remaps a step: an old save is only extended. Returns a new dictionary.
+static func migrate_dict(d: Dictionary, from_version: int) -> Dictionary:
+	var out: Dictionary = d.duplicate(true)
+	if from_version < 2:
+		out = migrate_v1_to_v2(out)
+	return out
+
+
+## v1 -> v2: the default week; flags.legacy_f_rule (spec 7.5: for this run the old ending F rule still counts too).
+static func migrate_v1_to_v2(d: Dictionary) -> Dictionary:
+	var out: Dictionary = d.duplicate(true)
+	out["week"] = StoryWeek.default_week()
+	var fl: Variant = out.get("flags", {})
+	var flags2: Dictionary = (fl as Dictionary).duplicate(true) if fl is Dictionary else {}
+	flags2["legacy_f_rule"] = true
+	out["flags"] = flags2
+	return out
 
 
 ## The saved state, or {} when there is no usable save. Reading changes nothing on disk (SaveFile.read): a damaged save

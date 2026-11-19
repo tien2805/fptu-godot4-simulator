@@ -379,7 +379,7 @@ func _save_load() -> void:
 
 func _guard() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("story", "version", 2)
+	cfg.set_value("story", "version", 3)   # Wave 9: SAVE_VERSION is 2, version 1 migrates (tests/test_story_week.gd)
 	cfg.set_value("story", "data", var_to_str({"step": "d0_wake"}))
 	cfg.save(TMP)
 	_check(sd.call("read_save", TMP).is_empty(), "a newer version is refused")
