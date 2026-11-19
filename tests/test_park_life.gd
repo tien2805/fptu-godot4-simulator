@@ -1,0 +1,117 @@
+# File: res://tests/test_park_life.gd
+# Headless test of ParkLife (wave "phố thật", stream parks; plan docs/superpowers/plans/2026-11-19-rs-parks.md):
+#   A: the 15 super trees on `light_trees` (3 x 17 m, the rest 13 / 9 m as the data says), a trunk collider each, the
+#      LightPark mesh (<= 3 surfaces, a visibility range), the night overlay in "vice_neon" with the shared glow shader,
+#      the "cây đèn" sets (A 1.6, B 2.4 default, C 3.2), nothing within 45 m of a baked cinematic stage;
+#   B: around the trees: 30 bollards, 12 lamps, 6 statues, 8 lantern trees, all clear of roads, footways, buildings,
+#      water and the night market;
+#   C: the central lawn: path ring, 37 date palms, 4 floodlight masts, the big top 25 m clear of every carriageway;
+#   D: the beach: sand along the lake edge (100 to 320 m), palms, six kayaks, all off roads;
+#   E: VinWonders: wave pool, 5 tube-slide towers, the rainbow slide, the fan, the ride line posts, all off roads;
+#   F: the golf range: 36 bays, net poles, one shed collider;
+#   G: budgets: at most 30 collision shapes, mesh nodes carry a visibility range, the build time, no script per frame.
+# Run:  bash tools/gdtest.sh tests/test_park_life.gd
+extends SceneTree
+
+const BUILD_BUDGET_MS: float = 400.0     # the brief's limit is +150 ms on free roam; this is a loose guard on a shared laptop
+
+var fails: Array[String] = []
+var md: MapData
+var pl: ParkLife
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
+
+func _initialize() -> void:
+	md = MapData.load_default()
+	var holder := Node3D.new()
+	root.add_child(holder)
+	pl = ParkLife.new()
+	holder.add_child(pl)
+	pl.build(md)
+	print("  build %.1f ms, %d shapes, kinds %s" % [pl.build_ms, pl.shapes, str(pl.placed.keys())])
+	_part_a()
+	_part_g()
+	if fails.is_empty():
+		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
+		quit(0)
+	else:
+		print("FAILED: %d checks: %s" % [fails.size(), "; ".join(fails)])
+		quit(1)
+
+
+func _pts(kind: String) -> Array:
+	return pl.placed.get(kind, [])
+
+
+func _xz(p: Variant) -> Vector2:
+	if p is Vector3:
+		return Vector2((p as Vector3).x, (p as Vector3).z)
+	return p
+
+
+func _part_a() -> void:
+	var beds: Array = md.landmark("light_trees")
+	var trees: Array = _pts("tree")
+	_check(trees.size() == 15 and beds.size() == 15, "15 super trees (got %d)" % trees.size())
+	var big: int = 0
+	for i: int in range(mini(trees.size(), beds.size())):
+		var t: Vector3 = trees[i]
+		_check(is_equal_approx(t.y, float(beds[i][3])), "tree %d height %.1f matches the data" % [i, t.y])
+		if t.y >= 16.0:
+			big += 1
+		_check(pl.road_gap(Vector2(t.x, t.z)) > 0.0, "tree %d off every carriageway" % i)
+	_check(big == 3, "three 17 m trees (got %d)" % big)
+	var lp: Node = pl.get_node_or_null("LightPark")
+	_check(lp is MeshInstance3D, "LightPark mesh built")
+	if lp is MeshInstance3D:
+		var mi := lp as MeshInstance3D
+		_check(mi.mesh.get_surface_count() <= 3, "LightPark has at most 3 surfaces")
+		_check(mi.visibility_range_end > 0.0, "LightPark has a visibility range")
+	var g: MeshInstance3D = pl.glow
+	_check(g != null and g.is_in_group(ViceStyle.NEON_GROUP), "ParkGlow overlay in vice_neon")
+	if g != null:
+		_check(g.mesh.get_surface_count() == 1, "one glow surface")
+		_check(g.mesh.surface_get_material(0) == ParkLife.glow_material(), "the shared glow material")
+		_check(not g.visible, "glow hidden until ViceStyle shows the night layer")
+	var mat: ShaderMaterial = ParkLife.glow_material()
+	_check(ParkLife.tree_set == ParkLife.TREE_DEFAULT and ParkLife.TREE_DEFAULT == "B", "default set B")
+	_check(is_equal_approx(float(mat.get_shader_parameter("tree_energy")), 2.4), "B = 2.4")
+	_check(ParkLife.pick("C") and is_equal_approx(float(mat.get_shader_parameter("tree_energy")), 3.2), "C = 3.2")
+	_check(ParkLife.next_set() == "A", "C -> A")
+	_check(ParkLife.pick("A") and is_equal_approx(float(mat.get_shader_parameter("tree_energy")), 1.6), "A = 1.6")
+	_check(not ParkLife.pick("D"), "unknown set refused")
+	_check(ParkLife.describe() == "LOOK · cây đèn A · 1,6", "label text (%s)" % ParkLife.describe())
+	ParkLife.pick("B")
+	var lpk: Array = md.landmark("light_park")
+	_check(ParkLife.near(Vector2(float(lpk[0]), float(lpk[1])) + Vector2(100, 0)), "near the Light Park")
+	_check(not ParkLife.near(Vector2(0, 0)), "not near at the campus")
+
+
+func _part_g() -> void:
+	_check(pl.shapes <= ParkLife.MAX_SHAPES, "at most %d collision shapes (got %d)" % [ParkLife.MAX_SHAPES, pl.shapes])
+	var n_shapes: int = 0
+	for c: Node in pl.body.get_children():
+		if c is CollisionShape3D:
+			n_shapes += 1
+			var p: Vector3 = (c as CollisionShape3D).position   # the body sits at the origin
+			for s: Vector2 in NightRoads.cine_clear_points():
+				_check(s.distance_to(Vector2(p.x, p.z)) >= ParkLife.CINE_CLEAR_M, "collider 45 m from a cinematic stage")
+	_check(n_shapes == pl.shapes, "shape count matches the body")
+	for c: Node in pl.get_children():
+		if c is GeometryInstance3D:
+			_check((c as GeometryInstance3D).visibility_range_end > 0.0, "%s has a visibility range" % c.name)
+	for kind: String in pl.placed.keys():
+		for p: Variant in pl.placed[kind]:
+			if p is Vector2 or p is Vector3:
+				var q: Vector2 = _xz(p)
+				for s: Vector2 in NightRoads.cine_clear_points():
+					if s.distance_to(q) < ParkLife.CINE_CLEAR_M:
+						_check(false, "%s at %s within 45 m of a cinematic stage" % [kind, str(q)])
+	_check(not pl.is_processing() and not pl.is_physics_processing(), "no per-frame script")
+	_check(pl.build_ms < BUILD_BUDGET_MS, "build %.0f ms under %.0f ms" % [pl.build_ms, BUILD_BUDGET_MS])

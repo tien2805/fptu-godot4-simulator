@@ -1,0 +1,616 @@
+# File: res://scripts/city/ParkLife.gd
+# Wave "phố thật", stream parks (brief docs/superpowers/plans/2026-11-19-real-streets-brief.md "Stream parks"; plan
+# docs/superpowers/plans/2026-11-19-rs-parks.md). The places of the 36 ha park a Vinhomes Grand Park resident knows,
+# built once from the step 0 landmarks (MapData.landmark): the Light Park's 15 super trees, the central lawn, the
+# beach, VinWonders as a skyline and the golf range.
+#
+# A RoamExtras member: attach(roam) builds everything in one pass and returns the node (story and free roam alike: it is
+# scenery). Nothing ticks: no _process, no timer. The night colour work is ONE overlay mesh ("ParkGlow", group
+# "vice_neon", so ViceStyle shows it only at night in the Xavalo City art style) with one shared ShaderMaterial (GLOW_CODE)
+# that cycles the LED pixels on TIME, on the GPU.
+#   UV2.x = colour phase, UV2.y = mode: 0 the super-tree LED pixels (cyan, magenta, violet, green, white cycling, energy
+#   tree_energy), 1 a solid static glow in the vertex colour (kerb rings, globes, floodlights), 2 static multicoloured
+#   fairy-light dots (the lantern zone). UV is in "pixel" units: one LED dot per unit.
+# Look sets "cây đèn" (named line in LookSwitch): A 1.6, B 2.4 (default), C 3.2 = tree_energy (pick()).
+#
+# Clusters (one MeshInstance3D each, at most three surfaces: vertex colour, lattice / net alpha scissor, paving / sand;
+# palms through CityProps.multimesh). Every piece passes spot_free(): off carriageways and their aprons, footway ribbons,
+# buildings, water, pools, the street stream's `night_market` rectangle, and CINE_CLEAR_M from every baked cinematic
+# stage (NightRoads.cine_clear_points). Colliders (one StaticBody3D, MAX_SHAPES): trunks, masts, the big top, towers and
+# the golf shed only; nothing on a path, road, lane or story marker.
+# Static helpers only use class_name scripts (no autoload names: LookSwitch, compiled before the autoloads in --script
+# tests, references this class).
+class_name ParkLife
+extends Node3D
+
+const TREE_SETS: Dictionary = {"A": 1.6, "B": 2.4, "C": 3.2}
+const TREE_ORDER: Array[String] = ["A", "B", "C"]
+const TREE_DEFAULT: String = "B"
+const NEAR_M: float = 350.0             # [F10] at night cycles "cây đèn" within this distance of `light_park`
+const STATIC_GLOW: float = 1.6          # kerb rings, globes, lamps (= ViceStyle.SIGN_ENERGY_DEFAULT)
+const CINE_CLEAR_M: float = 45.0
+const MAX_SHAPES: int = 30
+const LED_PITCH_M: float = 0.35         # one LED dot per 0.35 m on the super trees
+const CELL_M: float = 32.0
+const MAX_MARGIN_M: float = 12.0        # spot_free() margins above this are not indexed
+const BOUNDS: Rect2 = Rect2(3250.0, -400.0, 1500.0, 1250.0)
+
+# super trees (SV5.2)
+const TRUNK_R0: float = 0.9
+const TRUNK_R1: float = 0.3
+const CANOPY_DEPTH: float = 2.0
+const CANOPY_R_SMALL: float = 4.5
+const CANOPY_R_BIG: float = 5.0
+const BIG_TREE_M: float = 16.0
+const LATTICE_TILE_M: float = 1.5
+const KERB_H: float = 0.45
+const KERB_W: float = 0.3
+const WHITE: Color = Color("#F3F3F0")
+const KERB_GREY: Color = Color("#D9D6CE")
+const SOIL: Color = Color("#5B4632")
+const LEAF: Color = Color("#3E7030")
+const BED_RED: Color = Color("#C8243A")
+const RING_BLUE: Color = Color("#2F7BFF")
+const GLOBE_WARM: Color = Color("#FFE2B0")
+const LAMP_BLACK: Color = Color("#1E1E20")
+const STATUE_WHITE: Color = Color("#F2F1EC")
+const PAVING_TILE_M: float = 4.0
+const SAND_TILE_M: float = 6.0
+
+const GLOW_CODE: String = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
+uniform float tree_energy = 2.4;
+uniform float static_energy = 1.6;
+uniform float speed = 0.14;
+
+vec3 pal(int i) {
+	if (i == 0) return vec3(0.204, 0.878, 1.0);
+	if (i == 1) return vec3(1.0, 0.247, 0.706);
+	if (i == 2) return vec3(0.541, 0.361, 1.0);
+	if (i == 3) return vec3(0.298, 1.0, 0.478);
+	return vec3(1.0);
+}
+
+vec3 cycle(float t) {
+	float k = mod(t, 5.0);
+	int i = int(floor(k));
+	return mix(pal(i), pal((i + 1) % 5), smoothstep(0.6, 1.0, fract(k)));
+}
+
+void fragment() {
+	float mode = UV2.y;
+	vec3 col = COLOR.rgb;
+	float e = static_energy;
+	if (mode < 0.5) {
+		col = cycle(TIME * speed + UV2.x + UV.y * 0.03 + UV.x * 0.015);
+		e = tree_energy;
+	} else if (mode > 1.5) {
+		float h = fract(sin(dot(floor(UV), vec2(12.9898, 78.233))) * 43758.5453);
+		col = pal(int(h * 4.99));
+	}
+	if (mode < 0.5 || mode > 1.5) {
+		float w = fwidth(UV.x) + fwidth(UV.y);
+		float far = smoothstep(0.35, 0.8, w);
+		if (far < 0.5 && length(fract(UV) - 0.5) > 0.3) {
+			discard;
+		}
+		e *= mix(1.0, 0.4, far);
+	}
+	ALBEDO = col * e;
+}
+"""
+
+## The "cây đèn" set in use (TREE_SETS key). LookSwitch reads and saves it.
+static var tree_set: String = TREE_DEFAULT
+static var _glow_mat: ShaderMaterial = null
+static var _mats: Dictionary = {}
+static var _texs: Dictionary = {}
+
+## Test hooks: build time, placed pieces per kind (Array of Vector2 / Vector3), collision shapes, the glow node.
+var build_ms: float = 0.0
+var placed: Dictionary = {}
+var shapes: int = 0
+var glow: MeshInstance3D = null
+var body: StaticBody3D = null
+var md: MapData = null
+
+var _glow_geo: Geo = null
+var _segs: Array = []                 # [a: Vector2, b: Vector2, clear: float]
+var _grid: Dictionary = {}            # Vector2i -> PackedInt32Array of _segs indices
+var _polys: Array = []                # [poly: PackedVector2Array, bbox: Rect2, kind: String]
+var _cine: PackedVector2Array = PackedVector2Array()
+var _market: Rect2 = Rect2()
+
+
+# --- geometry ---------------------------------------------------------------------------------------------------------
+
+## Triangle soup with flat normals, vertex colours, UV and UV2. Every triangle gets the winding that faces away from the
+## `inside` hint (Godot's front faces are clockwise), so solids light correctly with culling on or off.
+class Geo:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var glow2: Vector2 = Vector2.ZERO       # UV2 written with every vertex (the glow phase / mode)
+
+	func tri(a: Vector3, b: Vector3, d: Vector3, col: Color, inside: Vector3, ua: Vector2 = Vector2.ZERO,
+			ub: Vector2 = Vector2.ZERO, ud: Vector2 = Vector2.ZERO) -> void:
+		var nn: Vector3 = (d - a).cross(b - a)
+		if nn.length_squared() < 1e-12:
+			return
+		nn = nn.normalized()
+		if nn.dot((a + b + d) / 3.0 - inside) < 0.0:
+			var t: Vector3 = b
+			b = d
+			d = t
+			var tu: Vector2 = ub
+			ub = ud
+			ud = tu
+			nn = -nn
+		v.append(a)
+		v.append(b)
+		v.append(d)
+		uv.append(ua)
+		uv.append(ub)
+		uv.append(ud)
+		for _i: int in range(3):
+			n.append(nn)
+			c.append(col)
+			uv2.append(glow2)
+
+	func quad(a: Vector3, b: Vector3, d: Vector3, e: Vector3, col: Color, inside: Vector3, ua: Vector2 = Vector2.ZERO,
+			ub: Vector2 = Vector2.ZERO, ud: Vector2 = Vector2.ZERO, ue: Vector2 = Vector2.ZERO) -> void:
+		tri(a, b, d, col, inside, ua, ub, ud)
+		tri(a, d, e, col, inside, ua, ud, ue)
+
+	## A vertical tapered prism (r0 at base.y, r1 at base.y + h). uv_m > 0: UV in units of uv_m metres (around, up).
+	func prism(base: Vector3, h: float, r0: float, r1: float, sides: int, col: Color, top: bool = false,
+			bottom: bool = false, uv_m: float = 0.0, rot: float = 0.0, uv_slant: bool = false) -> void:
+		var top_c: Vector3 = base + Vector3(0.0, h, 0.0)
+		var slant: float = Vector2(r1 - r0, h).length()
+		for s: int in range(sides):
+			var a0: float = rot + TAU * float(s) / sides
+			var a1: float = rot + TAU * float(s + 1) / sides
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			var p0: Vector3 = base + d0 * r0
+			var p1: Vector3 = base + d1 * r0
+			var q0: Vector3 = top_c + d0 * r1
+			var q1: Vector3 = top_c + d1 * r1
+			var hint: Vector3 = base + Vector3(0.0, h * 0.5, 0.0) - (d0 + d1) * 0.001
+			if uv_m > 0.0:
+				var tiles: float = maxf(1.0, roundf(maxf(r0, r1) * TAU / uv_m))   # whole tiles round: no seam
+				var u0: float = tiles * float(s) / sides
+				var u1: float = tiles * float(s + 1) / sides
+				var vt: float = (slant if uv_slant else h) / uv_m
+				quad(p0, p1, q1, q0, col, hint, Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, vt), Vector2(u0, vt))
+			else:
+				quad(p0, p1, q1, q0, col, hint)
+			if top and r1 > 0.001:
+				tri(top_c, q0, q1, col, top_c - Vector3(0.0, 1.0, 0.0))
+			if bottom and r0 > 0.001:
+				tri(base, p0, p1, col, base + Vector3(0.0, 1.0, 0.0))
+
+	## An axis-aligned (by `basis`) box.
+	func box(center: Vector3, size: Vector3, col: Color, basis: Basis = Basis.IDENTITY) -> void:
+		var hx: Vector3 = basis.x * size.x * 0.5
+		var hy: Vector3 = basis.y * size.y * 0.5
+		var hz: Vector3 = basis.z * size.z * 0.5
+		var p: Array[Vector3] = []
+		for i: int in range(8):
+			p.append(center + hx * (1.0 if i & 1 else -1.0) + hy * (1.0 if i & 2 else -1.0) + hz * (1.0 if i & 4 else -1.0))
+		for f: Array in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]:
+			quad(p[f[0]], p[f[1]], p[f[2]], p[f[3]], col, center)
+
+	## A low-poly sphere.
+	func sphere(center: Vector3, r: float, col: Color, rings: int = 4, segs: int = 8, squash: float = 1.0) -> void:
+		for i: int in range(rings):
+			var t0: float = PI * float(i) / rings - PI * 0.5
+			var t1: float = PI * float(i + 1) / rings - PI * 0.5
+			for s: int in range(segs):
+				var a0: float = TAU * float(s) / segs
+				var a1: float = TAU * float(s + 1) / segs
+				var p00: Vector3 = center + _sp(t0, a0, r, squash)
+				var p01: Vector3 = center + _sp(t0, a1, r, squash)
+				var p10: Vector3 = center + _sp(t1, a0, r, squash)
+				var p11: Vector3 = center + _sp(t1, a1, r, squash)
+				tri(p00, p01, p11, col, center)
+				tri(p00, p11, p10, col, center)
+
+	func _sp(t: float, a: float, r: float, squash: float) -> Vector3:
+		return Vector3(cos(t) * cos(a) * r, sin(t) * r * squash, cos(t) * sin(a) * r)
+
+	## A kerb ring: outer and inner walls and the top annulus.
+	func ring(center: Vector3, r_in: float, r_out: float, h: float, segs: int, col: Color) -> void:
+		var up := Vector3(0.0, h, 0.0)
+		for s: int in range(segs):
+			var a0: float = TAU * float(s) / segs
+			var a1: float = TAU * float(s + 1) / segs
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			var mid: Vector3 = center + (d0 + d1).normalized() * (r_in + r_out) * 0.5 + up * 0.5
+			quad(center + d0 * r_out, center + d1 * r_out, center + d1 * r_out + up, center + d0 * r_out + up, col, mid)
+			quad(center + d0 * r_in, center + d1 * r_in, center + d1 * r_in + up, center + d0 * r_in + up, col, mid)
+			quad(center + d0 * r_in + up, center + d1 * r_in + up, center + d1 * r_out + up, center + d0 * r_out + up, col, mid - up)
+
+	## A flat disc facing up (UV in uv_m metre units of world x / z when uv_m > 0).
+	func disc(center: Vector3, r: float, segs: int, col: Color, uv_m: float = 0.0) -> void:
+		var below: Vector3 = center - Vector3(0.0, 1.0, 0.0)
+		for s: int in range(segs):
+			var a0: float = TAU * float(s) / segs
+			var a1: float = TAU * float(s + 1) / segs
+			var p0: Vector3 = center + Vector3(cos(a0), 0.0, sin(a0)) * r
+			var p1: Vector3 = center + Vector3(cos(a1), 0.0, sin(a1)) * r
+			tri(center, p0, p1, col, below, _wuv(center, uv_m), _wuv(p0, uv_m), _wuv(p1, uv_m))
+
+	## A flat annulus facing up.
+	func annulus(center: Vector3, r_in: float, r_out: float, segs: int, col: Color, uv_m: float = 0.0) -> void:
+		var below: Vector3 = center - Vector3(0.0, 1.0, 0.0)
+		for s: int in range(segs):
+			var a0: float = TAU * float(s) / segs
+			var a1: float = TAU * float(s + 1) / segs
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			var p: Array[Vector3] = [center + d0 * r_in, center + d1 * r_in, center + d1 * r_out, center + d0 * r_out]
+			quad(p[0], p[1], p[2], p[3], col, below, _wuv(p[0], uv_m), _wuv(p[1], uv_m), _wuv(p[2], uv_m), _wuv(p[3], uv_m))
+
+	## A flat polygon (map plane) at height y, facing up.
+	func flat(poly: PackedVector2Array, y: float, col: Color, uv_m: float = 0.0) -> void:
+		var idx: PackedInt32Array = Geometry2D.triangulate_polygon(poly)
+		for i: int in range(0, idx.size(), 3):
+			var a := Vector3(poly[idx[i]].x, y, poly[idx[i]].y)
+			var b := Vector3(poly[idx[i + 1]].x, y, poly[idx[i + 1]].y)
+			var d := Vector3(poly[idx[i + 2]].x, y, poly[idx[i + 2]].y)
+			tri(a, b, d, col, (a + b + d) / 3.0 - Vector3(0.0, 1.0, 0.0), _wuv(a, uv_m), _wuv(b, uv_m), _wuv(d, uv_m))
+
+	## A tube of radius r along `path` (sides facets), closed at neither end.
+	func tube(path: PackedVector3Array, r: float, sides: int, col: Color) -> void:
+		var prev := PackedVector3Array()
+		for i: int in range(path.size()):
+			var t: Vector3 = (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+			var side: Vector3 = t.cross(Vector3.UP)
+			if side.length_squared() < 1e-4:
+				side = t.cross(Vector3.RIGHT)
+			side = side.normalized()
+			var up: Vector3 = side.cross(t).normalized()
+			var ring_pts := PackedVector3Array()
+			for s: int in range(sides):
+				var a: float = TAU * float(s) / sides
+				ring_pts.append(path[i] + (side * cos(a) + up * sin(a)) * r)
+			if i > 0:
+				for s: int in range(sides):
+					var s1: int = (s + 1) % sides
+					quad(prev[s], prev[s1], ring_pts[s1], ring_pts[s], col, (path[i] + path[i - 1]) * 0.5)
+			prev = ring_pts
+
+	func _wuv(p: Vector3, uv_m: float) -> Vector2:
+		return Vector2(p.x, p.z) / uv_m if uv_m > 0.0 else Vector2.ZERO
+
+	func empty() -> bool:
+		return v.is_empty()
+
+	func add_to(mesh: ArrayMesh, mat: Material) -> void:
+		if v.is_empty():
+			return
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = v
+		arrays[Mesh.ARRAY_NORMAL] = n
+		arrays[Mesh.ARRAY_COLOR] = c
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+
+
+# --- RoamExtras, look sets --------------------------------------------------------------------------------------------
+
+## RoamExtras: builds the parks once (null when the map has no Light Park data).
+static func attach(_roam: Node3D) -> Node:
+	var m: MapData = MapData.load_default()
+	if m == null or not (m.landmark("light_trees") is Array):
+		return null
+	var n := ParkLife.new()
+	n.name = "ParkLife"
+	n.build(m)
+	return n
+
+
+## Picks a "cây đèn" set (TREE_SETS key): the super-tree LED energy. false for an unknown set.
+static func pick(set_id: String) -> bool:
+	if not TREE_SETS.has(set_id):
+		return false
+	tree_set = set_id
+	if _glow_mat != null:
+		_glow_mat.set_shader_parameter("tree_energy", float(TREE_SETS[tree_set]))
+	return true
+
+
+## The set after the current one (A -> B -> C -> A).
+static func next_set() -> String:
+	return TREE_ORDER[(TREE_ORDER.find(tree_set) + 1) % TREE_ORDER.size()]
+
+
+## The LookSwitch label of the current set ("LOOK · cây đèn B · 2,4").
+static func describe() -> String:
+	return "LOOK · cây đèn %s · %s" % [tree_set, ("%.1f" % float(TREE_SETS[tree_set])).replace(".", ",")]
+
+
+## True when the map-plane point `p` is within NEAR_M of the Light Park.
+static func near(p: Vector2) -> bool:
+	var m: MapData = MapData.load_default()
+	var lp: Variant = m.landmark("light_park") if m != null else null
+	return lp is Array and p.distance_to(Vector2(float(lp[0]), float(lp[1]))) <= NEAR_M
+
+
+## The shared night overlay material (one for every cluster).
+static func glow_material() -> ShaderMaterial:
+	if _glow_mat == null:
+		var sh := Shader.new()
+		sh.code = GLOW_CODE
+		_glow_mat = ShaderMaterial.new()
+		_glow_mat.shader = sh
+		_glow_mat.set_shader_parameter("static_energy", STATIC_GLOW)
+	if not TREE_SETS.has(tree_set):
+		tree_set = TREE_DEFAULT
+	_glow_mat.set_shader_parameter("tree_energy", float(TREE_SETS[tree_set]))
+	return _glow_mat
+
+
+static func _tex(file: String) -> Texture2D:
+	if not _texs.has(file):
+		_texs[file] = FPTUCampusBuilder.load_texture(file)
+	return _texs[file]
+
+
+## Shared materials: "vc" (vertex colour), "lattice" and "net" (alpha scissor), "paving" and "sand" (ground textures).
+static func material(key: String) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.9
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	match key:
+		"lattice", "net":
+			m.albedo_texture = _tex("park_%s.png" % key)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = 0.5
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		"paving", "sand":
+			m.albedo_texture = _tex("park_%s.png" % key)
+			m.cull_mode = BaseMaterial3D.CULL_BACK
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats[key] = m
+	return m
+
+
+# --- build ------------------------------------------------------------------------------------------------------------
+
+## Builds every cluster from `m`'s landmarks under this node.
+func build(m: MapData) -> void:
+	var t0: int = Time.get_ticks_usec()
+	md = m
+	_index()
+	_glow_geo = Geo.new()
+	body = StaticBody3D.new()
+	body.name = "ParkBody"
+	add_child(body)
+	_build_light_park()
+	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
+	if glow != null:
+		glow.add_to_group(ViceStyle.NEON_GROUP)
+		glow.visible = false        # ViceStyle shows the group at night
+	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+
+
+func _mesh_node(node_name: String, surfaces: Array, range_m: float, shadows: bool) -> MeshInstance3D:
+	var mesh := ArrayMesh.new()
+	for s: Array in surfaces:
+		var g: Geo = s[0]
+		g.add_to(mesh, s[1])
+	if mesh.get_surface_count() == 0:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.visibility_range_end = range_m
+	mi.visibility_range_end_margin = range_m * 0.1
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _place(kind: String, p: Variant) -> void:
+	if not placed.has(kind):
+		placed[kind] = []
+	(placed[kind] as Array).append(p)
+
+
+func _col_cyl(base: Vector3, r: float, h: float) -> void:
+	if shapes >= MAX_SHAPES:
+		return
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = r
+	sh.height = h
+	cs.shape = sh
+	cs.position = base + Vector3(0.0, h * 0.5, 0.0)
+	body.add_child(cs)
+	shapes += 1
+
+
+func _col_box(xf: Transform3D, size: Vector3) -> void:
+	if shapes >= MAX_SHAPES:
+		return
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	cs.transform = xf
+	body.add_child(cs)
+	shapes += 1
+
+
+static func _v2(a: Variant) -> Vector2:
+	return Vector2(float(a[0]), float(a[1]))
+
+
+# --- spot_free(): where things may stand -----------------------------------------------------------------------------------
+
+## The spatial index of everything a park piece must keep off: carriageways (+ kerb and apron), footway ribbons,
+## buildings, water, pools, the night market, the cinematic stages.
+func _index() -> void:
+	_segs.clear()
+	_grid.clear()
+	_polys.clear()
+	var area: Rect2 = BOUNDS.grow(40.0)
+	for r: Dictionary in md.roads():
+		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+		if pts.size() < 2:
+			continue
+		var clear: float
+		if int(r.get("lanes", 0)) <= 0:
+			clear = clampf(float(r.get("width", 2.0)), 1.5, 2.5) * 0.5
+		else:
+			clear = float(r.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W + float(r.get("walk", MapBuilder.APRON_W))
+		for i: int in range(1, pts.size()):
+			var a: Vector2 = pts[i - 1]
+			var b: Vector2 = pts[i]
+			var bb := Rect2(a, Vector2.ZERO).expand(b).grow(clear + MAX_MARGIN_M)
+			if not bb.intersects(area):
+				continue
+			var k: int = _segs.size()
+			_segs.append([a, b, clear])
+			for cx: int in range(floori(bb.position.x / CELL_M), floori(bb.end.x / CELL_M) + 1):
+				for cz: int in range(floori(bb.position.y / CELL_M), floori(bb.end.y / CELL_M) + 1):
+					var key := Vector2i(cx, cz)
+					if not _grid.has(key):
+						_grid[key] = PackedInt32Array()
+					var arr: PackedInt32Array = _grid[key]
+					arr.append(k)
+					_grid[key] = arr
+	for b: Dictionary in md.buildings():
+		_add_poly(b.get("outer", []), "building", area)
+	for w: Dictionary in md.water():
+		if w.has("outer"):
+			_add_poly(w["outer"], "water", area)
+	for a: Dictionary in md.areas("", "pool"):
+		_add_poly(a.get("outer", []), "pool", area)
+	_cine = NightRoads.cine_clear_points()
+	var nm: Variant = md.landmark("night_market")
+	if nm is Array and (nm as Array).size() >= 4:
+		_market = Rect2(Vector2(float(nm[0]), float(nm[1])), Vector2.ZERO).expand(Vector2(float(nm[2]), float(nm[3])))
+
+
+func _add_poly(pts: Variant, kind: String, area: Rect2) -> void:
+	if not (pts is Array) or (pts as Array).size() < 3:
+		return
+	var poly: PackedVector2Array = MapData.poly(pts)
+	var bb := Rect2(poly[0], Vector2.ZERO)
+	for p: Vector2 in poly:
+		bb = bb.expand(p)
+	if bb.intersects(area):
+		_polys.append([poly, bb, kind])
+
+
+## spot_free: true when a piece of radius `margin` may stand at map-plane point p. `allow` lists polygon kinds it may stand in
+## ("pool", "water").
+func spot_free(p: Vector2, margin: float = 1.0, allow: Array = []) -> bool:
+	for c: Vector2 in _cine:
+		if p.distance_to(c) < CINE_CLEAR_M + margin:
+			return false
+	if _market.size != Vector2.ZERO and _market.grow(margin).has_point(p):
+		return false
+	var key := Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M))
+	if _grid.has(key):
+		var m: float = minf(margin, MAX_MARGIN_M)
+		for k: int in (_grid[key] as PackedInt32Array):
+			var s: Array = _segs[k]
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
+			if p.distance_to(q) < float(s[2]) + m:
+				return false
+	for e: Array in _polys:
+		if allow.has(e[2]):
+			continue
+		var bb: Rect2 = e[1]
+		if not bb.grow(margin).has_point(p):
+			continue
+		var poly: PackedVector2Array = e[0]
+		if Geometry2D.is_point_in_polygon(p, poly):
+			return false
+		if margin > 0.0:
+			for i: int in range(poly.size()):
+				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()])
+				if p.distance_to(q) < margin:
+					return false
+	return true
+
+
+## The distance from p to the nearest carriageway edge (kerb + apron included) among the indexed roads within reach,
+## INF when none is indexed near (test hook and the big-top rule).
+func road_gap(p: Vector2) -> float:
+	var best: float = INF
+	for s: Array in _segs:
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
+		best = minf(best, p.distance_to(q) - float(s[2]))
+	return best
+
+
+# --- the Light Park (brief parks items 1 and 2, SV5.2) ----------------------------------------------------------------
+
+func _build_light_park() -> void:
+	var beds: Array = md.landmark("light_trees")
+	var trees := Geo.new()       # vertex colour: kerbs, soil, cores, rims
+	var lattice := Geo.new()
+	for i: int in range(beds.size()):
+		var b: Array = beds[i]
+		var c := Vector3(float(b[0]), 0.0, float(b[1]))
+		var r: float = float(b[2])
+		var h: float = float(b[3])
+		_super_tree(trees, lattice, c, r, h, i)
+	var lp_node: MeshInstance3D = _mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")]], 700.0, true)
+	if lp_node == null:
+		return
+
+
+## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,
+## the inverted lattice cone, the rim band; LED pixels on trunk and canopy in the glow overlay; a trunk collider.
+func _super_tree(g: Geo, lat: Geo, c: Vector3, r: float, h: float, i: int) -> void:
+	var big: bool = h >= BIG_TREE_M
+	var cr: float = CANOPY_R_BIG if big else CANOPY_R_SMALL
+	var segs: int = 28 if big else 20
+	var trunk_h: float = h - CANOPY_DEPTH
+	g.ring(c, r - KERB_W, r, KERB_H, segs, KERB_GREY)
+	g.disc(c + Vector3(0.0, KERB_H - 0.12, 0.0), r - KERB_W, segs, SOIL)
+	# bedding: a ring of low red and green tufts inside the kerb
+	var tufts: int = int(r * 3.0)
+	for k: int in range(tufts):
+		var a: float = TAU * float(k) / tufts + float(i) * 0.3
+		var rr: float = r - KERB_W - 0.7 - 0.5 * float(k % 2)
+		var col: Color = BED_RED if k % 3 != 2 else LEAF
+		g.sphere(c + Vector3(cos(a) * rr, KERB_H - 0.1, sin(a) * rr), 0.45, col, 2, 5, 0.6)
+	# trunk: solid white core and the lattice skin
+	g.prism(c, trunk_h + 0.2, 0.22, 0.14, 6, WHITE, true)
+	lat.prism(c + Vector3(0.0, KERB_H - 0.1, 0.0), trunk_h - KERB_H + 0.1, TRUNK_R0, TRUNK_R1, 6, Color.WHITE, false, false, LATTICE_TILE_M)
+	# canopy: inverted cone from the trunk top to the rim, a solid rim band and six spokes
+	var ct := c + Vector3(0.0, trunk_h, 0.0)
+	lat.prism(ct, CANOPY_DEPTH, TRUNK_R1, cr, 18, Color.WHITE, false, false, LATTICE_TILE_M, 0.0, true)
+	g.prism(ct + Vector3(0.0, CANOPY_DEPTH - 0.25, 0.0), 0.25, cr, cr + 0.05, 24, WHITE)
+	for k: int in range(6):
+		var a: float = TAU * float(k) / 6.0
+		var tip := ct + Vector3(cos(a) * cr, CANOPY_DEPTH - 0.1, sin(a) * cr)
+		var mid: Vector3 = (ct + tip) * 0.5
+		g.box(mid, Vector3(0.12, 0.12, ct.distance_to(tip)), WHITE, Basis.looking_at(tip - ct, Vector3.UP))
+	# night: LED pixels (mode 0, a phase per tree), the blue kerb ring (mode 1)
+	_glow_geo.glow2 = Vector2(fmod(float(i) * 1.37, 5.0), 0.0)
+	_glow_geo.prism(c + Vector3(0.0, KERB_H, 0.0), trunk_h - KERB_H, TRUNK_R0 + 0.04, TRUNK_R1 + 0.04, 6, Color.WHITE, false, false, LED_PITCH_M)
+	_glow_geo.prism(ct + Vector3(0.0, 0.02, 0.0), CANOPY_DEPTH, TRUNK_R1 + 0.04, cr + 0.04, 18, Color.WHITE, false, false, LED_PITCH_M, 0.0, true)
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	_glow_geo.prism(c + Vector3(0.0, KERB_H - 0.1, 0.0), 0.08, r + 0.02, r + 0.02, segs, RING_BLUE)
+	_col_cyl(c, TRUNK_R0, trunk_h)
+	_place("tree", Vector3(c.x, h, c.z))
+	_place("canopy_r", cr)
