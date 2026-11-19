@@ -158,7 +158,7 @@ func _ready() -> void:
 # 3D
 # ===========================================================================
 func _apply_7eleven_sign() -> void:
-	var path: String = "res://assets/textures/seven_eleven_sign.png"
+	var path: String = "res://assets/textures/coc_mart_sign.png"
 	if FileAccess.file_exists(path):
 		var img: Image = GameFX.load_image_any(path)
 		if img:
@@ -269,12 +269,12 @@ func _build_hall() -> void:
 	menu.material_override = cmat["orange"]
 	menu.position = Vector3(-8.0, 2.85, -9.2)
 	hall.add_child(menu)
-	# 7-ELEVEN: hộp trắng viền sọc cam/xanh/đỏ, mặt kính, kệ hàng đầy đồ
+	# CÓC MART 24H: hộp trắng viền sọc xanh ngọc / hồng / xanh ngọc (màu biển hiệu hư cấu), mặt kính, kệ hàng đầy đồ
 	var store: CSGBox3D = hall.get_node("SevenElevenStore")
 	var mat_store := StandardMaterial3D.new()
 	mat_store.albedo_color = Color("#F4F6F7")
 	store.material = mat_store
-	var stripe_cols: Array = [Color("#F37021"), Color("#2ECC71"), Color("#E74C3C")]
+	var stripe_cols: Array = [Color("#00B2AA"), Color("#FF54A0"), Color("#00B2AA")]
 	for i: int in range(3):
 		var stripe := MeshInstance3D.new()
 		var sm := BoxMesh.new()
@@ -362,7 +362,7 @@ func _build_hall() -> void:
 	lbl2.text = "CÓC MART 24H – [E] VÀO MUA COMBO"
 	lbl2.font_size = 22
 	lbl2.outline_size = 8
-	lbl2.modulate = Color("#2ECC71")
+	lbl2.modulate = Color("#FFF3FA")
 	lbl2.position = Vector3(8.0, 2.95, -6.0)
 	hall.add_child(lbl2)
 	# Nhóm đứng tụ tập (chướng ngại cứng) tại điểm nghẽn – 3 người thật quay mặt vào nhau tán gẫu

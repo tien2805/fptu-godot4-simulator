@@ -1395,7 +1395,7 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var mat_hall := _tex_mat("fptu_campus_hall_atrium.png", Color("#DDDDDD"), false, Vector3.ONE, 0.7)
 	_box(root, Vector3(lu + 9.5, 2.2, RING_V0 + LONG_D + 0.6), Vector3(9.0, 3.2, 0.2), mat_hall)
 	_label(root, Vector3(lu + 9.5, 4.2, RING_V0 + LONG_D + 0.8), "ATRIUM HALL (ẢNH CHỤP THỰC TẾ)", 13, Color.WHITE)
-	var mat_se := _tex_mat("seven_eleven_sign.png", Color("#2ECC71"), false, Vector3.ONE, 0.5)
+	var mat_se := _tex_mat("coc_mart_sign.png", Color("#FF54A0"), false, Vector3.ONE, 0.5)
 	mat_se.emission_enabled = true
 	mat_se.emission = Color(0.6, 0.6, 0.6)
 	mat_se.emission_texture = mat_se.albedo_texture

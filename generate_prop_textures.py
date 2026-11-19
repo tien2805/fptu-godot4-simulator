@@ -5,7 +5,7 @@
   prop_leather.png / prop_leather_n.png  – da yên xe / đệm đầu nộm
   prop_tread_n.png                       – normal gai lốp
   prop_plate_59.png                      – biển số xe máy TP.HCM (chữ vẽ bằng font hệ thống)
-  prop_bus_side.png                      – dải trang trí thân xe buýt (sọc + chữ) – hai biến thể F-Bus / VinBus
+  prop_bus_side.png                      – dải trang trí thân xe buýt (sọc + chữ) – hai biến thể F-Bus / VèoBus (tên hư cấu, spec 18.2)
 Chạy:  python generate_prop_textures.py
 """
 import os, math
@@ -119,7 +119,7 @@ def make_plate():
     save(im, "prop_plate_59.png")
 
 
-def make_bus_side(name, color, accent, text):
+def make_bus_side(name, color, accent, text, slogan=""):
     W, H = 1024, 256
     im = Image.new("RGB", (W, H), color)
     d = ImageDraw.Draw(im)
@@ -129,7 +129,11 @@ def make_bus_side(name, color, accent, text):
         d.polygon([(x0, H), (x0 + 110, H), (x0 + 210, 0), (x0 + 100, 0)], fill=accent)
     d.rectangle([0, 0, W, 34], fill=(240, 240, 240))
     d.rectangle([0, H - 30, W, H], fill=(30, 30, 30))
-    d.text((W // 2, H // 2), text, font=font(110), fill=(255, 255, 255), anchor="mm", stroke_width=5, stroke_fill=(25, 25, 25))
+    if slogan:
+        d.text((W // 2, H // 2 - 14), text, font=font(104), fill=(255, 255, 255), anchor="mm", stroke_width=5, stroke_fill=(25, 25, 25))
+        d.text((W // 2, H - 56), slogan, font=font(34), fill=(255, 255, 255), anchor="mm", stroke_width=3, stroke_fill=(25, 25, 25))
+    else:
+        d.text((W // 2, H // 2), text, font=font(110), fill=(255, 255, 255), anchor="mm", stroke_width=5, stroke_fill=(25, 25, 25))
     save(im, name)
 
 
@@ -141,5 +145,5 @@ if __name__ == "__main__":
     make_tread()
     make_plate()
     make_bus_side("prop_bus_side_fbus.png", (243, 112, 33), (255, 160, 90), "F-BUS FPTU")
-    make_bus_side("prop_bus_side_vinbus.png", (0, 168, 89), (60, 200, 130), "VINBUS")
+    make_bus_side("prop_bus_side_veobus.png", (0, 168, 89), (60, 200, 130), "VÈOBUS", "chậm mà chắc")
     print("DONE")

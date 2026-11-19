@@ -402,7 +402,7 @@ static func build_bus(parent: Node3D, is_fbus: bool, baked: bool = true) -> Node
 		CharacterBuilder._box(root, Vector3(1.27, 1.75, z), Vector3(0.02, 1.0, 1.05), glass)
 		CharacterBuilder._box(root, Vector3(1.275, 1.35, z), Vector3(0.015, 2.2, 0.04), dark)
 	# dải trang trí + tên xe hai bên (texture vẽ bằng code)
-	var side_tex: String = "prop_bus_side_fbus.png" if is_fbus else "prop_bus_side_vinbus.png"
+	var side_tex: String = "prop_bus_side_fbus.png" if is_fbus else "prop_bus_side_veobus.png"
 	var side_mat: StandardMaterial3D = _textured("bus_side_" + ("f" if is_fbus else "v"), col, side_tex, "", 0.45, 0.05, 1.0)
 	side_mat.uv1_triplanar = false
 	for sx: float in [-1.0, 1.0]:

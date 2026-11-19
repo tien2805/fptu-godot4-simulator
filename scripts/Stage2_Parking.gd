@@ -475,7 +475,7 @@ func _build_monster_machine() -> void:
 	light.material_override = m["lamp"]
 	light.position = Vector3(0.0, 1.95, -0.03)
 	kiosk.add_child(light)
-	var tex: Texture2D = FPTUCampusBuilder.load_texture("seven_eleven_sign.png")
+	var tex: Texture2D = FPTUCampusBuilder.load_texture("coc_mart_sign.png")
 	if tex:
 		var sign := MeshInstance3D.new()
 		var qm := QuadMesh.new()

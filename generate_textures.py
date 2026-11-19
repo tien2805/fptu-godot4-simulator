@@ -2,7 +2,8 @@ import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import random
 
-OUT_DIR = r"C:\Users\nguye\.gemini\antigravity-ide\scratch\fptu-godot4-simulator\assets\textures"
+# next to this script (it used to name one checkout by its absolute path, which wrote into the wrong tree from a worktree)
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "textures")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 def get_font(size):
@@ -145,20 +146,22 @@ def make_taphoa():
     im.save(os.path.join(OUT_DIR, "shop_taphoa.png"))
     print("Created shop_taphoa.png")
 
-# 8. Bách Hóa Xanh Facade
-def make_bachhoaxanh():
+# 8. "Bách Hoá XANH LÈ" grocery facade (parody name, spec 18.2; unused by the game, kept as a spare shop front).
+# Neon lime with dark green letters, not the real chain's green and yellow.
+def make_xanh_le():
     im = Image.new("RGB", (512, 256), (30, 30, 30))
     draw = ImageDraw.Draw(im)
-    draw.rectangle([0, 0, 512, 110], fill=(0, 135, 68), outline=(0, 95, 45), width=4)
+    draw.rectangle([0, 0, 512, 110], fill=(170, 230, 40), outline=(110, 160, 20), width=4)
     font_bold = get_font(40)
-    font_sub = get_font(20)
-    draw.text((256, 40), "BÁCH HÓA XANH", fill=(255, 235, 30), font=font_bold, anchor="mm")
-    draw.text((256, 80), "THỊT CÁ TƯƠI SỐNG - RAU CỦ QUẢ MỖI NGÀY", fill=(255, 255, 255), font=font_sub, anchor="mm")
+    font_sub = get_font(19)
+    draw.text((256, 40), "BÁCH HOÁ XANH LÈ", fill=(20, 70, 30), font=font_bold, anchor="mm")
+    draw.text((256, 82), "RAU XANH LÈ - CÁ TƯƠI RÓI - GIÁ HƠI CHÓI", fill=(255, 255, 255), font=font_sub, anchor="mm",
+              stroke_width=2, stroke_fill=(60, 110, 20))
     draw.rectangle([0, 110, 512, 256], fill=(220, 225, 230))
     # Glass store entrance
     draw.rectangle([60, 125, 452, 256], fill=(140, 190, 220), outline=(60, 60, 60), width=4)
-    im.save(os.path.join(OUT_DIR, "shop_bachhoaxanh.png"))
-    print("Created shop_bachhoaxanh.png")
+    im.save(os.path.join(OUT_DIR, "shop_xanh_le.png"))
+    print("Created shop_xanh_le.png")
 
 # 9. Retractable Awning (Mái hiên di động kẻ sọc)
 def make_awnings():
@@ -213,22 +216,40 @@ def make_fptu_sign():
     im.save(os.path.join(OUT_DIR, "fptu_gate_sign.png"))
     print("Created fptu_gate_sign.png")
 
-# 12. 7-Eleven Facade
-def make_7eleven():
-    im = Image.new("RGB", (512, 256), (255, 255, 255))
+# 12. "Cóc Mart 24h" campus convenience-store sign (parody name, spec 18.2): hot pink board, teal trim, a toad face on
+# the left. 1024 x 192 (about 5:1, the shape of the campus quad 7 x 1.4 m and the Màn 5 quad 6 x 1 m). No real chain's
+# stripes or colours.
+def make_coc_mart():
+    W, H = 1024, 192
+    pink, pink_dk, teal, teal_dk = (255, 84, 160), (205, 40, 120), (0, 178, 170), (0, 105, 105)
+    im = Image.new("RGB", (W, H), pink)
     draw = ImageDraw.Draw(im)
-    # Top 3 colored stripes (Green, Orange, Red)
-    draw.rectangle([0, 0, 512, 30], fill=(0, 128, 77)) # Green
-    draw.rectangle([0, 30, 512, 60], fill=(238, 114, 3)) # Orange
-    draw.rectangle([0, 60, 512, 90], fill=(237, 27, 36)) # Red
-    # Signboard
-    draw.rectangle([0, 90, 512, 180], fill=(255, 255, 255), outline=(220, 220, 220), width=3)
-    font_big = get_font(64)
-    font_sub = get_font(22)
-    draw.text((256, 135), "7-ELEVEN", fill=(0, 128, 77), font=font_big, anchor="mm")
-    draw.text((256, 215), "CỬA HÀNG TIỆN LỢI FPTU CAMPUS", fill=(238, 114, 3), font=font_sub, anchor="mm")
-    im.save(os.path.join(OUT_DIR, "seven_eleven_sign.png"))
-    print("Created seven_eleven_sign.png")
+    # soft diagonal sheen across the board
+    for x0 in range(-200, W, 120):
+        draw.polygon([(x0, H), (x0 + 40, H), (x0 + 140, 0), (x0 + 100, 0)], fill=(255, 104, 174))
+    draw.rectangle([0, 0, W, 16], fill=teal)
+    draw.rectangle([0, H - 16, W, H], fill=teal)
+    draw.rectangle([0, 16, W, 22], fill=(255, 255, 255))
+    draw.rectangle([0, H - 22, W, H - 16], fill=(255, 255, 255))
+    # the toad: a round teal head, two bulging eyes on top, a wide grin, pink cheeks
+    cx, cy, r = 112, 112, 56
+    draw.ellipse([cx - r, cy - r + 8, cx + r, cy + r], fill=(60, 205, 165), outline=teal_dk, width=5)
+    for ex in (cx - 28, cx + 28):
+        draw.ellipse([ex - 22, cy - 66, ex + 22, cy - 22], fill=(60, 205, 165), outline=teal_dk, width=5)
+        draw.ellipse([ex - 14, cy - 58, ex + 14, cy - 30], fill=(255, 255, 255))
+        draw.ellipse([ex - 7, cy - 50, ex + 7, cy - 36], fill=(25, 30, 35))
+        draw.ellipse([ex - 3, cy - 48, ex + 1, cy - 44], fill=(255, 255, 255))
+    draw.arc([cx - 36, cy - 10, cx + 36, cy + 32], start=15, end=165, fill=teal_dk, width=6)
+    draw.ellipse([cx - 48, cy + 2, cx - 30, cy + 16], fill=(255, 150, 190))
+    draw.ellipse([cx + 30, cy + 2, cx + 48, cy + 16], fill=(255, 150, 190))
+    # the name and the line under it
+    font_big = get_font(84)
+    font_sub = get_font(28)
+    draw.text((600, 82), "CÓC MART 24H", fill=(255, 255, 255), font=font_big, anchor="mm", stroke_width=6, stroke_fill=teal_dk)
+    draw.text((600, 146), "CỬA HÀNG TIỆN LỢI FPTU CAMPUS - MỞ CẢ ĐÊM", fill=(255, 255, 255), font=font_sub, anchor="mm",
+              stroke_width=3, stroke_fill=pink_dk)
+    im.save(os.path.join(OUT_DIR, "coc_mart_sign.png"))
+    print("Created coc_mart_sign.png")
 
 # 13. Bridge Barrier (Lan can Cầu Trau Trảu)
 def make_bridge_barrier():
@@ -305,8 +326,9 @@ def make_vinhomes_facade():
         x = 20 + i * 250
         draw.rectangle([x, 880, x + store_w, 1010], fill=(120, 175, 205), outline=(20, 25, 30), width=4)
         # Store signs
-        sign_colors = [(180, 20, 20), (0, 120, 60), (220, 110, 20), (20, 60, 160)]
-        sign_names = ["HIGHLANDS", "WINMART+", "GS25", "PHỞ 24"]
+        # parody shop names (spec 18.2 / scripts/roam/StreetNames.gd), never the real chains
+        sign_colors = [(120, 70, 35), (200, 40, 110), (0, 140, 150), (20, 60, 160)]
+        sign_names = ["LOWLANDS", "THUAMART+", "GS52", "PHỞ TÁI LĂN TĂN"]
         draw.rectangle([x + 10, 890, x + store_w - 10, 925], fill=sign_colors[i])
         font_s = get_font(18)
         draw.text((x + store_w // 2, 907), sign_names[i], fill=(255, 255, 255), font=font_s, anchor="mm")
@@ -420,11 +442,11 @@ if __name__ == "__main__":
     make_suaxe()
     make_bunbo()
     make_taphoa()
-    make_bachhoaxanh()
+    make_xanh_le()
     make_awnings()
     make_roundabout_sign()
     make_fptu_sign()
-    make_7eleven()
+    make_coc_mart()
     make_bridge_barrier()
     make_ringroad3_pillar()
     make_wire_pole()
