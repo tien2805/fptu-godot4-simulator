@@ -73,6 +73,8 @@ var cue_player: AudioStreamPlayer = null
 var _t0_ms: int = 0
 var _sm_ref: Node = null          # /root/StageManager, looked up once
 var _armed: Dictionary = {}      # keys / the mouse button pressed while the card shows: their release skips it
+## The mouse mode before an actions / passive card showed the pointer (restored when the card closes); -1 = untouched.
+var _prev_mouse: int = -1
 
 
 ## A card for evaluation `ev` (StoryRank.evaluate) of the beat titled `title`; `best_before` = the best letter recorded
@@ -127,8 +129,13 @@ func _ready() -> void:
 	dim.name = "Dim"
 	dim.color = Color(0.03, 0.01, 0.07, DIM_ALPHA)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# actions mode: the dim takes every click outside the buttons (no bike recapture, no CCTV click under the card)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP if not actions.is_empty() else Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
+	if not actions.is_empty() or passive:
+		# a stage that captured the mouse (Màn 1's bike) would leave the buttons unclickable
+		_prev_mouse = Input.mouse_mode
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var col: Color = LETTER_COLS.get(letter, Color.WHITE)
 	var centre := CenterContainer.new()
 	centre.name = "Centre"
@@ -382,6 +389,8 @@ func skip() -> void:
 	is_open = false
 	visible = false
 	HudSlots.curtain(self, false)
+	if _prev_mouse >= 0 and _prev_mouse != Input.MOUSE_MODE_VISIBLE and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = _prev_mouse as Input.MouseMode
 	closed.emit()
 	queue_free()
 

@@ -99,6 +99,28 @@ func _run() -> void:
 	_check((card.get_node("Centre/Panel/Box/Row/LetterCol") as Control).visible, "a win shows the letter")
 	_check(card.run_action("Enter") and bool(nexted[0]) and not card.is_open, "[Enter] runs MÀN TIẾP and closes the card")
 	await process_frame
+	# ---- retry in place: a host with shell_retry() gets it instead of a reload; the card shows the mouse while open
+	var gs := GDScript.new()
+	gs.source_code = "extends Node3D\nvar retries: int = 0\nfunc shell_retry() -> void:\n\tretries += 1\n"
+	gs.reload()
+	var host2: Node3D = gs.new()
+	root.add_child(host2)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var captured_ok: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED   # headless may not keep a captured mode
+	var card2: StoryRankCard = StageShell.finish(3, {"won": true, "score": 500, "rank": "B", "host": host2, "lines": []})
+	await process_frame
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "an actions card shows the mouse")
+	_check((card2.get_node("Dim") as Control).mouse_filter == Control.MOUSE_FILTER_STOP, "an actions card takes the clicks outside its buttons")
+	_check(card2.run_action("R") and int(host2.get("retries")) == 1, "[R] calls the host's shell_retry (no reload)")
+	if captured_ok:
+		_check(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "closing the card restores the captured mouse")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var card3: StoryRankCard = StageShell.finish(1, {"won": true, "score": 500, "rank": "B", "host": host2, "lines": [], "headline": "PRESENT!"})
+	await process_frame
+	_check(String(StageShell.last["headline"]) == "PRESENT!" and card3.texts().has("PRESENT!"), "info headline replaces the headline outside the story")
+	card3.skip()
+	host2.queue_free()
+	await process_frame
 	# ---- free mode: a fail, then caught
 	var retried: Array = [0]
 	card = StageShell.finish(3, {"won": false, "score": 0, "host": st, "lines": [["Kiên nhẫn còn", "0/3", ""]],
