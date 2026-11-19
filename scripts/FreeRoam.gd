@@ -1354,9 +1354,11 @@ func side_map_pins() -> Array:
 
 
 ## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
-func set_map_guide(pts: PackedVector2Array) -> void:
+## w8-world: one line per owner ("story": StoryTravel, "side": SideHost's "Chỉ đường"), all drawn; clearing one owner's
+## line keeps the others.
+func set_map_guide(pts: PackedVector2Array, owner: String = "story") -> void:
 	if map_overlay:
-		map_overlay.set_guide(pts)
+		map_overlay.set_guide(pts, owner)
 
 
 ## w8-world: the phone shown in this mode (the story's in story mode, the free one in KHÁM PHÁ CAMPUS), or null.
@@ -2404,12 +2406,17 @@ class RoamMap extends Control:
 	var gate := Vector2.ZERO
 	var player_pos := Vector2.ZERO
 	var player_dir := Vector2(0.0, -1.0)
-	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer; _guide_px is its screen
-	## polyline, rebuilt when the route or the map size changes.
-	var guide := PackedVector2Array()
-	var _guide_px := PackedVector2Array()
+	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer. w8-world: one line per
+	## owner in guides (owner -> map points); _guides_px holds their screen polylines, rebuilt when a route or the map
+	## size changes. `guide` reads the story line (StoryTravel's, owner "story").
+	var guides: Dictionary = {}
+	var guide: PackedVector2Array:
+		get:
+			return guides.get("story", PackedVector2Array())
+	var _guides_px: Dictionary = {}
 	var _guide_size := Vector2(-1.0, -1.0)
 	const GUIDE := Color("#27E8FF")
+	const GUIDE_SIDE := Color("#FFB627")   # the side activity's "Chỉ đường" line, apart from the story's cyan
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2560,11 +2567,18 @@ class RoamMap extends Control:
 		_static_dirty = true
 		_ensure_static()
 
-	## w7-travel: the route to the story marker (empty = none).
-	func set_guide(pts: PackedVector2Array) -> void:
-		guide = pts
+	## w7-travel: the route to the story marker (empty = none). w8-world: per owner; empty removes only that owner's.
+	func set_guide(pts: PackedVector2Array, owner: String = "story") -> void:
+		if pts.size() >= 2:
+			guides[owner] = pts
+		else:
+			guides.erase(owner)
 		_guide_size = Vector2(-1.0, -1.0)
 		refresh_dynamic()
+
+	## The line of one owner (empty when it has none).
+	func guide_of(owner: String) -> PackedVector2Array:
+		return guides.get(owner, PackedVector2Array())
 
 	## Lớp động: xếp một lần vẽ lại (người chơi, xe đang đỗ).
 	func refresh_dynamic() -> void:
@@ -2697,19 +2711,28 @@ class RoamMap extends Control:
 		font.draw_string_outline(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
 		font.draw_string(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
 
+	func _draw_guide(layer: Control, px: PackedVector2Array, col: Color) -> void:
+		layer.draw_polyline(px, CASING, 7.0, true)
+		layer.draw_polyline(px, col, 3.5, true)
+		layer.draw_arc(px[px.size() - 1], 11.0, 0.0, TAU, 24, col, 2.5, true)
+
 	## Lớp động (tín hiệu draw của "Dynamic"): xe đang đỗ + chấm người chơi có vạch hướng.
 	func _draw_dynamic() -> void:
 		var t0: int = Time.get_ticks_usec()
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
-		if guide.size() >= 2:
+		if not guides.is_empty():
 			if not size.is_equal_approx(_guide_size):
 				_guide_size = size
-				_guide_px = xf * guide
-			layer.draw_polyline(_guide_px, CASING, 7.0, true)
-			layer.draw_polyline(_guide_px, GUIDE, 3.5, true)
-			layer.draw_arc(_guide_px[_guide_px.size() - 1], 11.0, 0.0, TAU, 24, GUIDE, 2.5, true)
+				_guides_px.clear()
+				for o: String in guides:
+					_guides_px[o] = xf * (guides[o] as PackedVector2Array)
+			for o: String in _guides_px:   # the side line first, the story line on top
+				if o != "story":
+					_draw_guide(layer, _guides_px[o], GUIDE_SIDE)
+			if _guides_px.has("story"):
+				_draw_guide(layer, _guides_px["story"], GUIDE)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])

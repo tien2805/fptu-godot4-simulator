@@ -136,7 +136,7 @@ func _clear_guide() -> void:
 		guide.set_path(null)
 		guide.set_active(false)
 	if roam != null and roam.has_method("set_map_guide"):
-		roam.call("set_map_guide", PackedVector2Array())
+		roam.call("set_map_guide", PackedVector2Array(), "side")   # only the side line: the story's stays
 
 
 func _reroute() -> void:
@@ -152,7 +152,7 @@ func _reroute() -> void:
 	guide.set_path(route, route.length)
 	guide.set_active(true)
 	if roam.has_method("set_map_guide"):
-		roam.call("set_map_guide", pts)
+		roam.call("set_map_guide", pts, "side")
 
 
 func _pos() -> Vector3:

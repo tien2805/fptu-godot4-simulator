@@ -18,6 +18,7 @@ extends SceneTree
 const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 const WATCHDOG_FRAMES: int = 6000
 
+const STORY_LINE: PackedVector2Array = [Vector2(0.0, 0.0), Vector2(60.0, 0.0), Vector2(60.0, 40.0)]
 var fails: Array[String] = []
 var fr: Node3D
 var sd: Node
@@ -163,8 +164,10 @@ func _process(_d: float) -> bool:
 			var host2: SideHost = sa.get_parent() as SideHost
 			host2.tick()
 			var map2: Control = fr.get("map_overlay")
-			_check(host2.guiding() == "" and not host2.guide.active and (map2.get("guide") as PackedVector2Array).is_empty(),
+			_check(host2.guiding() == "" and not host2.guide.active and map2.call("guide_of", "side").is_empty(),
 				"arriving takes the route off")
+			_check((map2.get("guide") as PackedVector2Array) == STORY_LINE, "... and keeps the story's line (the other owner)")
+			fr.call("set_map_guide", PackedVector2Array())
 			return _end()
 	return false
 
@@ -294,4 +297,11 @@ func _map_and_page_part() -> void:
 	var host: SideHost = sa.get_parent() as SideHost
 	_check(not ph.is_open() and host.guiding() == target_id and host.guide.active and host.route != null and host.route.length > 500.0,
 		"Chỉ đường closes the phone and draws the road route (%s m)" % (str(int(host.route.length)) if host.route else "-"))
-	_check(not (map.get("guide") as PackedVector2Array).is_empty(), "the [M] map shows the route")
+	_check(not map.call("guide_of", "side").is_empty(), "the [M] map shows the route")
+	fr.call("set_map_guide", STORY_LINE)   # StoryTravel's call, unchanged (owner "story")
+	_check(map.call("guide_of", "side").size() >= 2 and (map.get("guide") as PackedVector2Array) == STORY_LINE,
+		"a story line and a side line show on the map together")
+	fr.call("set_map_guide", PackedVector2Array())
+	_check(map.call("guide_of", "side").size() >= 2 and (map.get("guide") as PackedVector2Array).is_empty(),
+		"clearing the story line keeps the side line")
+	fr.call("set_map_guide", STORY_LINE)
