@@ -127,7 +127,7 @@ var restarting: bool = false
 var pass_late: bool = false
 var leg_fade: ColorRect
 const T_WARM: Array[String] = ["[W] GA", "[SPACE] GIỮ ĐỂ DRIFT Ở KHÚC CUA", "LÁCH SÁT XE ĐỂ CỘNG GIỜ"]
-const T_WARM_GO: String = "XUẤT PHÁT! ĐỒNG HỒ BẮT ĐẦU CHẠY"
+const T_WARM_GO: String = "XUẤT PHÁT! ĐỒNG HỒ CHẠY · [SHIFT] NITRO · [C] NHÌN SAU"
 const MEDALS: Dictionary = {"S": "VÀNG", "A": "BẠC", "B": "ĐỒNG"}
 const RANK_S: float = 4400.0
 const RANK_A: float = 3000.0
@@ -196,7 +196,7 @@ func _ready() -> void:
 	_build_leg_fade()
 	warmup = road_manager is RoadManager
 	if not warmup:
-		_show_notice("[W] GA · [S] PHANH/LÙI · [SPACE]+[A/D] DRIFT · LÁCH SÁT XE = +GIÂY · DỪNG ĐÈN ĐỎ!", Color("#F1C40F"), 4.5)
+		_show_notice("[W] GA · [S] PHANH/LÙI · [SPACE]+[A/D] DRIFT · [SHIFT] NITRO · [C] NHÌN SAU · LÁCH SÁT XE = +GIÂY · DỪNG ĐÈN ĐỎ!", Color("#F1C40F"), 4.5)
 
 func _setup_overlays() -> void:
 	# Speed lines (dưới cùng, không chặn chuột)
@@ -415,7 +415,7 @@ func _tick_warmup() -> void:
 	if off >= RoadManager.WARMUP_M:
 		warmup = false
 		leg_tally[0] = _tally()
-		_show_notice(T_WARM_GO, Color("#2ECC71"), 1.8)
+		_show_notice(T_WARM_GO, Color("#2ECC71"), 3.0)
 
 
 ## A split gate: the next leg starts on the race clock (its restarts come back here, with these bonus / penalty totals).
