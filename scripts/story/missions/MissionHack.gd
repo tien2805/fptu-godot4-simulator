@@ -69,9 +69,15 @@ var _shown_s: int = -1
 var guide: BasementGuide = null
 
 
+## w9-allies: the breach clock with Perks typing_time (Đồ án 3) and hack_time (Hotfix, +10 s), together never more than
+## 15 % over the tuned clock (the cap of spec 2.2).
+static func clock_s(base: float) -> float:
+	return minf(base * Perks.mul("typing_time") + Perks.add("hack_time"), base * (1.0 + Perks.CAP))
+
+
 func _start() -> void:
 	keep_top = false
-	countdown_s = float(Difficulty.pick(90.0, 105.0))
+	countdown_s = clock_s(float(Difficulty.pick(90.0, 105.0)))
 	core = level.get("core") if level else null
 	if core:
 		_core_home = core.position
