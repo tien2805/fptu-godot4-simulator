@@ -148,6 +148,26 @@ func _texts_of(n: Node, out: PackedStringArray) -> void:
 # ---------------------------------------------------------------------------
 # core
 # ---------------------------------------------------------------------------
+func _has_method(path: String, m: String) -> bool:
+	var s: Script = load(path)
+	if s == null:
+		return false
+	for d: Dictionary in s.get_script_method_list():
+		if String(d["name"]) == m:
+			return true
+	return false
+
+
+func _has_prop(path: String, p: String) -> bool:
+	var s: Script = load(path)
+	if s == null:
+		return false
+	for d: Dictionary in s.get_script_property_list():
+		if String(d["name"]) == p:
+			return true
+	return false
+
+
 func _core() -> void:
 	print("  core")
 	_check(PhonePages.has_page("notebook") and int(PhonePages.page("notebook")["order"]) == 6, "the Sổ tay page is registered as tab 6")
@@ -163,6 +183,11 @@ func _core() -> void:
 	MischiefBook.register_static()
 	_check(Progress.has("emote.cui_chao"), "Cúi chào is owned from the start")
 	_check(book.detectors.size() == book.detectors.size(), "detectors armed")
+	# private API of stream world used here (no public name yet): fail loudly when one is renamed or removed
+	_check(_has_method("res://scripts/wanted/Officer.gd", "_stun"), "Officer._stun(secs, clip) still exists (PrankTools banana)")
+	_check(_has_prop("res://scripts/roam/Pedestrian.gd", "_t"), "Pedestrian._t still exists (PrankReactions loa_phuong dance)")
+	_check(_has_method("res://scripts/story/StoryPhone.gd", "_label"), "StoryPhone._label(text, size, col, italic) still exists (NotebookPage)")
+	_check(not _has_method("res://scripts/wanted/Officer.gd", "_no_such_fn") and not _has_prop("res://scripts/roam/Pedestrian.gd", "_no_such"), "the API checks can fail")
 	var w0: int = Progress.wallet()
 	# one line pays once
 	_check(book.tick_off("loa_phuong"), "a line ticks")

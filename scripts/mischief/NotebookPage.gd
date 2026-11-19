@@ -7,6 +7,8 @@
 #   "Đồ nghịch": the prank tools and how they are got; "Emote": the emotes, with "Mua · 200 Cóc Vàng" for the three on sale
 # Built by the static build(list, phone) each time the phone refreshes (the registry outlives every phone: nothing here
 # holds a node). Buttons call the static handlers with the phone bound, then refresh it.
+# phone._label is a private helper of scripts/story/StoryPhone.gd (stream world; tests/test_mischief.gd checks it is
+# still there).
 class_name NotebookPage
 extends RefCounted
 

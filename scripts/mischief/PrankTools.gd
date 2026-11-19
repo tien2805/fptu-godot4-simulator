@@ -147,6 +147,7 @@ func _check_peel(peel: Node3D) -> bool:
 				continue
 			var off: Officer = o
 			if MischiefBook.flat(off.global_position, at) <= SLIP_M:
+				# private API of scripts/wanted/Officer.gd (stream world; tests/test_mischief.gd checks it is still there)
 				off._stun(OFFICER_STUN_S, "knockdown")
 				off.say("Á á á!", 1.5)
 				_slipped("officer", at, off)

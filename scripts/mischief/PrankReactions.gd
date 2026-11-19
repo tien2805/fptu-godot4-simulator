@@ -56,6 +56,7 @@ static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
 			break
 		if v is Pedestrian and is_instance_valid(v) and (v as Pedestrian).state == Pedestrian.State.DANCE:
 			var ped: Pedestrian = v
+			# private field of scripts/roam/Pedestrian.gd (stream world; tests/test_mischief.gd checks it is still there)
 			ped.set("_t", -4.0)                  # Pedestrian's state clock: DANCE_TIME more seconds plus 4
 			CharacterBuilder.play(ped.model, "cheer", Pedestrian.DANCE_TIME + 4.0)
 			if n == 0:
