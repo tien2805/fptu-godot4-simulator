@@ -45,6 +45,41 @@ class Detector extends RefCounted:
 ## The detector named in PRANKS ("LoaPhuong" ...); null for a name this build does not have.
 static func make(kind: String) -> Detector:
 	match kind:
+		"LoaPhuong":
+			return LoaPhuong.new()
 		_:
 			return null
 
+
+## Pedestrians in `state` within r of p (flat).
+static func peds_in_state(book: MischiefBook, p: Vector3, r: float, state: int) -> Array:
+	var out: Array = []
+	for v: Variant in book.peds():
+		if v is Pedestrian and is_instance_valid(v):
+			var ped: Pedestrian = v
+			if ped.state == state and ped.is_inside_tree() and MischiefBook.flat(ped.global_position, p) <= r:
+				out.append(ped)
+	return out
+
+
+## "Loa phường": at BE6, while the loa kẹo kéo fires, NEED or more pedestrians dancing (State.DANCE) within R m.
+class LoaPhuong extends Detector:
+	const NEED: int = 8
+	const R: float = 25.0
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		ticks = true
+
+	func tick() -> void:
+		if done() or book.mounted():
+			return
+		var w: WeaponDirector = book.weapons()
+		if w == null or w.sonic == null:
+			return
+		var p: Vector3 = book.ppos()
+		if not book.at_be6(p):
+			return
+		var dancers: Array = PrankDetectors.peds_in_state(book, p, R, Pedestrian.State.DANCE)
+		if dancers.size() >= NEED:
+			fire({"dancers": dancers})

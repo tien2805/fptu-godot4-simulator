@@ -43,7 +43,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core]
+	sections = [_core, _loa]
 
 
 func _process(_d: float) -> bool:
@@ -264,6 +264,47 @@ func _peds(at: Vector3, n: int, r: float, seed0: int) -> Array:
 		peds.append(ped)
 		(roam.pedestrians as StubRoam.FakeSpawner).list.append(ped)
 	return out
+
+
+# ---------------------------------------------------------------------------
+# loa_phuong: 8 dancers within 25 m while the loa fires at BE6
+# ---------------------------------------------------------------------------
+func _loa() -> void:
+	print("  loa_phuong")
+	var at: Vector3 = tpc.global_position
+	var ps: Array = _peds(at, 8, 6.0, 300)
+	for i: int in 8:
+		(ps[i] as Pedestrian).state = Pedestrian.State.DANCE
+	book.tick_detectors()
+	_check(not Progress.done("prank", "loa_phuong"), "loa: no tick while the loa is silent")
+	weapons.sonic = SonicCone.new()
+	(ps[7] as Pedestrian).state = Pedestrian.State.IDLE
+	book.tick_detectors()
+	_check(not Progress.done("prank", "loa_phuong"), "loa: 7 dancers are not enough")
+	(ps[7] as Pedestrian).state = Pedestrian.State.DANCE
+	(ps[7] as Pedestrian).global_position = at + Vector3(26.0, 0.0, 0.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "loa_phuong"), "loa: a dancer 26 m away does not count")
+	roam.mounted = true
+	(ps[7] as Pedestrian).global_position = at + Vector3(5.0, 0.0, 0.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "loa_phuong"), "loa: not from the bike")
+	roam.mounted = false
+	tpc.teleport(BE6Site.center() + Vector3(200.0, 0.0, 0.0), 0.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "loa_phuong"), "loa: not away from BE6")
+	tpc.teleport(at, 0.0)
+	book.tick_detectors()
+	_check(Progress.done("prank", "loa_phuong"), "loa: 8 dancers within 25 m at BE6 tick the line")
+	var kinds: PackedStringArray = PackedStringArray()
+	for a: Node3D in book.actors():
+		kinds.append(String(a.name))
+	_check(kinds.has("Actor_tank_top") and kinds.has("Actor_guard"), "loa: the man and the guard come (%s)" % str(kinds))
+	_check(book.bubbles_shown() >= 1, "loa: the complaint is said")
+	_check(float((ps[0] as Pedestrian).get("_t")) < 0.0, "loa: a dancer keeps dancing")
+	for k: int in 15:
+		book.advance(0.1)
+	_check(_said("Nhạc đang hay mà"), "loa: the dancer answers")
 
 
 # ---------------------------------------------------------------------------

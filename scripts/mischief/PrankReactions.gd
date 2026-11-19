@@ -12,8 +12,44 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 	if book == null or not book.is_inside_tree():
 		return
 	match id:
+		"loa_phuong":
+			_loa_phuong(book, ctx)
 		_:
 			pass
+
+
+## A man in a tank top leans in with his complaint; the guard jogs over from the booth wagging a finger; two dancers
+## refuse to stop.
+static func _loa_phuong(book: MischiefBook, ctx: Dictionary) -> void:
+	var p: Vector3 = book.ppos()
+	var man: Node3D = book.spawn_actor("tank_top", _ground(spot_toward(p, BE6Site.door(), 3.5), p), p, 12.0)
+	book.play_clip(man, "bow", 1.4)
+	book.say(man, "Khu phố văn hóa mà mở nhạc vậy đó hả?!", 3.5)
+	var booth: Vector3 = _ground(BE6Site.guard_booth(book.roam), p)
+	var guard: Node3D = book.spawn_actor("guard", booth, p, 18.0)
+	book.walk_to(guard, _ground(spot_toward(p, booth, 2.6), p), 3.4, func() -> void:
+		if is_instance_valid(guard):
+			book.face(guard, book.ppos())
+			book.play_clip(guard, "wave", 3.0))
+	var dancers: Array = ctx.get("dancers", [])
+	var n: int = 0
+	for v: Variant in dancers:
+		if n >= 2:
+			break
+		if v is Pedestrian and is_instance_valid(v) and (v as Pedestrian).state == Pedestrian.State.DANCE:
+			var ped: Pedestrian = v
+			ped.set("_t", -4.0)                  # Pedestrian's state clock: DANCE_TIME more seconds plus 4
+			CharacterBuilder.play(ped.model, "cheer", Pedestrian.DANCE_TIME + 4.0)
+			if n == 0:
+				book.later(1.2, func() -> void:
+					if is_instance_valid(ped):
+						book.say(ped, "Nhạc đang hay mà, nhảy tiếp!", 2.5))
+			n += 1
+
+
+## p with the height of ref (the reaction stands on the player's floor).
+static func _ground(p: Vector3, ref: Vector3) -> Vector3:
+	return Vector3(p.x, ref.y, p.z)
 
 
 ## A spot `dist` metres from `from` toward `toward` (flat), at from's height; outside every keep-clear circle of BE6Site.
