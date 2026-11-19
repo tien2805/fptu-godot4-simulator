@@ -1,0 +1,69 @@
+# Wave "phố thật", stream landmarks: the places a resident points at
+
+Brief: `docs/superpowers/plans/2026-11-19-real-streets-brief.md`, "Stream landmarks" (items 1 to 8), plus ownership,
+Views, Perf limits, Defaults and Process. Step 0: `docs/superpowers/plans/2026-11-19-rs-data.md` (the landmark keys
+read through `MapData.landmark()`, `CityProps`, the "Route needs" list for landmarks). Research (main checkout,
+git-ignored): `.claude/research/street-view-notes-2026-11-19.md` (SV3-SV5, SV7.3, SV13) and
+`real-streets-2026-11-19.md` (R5.4, R5.9, R5.13-R5.15).
+
+Worktree `.claude/worktrees/rs-landmarks`, branch `rs-landmarks`, from 2a069af (Wave 8 integration + rs-data).
+
+## Files this stream owns
+
+New `scripts/city/Landmarks.gd` (attached through `RoamExtras`; step 0 added its path), new
+`generate_landmark_textures.py` and its `assets/textures/landmark_*` (with `.png.import` stubs `importer="keep"`), new
+`tests/test_landmarks.gd`. Nothing else is edited (no `FreeRoam.gd`, no `RoadManager.gd`, no shot rows: the step 0 rows
+are reused; local close-up rows used only for looking are not committed).
+
+## How to resume
+
+- `git log --oneline 2a069af..rs-landmarks` lists the tasks done (task id in the subject).
+- `python generate_landmark_textures.py` rewrites the atlas and its emission map (deterministic).
+- Godot: `bash tools/gdtest.sh --import <log>` once (new class_name); then `--check`, `tests/smoke_all_stages.gd`,
+  `tests/test_landmarks.gd` and the named tests, logs in `<scratchpad>/logs/rs-landmarks/`. One Godot at a time.
+- Shots: `SHOTS_OUT=<main>/docs/shots/rs-landmarks bash tools/shots/run.sh rs`. The bike rows of `rs` only work for the
+  first bike row of a Godot run (a later row teleports the player but the mounted bike stays where it was), so the
+  route rows are taken one per run with `SHOTS=<id>`.
+
+## Design (one builder, nothing ticks)
+
+`Landmarks.attach(roam)` builds every landmark once from the map keys and returns one `Node3D` "Landmarks" (meta
+`build_ms`, `colliders`, `texts`). Each landmark is a child `Node3D` in a local frame (origin on the ground, -Z along
+the key's yaw) holding at most:
+- `Body`: one merged vertex-colour mesh (flat normals; one shared material), shadows on;
+- `Atlas`: textured quads on `landmark_atlas.png` (posters, the pharmacy box, the pink sign tower, the rock sign, the
+  gantry board, the depot sign), one shared material;
+- `Glow` / `GlowAtlas`: night overlays in group `vice_neon` (hidden until ViceStyle shows them at night), additive
+  unshaded shaders at `ViceStyle.sign_energy` (vertex colour, or `landmark_atlas_e.png`);
+- `Water`: shader-only animation on `TIME` (fountain jets, the waterfall sheets, the seven-colour strips);
+- a `TextMesh` (fallback font, 0.15 m deep) for the five big names, with its night copy in the glow group;
+- `Col`: one `StaticBody3D` with box or cylinder shapes.
+Every mesh has a visibility range. Placement rules shared by all: no collider inside a carriageway plus its apron, a
+footway ribbon, 45 m of a baked cinematic stage (`NightRoads.cine_clear_points()`) or 8 m of a story anchor or bus stop;
+the test checks every shape.
+
+## Tasks
+
+- [ ] **L0. Plan.** This file.
+- [ ] **L1. Kit, textures, the diamond gate.** `Landmarks.gd` (kit, materials, map queries, attach), the atlas generator,
+  the gate at `vgp_gate` (SV7.3, brief item 1): two pylons 24 m apart, three golden legs each, the gem caps, the beam with
+  14 rhombi and "VINHOMES GRAND PARK" on both faces, a teal rhombus (not the real logo), the beds; night facets. The north
+  pylon of the key's spot stands in a Microsoft footprint, so the gate slides along Cầu Vồng 5 into VGP until both pylons
+  are clear (reported). `test_landmarks.gd` skeleton.
+- [ ] **L2. VinMall front, D2A arch and hoarding, Glory Heights sign** (brief item 2, SV4, SV13.2): the faceted canopy
+  24 x 8 m at 6 m on four columns, "VinMall Grand Park" 2.4 m, the two-tone plaza (clamped to the road's apron), four
+  poster banners; the pinwheel arch at `d2a_arch`, the fake-ivy hoarding on the D2A west side; the rock-wall sign at
+  `glory_sign` with gold letters (atlas) in a pink-flower bed.
+- [ ] **L3. Golden Eagle, The Oasis, the VèoBus depot** (items 3 to 5): the column, the eagle, 8 jets, "GOLDEN EAGLE",
+  100 date palms with night uplights; the pool deck, fountain tower, two thatched kiosks, 12 palms, the stone sign "The
+  Oasis"; eight static VèoBus buses (the traffic model, one MultiMesh) in 60-degree bays, the shelter, the office, hedge
+  and fence on the depot area with the gate at the bus stop.
+- [ ] **L4. Lumière entrance and the Rainbow Park waterfalls** (items 6 and 7).
+- [ ] **L5. Route pieces of SV13**: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng junction corner
+  (the blue pharmacy box on the turn corner, the pink sign tower), the lattice telecom mast, the D1 overhead gantry.
+- [ ] **L6. Shots, numbers, regression**: before/after shots, draw calls and build time against the limits; the named
+  tests.
+
+## Results
+
+(filled in at the end)
