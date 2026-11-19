@@ -1,7 +1,8 @@
 # File: res://tests/test_story_variants.gd
 # Headless test of "choices the world remembers" (spec 17.6, plan 2026-11-17-w9-hearing.md T5), StoryVariants:
 #   - reported Phúc: entering d1_bed, Mr.T's bedtime text reads "Phúc khai tên cả đám shipper rồi..." and E2 is in the
-#     evidence at once; covering for him: the old text, no E2; Phúc's Day 6 morning text curt; texts plain;
+#     evidence at once; covering for him: the old text, no E2; Phúc's d1_bed text (week stream) curt, never a morning
+#     beat's first text (the day-start cinematic shows it); texts plain;
 #   - the radio: StoryRadio.lines("d6_shop" / "d6_boat") give Phúc's lines to Linh in her voice when he was reported, to
 #     Phúc otherwise; MissionShop has no Phúc line of its own left (all through StoryVariants.radio) and the biker's hint
 #     is gone with Linh on the radio, on Dễ too;
@@ -88,7 +89,13 @@ func _texts() -> void:
 		var l: String = String(StoryVariants.LINH_FOR_PHUC[k2])
 		_check(_plain(l) and not l.contains("tao") and not l.contains("mày"), "Linh's voice, plain: %s" % l)
 	_check(String((StoryMissions.beat("d1_bed")["texts"] as Array)[0][1]) == StoryVariants.D1_BED_MR_T, "the rule's key is d1_bed's Mr.T text")
-	_check(String((StoryMissions.beat("d6_morning")["texts"] as Array)[0][1]) in StoryVariants.PHUC_CURT, "the rule's key is d6_morning's Phúc text")
+	for bid: String in StoryMissions.all_ids():   # cine_day_start shows a morning beat's first text as written
+		var tx: Array = StoryMissions.beat(bid).get("texts", [])
+		if bid.ends_with("_morning") and not tx.is_empty():
+			_check(not StoryVariants.PHUC_CURT.has(String(tx[0][1])), "no curt rule on %s's first text (the day-start subtitle)" % bid)
+	var wk: String = StoryVariants.PHUC_CURT.keys()[0]
+	_check(StoryVariants.text("d1_bed", "Phúc", wk, {"phuc": "report"}) == "Nguyễn Xiển đêm nay có đua. Tự coi Việc phụ."
+		and StoryVariants.text("d1_bed", "Phúc", wk, {"phuc": "cover"}) == wk, "reported: the week's d1_bed Phúc text turns curt")
 	# reported Phúc: Mr.T hands over E2 with the bedtime text
 	_story("report")
 	var ending0: String = String(sd.call("evaluate_ending", sd.call("ending_state")))
@@ -97,7 +104,7 @@ func _texts() -> void:
 		"reported: Mr.T's bedtime text (%s)" % _last_text("Mr.T"))
 	_check(bool(sd.call("has_evidence", "E2")), "reported: E2 handed over at once")
 	sd.call("_enter", "d6_morning")
-	_check(_last_text("Phúc") == "Có đồ shipper rồi. Chờ.", "reported: Phúc's Day 6 text is curt (%s)" % _last_text("Phúc"))
+	_check(_last_text("Phúc") == "Tao kiếm được bộ đồ shipper Trà Sữa Lọ rồi, chờ tao nha.", "reported: Phúc's Day 6 morning text as the cinematic shows it (%s)" % _last_text("Phúc"))
 	# covering for him: the old texts, no E2
 	_story("cover")
 	sd.call("_enter", "d1_bed")

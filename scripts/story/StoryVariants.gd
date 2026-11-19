@@ -19,8 +19,10 @@ extends RefCounted
 const D1_BED_MR_T: String = "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."
 const D1_BED_REPORTED: String = "Phúc khai tên cả đám shipper rồi. Danh sách thầy gửi em luôn, coi như bằng chứng số 2. Em về nghỉ đi, {name}."
 ## Phúc's texts after he was reported: the same news, no warmth. Unknown ones stay as they are (they carry the plot).
+## Never a dN_morning beat's first text: cine_day_start shows that one as its subtitle, as written (a fixed cinematic).
+## The key is the week stream's d1_bed text (it lands right after the report); before that stream it never matches.
 const PHUC_CURT: Dictionary = {
-	"Tao kiếm được bộ đồ shipper Trà Sữa Lọ rồi, chờ tao nha.": "Có đồ shipper rồi. Chờ.",
+	"Ê, đêm nay ở Nguyễn Xiển có đua đó. Mở điện thoại coi mục Việc phụ đi.": "Nguyễn Xiển đêm nay có đua. Tự coi Việc phụ.",
 }
 ## Phúc's radio lines in Linh's voice (Day 6: the shop, the boat chase), keyed by his line.
 const LINH_FOR_PHUC: Dictionary = {
