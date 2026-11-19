@@ -14,8 +14,12 @@
 #   bike_rows()       two row centres, door + fwd * 12 - right * 16 and - right * 20; bike_slots(): 8 bikes per row
 #   stall_banh_mi()   door + fwd * 14 + right * 8
 #   stall_tra_da()    door + fwd * 13 - right * 6
-#   intercoms()       BE6, BE2 (3963.8, -351.7), BE7 (4014.9, -431.1): on each footprint, the point nearest to the
-#                     nearest road (not a footway), INTERCOM_OUT m out towards it
+#   intercoms()       at the lobby doors (spec 2.6). BE6: beside door(), INTERCOM_SIDE_M m along right and
+#                     INTERCOM_OUT m out along fwd; when that is in a keep-clear circle (it is: the spawn's stage
+#                     points), the first of -right 4 m, +right 4.5 m, -right 4.5 m ... that is not (today -right 4 m).
+#                     BE2 (3963.8, -351.7) and BE7 (4014.9, -431.1): the footprint wall point nearest the door
+#                     coordinate, INTERCOM_OUT m out along that wall's outward normal (BE2's coordinate lies inside its
+#                     footprint, about 6 m from the wall)
 #   room_origin()     be6_center at y = 6 * 3.2 = 19.2 m, inside the tower shell (not moved)
 #   keep_clear()      [[Vector2 centre, radius]]: every baked cinematic stage point (NightRoads.cine_clear_points)
 #                     within KEEP_WITHIN m of BE6, radius KEEP_RADIUS m; nothing may be placed inside
@@ -31,6 +35,8 @@ const BE2_DOOR_HINT := Vector2(3963.8, -351.7)
 const BE7_DOOR_HINT := Vector2(4014.9, -431.1)
 const DOOR_BACK_M: float = 6.0
 const INTERCOM_OUT: float = 1.2
+const INTERCOM_SIDE_M: float = 4.0
+const INTERCOM_SIDE_MAX_M: float = 12.0
 const ROOM_FLOOR: int = 6
 const FLOOR_H: float = 3.2
 const KEEP_RADIUS: float = 6.0
@@ -39,7 +45,6 @@ const FREE_R: int = 6
 const PLAYGROUND_SIZE := Vector2(14.0, 10.0)   # along right x along fwd
 const BIKES_PER_ROW: int = 8
 const BIKE_GAP: float = 0.9                    # along fwd, between two parked bikes
-const ROAD_SKIP: Array[String] = ["footway", "path", "steps", "pedestrian", "cycleway", "track", "bridleway"]
 ## Point name -> [base ("spawn" | "door"), metres along fwd, metres along right].
 const OFFSETS: Dictionary = {
 	"plaza": ["spawn", 7.0, 3.0],
@@ -236,17 +241,36 @@ static func in_keep_clear(p: Vector3) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Intercoms: on each footprint, the point nearest to the nearest road, INTERCOM_OUT m out
+# Intercoms: at the lobby doors
 # ---------------------------------------------------------------------------
 static func _intercom_points() -> Array[Vector3]:
 	if not _intercoms_raw.is_empty():
 		return _intercoms_raw
 	var md: MapData = _md()
-	var hints: Array[Vector2] = [Vector2(center().x, center().z), BE2_DOOR_HINT, BE7_DOOR_HINT]
-	for h: Vector2 in hints:
-		var poly: PackedVector2Array = _footprint_at(md, h)
-		_intercoms_raw.append(_intercom_for(md, poly, h))
+	_intercoms_raw.append(_be6_intercom(md))
+	for h: Vector2 in [BE2_DOOR_HINT, BE7_DOOR_HINT]:
+		_intercoms_raw.append(_wall_point(_footprint_at(md, h), h))
 	return _intercoms_raw
+
+
+## Beside BE6's door: INTERCOM_OUT m out from the tower face, INTERCOM_SIDE_M m to the side, the side and then the
+## distance widened in 0.5 m steps until the point is outside every keep-clear circle and the tower footprint.
+static func _be6_intercom(md: MapData) -> Vector3:
+	var be6 := PackedVector2Array()
+	if md != null and md.landmark("be6_outer") is Array:
+		be6 = MapData.poly(md.landmark("be6_outer"))
+	var base: Vector3 = door() + fwd() * INTERCOM_OUT
+	var k: float = INTERCOM_SIDE_M
+	while k <= INTERCOM_SIDE_MAX_M:
+		for side: float in [1.0, -1.0]:
+			var c: Vector3 = base + right() * (k * side)
+			if in_keep_clear(c):
+				continue
+			if be6.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(c.x, c.z), be6):
+				continue
+			return Vector3(c.x, 0.0, c.z)
+		k += 0.5
+	return Vector3(base.x, 0.0, base.z)
 
 
 ## The footprint polygon containing p ("be6_outer" first), else the one nearest to p.
@@ -272,32 +296,52 @@ static func _footprint_at(md: MapData, p: Vector2) -> PackedVector2Array:
 	return best
 
 
-static func _intercom_for(md: MapData, poly: PackedVector2Array, hint: Vector2) -> Vector3:
-	if md == null or poly.size() < 3:
+## The wall point of poly nearest the door coordinate, then the nearest point around it (rings 0.1 m apart, 10 degree
+## steps, the one nearest the coordinate on the first ring that has one) that is outside and INTERCOM_OUT m clear of
+## every wall. BE2's and BE7's nearest points sit in inner corners: a push along one wall's normal would end up
+## against the other wall.
+static func _wall_point(poly: PackedVector2Array, hint: Vector2) -> Vector3:
+	if poly.size() < 3:
 		return Vector3(hint.x, 0.0, hint.y)
 	var best_d: float = INF
 	var foot: Vector2 = hint
-	var road: Vector2 = hint
-	for r: Dictionary in md.roads():
-		if String(r.get("class", "")) in ROAD_SKIP:
+	var edge := Vector2.RIGHT
+	for i: int in poly.size():
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % poly.size()]
+		if a.distance_to(b) < 0.01:
 			continue
-		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
-		for j: int in range(pts.size() - 1):
-			var a: Vector2 = pts[j]
-			var b: Vector2 = pts[j + 1]
-			if Geometry2D.get_closest_point_to_segment(hint, a, b).distance_to(hint) > 250.0:
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(hint, a, b)
+		var d: float = q.distance_to(hint)
+		if d < best_d:
+			best_d = d
+			foot = q
+			edge = (b - a).normalized()
+	var n := Vector2(-edge.y, edge.x)
+	if Geometry2D.is_point_in_polygon(foot + n * 0.1, poly):
+		n = -n
+	var t: float = INTERCOM_OUT
+	while t <= INTERCOM_OUT + 4.0:
+		var got: bool = false
+		var pick := Vector2.ZERO
+		for k: int in 36:
+			var c: Vector2 = foot + Vector2.from_angle(TAU * float(k) / 36.0) * t
+			if Geometry2D.is_point_in_polygon(c, poly) or _wall_clearance(poly, c) < INTERCOM_OUT - 0.01:
 				continue
-			for i: int in poly.size():
-				var e0: Vector2 = poly[i]
-				var e1: Vector2 = poly[(i + 1) % poly.size()]
-				# the closest pair of two segments that do not cross has an end point of one of them
-				for pair: Array in [[e0, Geometry2D.get_closest_point_to_segment(e0, a, b)], [e1, Geometry2D.get_closest_point_to_segment(e1, a, b)],
-						[Geometry2D.get_closest_point_to_segment(a, e0, e1), a], [Geometry2D.get_closest_point_to_segment(b, e0, e1), b]]:
-					var d: float = (pair[0] as Vector2).distance_to(pair[1])
-					if d < best_d:
-						best_d = d
-						foot = pair[0]
-						road = pair[1]
-	var dir: Vector2 = (road - foot).normalized() if road.distance_to(foot) > 0.01 else (foot - hint).normalized()
-	var out: Vector2 = foot + dir * INTERCOM_OUT
+			if not got or c.distance_to(hint) < pick.distance_to(hint):
+				pick = c
+				got = true
+		if got:
+			return Vector3(pick.x, 0.0, pick.y)
+		t += 0.1
+	var out: Vector2 = foot + n * INTERCOM_OUT
 	return Vector3(out.x, 0.0, out.y)
+
+
+## The distance from p to the nearest wall of poly.
+static func _wall_clearance(poly: PackedVector2Array, p: Vector2) -> float:
+	var d: float = INF
+	for i: int in poly.size():
+		d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()])))
+	return d
+

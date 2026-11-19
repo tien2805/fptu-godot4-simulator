@@ -4,8 +4,9 @@
 # room 19.2 m up over be6_center); every placed spot (plaza, lift, guard booth, playground, both bike rows and their 16
 # slots, both stalls, the three intercoms) went through find_free_spot and stands on dry floor at ground level with room
 # for a person, outside every building footprint and every keep-clear circle, within FREE_R of its planned point; the
-# single spots are at least 3 m apart; the intercoms are on the side of BE6, BE2 and BE7 that faces a road; the cache
-# returns the same point. Prints the table of planned and placed points.
+# single spots are at least 3 m apart; the intercoms stand at the lobby doors (BE6: 4 m beside door(), outside the
+# keep-clear circles; BE2 and BE7: just outside the wall nearest their door coordinates, 1.2 m clear of every wall) and were placed within 3 m of
+# that point; the cache returns the same point. Prints the table of planned and placed points.
 # Run:  bash tools/gdtest.sh tests/test_be6_site.gd
 extends SceneTree
 
@@ -97,8 +98,24 @@ func _spots() -> void:
 	var ic: Array[Vector3] = BE6Site.intercoms(roam)
 	_check(ic.size() == 3, "three intercoms")
 	for k: int in mini(ic.size(), 3):
-		var hint: Vector2 = [Vector2(BE6Site.center().x, BE6Site.center().z), BE6Site.BE2_DOOR_HINT, BE6Site.BE7_DOOR_HINT][k]
-		_check(Vector2(ic[k].x, ic[k].z).distance_to(hint) < 60.0, "intercom %d belongs to its building (%.1f m from it)" % [k, Vector2(ic[k].x, ic[k].z).distance_to(hint)])
+		var r0: Vector3 = BE6Site.raw("intercom_%d" % k)
+		var moved: float = Vector2(ic[k].x - r0.x, ic[k].z - r0.z).length()
+		_check(moved <= 3.0, "intercom %d placed within 3 m of its door point (%.2f m)" % [k, moved])
+	var dr: Vector3 = BE6Site.door()
+	var i0: Vector3 = BE6Site.raw("intercom_0")
+	var side: float = (i0 - dr).dot(BE6Site.right())
+	_check(absf(absf(side) - BE6Site.INTERCOM_SIDE_M) < 0.01 and absf((i0 - dr).dot(BE6Site.fwd()) - BE6Site.INTERCOM_OUT) < 0.01,
+			"BE6's intercom beside the door: %.1f m along right, %.1f m out" % [side, (i0 - dr).dot(BE6Site.fwd())])
+	_check(not BE6Site.in_keep_clear(i0), "BE6's intercom planned outside the spawn's keep-clear circles")
+	for k: int in [1, 2]:
+		var hint: Vector2 = [BE6Site.BE2_DOOR_HINT, BE6Site.BE7_DOOR_HINT][k - 1]
+		var r: Vector3 = BE6Site.raw("intercom_%d" % k)
+		var q := Vector2(r.x, r.z)
+		var fp: PackedVector2Array = BE6Site._footprint_at(md, hint)
+		var wall: float = BE6Site._wall_clearance(fp, q)
+		_check(fp.size() >= 3 and not Geometry2D.is_point_in_polygon(q, fp) and absf(wall - BE6Site.INTERCOM_OUT) < 0.15,
+				"intercom %d planned %.1f m clear of its own building's walls (%.2f m)" % [k, BE6Site.INTERCOM_OUT, wall])
+		_check(q.distance_to(hint) < 10.0, "intercom %d at its lobby door coordinate (%.1f m)" % [k, q.distance_to(hint)])
 	_check(BE6Site.plaza() == BE6Site.raw("plaza"), "without a roam: the planned point")
 
 
