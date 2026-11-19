@@ -66,6 +66,13 @@ func _initialize() -> void:
 	var d4: Dictionary = MissionFight.tuned("d4", "clone")["stats"]
 	var d1: Dictionary = MissionFight.tuned("d1", "courier")["stats"]
 	_check(is_equal_approx(float(d4.get("tempo", 0.0)), 0.9) and d4.get("heavy_mix", true) == false and not d1.has("tempo"), "the canteen fight keeps a milder pressure of its own; the others take the difficulty's")
+	# T10 re-tune: Thường only, Dễ as it was
+	var d2t: Array = MissionFight.TUNE["d2"]
+	_check(is_equal_approx(SwordData.dmg_scale(), 2.6) and SideVovinam.waves_of("vo_cau").back().size() == 2 and is_equal_approx(float(d2t[0]), 1.6) and is_equal_approx(float(d2t[2]), 1.5), "Thường: the katana hits x2.6, a student stands beside vo_cau's master, Sói Xám (d2) hits x1.6 with x1.5 HP")
+	Difficulty.set_easy(true)
+	var vo_e: Array = SideVovinam.waves_of("vo_cau")
+	_check(is_equal_approx(SwordData.dmg_scale(), 1.2) and vo_e.size() == 3 and vo_e[1].size() == 2 and vo_e.back().size() == 1 and is_equal_approx(float(d2t[1]), 1.0) and is_equal_approx(float(d2t[3]), 1.0), "Dễ: the katana x1.2, vo_cau 3 / 2 / the master alone, Sói Xám (d2) x1.0")
+	Difficulty.set_easy(false)
 	physics_frame.connect(_on_physics)
 
 

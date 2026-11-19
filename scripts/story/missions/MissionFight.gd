@@ -32,9 +32,9 @@ var escalated: bool = false
 ## [enemy damage factor Thường, Dễ, enemy HP factor Thường, Dễ]. Only these story brawls read it; the archetypes stay
 ## shared (Day 5 / Day 7 duels, the side Vovinam fights).
 ## Wave 7 (T5, the same harness, 12 seeds, after the input fixes and CombatData.PRESSURE / HEAVY_MIX): d1's Thường damage
-## 0.8 -> 1.0 (0.58 fails with 0.8, 1.5 with 1.0) and d2's 1.15 -> 1.35 (Sói Xám is a boss: no heavy mix; 0.5 fails, as
-## before the wave).
-const TUNE: Dictionary = {"d1": [1.0, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8], "d2": [1.35, 1.0, 1.3, 1.0]}
+## 0.8 -> 1.0 (0.58 fails with 0.8, 1.5 with 1.0) and d2's 1.15 -> 1.6, HP 1.3 -> 1.5 (Sói Xám is a boss: no heavy mix;
+## 1.35 / 1.3 left him at 0.5 fails, as before the wave; 1.6 / 1.5: 1.17 over 24 seeds).
+const TUNE: Dictionary = {"d1": [1.0, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8], "d2": [1.6, 1.0, 1.5, 1.0]}
 ## Per-archetype stat overrides in a fight kind (both difficulties): Dolly's 0.2 s tell, 45 % side-steps and 3-hit chains
 ## every 0.5-1.2 s (next to two clones and the food throwers) stalled the sloppy bot at wave 2 of the canteen brawl.
 const TUNE_FOE: Dictionary = {"d4": {"dolly": {"windup": 0.25, "dodge_chance": 0.35, "chain": 2, "cooldown": Vector2(0.8, 1.6)}}}
