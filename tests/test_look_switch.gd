@@ -3,9 +3,18 @@
 # relight the lit facade materials at once; the ground sets retint the region ground materials and the FreeRoam plane
 # (vice art style); unknown picks are refused; headless nothing is written to user:// (SaveFile.user_files_ok); attach
 # stays out of the story and gives the key node in free roam; [F10] cycles the night sets at night and the ground sets by
-# day, shows the label, and is silent while a cinematic plays. The state is put back at the end.
+# day, shows the label, and is silent while a cinematic plays and under the CinePreview dev scene; in the classic art
+# style it shows the "only in Xavalo City" note and changes nothing. The saved pick reads back (a temp file, SaveFile
+# forced to "script_sandbox"), and nothing is written when the guard says no. The state is put back at the end.
 # Run:  bash tools/gdtest.sh tests/test_look_switch.gd
 extends SceneTree
+
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
+## Stand-in for GameFX: the art style MapBuilder.vice_ground() reads.
+class FakeFX extends Node:
+	var art_style: String = "classic"
+
 
 ## Stand-in for FreeRoam: the three fields LookSwitch reads.
 class FakeRoam extends Node3D:
@@ -42,6 +51,7 @@ func _initialize() -> void:
 	_check(LookSwitch.describe("night") == "LOOK · đêm C · cửa sổ 1,1 · biển 2,0", "night label: %s" % LookSwitch.describe("night"))
 	_check(not LookSwitch.pick("night", "Z") and not LookSwitch.pick("sky", "A"), "unknown picks are refused")
 	_check(not FileAccess.file_exists(LookSwitch.CFG_PATH), "headless: no user://look.cfg written")
+	_check_load_path()
 
 	# ground sets retint the region materials and the FreeRoam plane (vice art style)
 	var m: Dictionary = MapBuilder.materials()
@@ -90,7 +100,42 @@ func _process(_d: float) -> bool:
 		ls._unhandled_input(_f10())
 		if MapBuilder.vice_ground():
 			_check(MapBuilder.ground_set != g0 and LookSwitch.night_set == "A", "F10 by day cycles the ground set (%s -> %s)" % [g0, MapBuilder.ground_set])
+		# classic art style (the GameFX autoload's plain field, or a stand-in): the note, nothing changes
+		var gfx: Node = root.get_node_or_null("GameFX")
+		var fx: FakeFX = null
+		var style0: String = ""
+		if gfx:
+			style0 = String(gfx.get("art_style"))
+			gfx.set("art_style", "classic")
+		else:
+			fx = FakeFX.new()
+			fx.name = "GameFX"
+			root.add_child(fx)
+		_check(not MapBuilder.vice_ground(), "classic art style seen")
+		for tod: String in ["night", "morning"]:
+			fake.tod_preset = tod
+			var n1: String = LookSwitch.night_set
+			var g1: String = MapBuilder.ground_set
+			ls._unhandled_input(_f10())
+			_check(LookSwitch.night_set == n1 and MapBuilder.ground_set == g1 and ls.label.text == LookSwitch.NOTE_CLASSIC, "F10 in classic (%s): the note, no change (%s)" % [tod, ls.label.text])
+		_check(ls.label.text.contains("Xavalo City") and not ls.label.text.contains("Vice"), "the note names Xavalo City")
+		if gfx:
+			gfx.set("art_style", style0)
+		else:
+			fx.free()
 	fake.queue_free()
+	# under the CinePreview dev scene F10 stays its debug key
+	var host := Node3D.new()
+	host.set_script(load(LookSwitch.CINE_PREVIEW))
+	var pr := FakeRoam.new()
+	host.add_child(pr)
+	var pn: LookSwitch = LookSwitch.attach(pr) as LookSwitch
+	if _check(pn != null, "attach under CinePreview gives the node"):
+		var n0: String = LookSwitch.night_set
+		pn._unhandled_input(_f10())
+		_check(LookSwitch.night_set == n0, "F10 silent under CinePreview")
+		pn.free()
+	host.free()
 
 	# put the state back
 	LookSwitch.pick("night", LookSwitch.NIGHT_DEFAULT, false)
@@ -103,6 +148,32 @@ func _process(_d: float) -> bool:
 		print("FAILED: %d problem(s)" % fails)
 		quit(1)
 	return false
+
+
+## The saved pick reads back through SaveFile (forced to a sandboxed script, a temp file); the guard writes nothing.
+func _check_load_path() -> void:
+	var p: String = TmpUser.file("look.cfg")
+	LookSwitch.cfg_path = p
+	SaveFile.force_mode = "script_sandbox"
+	LookSwitch.pick("night", "C", true)
+	LookSwitch.pick("ground", "B", true)
+	_check(FileAccess.file_exists(p), "the pick is saved to cfg_path")
+	LookSwitch.night_set = LookSwitch.NIGHT_DEFAULT
+	MapBuilder.ground_set = MapBuilder.GROUND_SET_DEFAULT
+	LookSwitch._loaded = false
+	LookSwitch.ensure_loaded()
+	_check(LookSwitch.night_set == "C" and MapBuilder.ground_set == "B", "the saved pick reads back (%s / %s)" % [LookSwitch.night_set, MapBuilder.ground_set])
+	_check(is_equal_approx(ViceStyle.window_energy, 1.1), "the loaded night set is applied")
+	var q: String = TmpUser.file("look_guard.cfg")
+	LookSwitch.cfg_path = q
+	SaveFile.force_mode = "headless"
+	LookSwitch.pick("night", "A", true)
+	_check(not FileAccess.file_exists(q), "the guard: nothing written when user files are off")
+	SaveFile.force_mode = ""
+	LookSwitch.cfg_path = LookSwitch.CFG_PATH
+	TmpUser.cleanup()
+	LookSwitch.pick("night", LookSwitch.NIGHT_DEFAULT, false)
+	LookSwitch.pick("ground", MapBuilder.GROUND_SET_DEFAULT, false)
 
 
 func _f10() -> InputEventKey:

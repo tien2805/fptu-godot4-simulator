@@ -5,12 +5,14 @@
 #       A dịu   windows 0.5, signs 1.2
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
-#   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green), vice art style only.
+#   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
+# Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
 # when SaveFile.user_files_ok() (never headless, never in a test). It applies everywhere: ViceStyle._night_layers and
 # MapBuilder.materials() call ensure_loaded() first, so the story and every scene use the saved sets too.
 # A RoamExtras member (static attach): null in story mode; silent while roam.cine_player != null (CinePlayer uses F10 in
-# debug builds during a cinematic). No _process: input and a one-shot timer.
+# debug builds during a cinematic) and under the CinePreview dev scene (its F10 is the debug read-out, between replays
+# too). No _process: input and a one-shot timer.
 class_name LookSwitch
 extends Node
 
@@ -22,12 +24,16 @@ const NIGHT_SETS: Dictionary = {
 const NIGHT_ORDER: Array[String] = ["A", "B", "C"]
 const NIGHT_DEFAULT: String = "B"
 const CFG_PATH: String = "user://look.cfg"
+const NOTE_CLASSIC: String = "LOOK · chỉ có ở Xavalo City"
+const CINE_PREVIEW: String = "res://scripts/cine/CinePreview.gd"
 const LABEL_S: float = 2.0
 const KEY: Key = KEY_F10
 
 ## The night set in use (NIGHT_SETS key). The ground set lives in MapBuilder.ground_set.
 static var night_set: String = NIGHT_DEFAULT
 static var _loaded: bool = false
+## The file. Tests set a temp path (and clear _loaded to read it again).
+static var cfg_path: String = CFG_PATH
 
 var roam: Node3D = null
 var label: Label = null
@@ -40,7 +46,7 @@ static func ensure_loaded() -> void:
 		return
 	_loaded = true
 	if SaveFile.user_files_ok():
-		var r: Dictionary = SaveFile.read(CFG_PATH)
+		var r: Dictionary = SaveFile.read(cfg_path)
 		var cfg: ConfigFile = r.get("cfg") as ConfigFile
 		if cfg:
 			var n: String = String(cfg.get_value("look", "night", NIGHT_DEFAULT))
@@ -96,7 +102,7 @@ static func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "night", night_set)
 	cfg.set_value("look", "ground", MapBuilder.ground_set)
-	SaveFile.write(cfg, CFG_PATH)
+	SaveFile.write(cfg, cfg_path)
 
 
 ## RoamExtras: the key node in free roam, null in the story.
@@ -134,29 +140,37 @@ func _unhandled_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or k.physical_keycode != KEY:
 		return
-	if roam == null or roam.get("cine_player") != null:
-		return   # a cinematic owns F10 (CinePlayer debug overlay)
+	if roam == null or roam.get("cine_player") != null or _in_cine_preview():
+		return   # a cinematic owns F10 (CinePlayer debug overlay), and so does the CinePreview dev scene
 	cycle()
 	get_viewport().set_input_as_handled()
 
 
-## One press of [F10]: the next night set at night, the next ground set by day (vice art style only); shows the label.
+## One press of [F10]: the next night set at night, the next ground set by day (Xavalo City art style only, classic
+## shows NOTE_CLASSIC); shows the label.
 func cycle() -> void:
 	var text: String
-	if _is_night():
+	if not MapBuilder.vice_ground():
+		text = NOTE_CLASSIC
+	elif _is_night():
 		var i: int = NIGHT_ORDER.find(night_set)
 		pick("night", NIGHT_ORDER[(i + 1) % NIGHT_ORDER.size()])
 		text = describe("night")
-	elif MapBuilder.vice_ground():
+	else:
 		var keys: Array = MapBuilder.GROUND_SETS.keys()
 		pick("ground", String(keys[(keys.find(MapBuilder.ground_set) + 1) % keys.size()]))
 		text = describe("ground")
-	else:
-		text = "LOOK · nền chỉ đổi được ở phong cách Vice City"
 	if label:
 		label.text = text
 		label.visible = true
 		_timer.start(LABEL_S)
+
+
+## True when the roam runs under the CinePreview dev scene (its parent).
+func _in_cine_preview() -> bool:
+	var p: Node = roam.get_parent() if roam else null
+	var sc: Script = p.get_script() as Script if p else null
+	return sc != null and sc.resource_path == CINE_PREVIEW
 
 
 func _is_night() -> bool:
