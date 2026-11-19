@@ -20,6 +20,10 @@
 # Q1 camera director (spec 2026-10-29): the chase camera is BikeCamRig (scripts/camera/) on the scene's CameraRig /
 # SpringArm3D / Camera3D (CameraRules: low chase cam, distance and FOV by speed, nitro, drift swing to the outside, roll
 # with the lean, road shake); cam_whip(dir) is the 0.12 s whip of a kick hit; add_camera_shake keeps its meaning.
+# Wave 8 stream ride (spec 2026-11-17-waves-8-9-master-design.md 16.1): steering by absolute speed. A profile may carry
+# "steer_curve" (points (m/s, rad/s), linear; OWNER_PROFILE has the owner's: a 4-9 m circle in town, about 30 m at
+# 120 km/h); a profile without one (the stage, the chase, the duels) keeps the old turn rate
+# steer_speed x clamp(speed / max_speed, 0.25, 1), so no tuned mission changes. turn_rate_for(speed).
 class_name PlayerBike
 extends CharacterBody3D
 
@@ -41,7 +45,10 @@ signal nitro_ended
 ## bike to 81 km/h in ~2.2 s, so the owner profile lowers the drag a little and raises the thrust: never slower off the
 ## line than before, ~2.4 s to 100 km/h, ~3.5 s to 120 km/h.
 const STAGE_PROFILE: Dictionary = {"max_speed_ms": 22.5, "slipstream_max_ms": 27.0, "engine_accel": 13.5, "air_drag": 0.015}
-const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105}
+## The owner profile's turn rate at full lock by speed (m/s, rad/s): 0 1.1, 6 1.5, 14 1.5, 22 1.35, 33 1.1 (spec 16.1).
+const OWNER_STEER: Array[Vector2] = [Vector2(0.0, 1.1), Vector2(6.0, 1.5), Vector2(14.0, 1.5), Vector2(22.0, 1.35), Vector2(33.0, 1.1)]
+const OWNER_PROFILE: Dictionary = {"max_speed_ms": 33.3, "slipstream_max_ms": 36.1, "engine_accel": 15.0, "air_drag": 0.0105,
+	"steer_curve": OWNER_STEER}
 ## Lights (OB-D5): the real headlight only at these presets; the haze cone only at night.
 const DARK_PRESETS: Array[String] = ["night", "sunset", "dawn"]
 const LOW_BEAM: Dictionary = {"range": 40.0, "angle": 30.0, "energy": 3.0, "tilt": -5.0, "lens": 2.6}
@@ -121,6 +128,8 @@ static var _owner_tasks: Dictionary = {}   # file path -> {"task": int, "box": [
 @export var fallback_fall_y: float = -3.5
 
 var current_speed_ms: float = 0.0
+## Wave 8: the profile's steering curve (empty = the old formula; see the header).
+var steer_curve: PackedVector2Array = PackedVector2Array()
 ## Wave 2: a hard speed cap applied in the physics step after every boost (RoadSetPieces' flood water; INF = none).
 var speed_cap: float = INF
 ## Wave 2: physics frame of the last counted crash per collider (one crash per collider per CRASH_COOLDOWN_S).
@@ -730,13 +739,44 @@ func _exit_tree() -> void:
 # ---------------------------------------------------------------------------
 # TỐC ĐỘ (OB-D2)
 # ---------------------------------------------------------------------------
+## Sets the profile's numbers; its "steer_curve" (or none: the old turn rate) replaces the current one.
 func apply_speed_profile(p: Dictionary) -> void:
+	steer_curve = PackedVector2Array()
 	for k: String in p.keys():
-		set(k, float(p[k]))
+		if k == "steer_curve":
+			steer_curve = PackedVector2Array(p[k])
+		else:
+			set(k, float(p[k]))
 
 
+## The current profile (the chase and the duels keep it and give it back), with "steer_curve" when the bike has one.
 func speed_profile() -> Dictionary:
-	return {"max_speed_ms": max_speed_ms, "slipstream_max_ms": slipstream_max_ms, "engine_accel": engine_accel, "air_drag": air_drag}
+	var d: Dictionary = {"max_speed_ms": max_speed_ms, "slipstream_max_ms": slipstream_max_ms, "engine_accel": engine_accel, "air_drag": air_drag}
+	if not steer_curve.is_empty():
+		d["steer_curve"] = steer_curve
+	return d
+
+
+## Turn rate (rad/s) at full lock at `speed_ms`, before the drift, rain and duck multipliers.
+func turn_rate_for(speed_ms: float) -> float:
+	var v: float = absf(speed_ms)
+	if steer_curve.is_empty():
+		return steer_speed * clampf(clampf(v / max_speed_ms, 0.0, 1.2), 0.25, 1.0)
+	return curve_rate(steer_curve, v)
+
+
+## Linear interpolation over (speed, rate) points sorted by speed; the end values outside them.
+static func curve_rate(pts: PackedVector2Array, v: float) -> float:
+	if pts.is_empty():
+		return 0.0
+	if v <= pts[0].x:
+		return pts[0].y
+	for i: int in range(1, pts.size()):
+		if v <= pts[i].x:
+			var a: Vector2 = pts[i - 1]
+			var b: Vector2 = pts[i]
+			return lerpf(a.y, b.y, (v - a.x) / maxf(b.x - a.x, 0.001))
+	return pts[pts.size() - 1].y
 
 
 # ---------------------------------------------------------------------------
@@ -1321,9 +1361,11 @@ func _physics_process(delta: float) -> void:
 	var steer_mult: float = (drift_steer_mult if is_drifting else 1.0) * rain_factor * (DUCK_STEER if ducking else 1.0)
 	if is_drifting and rain_factor < 1.0:
 		steer_mult *= 1.25 # Mưa trơn: drift văng mạnh hơn
+	var yaw_step: float = 0.0
 	if absf(current_speed_ms) > 0.5:
 		var dir_sign: float = 1.0 if current_speed_ms >= 0.0 else -1.0
-		rotate_y(steer_input * steer_speed * steer_mult * clampf(speed_factor, 0.25, 1.0) * delta * dir_sign)
+		yaw_step = steer_input * turn_rate_for(current_speed_ms) * steer_mult * delta * dir_sign
+		rotate_y(yaw_step)
 
 	# Văng đuôi xe: khi drift hoặc khi vừa phanh gấp vừa bẻ lái
 	var skid_yaw: float = 0.0

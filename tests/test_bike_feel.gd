@@ -7,7 +7,10 @@
 #   - grab weapon: a kicked stick rider drops his stick; riding over it picks it up (3 swings, +1 m reach, 2 kicks of damage
 #     per hit: a heavy goes down in 2), then it breaks;
 #   - the spin kick's motion trail shows while it spins;
-#   - a hit on the player: the red screen edge, the bike wobble, a camera shake.
+#   - a hit on the player: the red screen edge, the bike wobble, a camera shake;
+#   - Wave 8 steering (spec 16.1): the circle radii (speed / turn rate) at 20, 40, 80 and 120 km/h on the owner profile
+#     (about 4 to 9 m in town, about 30 m at the top), one measured circle, the stage profile on the old formula, and
+#     speed_profile() handing the curve back.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_bike_feel.gd
 extends SceneTree
@@ -80,6 +83,7 @@ func _run() -> void:
 	arena.add_child(bike)
 	bike.global_position = Vector3(0.0, -0.13, 190.0)
 	bike.chase_cam.make_current()
+	await _steering()
 	_check(BikeCombatData.TAKEDOWN_CAUSES.has("counter") and BikeCombatData.STICK_SWINGS == 3 and is_equal_approx(BikeCombatData.COUNTER_WINDOW, 0.25), "data: counter is a takedown, 3 stick swings, 0.25 s window")
 	chase = _chase(["rider", "rider", "stick", "heavy"])
 	chase.start()
@@ -101,6 +105,47 @@ func _run() -> void:
 	await _spin_and_hurt()
 	chase.stop()
 	_finish()
+
+
+## Spec 16.1: the owner profile's steering curve; the stage profile keeps steer_speed x clamp(v / max, 0.25, 1).
+func _steering() -> void:
+	var prof0: Dictionary = bike.speed_profile()
+	bike.apply_speed_profile(PlayerBike.OWNER_PROFILE)
+	_check(bike.steer_curve.size() == 5, "the owner profile carries its steering curve")
+	var radii: Array[float] = []
+	for kmh: float in [20.0, 40.0, 80.0, 120.0]:
+		var v: float = kmh / 3.6
+		radii.append(v / bike.turn_rate_for(v))
+	print("    owner circles: 20 km/h %.1f m, 40 km/h %.1f m, 80 km/h %.1f m, 120 km/h %.1f m" % radii)
+	_check(radii[0] > 3.0 and radii[0] < 5.0 and radii[1] >= 4.0 and radii[1] <= 9.0, "a tight circle in town (%.1f m at 20, %.1f m at 40 km/h)" % [radii[0], radii[1]])
+	_check(radii[2] > radii[1] and radii[2] < 20.0, "wider at 80 km/h (%.1f m)" % radii[2])
+	_check(radii[3] > 27.0 and radii[3] < 33.0, "about 30 m at 120 km/h (%.1f m)" % radii[3])
+	var back: Dictionary = bike.speed_profile()
+	_check(back.has("steer_curve") and (back["steer_curve"] as PackedVector2Array).size() == 5, "speed_profile() hands the curve back")
+	# one measured circle at 40 km/h: the yaw rate on the floor matches the curve
+	bike.speed_cap = 40.0 / 3.6
+	bike.current_speed_ms = 40.0 / 3.6
+	Input.action_press("gas")
+	Input.action_press("steer_left")
+	await _frames(40)
+	var yaw0: float = bike.global_rotation.y
+	await _frames(30)
+	var turned: float = absf(wrapf(bike.global_rotation.y - yaw0, -PI, PI))
+	var rate: float = turned / 0.5
+	Input.action_release("steer_left")
+	Input.action_release("gas")
+	bike.speed_cap = INF
+	_check(absf(rate - 1.5) < 0.12, "a measured 40 km/h circle turns at the curve's 1.5 rad/s (%.2f)" % rate)
+	bike.apply_speed_profile(PlayerBike.STAGE_PROFILE)
+	_check(bike.steer_curve.is_empty(), "the stage profile clears the curve")
+	var old: float = bike.steer_speed * clampf(clampf((40.0 / 3.6) / 22.5, 0.0, 1.2), 0.25, 1.0)
+	_check(is_equal_approx(bike.turn_rate_for(40.0 / 3.6), old) and is_equal_approx(bike.turn_rate_for(2.0), bike.steer_speed * 0.25), "the stage profile keeps the old turn rate (%.2f rad/s at 40 km/h)" % old)
+	bike.apply_speed_profile(prof0)
+	bike.current_speed_ms = 0.0
+	bike.global_position = Vector3(0.0, -0.13, 190.0)
+	bike.rotation = Vector3.ZERO
+	bike.velocity = Vector3.ZERO
+	await _frames(10)
 
 
 func _connect(b: BikerEnemy) -> void:
