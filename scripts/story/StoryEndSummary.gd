@@ -88,6 +88,8 @@ func _build() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	title.add_theme_color_override("font_outline_color", Color("#2A0E3A"))
 	_label(col, String(data.get("line", "")), 16, Color("#BDC3C7"), HORIZONTAL_ALIGNMENT_CENTER)
+	var prof: Label = _label(col, ProfilePage.summary_line(), 15, CYAN, HORIZONTAL_ALIGNMENT_CENTER)   # w8-world (spec 4.2)
+	prof.name = "Profile"
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 28)

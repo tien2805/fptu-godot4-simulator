@@ -41,6 +41,8 @@ var btn_continue: Button
 var btn_story: Button
 var btn_chapters: Button
 var btn_roam: Button
+## w8-world (spec 4.2): "Hồ sơ: hoàn thành N %" under KHÁM PHÁ CAMPUS.
+var profile_line: Label
 var btn_guide: Button
 var btn_settings: Button
 var btn_quit: Button
@@ -235,6 +237,9 @@ func _build_ui() -> void:
 	btn_roam = _menu_button("KHÁM PHÁ CAMPUS  (chơi tự do · BE6 → FPTU)", Color("#1ABC9C"))
 	btn_roam.pressed.connect(_on_roam_pressed)
 	col.add_child(btn_roam)
+	profile_line = GameFX.make_label(ProfilePage.menu_line(), 12, Color("#B8A9D9"), HORIZONTAL_ALIGNMENT_LEFT)
+	profile_line.name = "ProfileLine"
+	col.add_child(profile_line)
 	btn_guide = _menu_button("HƯỚNG DẪN ĐIỀU KHIỂN", Color("#3498DB"))
 	btn_guide.pressed.connect(_show_guide)
 	col.add_child(btn_guide)
@@ -492,6 +497,9 @@ func _refresh_story_buttons() -> void:
 		btn_continue.text = "TIẾP TỤC – NGÀY %d" % int(info.get("day", 0))
 	StoryChapters.ensure_seeded(info)   # a save from before the chapter select unlocks what it has played
 	btn_chapters.visible = StoryChapters.has_unlocks()
+	if profile_line != null:
+		ProfilePage.check_milestones()   # w8-world: a milestone passed in an older build pays here
+		profile_line.text = ProfilePage.menu_line()
 	_show_save_notice()
 
 func _first_button() -> Button:

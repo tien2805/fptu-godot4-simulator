@@ -78,7 +78,8 @@ const HINT_W: float = 640.0
 const HINT_STAY_S: float = 8.0
 const HINT_FADE_S: float = 0.6
 static var show_stats: bool = false
-const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
+const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
+const PHONE_BUSY_HINT: String = "Đang chơi dở, chưa xem điện thoại được"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
 const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
 const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [CTRL] cúi · [H] còi · [L] đèn xa"
@@ -116,6 +117,14 @@ var combat: PlayerCombat
 ## objective, phone, call, beat runner) lives in the StoryRoam child, scripts/story/.
 var story_mode: bool = false
 var story_roam: StoryRoam = null
+## w8-world (spec 2.3): the phone outside the story (KHÁM PHÁ CAMPUS), mode "free": only the pages 5 to 8. In story mode
+## the phone is StoryRoam's (active_phone()).
+var phone: StoryPhone = null
+## w8-world: the "+N Cóc Vàng" toast (Payouts.Toast, every mode) and the side activities (SideHost sets it, every mode).
+var coin_toast: Payouts.Toast = null
+var side_activities: StorySideActivities = null
+## w8-world: RoamExtras nodes whose blips() -> Array[Dictionary] join the radar (Collectibles adds itself).
+var blip_sources: Array[Node] = []
 ## Random jump scares in both modes (RandomScares; GameFX "Hù dọa ngẫu nhiên").
 var random_scares: RandomScares = null
 var mounted: bool = false
@@ -246,6 +255,10 @@ func _ready() -> void:
 	random_scares.setup(self)
 	add_child(FxPool.new())   # Q3 VFX pool (group "fx_pool")
 	Progress.load_now()   # w8-base: the profile loads (and any catch-up is paid) before the free-roam systems read it
+	if not story_mode:
+		_build_free_phone()   # w8-world: [P] in KHÁM PHÁ CAMPUS too (spec 2.3)
+	coin_toast = Payouts.Toast.new()   # w8-world: takes the queued toasts (the catch-up of the first load among them)
+	coin_toast.attach(hud, self)
 	Interact.set_roam(self)   # w8-base: Interact's two-argument calls apply this roam's refusals (spec 2.5)
 	RoamExtras.attach_all(self)   # w8-base: the optional free-roam systems (spec 2.4), after the mayhem and the story
 	player.camera.make_current()
@@ -1280,13 +1293,14 @@ func toggle_map() -> void:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
 	if vice_hud:
 		# bản đồ phủ cả radar / cột giờ - ví (Wave 7: the open story phone keeps it hidden too)
-		vice_hud.suppressed = map_overlay.visible or (story_roam != null and story_roam.phone != null and story_roam.phone.is_open())
+		vice_hud.suppressed = map_overlay.visible or phone_open()
 	if wanted:
 		wanted.hud_hidden = map_overlay.visible          # Phase W: the classic star row too
 		wanted.refresh_hud()
 	if world_labels:
 		world_labels.refresh()
 	if map_overlay.visible:
+		_sync_map_hotspots()   # w8-world: the side pins follow the hour and the records (no redraw when unchanged)
 		_hud_timer = HUD_REFRESH
 		_update_map_dynamic()
 
@@ -1313,13 +1327,81 @@ func _sync_map_hotspots() -> void:
 		pts.append([Vector2(h.global_position.x, h.global_position.z), HOTSPOT_COLORS.get(int(h.get_meta("stage_id")), Color.WHITE)])
 	if story_roam:
 		pts.append_array(story_roam.map_pins())   # story markers (pink)
+	pts.append_array(side_map_pins())
 	map_overlay.set_hotspots(pts)
 
 
+## w8-world (spec 11.1): one square pin per side activity start, "Đua" / "Giao" / "Võ" / "Dẹp" and the best rank letter;
+## a night-only start is dimmed while it is not night. [] when the side activities are off.
+func side_map_pins() -> Array:
+	var out: Array = []
+	if side_activities == null or not is_instance_valid(side_activities):
+		return out
+	var night: bool = tod_preset == "night"
+	SideRecords.begin_read()   # one read of the unlock file for every pin
+	for sp: Dictionary in StorySideActivities.spots():
+		var kind: String = String(sp["kind"])
+		var label: String = String(StorySideActivities.MAP_LABEL.get(kind, ""))
+		var best: String = String(SideRecords.best(String(sp["id"])).get("rank", ""))
+		if best != "":
+			label += " " + best
+		var at: Vector3 = sp["at"]
+		var dim: bool = bool(sp["night"]) and not night
+		out.append([Vector2(at.x, at.z), StorySideActivities.KIND_COLOR.get(kind, Color.WHITE), label, "square", dim])
+	SideRecords.end_read()
+	return out
+
+
 ## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
-func set_map_guide(pts: PackedVector2Array) -> void:
+## w8-world: one line per owner ("story": StoryTravel, "side": SideHost's "Chỉ đường"), all drawn; clearing one owner's
+## line keeps the others.
+func set_map_guide(pts: PackedVector2Array, owner: String = "story") -> void:
 	if map_overlay:
-		map_overlay.set_guide(pts)
+		map_overlay.set_guide(pts, owner)
+
+
+## w8-world: the phone shown in this mode (the story's in story mode, the free one in KHÁM PHÁ CAMPUS), or null.
+func active_phone() -> StoryPhone:
+	if story_roam != null and story_roam.phone != null:
+		return story_roam.phone
+	return phone
+
+
+func phone_open() -> bool:
+	var p: StoryPhone = active_phone()
+	return p != null and p.is_open()
+
+
+## w8-world (spec 2.3): the phone of KHÁM PHÁ CAMPUS. The director is the inactive StoryDirector autoload (the story
+## pages stay hidden: mode "free").
+func _build_free_phone() -> void:
+	phone = StoryPhone.new()
+	phone.mode = "free"
+	phone.setup(get_node_or_null("/root/StoryDirector"), player, self)
+	hud.add_child(phone)
+	phone.opened_changed.connect(_on_free_phone_toggled)
+
+
+func _on_free_phone_toggled(open: bool) -> void:
+	if vice_hud:
+		vice_hud.suppressed = open or (map_overlay != null and map_overlay.visible)
+	_hud_timer = 0.0
+
+
+## [P] outside the story: on foot, no cinematic, no map, no mission or side activity holding the HUD.
+func toggle_free_phone() -> bool:
+	if phone == null:
+		return false
+	if phone.is_open():
+		phone.close()
+		return true
+	if cine_player != null or mounted or (map_overlay != null and map_overlay.visible):
+		return false
+	if HudSlots.quiet():
+		flash_hint(PHONE_BUSY_HINT)
+		return true
+	phone.open()
+	return true
 
 
 ## Gợi ý tạm thời (HINT_FLASH_S giây) đè lên dòng gợi ý đáy.
@@ -1430,8 +1512,13 @@ func _update_vice_hud(blips_too: bool) -> void:
 		bl.append({"pos": Vector2(bike.global_position.x, bike.global_position.z), "color": RoamMap.BIKE, "shape": "diamond"})
 	if story_roam:
 		bl.append_array(story_roam.blips())
+	elif side_activities != null and is_instance_valid(side_activities):
+		bl.append_array(side_activities.blips())   # w8-world: KHÁM PHÁ CAMPUS (StoryRoam.blips holds them in story mode)
 	if random_scares:
 		bl.append_array(random_scares.blips())
+	for src: Node in blip_sources:   # w8-world: RoamExtras systems with radar blips (Collectibles)
+		if is_instance_valid(src):
+			bl.append_array(src.call("blips"))
 	vice_hud.radar.blips = bl
 
 
@@ -1440,7 +1527,7 @@ func _update_vice_hud(blips_too: bool) -> void:
 ## HINT_STAY_S after the mode changed, then fades (_refresh_hint). While a mission holds the screen (HudSlots.quiet) the
 ## free-roam keys are not listed at all: only the mission's own riding keys; "" hides the strip (also under the phone).
 func _hint_text() -> String:
-	if story_roam and story_roam.phone and story_roam.phone.is_open():
+	if phone_open():
 		_hint_mode = "phone"                 # the phone panel reaches the strip: nothing under it
 		return ""
 	if _hint_flash_t > 0.0:
@@ -1644,8 +1731,8 @@ func mayhem_blocked() -> bool:
 		return true
 	if map_overlay and map_overlay.visible:
 		return true
-	if story_roam and story_roam.phone and story_roam.phone.is_open():
-		return true   # story phone open (A2-D7): no weapons, wheels, reload or emotes
+	if phone_open():
+		return true   # the phone open (A2-D7; w8-world: in every mode): no weapons, wheels, reload or emotes
 	if wanted and wanted.state != "free":
 		return true   # busted (stamp, cutscene) or community service
 	if is_inside_tree() and get_tree().paused:
@@ -2262,6 +2349,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_M:
 			toggle_map()
 			get_viewport().set_input_as_handled()
+		KEY_P:
+			if not story_mode and toggle_free_phone():   # w8-world: the story's [P] is StoryRoam's (a child: first)
+				get_viewport().set_input_as_handled()
 		KEY_F9:
 			if OS.is_debug_build() and cine_player == null:
 				_play_next_cinematic()
@@ -2304,6 +2394,7 @@ class RoamMap extends Control:
 	const TOP_RESERVE: float = 84.0      # tiêu đề + 2 dòng chú giải
 	const BOTTOM_RESERVE: float = 46.0   # 2 dòng ghi công
 	const LEGEND_SIZE: int = 13
+	const SIDE_LEGEND: String = "việc phụ: Đua, Giao, Võ, Dẹp và hạng tốt nhất"
 	const ATTR_OSM: String = "Bản đồ © OpenStreetMap contributors (ODbL 1.0)"
 	const ATTR_MSFT: String = "Nhà ống © Microsoft Global ML Building Footprints (CDLA-Permissive-2.0)"
 
@@ -2314,12 +2405,21 @@ class RoamMap extends Control:
 	var gate := Vector2.ZERO
 	var player_pos := Vector2.ZERO
 	var player_dir := Vector2(0.0, -1.0)
-	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer; _guide_px is its screen
-	## polyline, rebuilt when the route or the map size changes.
-	var guide := PackedVector2Array()
-	var _guide_px := PackedVector2Array()
+	## w7-travel: the road route to the story marker (map points), drawn on the dynamic layer. w8-world: one line per
+	## owner in guides (owner -> map points); _guides_px holds their screen polylines, rebuilt when a route or the map
+	## size changes. `guide` reads the story line (StoryTravel's, owner "story").
+	var guides: Dictionary = {}
+	var guide: PackedVector2Array:
+		get:
+			return guides.get("story", PackedVector2Array())
+	var _guides_px: Dictionary = {}
 	var _guide_size := Vector2(-1.0, -1.0)
 	const GUIDE := Color("#27E8FF")
+	const GUIDE_SIDE := Color("#FFB627")
+	const PIN_LABEL_SIZE: int = 13
+	## w8-world: the screen rects of the side pin labels drawn by the last static draw, and how many found no free spot.
+	var pin_label_rects: Array[Rect2] = []
+	var pin_labels_skipped: int = 0   # the side activity's "Chỉ đường" line, apart from the story's cyan
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2470,11 +2570,18 @@ class RoamMap extends Control:
 		_static_dirty = true
 		_ensure_static()
 
-	## w7-travel: the route to the story marker (empty = none).
-	func set_guide(pts: PackedVector2Array) -> void:
-		guide = pts
+	## w7-travel: the route to the story marker (empty = none). w8-world: per owner; empty removes only that owner's.
+	func set_guide(pts: PackedVector2Array, owner: String = "story") -> void:
+		if pts.size() >= 2:
+			guides[owner] = pts
+		else:
+			guides.erase(owner)
 		_guide_size = Vector2(-1.0, -1.0)
 		refresh_dynamic()
+
+	## The line of one owner (empty when it has none).
+	func guide_of(owner: String) -> PackedVector2Array:
+		return guides.get(owner, PackedVector2Array())
 
 	## Lớp động: xếp một lần vẽ lại (người chơi, xe đang đỗ).
 	func refresh_dynamic() -> void:
@@ -2534,8 +2641,31 @@ class RoamMap extends Control:
 		var gp: Vector2 = xf * gate
 		RenderingServer.canvas_item_add_circle(mci, gp, 8.0, INK)
 		RenderingServer.canvas_item_add_circle(mci, gp, 6.0, GATE)
+		# w8-world: the side pins' labels never overlap one another or a pin: each tries right, left, below, above of
+		# its pin and is left out when none is free (pin_label_rects / pin_labels_skipped for tests and shots)
+		pin_label_rects.clear()
+		pin_labels_skipped = 0
+		var pin_rects: Array[Rect2] = []
+		for h: Array in hotspot_pts:
+			if h.size() >= 4 and String(h[3]) == "square":
+				pin_rects.append(Rect2(xf * (h[0] as Vector2) - Vector2(7.0, 7.0), Vector2(14.0, 14.0)))
 		for h: Array in hotspot_pts:
 			var hp: Vector2 = xf * (h[0] as Vector2)
+			if h.size() >= 4 and String(h[3]) == "square":
+				# w8-world: a side activity start, a square with its one-word label (dimmed: night only, by day)
+				var col: Color = h[1]
+				var dim: bool = h.size() >= 5 and bool(h[4])
+				if dim:
+					col = col.darkened(0.55)
+				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), INK)
+				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), col)
+				if h.size() >= 3 and String(h[2]) != "":
+					var at: Vector2 = _pin_label_at(font, hp, String(h[2]), pin_rects)
+					if at.x < INF:
+						_outlined_text(mci, font, at, String(h[2]), PIN_LABEL_SIZE, DIM if dim else TEXT, false)
+					else:
+						pin_labels_skipped += 1
+				continue
 			RenderingServer.canvas_item_add_circle(mci, hp, 7.0, INK)
 			RenderingServer.canvas_item_add_circle(mci, hp, 5.0, h[1])
 		RenderingServer.canvas_item_add_polyline(ci, PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y), Vector2.ZERO]), PackedColorArray([FRAME]), 2.0)
@@ -2546,6 +2676,7 @@ class RoamMap extends Control:
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["vinhomes"], "Vinhomes Grand Park")
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["corridor"], "dọc tuyến đường")
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["campus"], "khu campus FPTU")
+		x = _legend(ci, font, x, y1, "square", Color("#3FF2FF"), SIDE_LEGEND)
 		font.draw_string(ci, Vector2(x, y1), "(nửa đậm: nhà OpenStreetMap · nửa nhạt: nhà Microsoft)", HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		x = PAD
 		var y2: float = 72.0
@@ -2582,8 +2713,34 @@ class RoamMap extends Control:
 				RenderingServer.canvas_item_add_circle(ci, c, 4.5, col)
 			"diamond":
 				RenderingServer.canvas_item_add_polygon(ci, PackedVector2Array([c + Vector2(0.0, -6.0), c + Vector2(6.0, 0.0), c + Vector2(0.0, 6.0), c + Vector2(-6.0, 0.0)]), PackedColorArray([col]))
+			"square":
+				RenderingServer.canvas_item_add_rect(ci, Rect2(x + 2.0, y - 10.0, 10.0, 10.0), col)
 		font.draw_string(ci, Vector2(x + 19.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		return x + 19.0 + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE).x + 16.0
+
+	## Where a side pin's label goes (its baseline start): right of the pin, else left, below, above; the first spot whose
+	## rect overlaps no label drawn so far and no other pin. Vector2(INF, INF) when none is free. Keeps the rect taken.
+	func _pin_label_at(font: Font, hp: Vector2, text: String, pins: Array[Rect2]) -> Vector2:
+		var sz: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_LABEL_SIZE)
+		var asc: float = font.get_ascent(PIN_LABEL_SIZE)
+		var own := Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0))
+		for at: Vector2 in [hp + Vector2(10.0, 5.0), hp + Vector2(-10.0 - sz.x, 5.0),
+				hp + Vector2(-sz.x * 0.5, 9.0 + asc), hp + Vector2(-sz.x * 0.5, -10.0)]:
+			var r := Rect2(at.x - 2.0, at.y - asc - 1.0, sz.x + 4.0, sz.y + 2.0)
+			var free: bool = true
+			for o: Rect2 in pin_label_rects:
+				if o.intersects(r):
+					free = false
+					break
+			if free:
+				for pr: Rect2 in pins:
+					if pr != own and pr.intersects(r):
+						free = false
+						break
+			if free:
+				pin_label_rects.append(r)
+				return at
+		return Vector2(INF, INF)
 
 	## Chữ có viền tối (đọc được trên nền nhà / đường), căn giữa tại pos khi centred.
 	static func _outlined_text(ci: RID, font: Font, pos: Vector2, text: String, font_size: int, col: Color, centred: bool) -> void:
@@ -2593,19 +2750,28 @@ class RoamMap extends Control:
 		font.draw_string_outline(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
 		font.draw_string(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
 
+	func _draw_guide(layer: Control, px: PackedVector2Array, col: Color) -> void:
+		layer.draw_polyline(px, CASING, 7.0, true)
+		layer.draw_polyline(px, col, 3.5, true)
+		layer.draw_arc(px[px.size() - 1], 11.0, 0.0, TAU, 24, col, 2.5, true)
+
 	## Lớp động (tín hiệu draw của "Dynamic"): xe đang đỗ + chấm người chơi có vạch hướng.
 	func _draw_dynamic() -> void:
 		var t0: int = Time.get_ticks_usec()
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
-		if guide.size() >= 2:
+		if not guides.is_empty():
 			if not size.is_equal_approx(_guide_size):
 				_guide_size = size
-				_guide_px = xf * guide
-			layer.draw_polyline(_guide_px, CASING, 7.0, true)
-			layer.draw_polyline(_guide_px, GUIDE, 3.5, true)
-			layer.draw_arc(_guide_px[_guide_px.size() - 1], 11.0, 0.0, TAU, 24, GUIDE, 2.5, true)
+				_guides_px.clear()
+				for o: String in guides:
+					_guides_px[o] = xf * (guides[o] as PackedVector2Array)
+			for o: String in _guides_px:   # the side line first, the story line on top
+				if o != "story":
+					_draw_guide(layer, _guides_px[o], GUIDE_SIDE)
+			if _guides_px.has("story"):
+				_draw_guide(layer, _guides_px["story"], GUIDE)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])

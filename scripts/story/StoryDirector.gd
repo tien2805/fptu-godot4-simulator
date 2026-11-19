@@ -65,6 +65,11 @@ var migrated: bool = false
 var result_layer: CanvasLayer
 var result_title: Label
 var result_buttons: Dictionary = {}
+## w8-world: the Cóc Vàng the last record_rank paid (0 = nothing new); a rank card may show it.
+var last_pay: int = 0
+## w8-world (spec 4.2): the completion percentage when the running stage beat was launched (-1: none); the win banner
+## shows "Uy tín +N %" only when the result raised it.
+var pct_at_launch: int = -1
 
 
 func _ready() -> void:
@@ -587,6 +592,7 @@ func launch_stage_beat(id: String, win_xf: Variant = null, fail_xf: Variant = nu
 	if sm:
 		sm.set("story_context", ctx)
 		sm.set("roam_spawn", fail_xf if fail_xf is Transform3D else null)
+	pct_at_launch = ProfilePage.percent()
 	_nav("stage:%d" % int(b["stage"]))
 	return true
 
@@ -608,15 +614,20 @@ func on_stage_result(stage_id: int, result: Dictionary) -> void:
 	show_result(won)
 
 
-## Story result card title (story spec 7): win "QUA MÔN! Uy tín +", fail "TOANG!".
-static func result_title_for(won: bool) -> String:
-	return "QUA MÔN! Uy tín +" if won else "TOANG!"
+## Story result card title (story spec 7; w8-world spec 4.2): win "QUA MÔN!", plus " Uy tín +N %" when the result raised
+## the completion percentage by gain; fail "TOANG!".
+static func result_title_for(won: bool, gain: int = 0) -> String:
+	if not won:
+		return "TOANG!"
+	return "QUA MÔN! Uy tín +%d %%" % gain if gain > 0 else "QUA MÔN!"
 
 
 func show_result(won: bool) -> void:
 	if result_layer == null:
 		_build_result_layer()
-	result_title.text = result_title_for(won)
+	var gain: int = ProfilePage.percent() - pct_at_launch if won and pct_at_launch >= 0 else 0
+	pct_at_launch = -1
+	result_title.text = result_title_for(won, gain)
 	result_title.add_theme_color_override("font_color", Color("#FF4FA3") if won else Color("#FF3B5C"))
 	(result_buttons["continue"] as Button).visible = won
 	(result_buttons["retry"] as Button).visible = not won
@@ -759,10 +770,14 @@ func launch_horror_beat(id: String, win_xf: Variant = null, fail_xf: Variant = n
 func record_rank(id: String, letter: String) -> bool:
 	if not StoryRank.is_ranked(id) or not (letter in StoryRank.LETTERS):
 		return false
+	# w8-world (spec 3.2): the rank pays Payouts.MISSION once per beat, a better rank later the difference (the paid rank
+	# is global, in the profile: a CHỌN CẢNH rewind or a new run never pays a rank twice). last_pay: what this call paid.
+	last_pay = Payouts.pay_story(id, letter, String(StoryMissions.beat(id).get("title", "")))
 	if not StoryRank.better(letter, String(ranks.get(id, ""))):
 		return false
 	ranks[id] = letter
 	StoryChapters.record_ranks({id: letter})
+	ProfilePage.check_milestones()   # w8-world (spec 4.2): a new rank may pass a completion milestone
 	return true
 
 
