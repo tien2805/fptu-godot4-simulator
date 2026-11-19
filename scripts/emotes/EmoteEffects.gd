@@ -29,6 +29,11 @@ const FILM_S: float = 6.0
 const WALK_V: float = 1.4
 const META_SLOW: StringName = &"tiptoe_speed"
 
+## The last pardon, Time.get_ticks_msec() (+ skew_ms); -1 = none yet. Static, so a FreeRoam rebuild (a new book) does
+## not reset the cooldown. skew_ms: tests move this clock forward.
+static var forgive_ms: int = -1
+static var skew_ms: int = 0
+
 
 static func started(book: MischiefBook, id: String) -> void:
 	if book == null or not book.armed():
@@ -87,7 +92,8 @@ static func forgive(book: MischiefBook) -> bool:
 	var w: WantedDirector = book.wanted()
 	if w == null or w.state != "free" or w.stars > 1 or (w.stars == 0 and w.heat <= 0.0):
 		return false
-	if book.has_meta("forgive_t") and book.clock - float(book.get_meta("forgive_t")) < FORGIVE_COOLDOWN:
+	var now: int = Time.get_ticks_msec() + skew_ms
+	if forgive_ms >= 0 and now - forgive_ms < int(FORGIVE_COOLDOWN * 1000.0):
 		return false
 	var pl: Node3D = book.player()
 	if pl == null:
@@ -100,7 +106,7 @@ static func forgive(book: MischiefBook) -> bool:
 		var to := Vector3(o.global_position.x - pl.global_position.x, 0.0, o.global_position.z - pl.global_position.z)
 		if to.length() > FORGIVE_M or (to.length() > 0.5 and fwd.dot(to.normalized()) < 0.3):
 			continue
-		book.set_meta("forgive_t", book.clock)
+		forgive_ms = now
 		book.set_meta("forgiven", book.clock)     # PrankDetectors.CatDuoi: this cleared is not a getaway
 		o.say(FORGIVE_LINE, 2.8)
 		w.clear()

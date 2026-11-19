@@ -263,6 +263,7 @@ func _emote_fx() -> void:
 	print("  emote effects")
 	var p: Vector3 = tpc.global_position
 	# cui_chao: one star, an officer in front within 5 m: forgiven; two stars: not
+	EmoteEffects.forgive_ms = -1
 	wanted.clear()
 	tpc.model.rotation.y = 0.0                          # the model faces -Z
 	for x: Officer in wanted.officers():                # the banana section's officer would stand behind him
@@ -284,7 +285,8 @@ func _emote_fx() -> void:
 			"cui_chao: the officer lets him off (%d stars)" % wanted.stars)
 		wanted.add_heat(4.0)
 		_check(not EmoteEffects.forgive(book) and wanted.stars == 1, "cui_chao: once per 3 minutes")
-		book.advance(181.0)
+		_check(not book.has_meta("forgive_t"), "cui_chao: the cooldown is not kept on the book (a rebuild keeps it)")
+		EmoteEffects.skew_ms += 181000
 		_check(EmoteEffects.forgive(book), "cui_chao: again after 3 minutes")
 		o.free()
 	# bo_tay / tan: people near answer
