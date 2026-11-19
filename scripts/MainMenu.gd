@@ -38,6 +38,8 @@ var bikes: Array[Dictionary] = []
 var campus_mats: Dictionary = {}
 
 var btn_continue: Button
+## Wave 9 (stream week, spec 5.6): a finished save goes on as free days (StoryDirector.continue_free_days).
+var btn_free_days: Button
 var btn_story: Button
 var btn_chapters: Button
 var btn_roam: Button
@@ -225,6 +227,11 @@ func _build_ui() -> void:
 	btn_continue.pressed.connect(_on_continue_pressed)
 	btn_continue.visible = false
 	col.add_child(btn_continue)
+	btn_free_days = _menu_button("CHƠI TIẾP SAU KẾT  (ngày tự do: lớp học, bạn bè, việc phụ)", Color("#F1C40F"))
+	btn_free_days.name = "FreeDaysButton"
+	btn_free_days.pressed.connect(_on_free_days_pressed)
+	btn_free_days.visible = false
+	col.add_child(btn_free_days)
 	btn_story = _menu_button("CỐT TRUYỆN", Color("#FF4FA3"))
 	btn_story.name = "NewStoryButton"
 	btn_story.pressed.connect(_on_story_pressed)
@@ -493,6 +500,7 @@ func _save_info() -> Dictionary:
 func _refresh_story_buttons() -> void:
 	var info: Dictionary = _save_info()
 	btn_continue.visible = not info.is_empty() and String(info.get("ending", "")) == ""   # a finished story (ending C) only rewinds
+	btn_free_days.visible = not info.is_empty() and String(info.get("ending", "")) != ""   # Wave 9: ... or goes on as free days
 	if not info.is_empty():
 		btn_continue.text = "TIẾP TỤC – NGÀY %d" % int(info.get("day", 0))
 	StoryChapters.ensure_seeded(info)   # a save from before the chapter select unlocks what it has played
@@ -503,6 +511,8 @@ func _refresh_story_buttons() -> void:
 	_show_save_notice()
 
 func _first_button() -> Button:
+	if btn_free_days != null and btn_free_days.visible:
+		return btn_free_days
 	return btn_continue if btn_continue.visible else btn_story
 
 # ===========================================================================
@@ -544,6 +554,18 @@ func _on_continue_pressed() -> void:
 		return
 	if not bool(sd.call("continue_story")):
 		_refresh_story_buttons()   # the save went bad meanwhile: hide the button
+		_first_button().grab_focus()
+		return
+	GameFX.play_sfx("success", -2.0)
+	GameFX.flash(Color.WHITE, 0.6, 0.4)
+
+## Wave 9: "CHƠI TIẾP SAU KẾT": the finished save's free days (no missions; classes, friends, side jobs).
+func _on_free_days_pressed() -> void:
+	var sd: Node = _director()
+	if sd == null:
+		return
+	if not bool(sd.call("continue_free_days")):
+		_refresh_story_buttons()
 		_first_button().grab_focus()
 		return
 	GameFX.play_sfx("success", -2.0)

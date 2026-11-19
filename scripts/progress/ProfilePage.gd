@@ -95,6 +95,7 @@ static func ensure() -> void:
 
 static func register_groups() -> void:
 	Progress.register_group("story", String(GROUPS[0][1]), StoryRank.MISSIONS.size(), int(GROUPS[0][2]), count_story)
+	StoryClasses.register_groups()   # Wave 9 (stream week, spec 4.2): "Lớp học", 25 = five classes x five levels
 	Progress.register_group("story_s", String(GROUPS[1][1]), StoryRank.MISSIONS.size(), int(GROUPS[1][2]), count_story_s)
 	Progress.register_group("ending", String(GROUPS[2][1]), StoryEndings.IDS.size(), int(GROUPS[2][2]), count_endings)
 	Progress.register_group("side", String(GROUPS[3][1]), StorySideActivities.spots().size(), int(GROUPS[3][2]), count_side)

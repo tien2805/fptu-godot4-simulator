@@ -1,7 +1,7 @@
 # File: res://tests/test_profile_page.gd
 # Headless test of the completion page (Wave 8 stream world, spec 2026-11-17-waves-8-9-master-design.md section 4.2,
 # ProfilePage.gd) on TmpUser files (never the owner's profile or unlock file):
-#   - the groups and their totals (story / story_s = StoryRank.MISSIONS, ending 6, side / side_s = the starts, card 30);
+#   - the groups and their totals (story / story_s = StoryRank.MISSIONS, ending 6, side / side_s = the starts, card 30, Wave 9: class 25);
 #     an empty profile is 0 % "Tân sinh viên"; ranks, S ranks, side records and endings count where they live;
 #   - the milestones pay once each (300 / 500 / 800 / 1500 Cóc Vàng), mark [done] milestone and unlock their items; a
 #     profile that cannot be written pays nothing and the next check pays it; a Progress mark re-checks (the bus);
@@ -153,6 +153,9 @@ static func register_static() -> void:
 		StoryChapters.record_ending(x)
 	for sp: Dictionary in StorySideActivities.spots():
 		SideRecords.record(String(sp["id"]), {"rank": "S", "time": 1.0, "score": 99999})
+	StoryClasses.ensure()   # Wave 9: the class group "Lớp học" (five classes x five levels)
+	for cid: String in StoryClasses.ORDER:
+		Progress.set_level("class." + cid, StoryClasses.MAX_LEVEL)
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	ProfilePage.check_milestones()   # (the last card's mark already checked through the bus)
