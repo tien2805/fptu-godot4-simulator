@@ -58,6 +58,12 @@ func book() -> MischiefBook:
 	return b
 
 
+## w9-allies: ProfilePage asks each RoamExtras script for its groups; the allies have no RoamExtras script of their own,
+## so this wheel (which carries the "Còi gọi Lu" wedge) registers the completion group "ally" (12).
+static func register_groups() -> void:
+	StoryAllies.register_groups()
+
+
 ## The key of this wheel now: G, or V when the weapon wheel uses G.
 static func key() -> Key:
 	return KEY_ALT if UserPrefs.wheel_key == KEY_G else KEY_MAIN
