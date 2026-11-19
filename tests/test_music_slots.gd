@@ -68,6 +68,8 @@ func _loop(secs: float) -> AudioStreamWAV:
 
 func _initialize() -> void:
 	print("--- TEST MUSIC SLOTS (H-D8 / H-D9) ---")
+	CineAudio.gains_file = "res://tests/no_such_music_gains.json"   # Wave 8: the mechanics here, the levelling in test_music_gains
+	CineAudio.reload_gains()
 	world = Node.new()
 	world.name = "MusicTestWorld"
 	root.add_child(world)
@@ -529,6 +531,8 @@ func _run(nm: NightMusic, secs: float) -> void:
 
 
 func _end() -> void:
+	CineAudio.gains_file = CineAudio.GAINS_FILE
+	CineAudio.reload_gains()
 	if fails.is_empty():
 		print("✅ SUCCESS: MUSIC SLOTS (catalogue, file or silence, no code music, crossfades, tension, roam day/night, NightMusic)")
 		quit(0)

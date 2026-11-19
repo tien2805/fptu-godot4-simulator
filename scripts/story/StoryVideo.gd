@@ -70,6 +70,8 @@ func start_music(clip: String) -> bool:
 	music.name = "ClipMusic"
 	music.bus = CinePlayer._bus("Music")
 	music.stream = st
+	music.set_meta(&"gain_db", CineAudio.slot_gain_db(clip))   # Wave 8 (spec 15.2): the slot's levelling gain
+	music.volume_db = float(music.get_meta(&"gain_db"))
 	add_child(music)
 	music.play()
 	if player:
@@ -160,7 +162,7 @@ func _process(delta: float) -> void:
 		_ending += delta
 		black.color.a = clampf(_ending / FADE, 0.0, 1.0)
 		if music:
-			music.volume_db = linear_to_db(maxf(1.0 - black.color.a, 0.0001))   # the music fades out with the picture
+			music.volume_db = linear_to_db(maxf(1.0 - black.color.a, 0.0001)) + float(music.get_meta(&"gain_db", 0.0))   # the music fades out with the picture
 		if _ending >= FADE:
 			_finish()
 		return

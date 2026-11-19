@@ -84,7 +84,7 @@ func step(dt: float) -> void:
 		var g: float = move_toward(float(gains[k]), goal, rate)
 		gains[k] = g
 		var p: AudioStreamPlayer = players[k]
-		p.volume_db = linear_to_db(maxf(g, 0.0001))
+		p.volume_db = linear_to_db(maxf(g, 0.0001)) + CineAudio.slot_gain_db(String(TRACKS[k]))   # Wave 8: levelled
 		if g <= 0.0 and goal <= 0.0 and p.playing and not p.stream_paused:
 			p.stream_paused = true   # silent: hold the position so the track resumes where it left off
 

@@ -5,7 +5,8 @@
 # Two AudioStreamPlayers crossfade (CROSSFADE s) on the bus "MusicBed" (send -> "Music", so the settings volume applies),
 # which carries one low-pass filter. Tension 0..1 maps to volume (tension_db) for every slot and, only for TENSION_SLOTS
 # (stage 1 speed and near-miss chain, the capstone boss HP), to the low-pass cutoff (tension_cutoff); it never changes the
-# notes. SLOT_DB: fixed per-slot trims (mission_canteen -6 dB so Dolly's hum stays audible). duck(on): a replay with its
+# notes. Wave 8: every slot plays at CineAudio.slot_gain_db (the levelling table to -14 LUFS plus SLOT_DB, the trims
+# meant on purpose: mission_canteen -6 dB so Dolly's hum stays audible, the coffin dance and night_escape +3). duck(on): a replay with its
 # own track fades the bed out (players keep running) and back in. RESUME_SLOTS (free roam) continue where they stopped.
 # focus_muffle(on) (bullet time, plan 2026-10-30-w3-shared.md): the low-pass slides to MUFFLE_CUTOFF over MUFFLE_TIME real
 # seconds and back to the tension cutoff on release (BulletTime reaches it as GameFX.music, guarded).
@@ -49,8 +50,9 @@ const REPLAY_SLOTS: Array[String] = ["seg_d0_race", "seg_d0_exam", "seg_d1_chase
 	"seg_d7_floors", "seg_d7_phase1"]   # Day 7 (w4-day7)
 ## Slots whose tension also drives the low-pass (the others play with the filter open).
 const TENSION_SLOTS: Array[String] = ["stage1_race", "stage6_capstone"]
-## Fixed per-slot trims in dB.
-const SLOT_DB: Dictionary = {"mission_canteen": -6.0}
+## Fixed per-slot trims in dB, on top of the levelling gain (CineAudio.slot_gain_db adds them): Dolly's hum stays audible
+## over the canteen track; the coffin dance and the Night Building escape are loud on purpose (spec 15.2, the jokes).
+const SLOT_DB: Dictionary = {"mission_canteen": -6.0, "meme_coffin_dance": 3.0, "night_escape": 3.0}
 ## Slots that resume where they stopped instead of restarting from 0:00.
 const RESUME_SLOTS: Array[String] = ["roam_day", "roam_night"]
 const TENSION_DB_MIN: float = -4.5
@@ -388,7 +390,7 @@ func _halt(i: int) -> void:
 
 
 func _slot_db(i: int) -> float:
-	return float(SLOT_DB.get(player_slots[i], 0.0)) + tension_db(_tension_cur)
+	return CineAudio.slot_gain_db(player_slots[i]) + tension_db(_tension_cur)   # Wave 8: levelling gain + SLOT_DB
 
 
 func _apply_volumes() -> void:

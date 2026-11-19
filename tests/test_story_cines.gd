@@ -1451,7 +1451,8 @@ func _w6_cards() -> void:
 		mp.step(0.05)
 		var v0: float = mp.music.volume_db
 		mp.step(0.5)
-		_check(v0 < -9.0 and mp.music.volume_db > -0.5, "the picked-up song fades in (%.1f dB -> %.1f dB)" % [v0, mp.music.volume_db])
+		var lv: float = CineAudio.slot_gain_db("cine_d1_choice_cover")   # Wave 8: the parent's levelling gain
+		_check(v0 < lv - 9.0 and mp.music.volume_db > lv - 0.5, "the picked-up song fades in (%.1f dB -> %.1f dB, level %.1f)" % [v0, mp.music.volume_db, lv])
 		mw.queue_free()
 		MusicDirector.test_streams.erase("cine_d1_choice")
 		var ms := CinePlayer.new()

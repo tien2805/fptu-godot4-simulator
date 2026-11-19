@@ -111,6 +111,7 @@ func start(recorder: CineReplayRecorder, opts: Dictionary = {}) -> bool:
 	var st: AudioStream = CineAudio.load_music(slot) if slot != "" else null
 	_music_len = CineAudio.stream_length(st) if st else length
 	music.stream = st
+	music.set_meta(&"gain_db", CineAudio.slot_gain_db(slot))   # Wave 8 (spec 15.2): the slot's levelling gain
 	_was_paused = get_tree().paused
 	if _pause:
 		get_tree().paused = true
@@ -181,7 +182,7 @@ func _apply(rr: float) -> void:
 	_update_camera(rr)
 	overlay.set_letterbox(clampf(rr / LETTERBOX_IN, 0.0, 1.0))
 	overlay.set_fade(clampf(maxf(1.0 - rr / FADE_IN, (rr - (length - FADE_OUT)) / FADE_OUT), 0.0, 1.0))
-	music.volume_db = linear_to_db(maxf(CineAudio.music_gain(rr, length, _music_len), 0.0001))
+	music.volume_db = linear_to_db(maxf(CineAudio.music_gain(rr, length, _music_len), 0.0001)) + float(music.get_meta(&"gain_db", 0.0))
 
 
 func _update_camera(rr: float) -> void:

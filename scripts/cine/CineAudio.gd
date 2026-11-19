@@ -36,6 +36,72 @@ const CHOICE_TAILS: Array[String] = ["cine_d1_choice_cover", "cine_d1_choice_rep
 	"cine_d5_choice_refuse", "cine_d6_choice_take", "cine_d6_choice_refuse"]
 
 
+# ---------------------------------------------------------------------------
+# Music levelling (Wave 8, spec 2026-11-17-waves-8-9-master-design.md 15.2)
+# ---------------------------------------------------------------------------
+## The shipped table (tools/music/gains.py from the loudness measurements): slot -> dB to -14 LUFS, true peak < -1 dBTP.
+const GAINS_FILE: String = "res://assets/data/music_gains.json"
+## The owner's own table (tools/music/gains.py --write-user, after he swapped a track): [gains] slot = dB, over the shipped one.
+const GAINS_USER: String = "user://music_gains.cfg"
+const GAIN_MIN_DB: float = -30.0
+const GAIN_MAX_DB: float = 12.0
+## Tests: point these at temp files (the real user file is read only when SaveFile.user_files_ok()); then reload_gains().
+static var gains_file: String = GAINS_FILE
+static var gains_user_path: String = GAINS_USER
+## Slots the user file set (tests, tools/check_owner_media.gd).
+static var user_gains: int = 0
+static var _gains: Dictionary = {}
+static var _gains_loaded: bool = false
+
+
+## The level offset (dB) every music player adds for `slot`: the levelling gain (the slot's own, else its SLOT_FALLBACK
+## parent's, else 0) plus MusicDirector.SLOT_DB (the trims meant on purpose). No file I/O after the first call.
+static func slot_gain_db(slot: String) -> float:
+	return level_db(slot) + float(MusicDirector.SLOT_DB.get(slot, 0.0))
+
+
+## The levelling gain alone (dB): the slot's entry, else its parent's (SLOT_FALLBACK), else 0.
+static func level_db(slot: String) -> float:
+	if not _gains_loaded:
+		reload_gains()
+	if _gains.has(slot):
+		return float(_gains[slot])
+	var parent: String = String(SLOT_FALLBACK.get(slot, ""))
+	return float(_gains.get(parent, 0.0)) if parent != "" else 0.0
+
+
+## true when the slot (or its SLOT_FALLBACK parent) has a gain entry.
+static func has_gain(slot: String) -> bool:
+	if not _gains_loaded:
+		reload_gains()
+	return _gains.has(slot) or (SLOT_FALLBACK.has(slot) and _gains.has(String(SLOT_FALLBACK[slot])))
+
+
+## Reads the shipped table, then the user file over it (each value clamped to GAIN_MIN_DB..GAIN_MAX_DB).
+static func reload_gains() -> void:
+	_gains.clear()
+	_gains_loaded = true
+	user_gains = 0
+	var txt: String = FileAccess.get_file_as_string(gains_file) if FileAccess.file_exists(gains_file) else ""
+	var data: Variant = JSON.parse_string(txt) if txt != "" else null
+	if data is Dictionary and (data as Dictionary).get("gains") is Dictionary:
+		var g: Dictionary = (data as Dictionary)["gains"]
+		for k: Variant in g.keys():
+			_gains[String(k)] = clampf(float(g[k]), GAIN_MIN_DB, GAIN_MAX_DB)
+	if gains_user_path == GAINS_USER and not SaveFile.user_files_ok():
+		return   # headless / a hand-started --script: never the owner's file
+	if not FileAccess.file_exists(gains_user_path):
+		return
+	var cfg := ConfigFile.new()
+	if cfg.load(gains_user_path) != OK or not cfg.has_section("gains"):
+		return
+	for k2: String in cfg.get_section_keys("gains"):
+		var v: Variant = cfg.get_value("gains", k2)
+		if v is float or v is int:
+			_gains[k2] = clampf(float(v), GAIN_MIN_DB, GAIN_MAX_DB)
+			user_gains += 1
+
+
 static func music_file(slot: String) -> String:
 	for ext: String in [".ogg", ".mp3"]:
 		var p: String = _music_dir() + slot + ext

@@ -397,6 +397,7 @@ func _prepare_music(enabled: bool) -> void:
 		return
 	var ms: String = timeline.music_slot if timeline.music_slot != "" else timeline.slot
 	var st: AudioStream = CineAudio.load_music(ms)
+	music.set_meta(&"gain_db", CineAudio.slot_gain_db(ms))   # Wave 8 (spec 15.2): the slot's levelling gain
 	if st:
 		music.stream = st
 		music_len = CineAudio.stream_length(st)
@@ -527,7 +528,7 @@ func _update(rr: float) -> void:
 		if _skipping >= 0.0:
 			g *= clampf(1.0 - _skipping / SKIP_FADE, 0.0, 1.0)   # a skip fades the music with the picture
 		g *= 1.0 - duck   # a scare ducks it to silence just before the hit
-		music.volume_db = linear_to_db(maxf(g, 0.0001))
+		music.volume_db = linear_to_db(maxf(g, 0.0001)) + float(music.get_meta(&"gain_db", 0.0))   # Wave 8: levelled
 	if scare != null:
 		var ddb: float = linear_to_db(maxf(1.0 - duck, 0.001))
 		for i2: int in _sfx.size():

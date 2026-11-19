@@ -78,7 +78,8 @@ var reduce_scares: bool = false
 var random_scares: bool = true
 ## Âm lượng tuyến tính 0..1 theo bus (lưu trong settings.cfg)
 const AUDIO_BUSES: Array[String] = ["Master", "Music", "SFX", "UI"]
-var volumes: Dictionary = {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 0.9}
+## Music 0.9 since Wave 8 (spec 15.2): the levelled soundtrack (-14 LUFS) sits 2.5 dB under the old median.
+var volumes: Dictionary = {"Master": 1.0, "Music": 0.9, "SFX": 1.0, "UI": 0.9}
 var _ui_pool: Array[AudioStreamPlayer] = []
 var _ui_pool_idx: int = 0
 
