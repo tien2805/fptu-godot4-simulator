@@ -155,6 +155,8 @@ func _run() -> String:
 		n_vin = int(f.get_meta("palm_count", 0))
 		_check(n_vin >= MIN_REGION_PALMS and n_vin <= MAX_REGION_PALMS, "vinhomes: %d..%d palms (got %d)" % [MIN_REGION_PALMS, MAX_REGION_PALMS, n_vin])
 		_check_placement(md, ctx, f, "vinhomes")
+		_check_verges(md, f, "vinhomes")
+		_check_locality(world, f)
 	_check(ms_vin < 5000, "vinhomes with palms builds in < 5000 ms (got %d)" % ms_vin)
 	vin.free()
 
@@ -171,6 +173,7 @@ func _run() -> String:
 				outside += 1
 		_check(outside == 0, "corridor palms stay inside the route buffer (%d outside)" % outside)
 		_check_placement(md, ctx, f, "corridor")
+		_check_verges(md, f, "corridor")
 	cor.free()
 	# palm_verge (Stage 1: palms behind the RoadManager route-tree row): the palm line moves out from every carriageway
 	var near_pts: PackedVector3Array = MapBuilder.palm_points(md, "corridor", {})
@@ -300,6 +303,75 @@ func _check_placement(md: MapData, ctx: Dictionary, field: Node3D, label: String
 		_check(false, "%s: %d palm(s) %s" % [label, int(fails[why]), why])
 	_check(min_pair >= 3.0, "%s: no two palms closer than 3 m (min %.2f)" % [label, min_pair])
 	print("  %s: %d palms checked, min spacing %.1f m" % [label, pts.size(), min_pair])
+
+
+## Phố thật roads (MapBuilder header "PALMS"): no palm on a broadleaf / shade / none verge (outside the cine keep zone),
+## and the Rodeo palms (verge palm, verge_gap 8) stand about 8 m apart along their row.
+func _check_verges(md: MapData, field: Node3D, label: String) -> void:
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	var roads: Array = []
+	for r: Dictionary in md.roads():
+		if int(r.get("lanes", 0)) <= 0 or bool(r.get("bridge", false)):
+			continue
+		var p: PackedVector2Array = MapData.poly(r.get("points", []))
+		if p.size() >= 2:
+			roads.append([p, float(r.get("width", 6.0)) * 0.5 + MapBuilder.PALM_VERGE_M, str(r.get("verge", "")), str(r.get("name", ""))])
+	var bad: int = 0
+	var rodeo := PackedVector2Array()
+	for p: Vector2 in _palm_points(field):
+		var owners: Array = []
+		for r: Array in roads:
+			if MapBuilder._bbox(r[0]).grow(float(r[1]) + 1.0).has_point(p) and absf(_dist_polyline(p, r[0]) - float(r[1])) < 0.05:
+				owners.append(r)
+		if owners.is_empty():
+			continue
+		var all_skip: bool = true
+		for r: Array in owners:
+			if not (String(r[2]) in MapBuilder.NO_PALM_VERGES):
+				all_skip = false
+			if String(r[3]).begins_with("Đại lộ mua sắm Rodeo"):
+				rodeo.append(p)
+		var near_cine: bool = false
+		for c: Vector2 in cine:
+			if p.distance_to(c) < MapBuilder.PALM_CINE_KEEP_M:
+				near_cine = true
+		if all_skip and not near_cine:
+			bad += 1
+	_check(bad == 0, "%s: %d palm(s) on a broadleaf / shade / none verge" % [label, bad])
+	if label == "vinhomes":
+		var gaps: Array[float] = []
+		for i: int in range(rodeo.size()):
+			var best: float = INF
+			for j: int in range(rodeo.size()):
+				if i != j:
+					best = minf(best, rodeo[i].distance_to(rodeo[j]))
+			gaps.append(best)
+		gaps.sort()
+		var med: float = gaps[gaps.size() / 2] if not gaps.is_empty() else 0.0
+		_check(rodeo.size() >= 40 and med > 7.0 and med < 9.5, "Rodeo palms every ~8 m (%d palms, median neighbour %.1f m)" % [rodeo.size(), med])
+		print("  %s: Rodeo %d palms, median neighbour %.1f m" % [label, rodeo.size(), med])
+
+
+## Locality (MapBuilder header "PALMS"): a palm's transform is a function of its own base only, so the same point gets
+## the same palm in a field of another size, and MapBuilder.palm_xform(p) is what the field shows.
+func _check_locality(world: Node3D, field: Node3D) -> void:
+	var pts: PackedVector3Array = field.get_meta("palm_points", PackedVector3Array())
+	var crowns: Array = (field.get_node("Crowns") as MultiMeshInstance3D).multimesh.get_meta("cine_xforms", [])
+	if not _check(pts.size() > 60 and crowns.size() == pts.size(), "palm field keeps its crown transforms"):
+		return
+	var sub: PackedVector3Array = pts.slice(17, 60)
+	var f2: Node3D = MapBuilder._palm_field(world, sub, false)
+	var c2: Array = (f2.get_node("Crowns") as MultiMeshInstance3D).multimesh.get_meta("cine_xforms", [])
+	var same: bool = true
+	for i: int in range(sub.size()):
+		if not (c2[i] as Transform3D).is_equal_approx(crowns[17 + i]):
+			same = false
+	_check(same, "the same palm base gets the same palm in a smaller field (locality)")
+	var x: Dictionary = MapBuilder.palm_xform(pts[30])
+	_check((x["crown"] as Transform3D).is_equal_approx(crowns[30]), "palm_xform(p) is the field's palm at p")
+	var moved: Dictionary = MapBuilder.palm_xform(pts[30] + Vector3(0.5, 0.0, 0.0))
+	_check(not (moved["crown"] as Transform3D).is_equal_approx(crowns[30]), "another base gets another palm shape")
+	f2.free()
 
 
 func _violation(ctx: Dictionary, p: Vector2) -> String:

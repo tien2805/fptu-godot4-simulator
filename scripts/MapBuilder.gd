@@ -25,6 +25,12 @@
 #   PALM_HOTSPOT_CLEAR of the BE6 spawn / the FreeRoam Stage 1 hotspot or PALM_GATE_CLEAR of a campus gate (main, west,
 #   back = the Stage 2 hotspot), or within the extra opts.palm_keepout discs. More than MAX_PALMS_PER_REGION -> the
 #   spacing grows until they fit. One PalmField per region, visual-only unless opts.palm_colliders.
+#   Phố thật roads: a way whose `verge` is broadleaf / shade / none gets no palms (RoadDress plants its street trees),
+#   except within PALM_CINE_KEEP_M of a baked cinematic stage (the stage keeps the clutter it was baked with); a `palm`
+#   verge with `verge_gap` uses it as its spacing (Rodeo 8 m). LOCALITY: each palm's shape (height, yaw, lean, crown
+#   turn) comes from palm_seed(its own base), never from one sequence over the field, and placement walks each way on
+#   its own, so a building or road changed in one place cannot move or reshape a palm anywhere else (the baked
+#   cinematic stages read the palms as clutter).
 #
 # FACADE UV CONTRACT (walls, see Task 2 tile table): every facade material has uv1_scale = (1, 1, 1); the repeats
 #   are baked into the mesh UVs. u = u0 + distance along the edge / TILE_W[style], growing to the right as seen from
@@ -192,6 +198,10 @@ const PALM_HOTSPOT_CLEAR: float = 8.0
 const PALM_GATE_CLEAR: float = 9.0
 const PALM_BE6_RING_M: float = 25.0
 const MAX_PALMS_PER_REGION: int = 1500
+## Phố thật roads (header "PALMS"): verges that get no palms (street trees or nothing instead), except within
+## PALM_CINE_KEEP_M of a baked cinematic stage, where the palms the stage was baked with stay.
+const NO_PALM_VERGES: Array[String] = ["broadleaf", "shade", "none"]
+const PALM_CINE_KEEP_M: float = 60.0
 
 static var _mats: Dictionary = {}
 ## The ground set in use (GROUND_SETS key) and the FreeRoam ground materials handed out (WeakRef), retinted on a change.
@@ -1617,7 +1627,72 @@ static func _build_palms(root: Node3D, md: MapData, region: String, o: Dictionar
 	var pts: PackedVector3Array = palm_points(md, region, o)
 	if pts.is_empty():
 		return
-	PropBuilder.build_palm_field(root, pts, {"seed": absi(region.hash()) % 100000 + 17, "colliders": bool(o["palm_colliders"])})
+	_palm_field(root, pts, bool(o["palm_colliders"]))
+
+
+## The seed of one palm's shape (height, yaw, lean, crown turn): a hash of its own base rounded to 1 cm (header "PALMS",
+## locality), so no palm's look depends on how many palms came before it.
+static func palm_seed(p: Vector3) -> int:
+	var xi: int = roundi(p.x * 100.0)
+	var zi: int = roundi(p.z * 100.0)
+	return absi((xi * 73856093) ^ (zi * 19349663) ^ 0x5bd1e995) % 2147483647
+
+
+## The transforms of one palm (PropBuilder.palm_field_xforms of that palm alone, seeded by palm_seed):
+## {"trunk": Transform3D, "crown": Transform3D, "height": float}.
+static func palm_xform(p: Vector3) -> Dictionary:
+	var x: Dictionary = PropBuilder.palm_field_xforms(PackedVector3Array([p]), {"seed": palm_seed(p)})
+	return {"trunk": (x["trunk"] as Array)[0], "crown": (x["crown"] as Array)[0], "height": (x["heights"] as PackedFloat32Array)[0]}
+
+
+## PropBuilder.build_palm_field's node layout (PalmField: Trunks + Crowns, optional PalmColliders, the same metas and
+## cine_xforms), with every palm shaped by its own palm_xform() instead of one sequence over the field.
+static func _palm_field(parent: Node3D, points: PackedVector3Array, colliders: bool) -> Node3D:
+	var pm: Dictionary = PropBuilder.palm_meshes()
+	var n: int = points.size()
+	var trunks: Array = []
+	var crowns: Array = []
+	var heights := PackedFloat32Array()
+	for p: Vector3 in points:
+		var x: Dictionary = palm_xform(p)
+		trunks.append(x["trunk"])
+		crowns.append(x["crown"])
+		heights.append(float(x["height"]))
+	var field := Node3D.new()
+	field.name = "PalmField"
+	var body: StaticBody3D = null
+	if colliders:
+		body = StaticBody3D.new()
+		body.name = "PalmColliders"
+		for i: int in range(n):
+			var shape := CylinderShape3D.new()
+			shape.radius = PropBuilder.PALM_COLLIDER_R
+			shape.height = heights[i]
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			cs.position = points[i] + Vector3(0.0, heights[i] * 0.5, 0.0)
+			body.add_child(cs)
+	for pair: Array in [["Trunks", pm["trunk"], trunks], ["Crowns", pm["crown"], crowns]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = pair[1]
+		mm.instance_count = n
+		var xfs: Array = pair[2]
+		for i: int in range(n):
+			mm.set_instance_transform(i, xfs[i])
+		mm.set_meta("cine_xforms", xfs.duplicate())   # FreeRoam's cinematic clutter check (headless too)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = pair[0]
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		field.add_child(mmi)
+	if body:
+		field.add_child(body)
+	field.set_meta("palm_count", n)
+	field.set_meta("palm_points", points)
+	field.set_meta("palm_heights", heights)
+	parent.add_child(field)
+	return field
 
 
 ## Palm bases (y = 0) of a region by the rules of the header "PALMS"; opts as build_region (palm_spacing, palm_keepout).
@@ -1686,7 +1761,8 @@ static func _palm_context(md: MapData, region: String, o: Dictionary) -> Diction
 		if not trees.has(cell):
 			trees[cell] = []
 		(trees[cell] as Array).append(t)
-	return {"keep": keep, "no_go": no_go, "shape": shape, "verge": maxf(0.5, float(o["palm_verge"])), "trees": trees}
+	return {"keep": keep, "no_go": no_go, "shape": shape, "verge": maxf(0.5, float(o["palm_verge"])), "trees": trees,
+		"cine": NightRoads.cine_clear_points()}
 
 
 ## Both sides of every eligible carriageway of the region, every `spacing` m along the polyline (header "PALMS"); a
@@ -1705,9 +1781,16 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
 		if pts.size() < 2:
 			continue
+		var verge: String = str(r.get("verge", ""))
+		var cine_only: bool = verge in NO_PALM_VERGES
+		if cine_only and not _near_any(pts, ctx["cine"], PALM_CINE_KEEP_M + 20.0):
+			continue
+		var road_spacing: float = spacing
+		if verge == "palm" and r.has("verge_gap"):
+			road_spacing = spacing * float(r["verge_gap"]) / PALM_SPACING_M
 		var half: float = float(r.get("width", 6.0)) * 0.5 + float(ctx["verge"])
 		var own: int = int(r.get("id", 0))
-		var s_next: float = spacing * 0.5
+		var s_next: float = road_spacing * 0.5
 		var acc: float = 0.0
 		for i: int in range(pts.size() - 1):
 			var a: Vector2 = pts[i]
@@ -1721,6 +1804,8 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 				var q: Vector2 = a + d * (s_next - acc)
 				for sgn: float in [-1.0, 1.0]:
 					var c: Vector2 = q + nrm * (half * sgn)
+					if cine_only and not _near_point(c, ctx["cine"], PALM_CINE_KEEP_M):
+						continue
 					if _palm_taken(c, taken, min_gap) or not _palm_ok(c, own, ctx):
 						continue
 					var cell: Vector2i = _cell(c)
@@ -1728,9 +1813,30 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 						taken[cell] = []
 					(taken[cell] as Array).append(c)
 					out.append(Vector3(c.x, 0.0, c.y))
-				s_next += spacing
+				s_next += road_spacing
 			acc += len
 	return out
+
+
+## True when a point of `pts` lies within `r` of one of `centres` (bounding boxes first).
+static func _near_any(pts: PackedVector2Array, centres: PackedVector2Array, r: float) -> bool:
+	var bb: Rect2 = _bbox(pts).grow(r)
+	for c: Vector2 in centres:
+		if bb.has_point(c):
+			for p: Vector2 in pts:
+				if p.distance_to(c) < r:
+					return true
+			for i: int in range(pts.size() - 1):
+				if _dist_point_segment(c, pts[i], pts[i + 1]) < r:
+					return true
+	return false
+
+
+static func _near_point(p: Vector2, centres: PackedVector2Array, r: float) -> bool:
+	for c: Vector2 in centres:
+		if p.distance_squared_to(c) < r * r:
+			return true
+	return false
 
 
 static func _palm_taken(c: Vector2, taken: Dictionary, min_gap: float) -> bool:
