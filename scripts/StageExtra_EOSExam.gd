@@ -11,10 +11,11 @@
 # back near a desk burned one of the 8 photos. Now [S] only walks; [F] takes the photo (PHOTO_KEY), and in the CCTV view a
 # left click on the hovered desk does too. "Chế độ Dễ" (Difficulty): every tell lasts 30 % longer (tell_scale) and there
 # are 10 photos (max_photos); Thường is unchanged.
-# Wave 9 (spec 8.7 interim): outside the story the level (StageShell.level(), 1 outside a class) sets the tell length
-#   (x1.3 / 1.15 / 1.0 / 0.9 / 0.8, times the Dễ factor) and the cheats to book (4 / 5 / 5 / 6 / 6, need_caught()). The
-#   story beat d0_exam keeps its rules (x1.0, five cheats) with the glint and the replay untouched. The result goes
-#   through StageShell.finish (a passive card under StoryDirector's own result layer in the story).
+# Wave 9 (spec 8.7 interim): played as a class level (StageShell.class_id(), or force_level in tests and shots) the
+#   level sets the tell length (x1.3 / 1.15 / 1.0 / 0.9 / 0.8, times the Dễ factor) and the cheats to book (4 / 5 / 5 /
+#   6 / 6, need_caught()); the room always holds at least one cheat more than that (cheat_count()). The story beat
+#   d0_exam and free play (hub, menu, campus) keep the old rules (x1.0, five cheats), the glint and the replay untouched.
+#   The result goes through StageShell.finish (a passive card under StoryDirector's own result layer in the story).
 class_name StageExtra_EOSExam
 extends Node3D
 
@@ -116,13 +117,29 @@ static func max_photos() -> int:
 
 ## How long a tell stays visible, as a factor: 1 on Thường, 1.3 on Dễ.
 static func tell_scale() -> float:
-	var k: float = 1.0 if StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) else LEVEL_TELL[StageShell.level() - 1]
+	var k: float = LEVEL_TELL[StageShell.level() - 1] if classed() else 1.0
 	return k * float(Difficulty.pick(1.0, TELL_SCALE_EASY))
 
 
-## Cheats to book: five in the story, the level's number outside it.
+## Cheats to book: the class level's number, five in the story and in free play.
 static func need_caught() -> int:
-	return NEED_CAUGHT if StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) else LEVEL_NEED[StageShell.level() - 1]
+	return LEVEL_NEED[StageShell.level() - 1] if classed() else NEED_CAUGHT
+
+
+## Played as a class level (not the story beat, not free play): the interim levels apply.
+static func classed() -> bool:
+	return not StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) and (StageShell.class_id() != "" or StageShell.force_level > 0)
+
+
+## Cheats in the room: six, and always one more than the shift needs (a missed or burnt cheat never makes it
+## unwinnable).
+static func cheat_count() -> int:
+	return maxi(6, need_caught() + 1)
+
+
+## The card's title: the shift's level only in a class.
+static func card_title() -> String:
+	return ("Trợ giảng coi thi · ca %d" % StageShell.level()) if classed() else "Trợ giảng coi thi"
 
 
 ## Vật liệu riêng (có alpha) cho thân & đầu giám thị để camera lại gần thì mờ dần.
@@ -334,8 +351,10 @@ func _build_exam_stations() -> void:
 		all_idx.append(i)
 	all_idx.shuffle()
 	var cheat_types: Array[int] = [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH]
+	while cheat_types.size() < cheat_count():
+		cheat_types.append(Tell.ALT_TAB if cheat_types.size() % 2 == 0 else Tell.PHONE)
 	var assigned: Dictionary = {}
-	for k: int in range(6):
+	for k: int in range(cheat_types.size()):
 		assigned[all_idx[k]] = cheat_types[k]
 
 	var idx: int = 0
@@ -971,7 +990,7 @@ func _complete_stage() -> void:
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
 	StageShell.finish(StageManager.StageID.STAGE_EXTRA_EOS, {"won": true, "rank": rank, "score": total, "host": self,
-		"title": "Trợ giảng coi thi · ca %d" % StageShell.level(),
+		"title": card_title(),
 		"detail": "caught=%d wrong=%d photos=%d rep=%d" % [caught, wrong_books, photos_used, reputation],
 		"lines": [["Bắt đúng", "%d thánh tool trong %d giây" % [caught, int(STAGE_TIME - time_left)], ""],
 			["Bắt oan", "%d" % wrong_books, "không bắt oan ai" if wrong_books > 0 else ""],
@@ -987,7 +1006,7 @@ func _fail_stage(reason: String) -> void:
 	GameFX.clear_vignette()
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
 	StageShell.finish(StageManager.StageID.STAGE_EXTRA_EOS, {"won": false, "score": score, "host": self,
-		"title": "Trợ giảng coi thi · ca %d" % StageShell.level(), "detail": reason, "tip": reason,
+		"title": card_title(), "detail": reason, "tip": reason,
 		"lines": [["Bắt đúng", "%d/%d" % [caught, need_caught()], ""], ["Bắt oan", "%d" % wrong_books, ""]]})
 
 func _on_replay_pressed() -> void:
