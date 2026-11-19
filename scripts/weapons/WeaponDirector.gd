@@ -53,6 +53,9 @@ const THROW_SPEED: float = 11.0
 const THROW_UP: float = 0.42
 ## Q2 camera recoil per shot (Impact.punch strength).
 const RECOIL: Dictionary = {"hitscan": 0.12, "pellets": 0.3, "rocket": 0.4}
+## Wave 8 (AnimLibrary.GunLayer): a hip shot holds the aim stance this long; the ready stance shows below this speed.
+const HIP_HOLD_S: float = 0.6
+const STANCE_IDLE_MS: float = 0.4
 
 var player: ThirdPersonController
 var wheel: WeaponWheel
@@ -101,6 +104,10 @@ var _was_captured: bool = false
 var unarmed_owner: Object = null         # Phase B PlayerCombat: owns the unarmed slot (moves, aim off)
 var reserve: PackedInt32Array = PackedInt32Array()   # Phase C: spare rounds per slot (-1 or missing = unlimited)
 var locked_slots: Dictionary = {}        # Phase C: slot -> true, cannot be equipped
+## Wave 8 (spec 16.5 batch 1): the pistol / shotgun stance of the player's upper body (null: none on this body).
+var gun_layer: AnimLibrary.GunLayer = null
+var _gun_layer_tried: bool = false
+var _hip_t: float = -99.0
 
 
 func _ready() -> void:
@@ -281,7 +288,35 @@ func _physics_process(delta: float) -> void:
 		try_fire()
 	_tick_pending()
 	_apply_held_vis()
+	_drive_gun_layer()
 	_update_held_pose()
+
+
+## Wave 8 (AnimLibrary.GunLayer, spec 16.5 batch 1): the pistol and the shotgun on foot get the library's stance: the
+## aim pose by the camera pitch while aiming (or HIP_HOLD_S after a hip shot), the ready stance (Pistol_Idle) while
+## standing with the gun out, Pistol_Reload over the slot's reload time. Off in the air, rolling, down, hidden in cover
+## (GunPose crouches the body there), with the prop hidden and on every other weapon. The layer is made on first use.
+func _drive_gun_layer() -> void:
+	var kind: String = String(WeaponData.SLOTS[current]["kind"])
+	var gun: bool = kind == "hitscan" or kind == "pellets"
+	if gun_layer != null and not is_instance_valid(gun_layer):
+		gun_layer = null                     # (a rebuilt body: make it again)
+		_gun_layer_tried = false
+	if gun_layer == null:
+		if not gun or _gun_layer_tried or player.model == null:
+			return
+		_gun_layer_tried = true
+		gun_layer = AnimLibrary.gun_layer(player.model)
+		if gun_layer == null:
+			return
+	var on_foot: bool = player.move_state == "GROUND" or player.move_state == "LAND_SOFT"
+	var ok: bool = gun and on_foot and player.visible and held_hide.is_empty() and not is_blocked() and not player.is_knocked_down()
+	var aim: bool = ok and (aiming or _t - _hip_t < HIP_HOLD_S)
+	var idle: bool = ok and not player.move_lock and player.horizontal_speed < STANCE_IDLE_MS
+	var ru: float = -1.0
+	if ok and reload_left > 0.0:
+		ru = 1.0 - reload_left / maxf(float(WeaponData.SLOTS[current]["reload"]), 0.01)
+	gun_layer.drive(aim, idle, player.pitch, ru)
 
 
 ## Hide (on = true) or show the hand prop for a reason ("emote", "service"); the prop shows when no reason is left.
@@ -337,6 +372,9 @@ func try_fire() -> void:
 	if not aiming:
 		_face_camera()
 	cooldown = float(w["cycle"])
+	if (kind == "hitscan" or kind == "pellets") and gun_layer != null:
+		gun_layer.shot()                     # Wave 8: the recoil of Pistol_Shoot; a hip shot holds the stance HIP_HOLD_S
+		_hip_t = _t
 	match kind:
 		"melee":
 			_melee(w)

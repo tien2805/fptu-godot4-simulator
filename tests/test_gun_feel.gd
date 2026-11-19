@@ -103,6 +103,30 @@ func _run() -> void:
 	await physics_frame
 	await physics_frame
 	_check(not fx.muzzle_light.visible, "the muzzle light is off after ~50 ms (%d frames)" % WeaponFX.MUZZLE_LIGHT_FRAMES)
+	# ----- Wave 8 (spec 16.5 batch 1): the pistol stance of the library (AnimLibrary.GunLayer) -----
+	var gl: AnimLibrary.GunLayer = dir.gun_layer
+	_check(gl != null, "Wave 8: the pistol gives the player's body the library's gun stance")
+	if gl != null:
+		_check(gl.shots >= 1, "the wall shot played the recoil (%d)" % gl.shots)
+		await _frames(50)
+		_check(gl.aim_w < 0.05 and gl.idle_w > 0.5, "standing with the gun out: the ready stance, not the aim (aim %.2f, idle %.2f)" % [gl.aim_w, gl.idle_w])
+		dir.aim_override = true
+		await _frames(20)
+		_check(gl.aim_w > 0.95 and gl.writes > 0, "aiming: the aim stance (w %.2f)" % gl.aim_w)
+		dir.aim_override = null
+		var am: PackedInt32Array = dir.ammo
+		am[WeaponData.Slot.PISTOL] = 1
+		dir.ammo = am
+		dir.start_reload()
+		await _frames(30)
+		_check(gl.reload_w > 0.9 and gl.reload_u > 0.0 and gl.reload_u < 1.0, "a reload plays Pistol_Reload over the reload time (u %.2f)" % gl.reload_u)
+		await _frames(90)
+		_check(gl.reload_u < 0.0 and dir.reload_left <= 0.0, "the reload ends with the stance back")
+		dir.equip(WeaponData.Slot.UNARMED)
+		await _frames(40)
+		_check(not gl.active(), "fists: the stance eases out")
+		dir.equip(WeaponData.Slot.PISTOL)
+		await _frames(5)
 	for i: int in WeaponFX.DECAL_MAX + 6:
 		fx.decal(Vector3(float(i) * 0.1, 1.5, -11.84), Vector3(0.0, 0.0, 1.0))
 	_check(fx.decal_count() == WeaponFX.DECAL_MAX, "bullet holes are pooled (%d, max %d)" % [fx.decal_count(), WeaponFX.DECAL_MAX])
