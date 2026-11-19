@@ -112,6 +112,7 @@ var bar_fill: ColorRect
 var photo: Control
 var photo_note: Label
 var cards: Dictionary = {}           # id -> Button
+var _usable_cards: Array[Button] = []   # the cards this state can present, built once (_refresh runs every frame)
 var skip_ring: SkipHold.Ring
 var _skip: SkipHold = SkipHold.new()
 var _player: AudioStreamPlayer
@@ -343,6 +344,8 @@ func _build() -> void:
 		b.pressed.connect(present.bind(id))
 		row.add_child(b)
 		cards[id] = b
+		if ok:
+			_usable_cards.append(b)
 		lines_shown.append(b.text)
 		if id == "E7" and bribe and id in evidence:
 			var s := _Strike.new()
@@ -628,7 +631,7 @@ func skip() -> void:
 func _refresh() -> void:
 	if bar_fill == null:
 		return
-	var timed: bool = phase in ["claim", "wrong"] and can_break(index)
+	var timed: bool = (phase == "claim" or phase == "wrong") and can_break(index)
 	bar_back.visible = timed
 	var k: float = clampf(1.0 - claim_t / TIMEOUT, 0.0, 1.0)
 	bar_fill.size = Vector2(520.0 * k, 8.0)
@@ -637,10 +640,10 @@ func _refresh() -> void:
 		var u: float = clampf(t / STAMP_IN, 0.0, 1.0) if phase == "right" else 1.0
 		stamp_label.scale = Vector2.ONE * lerpf(2.6, 1.0, u)
 		stamp_label.modulate.a = lerpf(0.3, 1.0, u)
-	for id: Variant in cards.keys():
-		var b: Button = cards[id]
-		if usable(String(id)):
-			b.disabled = phase != "claim"
+	var off: bool = phase != "claim"
+	for b: Button in _usable_cards:
+		if b.disabled != off:
+			b.disabled = off
 
 
 func _unhandled_input(event: InputEvent) -> void:
