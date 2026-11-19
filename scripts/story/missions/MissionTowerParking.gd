@@ -54,7 +54,7 @@ var _wave_cut_t: float = 0.0
 
 
 ## The bribe's tracker (StoryVariants.tracked, spec 17.6): the deck starts alerted, one more wolf waiting in wave 1, the
-## first wave a notch more aggressive.
+## first wave a notch more aggressive. Thường only: Dễ rides the deck as it is (sim_day7 --bribe, numbers in the plan).
 const TRACKER_RIDER: Dictionary = {"from": "behind", "lane": -1, "delay": 1.5, "opts": {"label": "Sói Dò", "aggression": 0.8}}
 const TRACKER_AGGRESSION: float = 0.1
 
@@ -67,7 +67,7 @@ static func deck_waves(tracked: bool = false) -> Array:
 	if not Difficulty.easy:
 		for i: int in out.size():
 			(out[i] as Array).append((EXTRA[i] as Dictionary).duplicate(true))
-	if tracked:
+	if tracked and not Difficulty.easy:
 		for sp0: Dictionary in out[0]:
 			var o0: Dictionary = sp0.get("opts", {})
 			o0["aggression"] = minf(float(o0.get("aggression", 0.6)) + TRACKER_AGGRESSION, 1.0)

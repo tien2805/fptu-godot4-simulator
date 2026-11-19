@@ -8,7 +8,8 @@
 #     - Linh takes his Day 6 radio lines (radio_lines: StoryRadio.lines; radio(): MissionShop's own lines), in her voice;
 #     - the tea shop's "Như cũ!" biker comes without the hint: Linh does not know Phúc's usual order (shop_hint()).
 #   Took the bribe (choices.bribe == "take", Day 6): the suitcase carries a tracker: the Day 7 parking deck starts
-#     alerted with one extra rider (tracked(): MissionTowerParking.deck_waves) and Anh Duy says so on the radio.
+#     alerted with one extra rider on Thường (tracked(): MissionTowerParking.deck_waves; Dễ unchanged) and Anh Duy says
+#     so on the radio.
 #   A second playthrough (story_unlocks.cfg already holds an ending): the 3 a.m. caller opens with "Lại là mày à?"
 #     (second_run(): StoryCall).
 # Rules are keyed by the original text, not the beat id: StoryDirector._enter adds a beat's texts before it sets the step.
@@ -42,6 +43,8 @@ const SHOP_HINT_LINH: String = "Như cũ là gì ta... hồi đó Phúc biết."
 ## The tracker in the suitcase: Anh Duy at the start of the parking deck (mission seconds, the StoryRadio row form).
 const TRACKER_LINE: Array = [1.0, "anh_duy", "Vali tiền có gắn định vị. Tụi nó biết mình tới rồi, có thêm một đứa đang chờ.",
 	"Nhận tiền là bị theo dõi đó."]
+## Dễ: the deck is unchanged (no extra rider), so the line does not promise one.
+const TRACKER_LINE_EASY: Array = [1.0, "anh_duy", "Vali tiền có gắn định vị. Tụi nó biết mình tới rồi.", "Nhận tiền là bị theo dõi đó."]
 const CALL_AGAIN: String = "Lại là mày à? "
 
 
@@ -97,7 +100,7 @@ static func radio_lines(beat_id: String, rows: Array) -> Array:
 			row[2] = v[1]
 		out.append(row)
 	if beat_id == "d7_parking" and took_bribe(ch):
-		out.push_front(TRACKER_LINE.duplicate())
+		out.push_front((TRACKER_LINE_EASY if Difficulty.easy else TRACKER_LINE).duplicate())
 	return out
 
 

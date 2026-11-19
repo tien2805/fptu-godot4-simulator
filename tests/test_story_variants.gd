@@ -7,7 +7,8 @@
 #     Phúc otherwise; MissionShop has no Phúc line of its own left (all through StoryVariants.radio) and the biker's hint
 #     is gone with Linh on the radio, on Dễ too;
 #   - the bribe: StoryRadio.lines("d7_parking") opens with Anh Duy's tracker line; MissionTowerParking.deck_waves(true)
-#     has one more wolf in wave 1 (Sói Dò) and wave 1 a notch more aggressive, the other waves unchanged;
+#     has one more wolf in wave 1 (Sói Dò) and wave 1 a notch more aggressive on Thường, the other waves unchanged; Dễ
+#     unchanged (its radio line promises no extra rider);
 #   - a second playthrough: StoryVariants.second_run() follows the unlock file (a temp one), StoryCall opens with
 #     "Lại là mày à?" by default then; evaluate_ending is never touched by any of it.
 # Run:  bash tools/gdtest.sh tests/test_story_variants.gd
@@ -149,9 +150,13 @@ func _radio() -> void:
 
 func _parking() -> void:
 	_story("cover", "take")
-	var rows: Array = StoryRadio.lines("d7_parking")
-	_check(not rows.is_empty() and rows[0] == StoryVariants.TRACKER_LINE and rows.size() == (CastD7.RADIO["d7_parking"] as Array).size() + 1,
-		"the bribe: Anh Duy's tracker line opens the deck")
+	var was0: bool = Difficulty.easy
+	for easy0: bool in [false, true]:
+		Difficulty.easy = easy0
+		var rows: Array = StoryRadio.lines("d7_parking")
+		_check(not rows.is_empty() and rows[0] == (StoryVariants.TRACKER_LINE_EASY if easy0 else StoryVariants.TRACKER_LINE)
+			and rows.size() == (CastD7.RADIO["d7_parking"] as Array).size() + 1, "the bribe: Anh Duy's tracker line opens the deck (Dễ %s)" % str(easy0))
+	Difficulty.easy = was0
 	_story("cover", "refuse")
 	_check(StoryRadio.lines("d7_parking") == CastD7.RADIO["d7_parking"], "refused: the deck's lines as written")
 	for easy: bool in [true, false]:
@@ -161,6 +166,9 @@ func _parking() -> void:
 		var b: Array = MissionTowerParking.deck_waves(true)
 		Difficulty.easy = was
 		_check(a.size() == 3 and b.size() == 3, "three waves either way")
+		if easy:
+			_check(var_to_str(a) == var_to_str(b), "Dễ: the tracker leaves the deck as it is")
+			continue
 		_check((b[0] as Array).size() == (a[0] as Array).size() + 1 and String(((b[0] as Array).back() as Dictionary)["opts"]["label"]) == "Sói Dò"
 			and bool(((b[0] as Array).back() as Dictionary)["opts"].get("route_ff", false)), "tracked (%s): one more wolf in wave 1, a deck rider" % str(easy))
 		for i: int in (a[0] as Array).size():
