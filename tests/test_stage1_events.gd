@@ -302,9 +302,33 @@ func _medals() -> void:
 	_check(ro.get("shirt_color") == Color("#B0123F"), "the rider wears it")
 	Progress.reset_for_test()
 	Progress.path = Progress.PATH
+	_best_record(sm)
 	if sm:
 		sm.set("wallet", wallet0)
 	TmpUser.cleanup()
+
+
+## The best record keeps the better rank first, then the higher score: an old 900-point S (the old scale) is not replaced
+## by a new 2 500-point B. In memory only (a test never writes the real progress file); put back afterwards.
+func _best_record(sm: Node) -> void:
+	if sm == null:
+		return
+	var sid: int = int((sm.get_script() as Script).get_script_constant_map()["StageID"]["STAGE_1_RACE"])
+	var best: Dictionary = sm.get("best_stats")
+	var keep: Dictionary = best.duplicate(true)
+	var keep_run: Dictionary = (sm.get("run_stats") as Dictionary).duplicate(true)
+	best[sid] = {"score": 900, "rank": "S", "wins": 1, "plays": 1}
+	sm.call("report_stage_result", sid, {"result": "win", "score": 2500, "rank": "B", "detail": ""})
+	var b: Dictionary = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 900 and int(b["wins"]) == 2, "an old 900-point S stays the best over a new 2 500-point B (%s)" % str(b))
+	sm.call("report_stage_result", sid, {"result": "win", "score": 4500, "rank": "S", "detail": ""})
+	b = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 4500, "a new S with more points replaces it (%s)" % str(b))
+	sm.call("report_stage_result", sid, {"result": "win", "score": 5000, "rank": "A", "detail": ""})
+	b = (sm.get("best_stats") as Dictionary)[sid]
+	_check(String(b["rank"]) == "S" and int(b["score"]) == 4500, "an A with more points does not (%s)" % str(b))
+	sm.set("best_stats", keep)
+	sm.set("run_stats", keep_run)
 
 
 ## RaceLegs alone: the deadlines, the carry-over of saved time, the restart clock, the third time-out in and out of the story.
