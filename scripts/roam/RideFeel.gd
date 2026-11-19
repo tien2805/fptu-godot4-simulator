@@ -6,7 +6,9 @@
 #   - near misses (PlayerBike.near_miss): the centre popup "SÁT NÚT xN", a chain counter with the bike's 6 s window (a
 #     tween drains the bar, no per-frame code), a pulse on the nitro gauge, a BOOST_S boost at every BOOST_EVERY of the
 #     chain (PlayerBike.boost_for: the slipstream path), and Cóc Vàng at x5 and x10 (PAY) through Progress.earn, at most
-#     PAY_CAP per PAY_WINDOW_S;
+#     PAY_CAP per PAY_WINDOW_S. The cap outlives the node: a static log on Time.get_ticks_msec() (a free-roam rebuild
+#     builds a new RideFeel) and the window's start and total in Progress (unix seconds, stats ride_pay_window_start /
+#     ride_pay_window_cv), so neither a trip into a stage nor a reload resets it;
 #   - stats: best_chain (Progress.max_stat on every near miss) and km_ridden (the bike's ground distance, 1 Hz).
 # The popup, the counter, the boost and the pay stay out while a mission or a side activity holds the HUD
 # (HudSlots.quiet(): the chase and the duel show their own popup), during a cinematic and while the bike is parked.
@@ -30,19 +32,24 @@ const COL_POP := Color("#00D2D3")
 const COL_HOT := Color("#FF9F43")
 const COL_GOLD := Color("#FFD32A")
 const T_CHAIN_HINT: String = "lách sát xe trong 6 s để giữ chuỗi"
+const STAT_WIN_START: String = "ride_pay_window_start"
+const STAT_WIN_CV: String = "ride_pay_window_cv"
+
+## [[seconds (ticks), amount], ...] of the pay inside the window, kept across RideFeel nodes (free-roam rebuilds).
+static var pay_log: Array = []
+## Tests: seconds added to both clocks (the ticks and the unix time) to step past the window.
+static var test_skew_s: float = 0.0
 
 var roam: Node3D
 var bike: PlayerBike
 var pool: FxPool
-## Seconds of this node's own clock (the 4 Hz timer), for the pay window.
+## Seconds of this node's own clock (the 4 Hz timer), for the km count.
 var clock: float = 0.0
 var lines_spawned: int = 0
 var popups: int = 0
 var last_popup: String = ""
 var boosts: int = 0
 var paid_total: int = 0
-## [[time, amount], ...] of the pay inside the window.
-var pay_log: Array = []
 var km_session: float = 0.0
 var layer: CanvasLayer
 var panel: PanelContainer
@@ -179,21 +186,60 @@ func _on_near_miss(chain: int) -> void:
 
 ## Pays up to the room left under PAY_CAP in the last PAY_WINDOW_S; returns what was paid.
 func _pay(amount: int, chain: int) -> int:
-	var kept: Array = []
-	var in_window: int = 0
-	for e: Array in pay_log:
-		if clock - float(e[0]) < PAY_WINDOW_S:
-			kept.append(e)
-			in_window += int(e[1])
-	pay_log = kept
-	var room: int = maxi(0, PAY_CAP - in_window)
-	var paid: int = mini(amount, room)
+	var paid: int = mini(amount, room_left())
 	if paid <= 0:
 		return 0
-	pay_log.append([clock, paid])
+	pay_log.append([_ticks_s(), paid])
+	var start: float = Progress.stat(STAT_WIN_START)
+	var now: float = _unix_s()
+	if _window_over(start, now):
+		_set_stat(STAT_WIN_START, now)
+		_set_stat(STAT_WIN_CV, float(paid))
+	else:
+		_set_stat(STAT_WIN_CV, Progress.stat(STAT_WIN_CV) + float(paid))
 	paid_total += paid
 	Progress.earn(paid, "Chuỗi sát nút x%d" % chain)
+	Progress.flush()   # the window goes to disk with the pay
 	return paid
+
+
+## Cóc Vàng still allowed in this window: the smaller room of the static log and of the stored window.
+static func room_left() -> int:
+	var now: float = _ticks_s()
+	var kept: Array = []
+	var in_log: int = 0
+	for e: Array in pay_log:
+		if now - float(e[0]) < PAY_WINDOW_S:
+			kept.append(e)
+			in_log += int(e[1])
+	pay_log = kept
+	var stored: int = 0
+	if not _window_over(Progress.stat(STAT_WIN_START), _unix_s()):
+		stored = int(Progress.stat(STAT_WIN_CV))
+	return maxi(0, PAY_CAP - maxi(in_log, stored))
+
+
+## The stored window has run out (or never began). A clock set back before its start keeps it.
+static func _window_over(start: float, now: float) -> bool:
+	return start <= 0.0 or now - start >= PAY_WINDOW_S
+
+
+static func _ticks_s() -> float:
+	return Time.get_ticks_msec() * 0.001 + test_skew_s
+
+
+static func _unix_s() -> float:
+	return Time.get_unix_time_from_system() + test_skew_s
+
+
+static func _set_stat(key: String, v: float) -> void:
+	Progress.add_stat(key, v - Progress.stat(key))
+
+
+## Tests: forget the static log and the skew (the stored window stays in Progress).
+static func reset_pay_for_test() -> void:
+	pay_log.clear()
+	test_skew_s = 0.0
 
 
 # ---------------------------------------------------------------------------

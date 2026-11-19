@@ -7,7 +7,8 @@
 #   - a near miss: the popup "SÁT NÚT!" then "SÁT NÚT x2", the chain counter shown (hidden again when the window ends),
 #     a pulse on the nitro gauge, best_chain kept as a stat;
 #   - chain 5: a 1 s boost through the slipstream path (the target speed rises to slipstream_max_ms) and 10 Cóc Vàng;
-#     chain 10: 25 more; the cap: at most 100 in 10 minutes, the window frees up after it;
+#     chain 10: 25 more; the cap: at most 100 in 10 minutes, the window frees up after it; the full window still pays 0
+#     after the RideFeel is freed and a new one attached (a free-roam rebuild) and after a fresh Progress load (a reload);
 #   - a HudSlots hold (a mission, a side activity) or a cinematic: no popup, no counter, no boost, no pay (best_chain still
 #     counts); km_ridden counts the ground distance at 1 Hz and skips teleports;
 #   - the road shake grows from 0.008 m to 0.02 m above 90 km/h (CameraRules.bike_road_shake).
@@ -49,6 +50,7 @@ func _frames(n: int) -> void:
 func _run() -> void:
 	Progress.reset_for_test()
 	Progress.path = TmpUser.file("profile_ride_feel.cfg")
+	RideFeel.reset_pay_for_test()
 	var sm: Node = root.get_node_or_null("StageManager")
 	wallet0 = int(sm.get("wallet")) if sm else 0
 	_check(RoamExtras.PATHS.has("res://scripts/roam/RideFeel.gd"), "RoamExtras lists RideFeel")
@@ -140,9 +142,22 @@ func _run() -> void:
 		bike.near_miss.emit(5)
 		bike.near_miss.emit(10)
 	_check(rf.paid_total == 100 and Progress.wallet() == w0 + 100, "at most 100 Cóc Vàng in 10 minutes (%d)" % rf.paid_total)
-	rf.clock += RideFeel.PAY_WINDOW_S + 1.0
+	# a free-roam rebuild: the old node goes, a new one is attached; the window is still full
+	rf.get_parent().remove_child(rf)
+	rf.free()
+	rf = RideFeel.attach(roam) as RideFeel
+	roam.add_child(rf)
 	bike.near_miss.emit(5)
-	_check(rf.paid_total == 110, "after the window the chain pays again (%d)" % rf.paid_total)
+	_check(rf.paid_total == 0 and Progress.wallet() == w0 + 100, "a new RideFeel (a rebuild) inside the window pays 0 (%d)" % rf.paid_total)
+	# a reload: the static log is gone (a new run), Progress is read again from the file; still full
+	RideFeel.pay_log.clear()
+	Progress.reload_file()
+	_check(int(Progress.stat(RideFeel.STAT_WIN_CV)) == 100, "the window's 100 Cóc Vàng are on disk (%d)" % int(Progress.stat(RideFeel.STAT_WIN_CV)))
+	bike.near_miss.emit(10)
+	_check(rf.paid_total == 0 and Progress.wallet() == w0 + 100 and RideFeel.room_left() == 0, "after a fresh Progress load inside the window: 0 again")
+	RideFeel.test_skew_s = RideFeel.PAY_WINDOW_S + 1.0
+	bike.near_miss.emit(5)
+	_check(rf.paid_total == 10 and Progress.wallet() == w0 + 110 and int(Progress.stat(RideFeel.STAT_WIN_CV)) == 10, "after the window the chain pays again, a new window (%d)" % rf.paid_total)
 
 	# --- quiet during a hold / a cinematic
 	var holder := RefCounted.new()
@@ -189,6 +204,7 @@ func _run() -> void:
 
 
 func _finish() -> void:
+	RideFeel.reset_pay_for_test()
 	Progress.flush()
 	Progress.reset_for_test()
 	Progress.path = Progress.PATH
