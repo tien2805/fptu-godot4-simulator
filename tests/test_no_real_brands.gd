@@ -6,7 +6,9 @@
 #   C. the display fields of the map data (POIs, areas, buildings; the raw OpenStreetMap "name" stays as data);
 #   D. the file names under assets/textures/;
 #   E. no emoji or decorative symbol in the text values of the scenes (the rule of test_w7_look._symbols, extended from
-#      the Màn 4 / Màn 5 scenes to every scene, the stage scenes included).
+#      the Màn 4 / Màn 5 scenes to every scene, the stage scenes included);
+#   F. every string literal of the texture generators that draw text: res://generate_*.py and the tools/**/*.py that use
+#      Pillow's ImageDraw (Python comments and docstrings are not checked), reported as path:line.
 # FORBIDDEN is the left column of spec 18.2, the usual chains and the bike makers of test_owner_bike.gd. Internal ids the
 # player never sees may keep a real word (spec 18.1): ALLOWED_IDS are accepted only as a whole literal ("monster" is the
 # inventory key, "indomie" / "sting" the Màn 5 shop ids, "SevenElevenStore" a node name of Stage5_Canteen.tscn; the
@@ -179,8 +181,40 @@ func _initialize() -> void:
 					continue
 				_check(false, "texture file '%s' names a real brand (%s)" % [f, bad])
 	_check(tex.size() > 50, "scanned the texture folder (%d files)" % tex.size())
+	# F. the texture generators' string literals (the text they draw on signs)
+	var pys: Array[String] = []
+	for f2: String in DirAccess.get_files_at("res://"):
+		if f2.begins_with("generate_") and f2.ends_with(".py"):
+			pys.append("res://" + f2)
+	var tool_pys: Array[String] = []
+	_files("res://tools", ".py", tool_pys)
+	for tp: String in tool_pys:
+		if FileAccess.get_file_as_string(tp).contains("ImageDraw"):
+			pys.append(tp)
+	var n_py_lit: int = 0
+	for path: String in pys:
+		var src3: String = FileAccess.get_file_as_string(path)
+		for m3: RegExMatch in _lit_re.search_all(src3):
+			var tok3: String = m3.get_string()
+			if tok3.begins_with("#"):
+				continue
+			var q3: int = 3 if (tok3.begins_with("\"\"\"") or tok3.begins_with("'''")) else 1
+			if q3 == 3:
+				# a docstring (a triple-quoted string alone at the start of its line) is developer text, like a comment
+				var line_start: int = src3.rfind("
+", m3.get_start() - 1) + 1
+				if src3.substr(line_start, m3.get_start() - line_start).strip_edges() == "":
+					continue
+			var body3: String = tok3.substr(q3, tok3.length() - 2 * q3)
+			n_py_lit += 1
+			var b5: String = _brand(body3)
+			if b5 != "":
+				var line3: int = src3.substr(0, m3.get_start()).count("
+") + 1
+				_check(false, "%s:%d string '%s' names a real brand (%s)" % [path, line3, body3.left(80), b5])
+	_check(pys.size() >= 8 and n_py_lit > 500, "scanned the texture generators (%d files, %d literals)" % [pys.size(), n_py_lit])
 	if fails.is_empty():
-		print("SUCCESS: NO REAL BRANDS (%d scripts / %d literals, %d scene texts, %d map displays, %d texture files)" % [gds.size(), n_lit, n_txt, n_disp, tex.size()])
+		print("SUCCESS: NO REAL BRANDS (%d scripts / %d literals, %d scene texts, %d map displays, %d texture files, %d generators / %d literals)" % [gds.size(), n_lit, n_txt, n_disp, tex.size(), pys.size(), n_py_lit])
 		quit(0)
 	else:
 		print("FAILED: %d problem(s)" % fails.size())
