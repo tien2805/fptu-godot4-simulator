@@ -131,7 +131,8 @@ const BEATS: Dictionary = {
 		"objective": "Điện thoại của shipper có tin nhắn lạ..."},
 	"d1_bed": {"day": 1, "title": "Về BE6 ngủ", "kind": "bed", "anchor": "be6_bed", "tod": "night", "next": "d1_call",
 		"side": [LOCKER_SIDE], "objective": "Khuya rồi. Về BE6 đi ngủ: cột hồng trước sảnh, bấm [E]",
-		"texts": [["Mr.T", "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."]]},
+		"texts": [["Mr.T", "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."],
+			["Phúc", "Ê, đêm nay ở Nguyễn Xiển có đua đó. Mở điện thoại coi mục Việc phụ đi."]]},
 	"d1_call": {"day": 1, "title": "Cuộc gọi 3 giờ sáng", "kind": "call", "days": 6, "tod": "night", "next": "d2_start",
 		"objective": "Lại là số lạ..."},
 	# ----- Day 2 "Bầy Sói" (C-D6), night on Nguyễn Xiển and under the Rạch Hầm bridge -----

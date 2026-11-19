@@ -96,6 +96,9 @@ static func apply_live(fr: Node) -> bool:
 static func live_ok(fr: Node) -> bool:
 	if fr.get("cine_player") != null:
 		return false
+	var sa: Variant = fr.get("side_activities")   # w8-world: KHÁM PHÁ CAMPUS has side activities too
+	if sa != null and is_instance_valid(sa) and (sa as Object).get("current") != null:
+		return false
 	var sr: Variant = fr.get("story_roam")
 	if sr != null and is_instance_valid(sr):
 		var s: Object = sr as Object

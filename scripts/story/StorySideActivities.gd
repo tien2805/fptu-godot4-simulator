@@ -10,6 +10,10 @@
 #   Vovinam (T5d)    SideVovinam vo_hem, vo_cau: any time, on foot (Phase B melee, bare hands, the traffic parked).
 # While one runs: busted by the police (WantedDirector state not "free", like story missions) fails it with reason "police";
 # holding [Backspace] QUIT_HOLD_S quits it (reason "quit"). The start toast says so.
+# w8-world (spec 11.1): SideHost (scripts/roam/SideHost.gd, a RoamExtras system) creates this node in every mode. Without a
+# story (KHÁM PHÁ CAMPUS: story and director null) the uses of the story fall back to FreeRoam: the toasts go through
+# roam.flash_hint, the music back to roam.roam_music(), nothing is ever "busy", and there is no Day rule (Day 1 or later
+# only while a story is active); the night-only activities follow roam.tod_preset, which [T] sets there.
 # API: setup(roam, story, director); spots() rows {id, kind, title, at, night} (static data, built once); can_start(id);
 #   start(id) -> bool; advance(dt) (auto_tick false in tests; quit_held forces the quit key); current (the running activity
 #   node), current_id; signals activity_started(id), activity_done(id, result, new_best), activity_failed(id, reason).
@@ -35,6 +39,8 @@ const FAIL_LINE: Dictionary = {"off_bike": "Bỏ cuộc: rời xe giữa chừng
 ## w5-side T3: the open start spots on the radar (StoryRoam.blips), within RADAR_M of the player, with a plain label.
 const RADAR_M: float = 300.0
 const RADAR_LABEL: Dictionary = {"race": "Đua", "takedown": "Hạ gục", "delivery": "Giao hàng", "vovinam": "Võ"}
+## w8-world (spec 11.1): the one-word label of a start on the [M] map and the phone's "Việc phụ" rows.
+const MAP_LABEL: Dictionary = {"race": "Đua", "takedown": "Dẹp", "delivery": "Giao", "vovinam": "Võ"}
 const QUIT_HOLD_S: float = 1.0
 const QUIT_HINT: String = "Giữ [Backspace] để bỏ cuộc."
 
@@ -113,10 +119,12 @@ static func spot(id: String) -> Dictionary:
 ## Story free roam with nothing else going on (and night for the night ones).
 func can_start(id: String) -> bool:
 	var sp: Dictionary = spot(id)
-	if sp.is_empty() or current != null or roam == null or director == null:
+	if sp.is_empty() or current != null or roam == null:
 		return false
-	if not bool(director.get("active")) or int(director.get("day")) < 1:
+	if story_active() and int(director.get("day")) < 1:
 		return false
+	if story != null and not story_active():
+		return false   # a story layer whose story is over (the ending runs): no side activity
 	if roam.get("cine_player") != null:
 		return false
 	if bool(sp["night"]) and String(roam.get("tod_preset")) != "night":
@@ -147,6 +155,11 @@ func blips() -> Array[Dictionary]:
 		var kind: String = String(sp["kind"])
 		out.append({"pos": p, "color": KIND_COLOR.get(kind, Color.WHITE), "shape": "square", "label": String(RADAR_LABEL.get(kind, ""))})
 	return out
+
+
+## true while a story runs this free roam (StoryRoam with an active director); false in KHÁM PHÁ CAMPUS.
+func story_active() -> bool:
+	return story != null and director != null and bool(director.get("active"))
 
 
 func hint_text(id: String) -> String:
@@ -303,6 +316,8 @@ func _on_failed(id: String, reason: String) -> void:
 func _toast(text: String, cue: String) -> void:
 	if story and story.has_method("toast"):
 		story.call("toast", text, cue)
+	elif roam != null and roam.has_method("flash_hint"):
+		roam.call("flash_hint", text)   # w8-world: KHÁM PHÁ CAMPUS (the cue is the story's phone sound: none here)
 
 
 func _end_current() -> void:
@@ -315,6 +330,8 @@ func _end_current() -> void:
 		story.set("busy", false)
 		if story.has_method("_music"):
 			story.call("_music", true)
+	elif roam != null and roam.has_method("roam_music"):
+		roam.call("roam_music")   # w8-world: KHÁM PHÁ CAMPUS
 
 
 ## A glowing ring on the ground with a light beam over the start ({} removes it).

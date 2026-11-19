@@ -117,7 +117,8 @@ var entered_live: bool = false
 var night_events: StoryNightEvents = null
 ## w4-endings T4: the night second chances at missed evidence (StoryNightSecrets: the ghost boat, the lift to 13).
 var night_secrets: StoryNightSecrets = null
-## w4-endings T5: the free-roam side activities (StorySideActivities: night races, ...).
+## w4-endings T5: the free-roam side activities (StorySideActivities: night races, ...). w8-world: created by SideHost
+## (a RoamExtras system, every mode) and set here; null when the extras are off.
 var side_activities: StorySideActivities = null
 ## w7-travel: the marker beam, the GPS line to the marker, the xe ôm trip skip (StoryTravel).
 var travel: StoryTravel = null
@@ -164,9 +165,6 @@ func setup(r: Node3D) -> void:
 	night_secrets = StoryNightSecrets.new()
 	add_child(night_secrets)
 	night_secrets.setup(roam, self, director, night_events)
-	side_activities = StorySideActivities.new()
-	add_child(side_activities)
-	side_activities.setup(roam, self, director)
 	day7_clock = Day7Clock.attach(self, director, _clock_should_show)   # Day 7 (w4-day7): the 08:00 countdown, shown on Day 7 only
 	if director:
 		director.connect("objective_changed", _on_objective)

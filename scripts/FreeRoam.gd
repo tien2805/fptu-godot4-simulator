@@ -1301,6 +1301,7 @@ func toggle_map() -> void:
 	if world_labels:
 		world_labels.refresh()
 	if map_overlay.visible:
+		_sync_map_hotspots()   # w8-world: the side pins follow the hour and the records (no redraw when unchanged)
 		_hud_timer = HUD_REFRESH
 		_update_map_dynamic()
 
@@ -1327,7 +1328,27 @@ func _sync_map_hotspots() -> void:
 		pts.append([Vector2(h.global_position.x, h.global_position.z), HOTSPOT_COLORS.get(int(h.get_meta("stage_id")), Color.WHITE)])
 	if story_roam:
 		pts.append_array(story_roam.map_pins())   # story markers (pink)
+	pts.append_array(side_map_pins())
 	map_overlay.set_hotspots(pts)
+
+
+## w8-world (spec 11.1): one square pin per side activity start, "Đua" / "Giao" / "Võ" / "Dẹp" and the best rank letter;
+## a night-only start is dimmed while it is not night. [] when the side activities are off.
+func side_map_pins() -> Array:
+	var out: Array = []
+	if side_activities == null or not is_instance_valid(side_activities):
+		return out
+	var night: bool = tod_preset == "night"
+	for sp: Dictionary in StorySideActivities.spots():
+		var kind: String = String(sp["kind"])
+		var label: String = String(StorySideActivities.MAP_LABEL.get(kind, ""))
+		var best: String = String(SideRecords.best(String(sp["id"])).get("rank", ""))
+		if best != "":
+			label += " " + best
+		var at: Vector3 = sp["at"]
+		var dim: bool = bool(sp["night"]) and not night
+		out.append([Vector2(at.x, at.z), StorySideActivities.KIND_COLOR.get(kind, Color.WHITE), label, "square", dim])
+	return out
 
 
 ## w7-travel: the road route to the story marker (StoryTravel) drawn on the [M] map; an empty array removes it.
@@ -1488,6 +1509,8 @@ func _update_vice_hud(blips_too: bool) -> void:
 		bl.append({"pos": Vector2(bike.global_position.x, bike.global_position.z), "color": RoamMap.BIKE, "shape": "diamond"})
 	if story_roam:
 		bl.append_array(story_roam.blips())
+	elif side_activities != null and is_instance_valid(side_activities):
+		bl.append_array(side_activities.blips())   # w8-world: KHÁM PHÁ CAMPUS (StoryRoam.blips holds them in story mode)
 	if random_scares:
 		bl.append_array(random_scares.blips())
 	vice_hud.radar.blips = bl
@@ -2365,6 +2388,7 @@ class RoamMap extends Control:
 	const TOP_RESERVE: float = 84.0      # tiêu đề + 2 dòng chú giải
 	const BOTTOM_RESERVE: float = 46.0   # 2 dòng ghi công
 	const LEGEND_SIZE: int = 13
+	const SIDE_LEGEND: String = "việc phụ: Đua, Giao, Võ, Dẹp và hạng tốt nhất"
 	const ATTR_OSM: String = "Bản đồ © OpenStreetMap contributors (ODbL 1.0)"
 	const ATTR_MSFT: String = "Nhà ống © Microsoft Global ML Building Footprints (CDLA-Permissive-2.0)"
 
@@ -2597,6 +2621,17 @@ class RoamMap extends Control:
 		RenderingServer.canvas_item_add_circle(mci, gp, 6.0, GATE)
 		for h: Array in hotspot_pts:
 			var hp: Vector2 = xf * (h[0] as Vector2)
+			if h.size() >= 4 and String(h[3]) == "square":
+				# w8-world: a side activity start, a square with its one-word label (dimmed: night only, by day)
+				var col: Color = h[1]
+				var dim: bool = h.size() >= 5 and bool(h[4])
+				if dim:
+					col = col.darkened(0.55)
+				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), INK)
+				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), col)
+				if h.size() >= 3 and String(h[2]) != "":
+					_outlined_text(mci, font, hp + Vector2(10.0, 5.0), String(h[2]), 13, DIM if dim else TEXT, false)
+				continue
 			RenderingServer.canvas_item_add_circle(mci, hp, 7.0, INK)
 			RenderingServer.canvas_item_add_circle(mci, hp, 5.0, h[1])
 		RenderingServer.canvas_item_add_polyline(ci, PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y), Vector2.ZERO]), PackedColorArray([FRAME]), 2.0)
@@ -2607,6 +2642,7 @@ class RoamMap extends Control:
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["vinhomes"], "Vinhomes Grand Park")
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["corridor"], "dọc tuyến đường")
 		x = _legend(ci, font, x, y1, "split", REGION_COLORS["campus"], "khu campus FPTU")
+		x = _legend(ci, font, x, y1, "square", Color("#3FF2FF"), SIDE_LEGEND)
 		font.draw_string(ci, Vector2(x, y1), "(nửa đậm: nhà OpenStreetMap · nửa nhạt: nhà Microsoft)", HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		x = PAD
 		var y2: float = 72.0
@@ -2643,6 +2679,8 @@ class RoamMap extends Control:
 				RenderingServer.canvas_item_add_circle(ci, c, 4.5, col)
 			"diamond":
 				RenderingServer.canvas_item_add_polygon(ci, PackedVector2Array([c + Vector2(0.0, -6.0), c + Vector2(6.0, 0.0), c + Vector2(0.0, 6.0), c + Vector2(-6.0, 0.0)]), PackedColorArray([col]))
+			"square":
+				RenderingServer.canvas_item_add_rect(ci, Rect2(x + 2.0, y - 10.0, 10.0, 10.0), col)
 		font.draw_string(ci, Vector2(x + 19.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		return x + 19.0 + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE).x + 16.0
 
