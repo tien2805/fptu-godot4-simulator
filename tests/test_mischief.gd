@@ -212,6 +212,16 @@ func _core() -> void:
 	book.say(Vector3(3901.0, 2.0, -400.0), "Hai")
 	book.say(Vector3(3902.0, 2.0, -400.0), "Ba")
 	_check(book.bubbles_shown() == 2, "at most two bubbles show (%d)" % book.bubbles_shown())
+	for k: int in 40:
+		book.advance(0.1)
+	var head := Node3D.new()
+	book.add_child(head)
+	var first: Label3D = book.say(head, "Ai đó?!", 2.2)
+	var second: Label3D = book.say(head, "Đứng lại!", 2.5)
+	_check(book.bubbles_shown() == 1 and first == second and second.text == "Đứng lại!", "a second line over one head replaces the first (%d shown)" % book.bubbles_shown())
+	head.free()
+	for k: int in 40:
+		book.advance(0.1)
 	# no emoji in any text
 	var all := PackedStringArray([MischiefBook.T_CARD, MischiefBook.T_COMBO, MischiefBook.T_UNLOCK, MischiefBook.PAGE_SOON,
 		NotebookPage.T_HEAD, NotebookPage.T_COUNT, NotebookPage.T_DONE, NotebookPage.T_PAY, NotebookPage.T_TOOLS,
@@ -399,6 +409,10 @@ func _siuuu() -> void:
 	for a: Node3D in book.actors():
 		kinds.append(String(a.name))
 	_check(kinds.has("Actor_guard"), "siuuu: the guard is there (%s)" % str(kinds))
+	for a: Node3D in book.actors():
+		if String(a.name) == "Actor_guard":
+			var out: float = (a.global_position - door).dot(BE6Site.fwd())
+			_check(out > 0.5, "siuuu: the guard stands out in front of the door, not inside the tower (%.1f m)" % out)
 	var base_y: float = (ps[0] as Pedestrian).model.position.y
 	var top: float = -1.0
 	for k: int in 14:

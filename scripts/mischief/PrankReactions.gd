@@ -124,7 +124,7 @@ static func _con_loc_dep(book: MischiefBook) -> void:
 
 
 ## A radio bubble over the last guard (the officer nearest the player): "Mất dấu thằng áo cam rồi sếp ơi". With nobody
-## left on the map, the radio crackles from a spot 14 m behind the player. The card's headline is CẮT ĐUÔI THÀNH CÔNG.
+## left on the map, the radio crackles 9 m ahead of where the player faces. The card's headline is CẮT ĐUÔI THÀNH CÔNG.
 static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
 	var p: Vector3 = book.ppos()
 	var best: Officer = null
@@ -139,7 +139,9 @@ static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
 	if best:
 		best.say(LOST_LINE, 3.5)
 	else:
-		book.say(spot_toward(p, BE6Site.door(), -14.0) + Vector3(0.0, 1.8, 0.0), LOST_LINE, 3.5)
+		var pl: Node3D = book.player()
+		var ahead: Vector3 = EmoteEffects.facing(pl) if pl else Vector3.FORWARD
+		book.say(p + ahead * 9.0 + Vector3(0.0, 1.8, 0.0), LOST_LINE, 3.5)   # where he looks, so it is seen
 
 
 ## A whistle; the pool guard walks to the edge: "Hồ bơi đóng cửa rồi em ơi!"; one star (the line says so).
@@ -286,13 +288,21 @@ static func _ground(p: Vector3, ref: Vector3) -> Vector3:
 
 
 ## A spot `dist` metres from `from` toward `toward` (flat), at from's height; outside every keep-clear circle of BE6Site.
+## A spot inside one is swung round `from` (30, 60 ... 150 degrees each way, nearest first) before the far side is tried:
+## the far side of the lobby door is inside the tower, where nobody would see the guard.
 static func spot_toward(from: Vector3, toward: Vector3, dist: float) -> Vector3:
 	var d := Vector3(toward.x - from.x, 0.0, toward.z - from.z)
 	d = d.normalized() if d.length_squared() > 1e-4 else Vector3.FORWARD
 	var p: Vector3 = from + d * dist
-	if BE6Site.in_keep_clear(p):
-		p = from - d * dist
-	return p
+	if not BE6Site.in_keep_clear(p):
+		return p
+	for k: int in range(1, 6):
+		for sgn: float in [1.0, -1.0]:
+			var q: Vector3 = from + d.rotated(Vector3.UP, sgn * deg_to_rad(30.0 * float(k))) * dist
+			if not BE6Site.in_keep_clear(q):
+				return q
+	var back: Vector3 = from - d * dist
+	return back if not BE6Site.in_keep_clear(back) else p
 
 
 ## Up to n pedestrians within r of p that can react, nearest first.

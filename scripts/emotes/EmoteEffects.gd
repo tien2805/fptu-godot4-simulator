@@ -92,7 +92,7 @@ static func forgive(book: MischiefBook) -> bool:
 	var pl: Node3D = book.player()
 	if pl == null:
 		return false
-	var fwd: Vector3 = _facing(pl)
+	var fwd: Vector3 = facing(pl)
 	for v: Variant in w.officers():
 		if not (v is Officer) or not is_instance_valid(v):
 			continue
@@ -109,7 +109,7 @@ static func forgive(book: MischiefBook) -> bool:
 
 
 ## Where the player's model faces (flat; the model looks down its -Z).
-static func _facing(pl: Node3D) -> Vector3:
+static func facing(pl: Node3D) -> Vector3:
 	var m: Variant = pl.get("model")
 	var b: Basis = (m as Node3D).global_transform.basis if m is Node3D else pl.global_transform.basis
 	var f := Vector3(-b.z.x, 0.0, -b.z.z)

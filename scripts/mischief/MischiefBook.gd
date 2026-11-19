@@ -496,19 +496,23 @@ func _bubble_label() -> Label3D:
 
 
 ## A line over a node (followed) or at a world point, for `secs`. At most BUBBLE_MAX bubbles show: a third line takes
-## the place of the one closest to its end.
+## the place of the one closest to its end. A new line over a node that already speaks replaces its line (never two
+## bubbles stacked on one head).
 func say(at: Variant, text: String, secs: float = 2.5) -> Label3D:
 	var shown: int = 0
 	var free_i: int = -1
 	var soonest: int = -1
+	var same: int = -1
 	for i: int in _bubbles.size():
+		if _bubbles[i].visible and at is Node3D and _bubble_follow[i] == at:
+			same = i
 		if _bubbles[i].visible:
 			shown += 1
 			if soonest < 0 or _bubble_left[i] < _bubble_left[soonest]:
 				soonest = i
 		elif free_i < 0:
 			free_i = i
-	var k: int = free_i if (free_i >= 0 and shown < BUBBLE_MAX) else soonest
+	var k: int = same if same >= 0 else (free_i if (free_i >= 0 and shown < BUBBLE_MAX) else soonest)
 	if k < 0:
 		k = 0
 	var l: Label3D = _bubbles[k]
