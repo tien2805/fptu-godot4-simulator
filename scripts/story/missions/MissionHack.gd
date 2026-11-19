@@ -164,6 +164,7 @@ func _tune_hack() -> void:
 
 ## Wave 8 (spec 17.1): a cleared breach is the checkpoint.
 func _save_checkpoint() -> void:
+	mark_ko_checkpoint()                  # fix round S4: a fail after this keeps the cleared breach's KOs in the rank
 	checkpoint = {"time_left": time_left, "breaches": breaches_started, "breach_dmg": breach_dmg, "hp": hack.hp,
 		"leaks": hack.leaks, "kills": hack.kills, "typos": hack.typos, "max_combo": hack.max_combo}
 

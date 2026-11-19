@@ -302,6 +302,7 @@ func _hack(bs: StoryBasement) -> void:
 	_check(h.kills > 0 and h.hp < h.hp_max and m.checkpoint.is_empty(), "typing makes progress, no checkpoint yet")
 	await _clear_breach(bs, m, 0)
 	var cp: Dictionary = m.checkpoint.duplicate()
+	var ko_cp: int = int(m.stats.get("ko", 0))
 	_check(not cp.is_empty() and int(cp["breaches"]) == 1 and is_equal_approx(float(cp["hp"]), h.hp) and int(cp["kills"]) == h.kills,
 		"the cleared breach is the checkpoint (%s)" % str(cp))
 	m.return_to_desk()
@@ -321,6 +322,7 @@ func _hack(bs: StoryBasement) -> void:
 		"\"[E] quay lại máy\" at the desk, the ring")
 	_check(m.popup_label.visible and m.popup_label.text == StoryMission.T_CHECKPOINT, "the resume says so")
 	_check(m.fails == 1 and int(m.stats.get("fails", 0)) == 1, "the fail counts for the rank")
+	_check(ko_cp > 0 and int(m.stats.get("ko", 0)) == ko_cp, "the cleared breach's KOs stay in the rank after the gas (%d of %d)" % [int(m.stats.get("ko", 0)), ko_cp])
 	_check(m.return_to_desk() and m.phase == "typing" and not h.paused, "[E]: typing goes on")
 	# the second breach, cleared late (12 s left): a retry has at least CP_MIN_S, and no breach comes at once
 	await _clear_breach(bs, m, 1)
