@@ -44,6 +44,8 @@ static func record(id: String, res: Dictionary) -> bool:
 	if StoryChapters._guarded(StoryChapters.unlocks_path) or id == "":
 		return false
 	var cfg: ConfigFile = StoryChapters._load(StoryChapters.unlocks_path)
+	if bool(StoryChapters._unread.get(StoryChapters.unlocks_path, false)):
+		return false                         # the file is held by another program: writing would wipe it
 	var old: Variant = cfg.get_value(SECTION, id, {})
 	var od: Dictionary = (old as Dictionary) if old is Dictionary else {}
 	var runs: int = int(od.get("runs", 0)) + 1
@@ -51,7 +53,7 @@ static func record(id: String, res: Dictionary) -> bool:
 	var keep: Dictionary = res.duplicate() if nb else od.duplicate()
 	keep["runs"] = runs
 	cfg.set_value(SECTION, id, keep)
-	cfg.save(StoryChapters.unlocks_path)
+	StoryChapters._save(cfg, StoryChapters.unlocks_path)   # atomic, keeps the .bak (SaveFile.write)
 	return nb
 
 
