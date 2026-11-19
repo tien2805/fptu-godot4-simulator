@@ -7,8 +7,9 @@
 #            ngẫu nhiên 30k/40k/50k, đạt Năng lượng ≥60 & Tinh thần ≥40. Quái Thú/cà phê/bánh bao mua
 #            được lưu vào inventory dùng ở màn khác.
 # Wave 9 (spec 8.5 interim): the level (StageShell.level(): 1 outside a class) sets the tickets (2 / 2 / 3 / 3 / 4, one
-#   after another) and the serving time (60 / 56 / 52 / 48 / 44 s; Dễ 25 % longer through Difficulty.pick). The
-#   result goes through StageShell.finish (the story's rank card); the .tscn card is never shown.
+#   after another) and the serving time (60 / 56 / 52 / 48 / 44 s; Dễ 25 % longer through Difficulty.pick). The rank
+#   thresholds rise by the 300 points of every ticket over two (rank_thresholds), so S is never easiest on the hardest
+#   level. The result goes through StageShell.finish (the story's rank card); the .tscn card is never shown.
 class_name Stage5_Canteen
 extends Node3D
 
@@ -123,6 +124,12 @@ var basket_buttons: Array[Button] = []
 ## Tickets of the level, delivered one after another.
 static func tickets() -> int:
 	return LEVEL_TICKETS[StageShell.level() - 1]
+
+
+## S / A / B: 1 250 / 1 000 / 700 with two tickets, +300 (one delivery's points) for every ticket more.
+static func rank_thresholds() -> Vector3:
+	var k: float = 300.0 * float(tickets() - 2)
+	return Vector3(1250.0 + k, 1000.0 + k, 700.0 + k)
 
 
 ## Serving time of the level (Dễ: 25 % longer).
@@ -1006,7 +1013,8 @@ func _complete_stage() -> void:
 	var shop_score: int = int(time_left * 10.0) + money_left * 8 + maxi(0, _basket_total("energy") - TARGET_ENERGY) * 2 + maxi(0, _basket_total("sanity") - TARGET_SANITY) * 2
 	var serve_score: int = score_phase1 + maxi(0, 300 - spills * 150) + maxi(0, 150 - bumps * 15)
 	var score: int = serve_score + shop_score
-	var rank: String = GameFX.rank_for(float(score), 1250.0, 1000.0, 700.0)
+	var th: Vector3 = rank_thresholds()
+	var rank: String = GameFX.rank_for(float(score), th.x, th.y, th.z)
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
 	StageShell.finish(StageManager.StageID.STAGE_5_CANTEEN, {"won": true, "rank": rank, "score": score, "host": self,
