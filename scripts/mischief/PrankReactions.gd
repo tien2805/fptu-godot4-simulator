@@ -24,6 +24,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_con_loc_dep(book)
 		"cat_duoi":
 			_cat_duoi(book, ctx)
+		"tam_ho_boi":
+			_tam_ho_boi(book)
 		_:
 			pass
 
@@ -141,6 +143,26 @@ static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
 		best.say(LOST_LINE, 3.5)
 	else:
 		book.say(spot_toward(p, BE6Site.door(), -14.0) + Vector3(0.0, 1.8, 0.0), LOST_LINE, 3.5)
+
+
+## A whistle; the pool guard walks to the edge: "Hồ bơi đóng cửa rồi em ơi!"; one star (the line says so).
+static func _tam_ho_boi(book: MischiefBook) -> void:
+	var p: Vector3 = book.ppos()
+	book.sound("whistle", p, 2.0)
+	var guard: Node3D = book.spawn_actor("guard", _ground(spot_toward(p, BE6Site.guard_booth(book.roam), 12.0), p), p, 14.0)
+	book.walk_to(guard, _ground(spot_toward(p, guard.global_position, 3.5), p), 3.0, func() -> void:
+		if is_instance_valid(guard):
+			book.face(guard, book.ppos())
+			book.play_clip(guard, "wave", 2.0))
+	book.say(guard, "Hồ bơi đóng cửa rồi em ơi!", 3.5)
+	one_star(book)
+
+
+## Raises the wanted level to at least one star (a no-op at one star or more, busted or in service).
+static func one_star(book: MischiefBook) -> void:
+	var w: WantedDirector = book.wanted()
+	if w and w.stars < 1:
+		w.add_heat(maxf(WantedDirector.STAR_HEAT[0] - w.heat, 0.01), book.ppos(), "prank")
 
 
 ## The comic one-second stun of the player: controls off, the flinch clip, the dizzy stars. Never a knockdown (no bust).

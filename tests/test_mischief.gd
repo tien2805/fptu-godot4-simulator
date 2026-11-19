@@ -45,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep, _cat]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool]
 
 
 func _process(_d: float) -> bool:
@@ -479,6 +479,55 @@ func _cat() -> void:
 	_check(Progress.done("prank", "cat_duoi"), "cat: 2 stars in Vinhomes then cleared tick the line")
 	_check(String(book.cards[-1]["headline"]) == "CẮT ĐUÔI THÀNH CÔNG", "cat: the card says CẮT ĐUÔI THÀNH CÔNG")
 	_check(_said(PrankReactions.LOST_LINE), "cat: the radio says they lost him")
+
+
+# ---------------------------------------------------------------------------
+# tam_ho_boi: on foot inside a Vinhomes pool (one star)
+# ---------------------------------------------------------------------------
+func _pool() -> void:
+	print("  tam_ho_boi")
+	var det: PrankDetectors.TamHoBoi = book.detector("tam_ho_boi") as PrankDetectors.TamHoBoi
+	_check(det != null and det.polys.size() > 0, "pool: the Vinhomes pools are known (%d)" % (det.polys.size() if det else 0))
+	if det == null or det.polys.is_empty():
+		return
+	var inside: Vector3 = Vector3.INF
+	for poly: PackedVector2Array in det.polys:
+		var c := Vector2.ZERO
+		for v: Vector2 in poly:
+			c += v
+		c /= float(poly.size())
+		if Geometry2D.is_point_in_polygon(c, poly):
+			inside = Vector3(c.x, 0.05, c.y)
+			break
+	_check(inside != Vector3.INF, "pool: a point inside a pool")
+	if inside == Vector3.INF:
+		return
+	wanted.heat = 0.0
+	wanted.stars = 0
+	wanted.state = "free"
+	var bk: StubRoam.FakeBike = _ride(inside)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "tam_ho_boi"), "pool: riding the bike through does not count")
+	roam.mounted = false
+	tpc.teleport(inside + Vector3(0.0, 6.0, 0.0), 0.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "tam_ho_boi"), "pool: 6 m above it does not count")
+	tpc.teleport(inside + Vector3(40.0, 0.0, 0.0) if not det.in_pool(inside + Vector3(40.0, 0.0, 0.0)) else inside + Vector3(0.0, 0.0, 400.0), 0.0)
+	book.tick_detectors()
+	_check(not Progress.done("prank", "tam_ho_boi"), "pool: next to the pool does not count")
+	tpc.teleport(inside, 0.0)
+	book.tick_detectors()
+	_check(Progress.done("prank", "tam_ho_boi"), "pool: on foot in a Vinhomes pool ticks the line")
+	_check(wanted.stars == 1, "pool: one star (%d)" % wanted.stars)
+	_check(_said("Hồ bơi đóng cửa rồi em ơi!"), "pool: the guard calls out")
+	var s0: int = det.splashes
+	tpc.global_position = inside + Vector3(0.5, 0.0, 0.0) if det.in_pool(inside + Vector3(0.5, 0.0, 0.0)) else inside - Vector3(0.5, 0.0, 0.0)
+	book.tick_detectors()
+	book.tick_detectors()
+	_check(det.splashes == s0 + 1, "pool: a splash at each step, none standing still (%d -> %d)" % [s0, det.splashes])
+	bk.global_position = Vector3(0.0, -50.0, 0.0)
+	wanted.heat = 0.0
+	wanted.stars = 0
 
 
 # ---------------------------------------------------------------------------

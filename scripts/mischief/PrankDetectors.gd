@@ -55,6 +55,8 @@ static func make(kind: String) -> Detector:
 			return ConLocDep.new()
 		"CatDuoi":
 			return CatDuoi.new()
+		"TamHoBoi":
+			return TamHoBoi.new()
 		_:
 			return null
 
@@ -196,3 +198,53 @@ class CatDuoi extends Detector:
 		if w and w.state != "free":
 			return
 		fire({"headline": "CẮT ĐUÔI THÀNH CÔNG", "officers": w.officers() if w else []})
+
+
+## "Tắm hồ bơi chung cư": on foot inside any pool polygon of the Vinhomes region (MapData.areas("vinhomes", "pool"), low
+## enough to be in it). 2 Hz. While the player wades (done or not), a splash ring at the feet each tick he moved.
+class TamHoBoi extends Detector:
+	const MAX_Y: float = 2.0
+	const STEP_M: float = 0.4
+	var polys: Array[PackedVector2Array] = []
+	var rects: Array[Rect2] = []
+	var last: Vector3 = Vector3.INF
+	var splashes: int = 0
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		ticks = true
+		if b.md:
+			for a: Dictionary in b.md.areas("vinhomes", "pool"):
+				var poly: PackedVector2Array = MapData.poly(a.get("outer", []))
+				if poly.size() >= 3:
+					polys.append(poly)
+					rects.append(MischiefBook._rect_of(poly))
+
+	func in_pool(p: Vector3) -> bool:
+		if p.y > MAX_Y:
+			return false
+		var q := Vector2(p.x, p.z)
+		for i: int in polys.size():
+			if rects[i].has_point(q) and Geometry2D.is_point_in_polygon(q, polys[i]):
+				return true
+		return false
+
+	func tick() -> void:
+		if book.mounted():
+			last = Vector3.INF
+			return
+		var pl: Node3D = book.player()
+		if pl == null:
+			return
+		var p: Vector3 = pl.global_position
+		if not in_pool(p):
+			last = Vector3.INF
+			return
+		if last == Vector3.INF or MischiefBook.flat(p, last) >= STEP_M:
+			last = p
+			splashes += 1
+			var fx: FxPool = book.fx_pool()
+			if fx:
+				fx.spawn("splash", p + Vector3(0.0, 0.05, 0.0), Vector3.UP, 0.8)
+		if not done():
+			fire({"at": p})
