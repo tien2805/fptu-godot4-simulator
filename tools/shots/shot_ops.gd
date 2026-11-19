@@ -1249,3 +1249,61 @@ func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float =
 					return true
 	print("  no city bus in the scene")
 	return false
+
+
+## w8-mischief: the notebook's pranks for a shot, without doing the prank by hand. what: "react" plays the reaction of
+## prank `id` (PrankReactions.play, nothing ticked off: bam_chuong gets a resident at the first intercom, bam_het_tang
+## the lift), "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly
+## (`id` = a comma list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
+func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
+	var book: MischiefBook = roam.get_node_or_null("MischiefBook") as MischiefBook if roam else null
+	if book == null:
+		print("  prank: no MischiefBook")
+		return false
+	match what:
+		"react":
+			var ctx: Dictionary = {}
+			if id == "bam_het_tang":
+				ctx["at"] = BE6Site.lift(roam)
+			elif id == "bam_chuong":
+				ctx["resident"] = PrankReactions.resident(book, BE6Site.intercoms(roam)[0], true, true)
+			elif id == "cat_duoi" and book.wanted():   # a guard 6 m ahead of the player, so his radio line is in view
+				var o: Officer = book.wanted().spawn_officer("guard", book.ppos() + EmoteEffects.facing(book.player()) * 6.0)
+				ctx["officers"] = [o] if o else book.wanted().officers()
+			PrankReactions.play(book, id, ctx)
+			return true
+		"info":   # the log: the bubbles showing and where, the joke actors
+			for b: Label3D in book._bubbles:
+				if b.visible:
+					print("  bubble '%s' at %s" % [b.text, str(b.global_position)])
+			for a: Node3D in book.actors():
+				print("  actor %s at %s" % [a.name, str(a.global_position)])
+			print("  player at %s" % str(book.ppos()))
+			return true
+		"clear":   # the joke actors, pending lines and bubbles of the last shot gone
+			book._later.clear()
+			for i: int in range(book._actors.size() - 1, -1, -1):
+				book._free_actor(i)
+			for b: Label3D in book._bubbles:
+				b.visible = false
+			return true
+		"mark":   # notebook lines done (a comma list), the rewards they reach unlocked; no card, no reaction
+			for p: String in id.split(",", false):
+				Progress.mark("prank", p)
+			book._rewards()
+			return true
+		"lift", "lift_close":
+			var d: Variant = book.detector("bam_het_tang")
+			if d == null:
+				print("  prank: no lift detector")
+				return false
+			if what == "lift_close":
+				if d.panel and is_instance_valid(d.panel):
+					d.panel.close()
+				return true
+			d.open_panel()
+			for f: String in id.split(",", false):
+				d.panel.press_floor(int(f))
+			return true
+	print("  prank: unknown '%s'" % what)
+	return false
