@@ -137,7 +137,7 @@ static func _cat_duoi(book: MischiefBook, ctx: Dictionary) -> void:
 				best = v
 	book.sound("pop", p, -8.0, 0.55)
 	if best:
-		best.say(LOST_LINE, 3.5)
+		book.say(best, LOST_LINE, 3.5)     # the pooled fixed-size bubble: Officer.say is world-sized, unreadable at 12 m
 	else:
 		var pl: Node3D = book.player()
 		var ahead: Vector3 = EmoteEffects.facing(pl) if pl else Vector3.FORWARD

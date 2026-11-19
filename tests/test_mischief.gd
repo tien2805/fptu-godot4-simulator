@@ -45,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift, _bell, _cut]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift, _bell, _cut, _shop]
 
 
 func _process(_d: float) -> bool:
@@ -738,3 +738,33 @@ func _cut() -> void:
 	book.tick_detectors()
 	_check(cuts[0] == 2, "cut: a story mission is a cut too")
 	roam.mission = false
+
+
+# ---------------------------------------------------------------------------
+# the emote shop on the Sổ tay page: 200 Cóc Vàng each, never below zero, never twice
+# ---------------------------------------------------------------------------
+func _shop() -> void:
+	print("  emote shop")
+	var sm: Node = get_root().get_node("StageManager")
+	var w_before: int = int(sm.get("wallet"))
+	sm.set("wallet", 199)
+	_check(not NotebookPage.buy("emote.ngu_gat", 200, "Ngủ gật") and Progress.wallet() == 199 and not Progress.has("emote.ngu_gat"),
+		"shop: 199 CV is short, the wallet stays (%d)" % Progress.wallet())
+	_check(NotebookPage.note == NotebookPage.T_SHORT, "shop: the page says the wallet is short")
+	NotebookPage.note = ""
+	sm.set("wallet", 200)
+	_check(NotebookPage.buy("emote.ngu_gat", 200, "Ngủ gật") and Progress.wallet() == 0 and Progress.has("emote.ngu_gat"),
+		"shop: 200 CV buys Ngủ gật, the wallet goes to 0 (%d)" % Progress.wallet())
+	sm.set("wallet", 500)
+	_check(not NotebookPage.buy("emote.ngu_gat", 200, "Ngủ gật") and Progress.wallet() == 500, "shop: a second buy is refused, nothing spent")
+	sm.set("wallet", 0)
+	_check(not NotebookPage.buy("emote.vay_goi", 200, "Vẫy gọi") and Progress.wallet() == 0, "shop: at 0 nothing goes below zero")
+	var ew := EmoteWheel.new()
+	ew.refresh_slots()
+	var slot: int = -1
+	for i: int in EmoteDirector.EMOTES.size():
+		if String(EmoteDirector.EMOTES[i]["id"]) == "ngu_gat":
+			slot = i
+	_check(slot >= 0 and ew.is_enabled(slot), "shop: the bought emote lights up on the wheel")
+	ew.free()
+	sm.set("wallet", w_before)

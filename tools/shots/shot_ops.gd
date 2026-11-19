@@ -1253,8 +1253,9 @@ func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float =
 
 ## w8-mischief: the notebook's pranks for a shot, without doing the prank by hand. what: "react" plays the reaction of
 ## prank `id` (PrankReactions.play, nothing ticked off: bam_chuong gets a resident at the first intercom, bam_het_tang
-## the lift), "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly
-## (`id` = a comma list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
+## the lift, cat_duoi a guard ahead), "reset" starts a fresh profile file in the sandbox (no line done, nothing paid),
+## "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly (`id` = a comma
+## list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
 func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
 	var book: MischiefBook = roam.get_node_or_null("MischiefBook") as MischiefBook if roam else null
 	if book == null:
@@ -1271,6 +1272,12 @@ func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
 				var o: Officer = book.wanted().spawn_officer("guard", book.ppos() + EmoteEffects.facing(book.player()) * 6.0)
 				ctx["officers"] = [o] if o else book.wanted().officers()
 			PrankReactions.play(book, id, ctx)
+			return true
+		"reset":
+			Progress.path = "user://shots_w8_mischief_profile.cfg"
+			if FileAccess.file_exists(Progress.path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path))
+			Progress.reload_file()
 			return true
 		"info":   # the log: the bubbles showing and where, the joke actors
 			for b: Label3D in book._bubbles:

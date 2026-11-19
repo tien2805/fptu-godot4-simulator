@@ -580,7 +580,7 @@ const SHOTS: Array = [
 	# W8 mischief: the notebook (Sổ tay) page, the stamp card, the lift panel and one frame of each prank's reaction.
 	# The reactions are played by ["prank", "react", id] (tools/shots/shot_ops.gd op_prank) without doing the prank.
 	{"id": "stamp_card", "group": "w8-mischief", "session": "mischief_day", "tod": "morning", "cam": "player", "hud": true,
-		"tp": ["be6_door", 0, 0, 4], "face": ["be6_door", 0, 0, 20], "steps": [["run", 150]],
+		"tp": ["be6_door", 0, 0, 5], "face": ["be6_door", 3.5, 0, -6], "steps": [["prank", "reset"], ["run", 150]],
 		"late": [["call", "/root/FreeRoam/MischiefBook", "tick_off", ["loa_phuong"]], ["run", 50]], "settle": 2,
 		"after": [["prank", "clear"]],
 		"place": "BE6 plaza", "desc": "The stamp card of a notebook line (Loa phường) over the tank-top man and the guard coming"},
