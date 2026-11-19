@@ -30,13 +30,34 @@
 #   are baked into the mesh UVs. u = u0 + distance along the edge / TILE_W[style], growing to the right as seen from
 #   outside whatever the ring winding (sign text never mirrored), restarting at u0 at the left end of every building
 #   edge, so each facade starts on a whole bay (u0 = 0 for OSM buildings). One-storey tiles (TILE_STOREYS 1): v = 0
-#   at the roof edge and v = levels at the ground. The 2-storey shophouse tile (shutters + sign below, windows under
-#   the cornice band above): the ground storey maps v 1 -> 0.5 and every upper storey v 0.5 -> 0, so the image bottom
-#   (floor line) lands on the pavement and the shopfront stays on the ground floor for any storey count; for the
-#   OSM shophouses (all levels 2) this is exactly v = levels / TILE_STOREYS = 1 at the ground .. 0 at the roof.
+#   at the roof edge and v = levels at the ground.
+#   SHOPHOUSE ATLAS (Wave 8 city, spec 14.3; city_shophouse_facade.png, 32 m x two 2-storey rows): the top row (v 0 ..
+#   0.5) holds eight open fronts of SHOPHOUSE_BAY_M, the bottom row (v 0.5 .. 1) the side and back walls. A FRONT edge
+#   (_is_front_edge: a carriageway within SHOP_FRONT_REACH_M along its outward normal, never a courtyard, never an edge
+#   under SHOP_FRONT_MIN_M) is split into n = max(1, round(length / 4 m)) whole bays; every bay shows one hashed front
+#   cell, u = [f / 8, (f + 1) / 8] inset half a texel, the same cell on every storey: ground storey v 0.5 -> 0.25 (the
+#   shop), upper storeys v 0.25 -> 0 (the windows). Every other edge shows the side row: u continuous round every corner
+#   at 32 m per atlas width from a hashed start (up or down the ring, whichever keeps u growing to the right; one seam
+#   where the ring closes), ground storey v 1 -> 0.75, upper storeys v 0.75 -> 0.5 (inset half a
+#   texel at the row edge). u still grows to the viewer's right (never mirrored). The plaster is near white: every
+#   shophouse wall vertex carries one of SHOP_TINTS (by building id) as its colour, the material multiplies it in
+#   (vertex_color_use_as_albedo).
 #   One tile row covers one storey of the building's own storey height (height / levels: 3.2 m towers, 3.6 m
 #   shophouse/mall); equivalent to the plan's "u = length / 3 m, v = levels" with uv1_scale = (3 / TILE_W,
 #   1 / TILE_STOREYS, 1) folded into the UVs. Roof uv = world (x, z) / 4 m.
+#   GROUND (Wave 8 city, spec 14.4): every kerbed carriageway (width >= KERB_MIN_ROAD_W, not a bridge) gets a paved
+#   apron, an APRON_W ribbon of the sidewalk material just outside its kerbs (_emit_apron), at APRON_Y (above the
+#   campus area plane, under parks), outside the junction discs like the kerbs, pieces over water dropped; one mesh
+#   "Aprons" per region, no collider (it is paint on the ground, the walk floor stays where it was). In the vice art
+#   style the region ground, park and forest materials and the FreeRoam plane (roam_ground_material) use the calm
+#   code-drawn city_ground_vice.png (8 m tile) tinted by the ground set (GROUND_SETS; LookSwitch picks it); classic
+#   keeps the old lawn. Parks of PARK_CLUMP_M2 and more get their trees in clumps (same count), except a park within
+#   PARK_CINE_KEEP_M of a baked cinematic stage (NightRoads.cine_clear_points), which keeps the old uniform points.
+#   UV2 (Wave 8 city, spec 14.2): the walls of WINDOW_GRID_STYLES (tower, beverly) also carry uv2 = (uv + offset) /
+#   WINDOW_GRID, the offset a whole number of tiles per building and edge (_window_grid_base): their night emission map
+#   is a WINDOW_GRID x WINDOW_GRID grid of window tiles with about a third lit, sampled on UV2 (ViceStyle sets
+#   emission_on_uv2), so every tower lights a different scatter of rooms. Every building of >= 10 storeys with a plant
+#   room gets a red warning light on it: one MultiMeshInstance3D "RoofLights" per region, group vice_neon (night only).
 #
 # MICROSOFT FOOTPRINTS ("source": "msft", ~2.5k unnamed tube houses / warehouses merged by tools/osm_to_mapdata.py,
 #   ids >= 9e9): never one node per building. msft_footprints() first clips every footprint MSFT_ROAD_CLEAR m off each
@@ -67,10 +88,17 @@ class_name MapBuilder
 extends RefCounted
 
 # Task 2 tile table (= TILE_W / TILE_STOREYS in generate_city_textures.py)
-const TILE_W: Dictionary = {"tower": 3.0, "beverly": 3.0, "mall": 6.0, "industrial": 6.0, "shophouse": 12.0}
+const TILE_W: Dictionary = {"tower": 3.0, "beverly": 3.0, "mall": 6.0, "industrial": 6.0, "shophouse": 32.0}
 const TILE_STOREYS: Dictionary = {"tower": 1, "beverly": 1, "mall": 1, "industrial": 1, "shophouse": 2}
 const STOREY_M: float = 3.2
 const NORMAL_MAPPED_STYLES: Array[String] = ["tower", "beverly"]
+## Styles whose walls carry UV2 into the WINDOW_GRID x WINDOW_GRID window grid of their emission map (header).
+const WINDOW_GRID_STYLES: Array[String] = ["tower", "beverly"]
+const WINDOW_GRID: int = 8
+## Rooftop warning light: a small red box on top of the plant room (6 x 2.6 x 4 m at height + 1.3).
+const ROOF_LIGHT_SIZE: float = 0.9
+const ROOF_LIGHT_COLOR: Color = Color(1.0, 0.12, 0.08)
+const ROOF_LIGHT_ENERGY: float = 3.0
 
 const GROUND_Y: float = -0.03
 const ROAD_Y: float = 0.05
@@ -80,6 +108,22 @@ const FOOTWAY_DIP_Y: float = 0.03
 const KERB_ABOVE_ROAD: float = 0.10   # kerb top = ROAD_Y + 0.10 = 0.15
 const KERB_W: float = 0.3
 const KERB_MIN_ROAD_W: float = 5.0    # 4 m service lanes get no kerb
+## Wave 8 city (header "GROUND"): the paved apron outside the kerbs.
+const APRON_W: float = 3.0
+const APRON_Y: float = 0.0075
+const APRON_PIECE_M: float = 8.0
+## The calm vice ground (header "GROUND"): texture, tile and the two tint sets (per material: region ground, park,
+## forest, the FreeRoam plane).
+const GROUND_VICE_TEX: String = "city_ground_vice.png"
+const GROUND_VICE_TILE_M: float = 8.0
+const GROUND_SETS: Dictionary = {
+	"A": {"name": "ô liu bụi", "ground": Color(0.86, 0.8, 0.7), "park": Color(0.8, 0.84, 0.68), "forest": Color(0.66, 0.72, 0.58), "roam": Color(0.86, 0.8, 0.7)},
+	"B": {"name": "xanh dịu", "ground": Color(0.72, 0.84, 0.7), "park": Color(0.68, 0.88, 0.66), "forest": Color(0.58, 0.74, 0.56), "roam": Color(0.72, 0.84, 0.7)},
+}
+const GROUND_SET_DEFAULT: String = "A"
+## Parks at least this big get clumped trees; a park within PARK_CINE_KEEP_M of a cinematic stage keeps uniform ones.
+const PARK_CLUMP_M2: float = 6000.0
+const PARK_CINE_KEEP_M: float = 90.0
 const WATER_Y: float = -0.3
 const POOL_Y: float = 0.035
 const BRIDGE_H: float = 6.0
@@ -113,7 +157,19 @@ const MSFT_MIN_WIDTH_M: float = 1.0     # 2 * area / perimeter of a kept piece (
 const MSFT_OPEN_R: float = 0.5          # opening radius: parts / fins narrower than 2 * MSFT_OPEN_R are dropped
 const MSFT_CONVEX_TOL_M2: float = 0.05  # hull area - piece area up to which a piece gets a convex collider
 const MSFT_TANK_SHARE: float = 0.4
-const SHOPHOUSE_BAY_M: float = 4.0      # one house of the 12 m shophouse tile
+const SHOPHOUSE_BAY_M: float = 4.0      # one front cell of the 32 m shophouse atlas (8 cells)
+## Wave 8 city atlas (city_shophouse_facade.png, 2048 x 1024, header "SHOPHOUSE ATLAS"): the top half (v 0 .. 0.5)
+## holds the eight open fronts, the bottom half (v 0.5 .. 1) the side and back walls; each half is one 2-storey row.
+const SHOP_ATLAS_ROW_V: float = 0.5
+const SHOP_ATLAS_PX: Vector2 = Vector2(2048.0, 1024.0)
+## A shophouse edge is a front when a carriageway lies within this reach along its outward normal.
+const SHOP_FRONT_REACH_M: float = 14.0
+const SHOP_FRONT_MIN_M: float = 2.5
+## Per-building pastel tints of the near-white plaster (sRGB vertex colours), the colours of Vietnamese tube houses:
+## cream, mint, pale yellow, salmon, sky blue, lilac. About 20-45 % off white: the day grade washes out anything weaker
+## and pushes green up (a yellow with G = R renders lime).
+const SHOP_TINTS: Array[Color] = [Color(1.0, 0.87, 0.72), Color(0.74, 0.94, 0.82), Color(1.0, 0.86, 0.52),
+	Color(1.0, 0.76, 0.66), Color(0.74, 0.88, 1.0), Color(0.86, 0.78, 1.0)]
 const FOOTWAY_MIN_W: float = 1.5
 const FOOTWAY_MAX_W: float = 2.5
 const TANK_R: float = 0.45
@@ -138,7 +194,15 @@ const PALM_BE6_RING_M: float = 25.0
 const MAX_PALMS_PER_REGION: int = 1500
 
 static var _mats: Dictionary = {}
+## The ground set in use (GROUND_SETS key) and the FreeRoam ground materials handed out (WeakRef), retinted on a change.
+static var ground_set: String = GROUND_SET_DEFAULT
+static var _roam_grounds: Array = []
+## Water polygons by HASH_CELL cell (indices into _water_cache), for the apron.
+static var _water_hash_md: MapData = null
+static var _water_hash: Dictionary = {}
 static var _style_mats: Dictionary = {}
+## Rooftop light points (Array of Vector3) collected while build_region() builds its buildings (null outside).
+static var _roof_lights: Variant = null
 static var _tree_meshes: Array = []          # ArrayMesh variants: 3 baked FPTUCampusBuilder tropical trees
 static var _hash_md: MapData = null
 static var _seg_hash: Dictionary = {}        # Vector2i cell -> Array[Vector2i(carriageway index, segment index)]
@@ -167,6 +231,15 @@ static var _palm_water: Array = []           # [PackedVector2Array polygon, Rect
 class Batch:
 	var st: SurfaceTool
 	var n: int = 0
+	## Window grid walls (WINDOW_GRID_STYLES): every vertex also gets uv2 = (uv + uv2_off) / WINDOW_GRID; uv2_base is
+	## the building's whole-tile offset, _emit_walls() adds a per-edge one.
+	var uv2_on: bool = false
+	var uv2_base: Vector2 = Vector2.ZERO
+	var uv2_off: Vector2 = Vector2.ZERO
+	## Shophouse walls: the building id (hashes the front cells), and every vertex gets colour `col` (the tint).
+	var bid: int = 0
+	var col_on: bool = false
+	var col: Color = Color.WHITE
 
 	func _init() -> void:
 		st = SurfaceTool.new()
@@ -196,6 +269,7 @@ static func build_region(parent: Node3D, md: MapData, region: String, opts: Dict
 		root.position.y = float(o["y"])
 	parent.add_child(root)
 	_prepare_road_index(md)
+	_apply_ground_style(m)
 	var water_polys: Array = _water_polygons(md)
 	_build_ground(root, md, region, water_polys, m)
 	if bool(o["areas"]):
@@ -205,7 +279,10 @@ static func build_region(parent: Node3D, md: MapData, region: String, opts: Dict
 	if bool(o["roads"]):
 		_build_roads(root, md, region, m, o)
 	if bool(o["buildings"]):
+		_roof_lights = []
 		_build_buildings(root, md, region, m, o)
+		_build_roof_lights(root, _roof_lights)
+		_roof_lights = null
 	if bool(o["labels"]) and int(o["lod"]) == 0:
 		_build_pois(root, md, region, m)
 	if bool(o["palms"]):
@@ -339,6 +416,10 @@ static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {})
 	var wb := Batch.new()
 	var rb := Batch.new()
 	var pb := Batch.new()
+	if style in WINDOW_GRID_STYLES:
+		wb.uv2_on = true
+		wb.uv2_base = _window_grid_base(int(b.get("id", 0)))
+	_shop_batch(wb, style, int(b.get("id", 0)))
 	_emit_building(wb, rb, pb, outer, inners, style, levels, height, 0.0)
 	var mesh := ArrayMesh.new()
 	wb.st.generate_tangents()
@@ -458,6 +539,7 @@ static func building_node_name(b: Dictionary) -> String:
 static func materials() -> Dictionary:
 	if not _mats.is_empty():
 		return _mats
+	LookSwitch.ensure_loaded()   # W8 city: the saved ground set before the ground materials are made
 	var cm: Dictionary = FPTUCampusBuilder.make_materials()
 	var m: Dictionary = _mats
 	for k: String in ["asphalt", "line", "yellow_line", "white", "dark", "granite", "concrete", "pitch", "leaf", "leaf2", "leaf3", "trunk", "palm_trunk", "steel"]:
@@ -471,6 +553,9 @@ static func materials() -> Dictionary:
 	var forest: StandardMaterial3D = _tex_mat("grass_lawn.png", Color("#3E7030"), true, 1.0 / 3.0, 0.95, "grass_lawn_n.png", 0.45)
 	forest.albedo_color = Color(0.70, 0.86, 0.64)
 	m["forest"] = forest
+	for k: String in ["ground", "park", "forest"]:
+		var gm: StandardMaterial3D = m[k]
+		gm.set_meta("ground_classic", [gm.albedo_texture, gm.albedo_color, gm.uv1_scale, gm.normal_enabled])
 	var other: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#B9B2A4"), true, 1.0 / 2.0, 0.9, "sidewalk_tiles_n.png", 0.4)
 	other.albedo_color = Color(0.80, 0.78, 0.74)
 	m["other"] = other
@@ -570,6 +655,7 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	var tree_pts := PackedVector2Array()
 	var lod: int = int(o["lod"])
 	var skip_areas: Array = o["skip_area_ids"]
+	var cine_pts: PackedVector2Array = NightRoads.cine_clear_points()
 	for a: Dictionary in md.areas(region):
 		if skip_areas.has(int(a.get("id", 0))):
 			continue
@@ -594,7 +680,10 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 		if bool(o["trees"]) and lod == 0:
 			var density: float = _tree_density(kind, tag)
 			if density > 0.0:
-				_sample_tree_points(poly, pieces, area_m2 / density, int(a.get("id", 1)), tree_pts)
+				if kind == "park" and tag != "forest" and area_m2 >= PARK_CLUMP_M2 and not _near_cine_stage(poly, cine_pts):
+					_sample_tree_clumps(poly, pieces, area_m2 / density, int(a.get("id", 1)), tree_pts)
+				else:
+					_sample_tree_points(poly, pieces, area_m2 / density, int(a.get("id", 1)), tree_pts)
 	for key: String in batches.keys():
 		var mi: MeshInstance3D = _commit(batches[key], m[key], "Areas_" + key)
 		if mi:
@@ -650,7 +739,9 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 	var overlay := Batch.new()
 	var foot := Batch.new()
 	var bridge_parts := Batch.new()
+	var apron := Batch.new()
 	var lod: int = int(o["lod"])
+	_prepare_water_hash(md)
 	for r: Dictionary in md.roads(region):
 		var pts2: PackedVector2Array = MapData.poly(r.get("points", []))
 		if pts2.size() < 2:
@@ -676,6 +767,7 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 			_emit_bridge_parts(bridge_parts, pts3, width)
 		elif width >= KERB_MIN_ROAD_W:
 			_emit_kerbs(kerbs, pts3, width)
+			_emit_apron(apron, pts3, width)
 		if width >= KERB_MIN_ROAD_W and cls != "service":
 			_emit_overlay(overlay, pts3, width, bool(r.get("oneway", false)))
 	var colliders: bool = bool(o["colliders"])
@@ -696,6 +788,10 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 	if omi:
 		omi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(omi)
+	var ami: MeshInstance3D = _commit(apron, m["sidewalk"], "Aprons")
+	if ami:
+		ami.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(ami)
 	var fmi: MeshInstance3D = _commit(foot, m["sidewalk"], "Footways")
 	if fmi:
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -737,6 +833,35 @@ static func _build_buildings(root: Node3D, md: MapData, region: String, m: Dicti
 			if bool(o["colliders"]):
 				_add_trimesh_collider(mi)
 	_build_msft_chunks(holder, md, region, m, o)
+
+
+## Red warning lights on the plant rooms of the region's tall buildings (header, UV2): one MultiMeshInstance3D
+## "RoofLights" in group vice_neon (ViceStyle shows it at night only; hidden until then), no shadow, no collider.
+static func _build_roof_lights(root: Node3D, pts: Array) -> void:
+	if pts.is_empty():
+		return
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * ROOF_LIGHT_SIZE
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = ROOF_LIGHT_COLOR
+	mat.emission_enabled = true
+	mat.emission = ROOF_LIGHT_COLOR
+	mat.emission_energy_multiplier = ROOF_LIGHT_ENERGY
+	box.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = pts.size()
+	for i: int in range(pts.size()):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pts[i] as Vector3))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "RoofLights"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visible = false
+	mmi.add_to_group(&"vice_neon")
+	mmi.set_meta("light_count", pts.size())
+	root.add_child(mmi)
 
 
 static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary) -> void:
@@ -1032,7 +1157,10 @@ static func _build_msft_chunk(entries: Array, lod: int, m: Dictionary, colliders
 			continue
 		if not walls.has(style):
 			walls[style] = Batch.new()
+			(walls[style] as Batch).uv2_on = style in WINDOW_GRID_STYLES
 			styles.append(style)
+		(walls[style] as Batch).uv2_base = _window_grid_base(id)
+		_shop_batch(walls[style], style, id)
 		var u0: float = _msft_bay(id, style)
 		var biggest: PackedVector2Array = pieces[0]
 		for p: PackedVector2Array in pieces:
@@ -1144,6 +1272,20 @@ static func _msft_bay(id: int, style: String) -> float:
 		return 0.0
 	var bays: int = int(round(float(TILE_W["shophouse"]) / SHOPHOUSE_BAY_M))
 	return float(int(_hash01(id, 2) * float(bays))) / float(bays)
+
+
+## Shophouse walls batch of building `id`: its id for the front cells and its tint as the vertex colour.
+static func _shop_batch(b: Batch, style: String, id: int) -> void:
+	if style != "shophouse":
+		return
+	b.bid = id
+	b.col_on = true
+	b.col = SHOP_TINTS[int(_hash01(id, 5) * float(SHOP_TINTS.size())) % SHOP_TINTS.size()]
+
+
+## Whole-tile offset of a building into the window grid (header, UV2): a different scatter of lit rooms per building.
+static func _window_grid_base(id: int) -> Vector2:
+	return Vector2(floorf(_hash01(id, 7) * float(WINDOW_GRID)), floorf(_hash01(id, 8) * float(WINDOW_GRID)))
 
 
 ## Deterministic 0..1 per (id, salt): two xorshift-multiply rounds on 32 bits (no int64 overflow).
@@ -1409,6 +1551,62 @@ static func _sample_tree_points(poly: PackedVector2Array, pieces: Array, count: 
 			continue
 		out.append(p)
 		placed += 1
+
+
+## True when a baked cinematic stage point lies within PARK_CINE_KEEP_M of the polygon's bounding box.
+static func _near_cine_stage(poly: PackedVector2Array, cine_pts: PackedVector2Array) -> bool:
+	var bb: Rect2 = _bbox(poly).grow(PARK_CINE_KEEP_M)
+	for c: Vector2 in cine_pts:
+		if bb.has_point(c):
+			return true
+	return false
+
+
+## Clumped tree positions for a big park (header "GROUND"): exactly as many as _sample_tree_points would place (so the
+## region's tree list keeps its length and order elsewhere), in clumps of about ten around rejection-sampled centres,
+## by the same rules (inside the park, not on water, 2.5 m off any carriageway); the uniform points fill up when the
+## clumps cannot place them all.
+static func _sample_tree_clumps(poly: PackedVector2Array, pieces: Array, count: float, seed_val: int, out: PackedVector2Array) -> void:
+	var uniform := PackedVector2Array()
+	_sample_tree_points(poly, pieces, count, seed_val, uniform)
+	var n: int = uniform.size()
+	if n == 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val * 7 + 3
+	var bb: Rect2 = _bbox(poly)
+	var centres: int = maxi(2, roundi(float(n) / 10.0))
+	var sigma: float = 6.0
+	var got := PackedVector2Array()
+	var tries: int = n * 20
+	var centre := Vector2.ZERO
+	var left_in_clump: int = 0
+	while got.size() < n and tries > 0:
+		tries -= 1
+		if left_in_clump <= 0:
+			centre = Vector2(rng.randf_range(bb.position.x, bb.end.x), rng.randf_range(bb.position.y, bb.end.y))
+			if not _tree_spot_ok(centre, poly, pieces):
+				continue
+			left_in_clump = int(ceil(float(n) / float(centres)))
+		var p: Vector2 = centre + Vector2(rng.randfn(0.0, sigma), rng.randfn(0.0, sigma))
+		if not _tree_spot_ok(p, poly, pieces):
+			continue
+		got.append(p)
+		left_in_clump -= 1
+	for i: int in range(got.size(), n):
+		got.append(uniform[i])
+	out.append_array(got)
+
+
+static func _tree_spot_ok(p: Vector2, poly: PackedVector2Array, pieces: Array) -> bool:
+	if not Geometry2D.is_point_in_polygon(p, poly):
+		return false
+	var in_piece: bool = pieces.is_empty()
+	for piece: PackedVector2Array in pieces:
+		if Geometry2D.is_point_in_polygon(p, piece):
+			in_piece = true
+			break
+	return in_piece and not _near_carriageway(p, 2.5)
 
 
 # ===========================================================================
@@ -1737,6 +1935,147 @@ static func _emit_skirts(b: Batch, pts: PackedVector3Array, width: float, y_bott
 		_quad(b, Vector3(p.x + o.x, y_bottom, p.z + o.z), Vector3(p.x - o.x, y_bottom, p.z - o.z), p - o, p + o, Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), want)
 
 
+## The paved apron of a kerbed carriageway (header "GROUND"): APRON_W wide just outside the kerbs on both sides, flat at
+## APRON_Y, over the same runs as the kerbs (outside the junction discs), in pieces of at most APRON_PIECE_M; a piece
+## with a corner over water, or its centre on a carriageway, is left out.
+static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float) -> void:
+	var n: int = pts.size()
+	if n < 2:
+		return
+	var offs: PackedVector2Array = _mitre_offsets(pts)
+	var half: float = width * 0.5
+	var r0: float = half + KERB_W
+	var r1: float = r0 + APRON_W
+	for side: float in [-1.0, 1.0]:
+		for i: int in range(n - 1):
+			var a := Vector2(pts[i].x, pts[i].z)
+			var c := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var oa: Vector2 = offs[i] * side
+			var oc: Vector2 = offs[i + 1] * side
+			var seg: float = a.distance_to(c)
+			for run: Array in _free_runs(a + oa * half, c + oc * half):
+				var t0: float = run[0]
+				var t1: float = run[1]
+				var pieces: int = maxi(1, ceili((t1 - t0) * seg / APRON_PIECE_M))
+				for k: int in range(pieces):
+					var ta: float = lerpf(t0, t1, float(k) / float(pieces))
+					var tb: float = lerpf(t0, t1, float(k + 1) / float(pieces))
+					var pa: Vector2 = a.lerp(c, ta)
+					var pb: Vector2 = a.lerp(c, tb)
+					var na: Vector2 = oa.lerp(oc, ta)
+					var nb: Vector2 = oa.lerp(oc, tb)
+					var q0: Vector2 = pa + na * r0
+					var q1: Vector2 = pb + nb * r0
+					var q2: Vector2 = pb + nb * r1
+					var q3: Vector2 = pa + na * r1
+					if _in_water(q0) or _in_water(q1) or _in_water(q2) or _in_water(q3):
+						continue
+					if _near_carriageway((q0 + q2) * 0.5, 0.0):
+						continue   # under a crossing or parallel carriageway: never seen
+					_quad(b, Vector3(q0.x, APRON_Y, q0.y), Vector3(q1.x, APRON_Y, q1.y), Vector3(q2.x, APRON_Y, q2.y), Vector3(q3.x, APRON_Y, q3.y),
+						q0 * 0.5, q1 * 0.5, q2 * 0.5, q3 * 0.5, Vector3.UP)
+
+
+## Water polygons of the map by HASH_CELL cell (bounding boxes), built once per MapData.
+static func _prepare_water_hash(md: MapData) -> void:
+	if _water_hash_md == md:
+		return
+	_water_hash_md = md
+	_water_hash = {}
+	var polys: Array = _water_polygons(md)
+	for wi: int in range(polys.size()):
+		for cell: Vector2i in _cells_of_box(_bbox(polys[wi]), 0.0):
+			if not _water_hash.has(cell):
+				_water_hash[cell] = []
+			(_water_hash[cell] as Array).append(wi)
+
+
+## True when the map-plane point lies in a water body (_prepare_water_hash first).
+static func _in_water(p: Vector2) -> bool:
+	var cell: Vector2i = _cell(p)
+	if not _water_hash.has(cell):
+		return false
+	for wi: int in _water_hash[cell]:
+		if Geometry2D.is_point_in_polygon(p, _water_cache[wi]):
+			return true
+	return false
+
+
+## True when the calm vice ground is used: the vice art style (GameFX art_style; vice when there is no GameFX).
+static func vice_ground() -> bool:
+	var ml: SceneTree = Engine.get_main_loop() as SceneTree
+	if ml and ml.root:
+		var g: Node = ml.root.get_node_or_null("GameFX")
+		if g:
+			return String(g.get("art_style")) != "classic"
+	return true
+
+
+## The ground material of the FreeRoam 12 km plane (header "GROUND"): classic = the old campus grass (triplanar 5 m,
+## tint 0.84 / 0.84 / 0.68); vice = city_ground_vice.png, 8 m tile, tinted by the ground set.
+static func roam_ground_material() -> StandardMaterial3D:
+	var grass: StandardMaterial3D = (FPTUCampusBuilder.make_materials()["grass"] as StandardMaterial3D).duplicate()
+	grass.uv1_triplanar = true
+	grass.uv1_scale = Vector3(0.2, 0.2, 0.2)
+	grass.albedo_color = Color(0.84, 0.84, 0.68)
+	if not vice_ground():
+		return grass
+	var tex: Texture2D = FPTUCampusBuilder.load_texture(GROUND_VICE_TEX)
+	if tex == null:
+		return grass
+	grass.albedo_texture = tex
+	grass.uv1_scale = Vector3.ONE / GROUND_VICE_TILE_M
+	grass.normal_enabled = false
+	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	grass.albedo_color = _ground_tint("roam")
+	grass.set_meta("ground_key", "roam")
+	_roam_grounds = _roam_grounds.filter(func(w: WeakRef) -> bool: return w.get_ref() != null)   # one per live plane
+	_roam_grounds.append(weakref(grass))
+	return grass
+
+
+## LookSwitch: a new ground set (GROUND_SETS key), retints the region ground materials and every live FreeRoam plane.
+static func set_ground_set(set_id: String) -> void:
+	if not GROUND_SETS.has(set_id):
+		return
+	ground_set = set_id
+	if not _mats.is_empty():
+		_apply_ground_style(_mats)
+	var live: Array = []
+	for w: WeakRef in _roam_grounds:
+		var gm := w.get_ref() as StandardMaterial3D
+		if gm:
+			gm.albedo_color = _ground_tint("roam")
+			live.append(w)
+	_roam_grounds = live
+
+
+static func _ground_tint(key: String) -> Color:
+	return (GROUND_SETS.get(ground_set, GROUND_SETS[GROUND_SET_DEFAULT]) as Dictionary)[key]
+
+
+## The region ground, park and forest materials in the current art style: vice = the calm texture and the set's tint,
+## classic = the values materials() made (meta "ground_classic").
+static func _apply_ground_style(m: Dictionary) -> void:
+	var vice: bool = vice_ground()
+	var tex: Texture2D = FPTUCampusBuilder.load_texture(GROUND_VICE_TEX) if vice else null
+	for k: String in ["ground", "park", "forest"]:
+		var gm: StandardMaterial3D = m.get(k)
+		if gm == null or not gm.has_meta("ground_classic"):
+			continue
+		var orig: Array = gm.get_meta("ground_classic")
+		if vice and tex != null:
+			gm.albedo_texture = tex
+			gm.uv1_scale = Vector3.ONE / GROUND_VICE_TILE_M
+			gm.normal_enabled = false
+			gm.albedo_color = _ground_tint(k)
+		else:
+			gm.albedo_texture = orig[0]
+			gm.albedo_color = orig[1]
+			gm.uv1_scale = orig[2]
+			gm.normal_enabled = orig[3]
+
+
 ## Kerb boxes (KERB_W wide, top at road y + KERB_ABOVE_ROAD) along both edges, with the runs inside junction
 ## discs left out and end caps where a run starts or stops.
 static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float) -> void:
@@ -1912,6 +2251,8 @@ static func _emit_building(walls: Batch, roof: Batch, parapet: Batch, outer: Pac
 		var c: Vector2 = _centroid(outer)
 		if Geometry2D.is_point_in_polygon(c, outer):
 			_emit_box(parapet, Vector3(c.x, height + 1.3, c.y), Vector3(6.0, 2.6, 4.0))
+			if _roof_lights != null:
+				(_roof_lights as Array).append(Vector3(c.x + 2.6, height + 2.6 + ROOF_LIGHT_SIZE * 0.5, c.y + 1.6))
 
 
 ## Facade walls of one ring (header "FACADE UV CONTRACT"). One-storey tiles: one quad per edge, v = 0 at the roof ..
@@ -1921,11 +2262,103 @@ static func _emit_facade(b: Batch, ring: PackedVector2Array, height: float, leve
 	if storeys <= 1:
 		_emit_walls(b, ring, 0.0, height, tile_w, float(levels), inward, 0.0, u0)
 		return
+	_emit_shop_facade(b, ring, height, levels, tile_w, u0, inward)
+
+
+## Shophouse walls of one ring (header "SHOPHOUSE ATLAS"): front edges in whole bays on hashed front cells, every other
+## edge (and every courtyard) on the side row, u continuous round the corners.
+static func _emit_shop_facade(b: Batch, ring: PackedVector2Array, height: float, levels: int, tile_w: float, u0: float, inward: bool) -> void:
 	var sh: float = height / float(levels)
-	var band: float = 1.0 / float(storeys)
-	_emit_walls(b, ring, 0.0, sh, tile_w, 1.0, inward, 1.0 - band, u0)
-	for k: int in range(1, levels):
-		_emit_walls(b, ring, sh * float(k), sh * float(k + 1), tile_w, band, inward, 0.0, u0)
+	var sgn: float = 1.0 if _signed_area(ring) > 0.0 else -1.0
+	var n: int = ring.size()
+	var cells: int = maxi(1, roundi(tile_w / SHOPHOUSE_BAY_M))
+	var iu: float = 0.5 / SHOP_ATLAS_PX.x
+	var iv: float = 0.5 / SHOP_ATLAS_PX.y
+	var row: float = SHOP_ATLAS_ROW_V
+	var u_side: float = u0 + _hash01(b.bid, 13)
+	for i: int in range(n):
+		var a: Vector2 = ring[i]
+		var c: Vector2 = ring[(i + 1) % n]
+		var d: Vector2 = c - a
+		var len: float = d.length()
+		if len < 0.01:
+			continue
+		var outward: Vector2 = -Vector2(-d.y, d.x) / len * sgn
+		if inward:
+			outward = -outward
+		var want := Vector3(outward.x, 0.0, outward.y)
+		var flip: bool = d.dot(Vector2(outward.y, -outward.x)) < 0.0   # a -> c runs to the viewer's left
+		if not inward and _is_front_edge(a, c, outward, len):
+			var bays: int = maxi(1, roundi(len / SHOPHOUSE_BAY_M))
+			var prev: int = -1
+			for k: int in range(bays):
+				var f: int = int(_hash01(b.bid * 131 + i * 17 + k, 11) * float(cells)) % cells
+				if f == prev:   # never the same shop twice side by side
+					f = (f + 1 + int(_hash01(b.bid * 131 + i * 17 + k, 12) * float(cells - 1))) % cells
+				prev = f
+				var ul: float = float(f) / float(cells) + iu
+				var ur: float = float(f + 1) / float(cells) - iu
+				_shop_storeys(b, a.lerp(c, float(k) / float(bays)), a.lerp(c, float(k + 1) / float(bays)), sh, levels,
+					ur if flip else ul, ul if flip else ur, row - iv, row * 0.5, iv, want)
+		else:
+			# u grows to the viewer's right; on a flipped ring that is against a -> c, so u runs down along the ring and
+			# each corner still meets the next edge at the same u (one seam per ring, where it closes)
+			var u1: float = u_side - len / tile_w if flip else u_side + len / tile_w
+			_shop_storeys(b, a, c, sh, levels, u_side, u1, 1.0 - iv, 1.0 - row * 0.5, row + iv, want)
+			u_side = u1
+
+
+## One wall strip p0 -> p1 of a shophouse, storey by storey: the ground storey v v_bottom (pavement) -> v_mid, every
+## upper storey v_mid -> v_top; u ua at p0, uc at p1.
+static func _shop_storeys(b: Batch, p0: Vector2, p1: Vector2, sh: float, levels: int, ua: float, uc: float, v_bottom: float, v_mid: float, v_top: float, want: Vector3) -> void:
+	for k: int in range(levels):
+		var y0: float = sh * float(k)
+		var y1: float = sh * float(k + 1)
+		var vg: float = v_bottom if k == 0 else v_mid
+		var vt: float = v_mid if k == 0 else v_top
+		_quad(b, Vector3(p0.x, y0, p0.y), Vector3(p1.x, y0, p1.y), Vector3(p1.x, y1, p1.y), Vector3(p0.x, y1, p0.y), Vector2(ua, vg), Vector2(uc, vg), Vector2(uc, vt), Vector2(ua, vt), want)
+
+
+## True when a carriageway lies within SHOP_FRONT_REACH_M along the outward normal of the edge a -> c (probes at the
+## middle, and at a fifth and four fifths of edges of 8 m or more). Edges under SHOP_FRONT_MIN_M are sides. Without a
+## road index (a building built outside build_region before any region) every edge is a front.
+static func _is_front_edge(a: Vector2, c: Vector2, outward: Vector2, len: float) -> bool:
+	if _carriageways.is_empty():
+		return true
+	if len < SHOP_FRONT_MIN_M:
+		return false
+	var r: float = SHOP_FRONT_REACH_M * 0.25
+	var probes := PackedVector2Array()
+	for t: float in ([0.5] if len < 8.0 else [0.5, 0.2, 0.8]):
+		var p: Vector2 = a.lerp(c, t)
+		probes.append(p + outward * r)
+		probes.append(p + outward * (SHOP_FRONT_REACH_M - r))
+	var lo: Vector2 = probes[0]
+	var hi: Vector2 = probes[0]
+	for q: Vector2 in probes:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	# one pass over the road-hash cells around the probes (bounding boxes first), not one lookup per probe
+	var reach: float = _max_road_w * 0.5 + r
+	var c0: Vector2i = _cell(lo - Vector2(reach, reach))
+	var c1: Vector2i = _cell(hi + Vector2(reach, reach))
+	for gx: int in range(c0.x, c1.x + 1):
+		for gy: int in range(c0.y, c1.y + 1):
+			var key := Vector2i(gx, gy)
+			if not _seg_hash.has(key):
+				continue
+			for sv: Vector2i in _seg_hash[key]:
+				var cw: Array = _carriageways[sv.x]
+				var pts: PackedVector2Array = cw[0]
+				var s0: Vector2 = pts[sv.y]
+				var s1: Vector2 = pts[sv.y + 1]
+				var hw: float = float(cw[1]) * 0.5 + r
+				if minf(s0.x, s1.x) > hi.x + hw or maxf(s0.x, s1.x) < lo.x - hw or minf(s0.y, s1.y) > hi.y + hw or maxf(s0.y, s1.y) < lo.y - hw:
+					continue
+				for q: Vector2 in probes:
+					if _dist_point_segment(q, s0, s1) <= hw:
+						return true
+	return false
 
 
 ## Wall quads for one ring: u = u0 .. u0 + edge length / tile_w (restarting per edge) growing to the right as seen
@@ -1952,6 +2385,8 @@ static func _emit_walls(b: Batch, ring: PackedVector2Array, y0: float, y1: float
 		if d.dot(Vector2(outward.y, -outward.x)) < 0.0:
 			ua = uc
 			uc = u0
+		if b.uv2_on:
+			b.uv2_off = b.uv2_base + Vector2(float((i * 3) % WINDOW_GRID), float((i * 5) % WINDOW_GRID))
 		_quad(b, Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y), Vector2(ua, v_ground), Vector2(uc, v_ground), Vector2(uc, v_top), Vector2(ua, v_top), want)
 
 
@@ -2423,21 +2858,37 @@ static func _tri(b: Batch, p0: Vector3, p1: Vector3, p2: Vector3, uv0: Vector2, 
 	if l2 < 1e-10:
 		return
 	var st: SurfaceTool = b.st
+	var g: bool = b.uv2_on
+	var inv: float = 1.0 / float(WINDOW_GRID)
+	if b.col_on:
+		st.set_color(b.col)
 	if nrm.dot(want) > 0.0:
 		st.set_normal(nrm / sqrt(l2))
 		st.set_uv(uv0)
+		if g:
+			st.set_uv2((uv0 + b.uv2_off) * inv)
 		st.add_vertex(p0)
 		st.set_uv(uv2)
+		if g:
+			st.set_uv2((uv2 + b.uv2_off) * inv)
 		st.add_vertex(p2)
 		st.set_uv(uv1)
+		if g:
+			st.set_uv2((uv1 + b.uv2_off) * inv)
 		st.add_vertex(p1)
 	else:
 		st.set_normal(-nrm / sqrt(l2))
 		st.set_uv(uv0)
+		if g:
+			st.set_uv2((uv0 + b.uv2_off) * inv)
 		st.add_vertex(p0)
 		st.set_uv(uv1)
+		if g:
+			st.set_uv2((uv1 + b.uv2_off) * inv)
 		st.add_vertex(p1)
 		st.set_uv(uv2)
+		if g:
+			st.set_uv2((uv2 + b.uv2_off) * inv)
 		st.add_vertex(p2)
 	b.n += 3
 
@@ -2599,6 +3050,11 @@ static func _mat_for_style(style: String) -> StandardMaterial3D:
 	var m: StandardMaterial3D = _tex_mat("city_%s_facade.png" % s, fallback[s], false, 1.0, 0.45 if s in ["tower", "mall"] else 0.8, "city_%s_facade_n.png" % s if s in NORMAL_MAPPED_STYLES else "", 0.7)
 	m.uv1_scale = Vector3.ONE
 	m.metallic = 0.05
+	if s == "shophouse":
+		m.vertex_color_use_as_albedo = true   # the per-building tint (header "SHOPHOUSE ATLAS")
+		m.vertex_color_is_srgb = true
+		if vice_ground():
+			ViceStyle.preload_shutters()   # decoded at build time, not on the first switch to night during play
 	m.set_meta("facade_style", s)   # ViceStyle: night window lights find facade materials by this tag, not by the cache
 	_style_mats[style] = m
 	return m

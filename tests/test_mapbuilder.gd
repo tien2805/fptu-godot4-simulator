@@ -104,6 +104,22 @@ func _run() -> String:
 	_check(absf(vmin) < 0.001 and absf(vmax - 30.0) < 0.001, "BE6 wall v spans 0..30 storeys (got %.2f..%.2f)" % [vmin, vmax])
 	_check(umax > 5.0, "BE6 wall u counts 3 m tiles along the edges (got max %.2f)" % umax)
 	_check((arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0, "normal-mapped facade has tangents")
+	# W8 city (spec 14.2): tower / beverly walls carry uv2 = (uv + whole-tile offset) / WINDOW_GRID (the window grid)
+	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] if arrays[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
+	var uv2_bad: int = 0
+	for i: int in range(mini(uv2s.size(), uvs.size())):
+		var off: Vector2 = uv2s[i] * float(MapBuilder.WINDOW_GRID) - uvs[i]
+		if absf(off.x - roundf(off.x)) > 0.01 or absf(off.y - roundf(off.y)) > 0.01:
+			uv2_bad += 1
+	_check(uv2s.size() == uvs.size() and uv2_bad == 0, "BE6 walls carry UV2 into the window grid (%d of %d, %d off a whole tile)" % [uv2s.size(), uvs.size(), uv2_bad])
+	var roof_lights: MultiMeshInstance3D = vin.get_node_or_null("RoofLights") as MultiMeshInstance3D
+	if _check(roof_lights != null, "vinhomes has RoofLights"):
+		var tall: int = 0
+		for b: Dictionary in md.buildings("vinhomes"):
+			if MapBuilder._building_levels(b) >= 10:
+				tall += 1
+		_check(roof_lights.multimesh.instance_count > 0 and roof_lights.multimesh.instance_count <= tall, "RoofLights: %d lights for %d buildings of 10+ storeys" % [roof_lights.multimesh.instance_count, tall])
+		_check(roof_lights.is_in_group(&"vice_neon") and not roof_lights.visible, "RoofLights in vice_neon, hidden until night")
 
 	# roads: merged per class, every data segment covered by >= 2 triangles
 	var road_meshes: Array = _nodes_named_prefix(vin, "Roads_")
@@ -131,6 +147,8 @@ func _run() -> String:
 	_check(n_mi_vin < MAX_MESH_INSTANCES, "vinhomes: roads/areas/msft are merged, not one node per way or house (got %d MeshInstance3D)" % n_mi_vin)
 	_check(ch_vin > 0, "vinhomes has msft chunks")
 	_check_chunk_walls(md, vin, "vinhomes", [])
+	_check_shop_walls(md, vin, "vinhomes")
+	_check_aprons(md, vin, "vinhomes")
 
 	# --- corridor -----------------------------------------------------------------------
 	t0 = Time.get_ticks_msec()
@@ -143,6 +161,7 @@ func _run() -> String:
 	_check(n_mi_cor < MAX_MESH_INSTANCES, "corridor: < %d MeshInstance3D (got %d)" % [MAX_MESH_INSTANCES, n_mi_cor])
 	_check(ch_cor > 0, "corridor has msft chunks")
 	_check_chunk_walls(md, cor, "corridor", [])
+	_check_shop_walls(md, cor, "corridor")
 	# the corridor ground follows the route buffer, never the 5 x 8 km AABB of the tagged ways
 	var ground: MeshInstance3D = cor.find_child("Ground", true, false) as MeshInstance3D
 	if _check(ground != null, "corridor ground mesh"):
@@ -639,6 +658,209 @@ func _check_building(mi: MeshInstance3D, mesh: ArrayMesh, b: Dictionary) -> void
 		if -(rv[i1] - rv[i0]).cross(rv[i2] - rv[i0]).y <= 0.0:
 			roof_bad += 1
 	_check(bad == 0 and roof_bad == 0 and n_roof > 0, "building %s: %d wall triangles inward/misnormal, %d roof triangles facing down (%d roof tris)" % [mi.name, bad, roof_bad, n_roof])
+
+
+## W8 city (spec 14.4, MapBuilder header "GROUND"): one "Aprons" mesh, no collider, flat at APRON_Y, every sampled
+## triangle beside a kerbed carriageway of the region (within its half width + kerb + apron) and off its ribbon.
+func _check_aprons(md: MapData, region_root: Node3D, region: String) -> void:
+	var ap: MeshInstance3D = region_root.get_node_or_null("Aprons") as MeshInstance3D
+	if not _check(ap != null and ap.mesh != null, "%s has Aprons" % region):
+		return
+	var bodies: int = 0
+	for c: Node in ap.get_children():
+		if c is StaticBody3D:
+			bodies += 1
+	_check(bodies == 0, "%s: Aprons have no collider" % region)
+	var kerbed: Array = []
+	for r: Dictionary in md.roads(region):
+		if int(r.get("lanes", 2)) > 0 and float(r.get("width", 6.0)) >= MapBuilder.KERB_MIN_ROAD_W and not bool(r.get("bridge", false)):
+			kerbed.append([MapData.poly(r["points"]), float(r["width"]) * 0.5])
+	var verts: PackedVector3Array = ap.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var off_y: int = 0
+	var far: int = 0
+	var on_road: int = 0
+	var checked: int = 0
+	for v: Vector3 in verts:
+		if absf(v.y - MapBuilder.APRON_Y) > 0.0001:
+			off_y += 1
+	for t: int in range(0, verts.size() / 3, 25):
+		var c: Vector3 = (verts[t * 3] + verts[t * 3 + 1] + verts[t * 3 + 2]) / 3.0
+		var p := Vector2(c.x, c.z)
+		var best: float = INF
+		var best_hw: float = 0.0
+		for k: Array in kerbed:
+			var pts: PackedVector2Array = k[0]
+			for i: int in range(pts.size() - 1):
+				var dd: float = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p) - float(k[1])
+				if dd < best:
+					best = dd
+					best_hw = float(k[1])
+		checked += 1
+		if best > MapBuilder.KERB_W + MapBuilder.APRON_W + 1.5:
+			far += 1
+		if best < 0.0:
+			on_road += 1
+	# no apron corner over water (bounding boxes first)
+	var wet: int = 0
+	var near_water: int = 0
+	var polys: Array = MapBuilder._water_polygons(md)
+	var boxes: Array = []
+	for wp: PackedVector2Array in polys:
+		var lo: Vector2 = wp[0]
+		var hi: Vector2 = wp[0]
+		for q: Vector2 in wp:
+			lo = lo.min(q)
+			hi = hi.max(q)
+		boxes.append(Rect2(lo, hi - lo))
+	for v: Vector3 in verts:
+		var p := Vector2(v.x, v.z)
+		for wi: int in range(polys.size()):
+			if (boxes[wi] as Rect2).grow(20.0).has_point(p):
+				near_water += 1
+				if (boxes[wi] as Rect2).has_point(p) and Geometry2D.is_point_in_polygon(p, polys[wi]):
+					wet += 1
+				break
+	print("  %s aprons: %d triangles, %d sampled, %d vertices within 20 m of a water box" % [region, verts.size() / 3, checked, near_water])
+	_check(wet == 0, "%s: %d apron vertices over water" % [region, wet])
+	_check(off_y == 0, "%s: %d apron vertices off APRON_Y" % [region, off_y])
+	_check(checked > 0 and far == 0, "%s: %d sampled apron triangles away from every kerbed carriageway" % [region, far])
+	_check(on_road * 20 <= checked, "%s: %d of %d sampled apron triangles inside a carriageway ribbon" % [region, on_road, checked])
+
+
+## W8 city (spec 14.3, MapBuilder header "SHOPHOUSE ATLAS"): every shophouse wall triangle lies on one row of the atlas;
+## a front-row triangle spans exactly one whole front cell in u, a side-row one stays in the bottom half; every vertex
+## carries a tint colour; fronts and sides both occur, and several tints. The side row runs on round the corners: where
+## two side walls meet, both carry the same u, except the one seam where a ring closes. Fronts face a carriageway
+## (one within SHOP_FRONT_REACH_M in front of the bay), long side walls do not have one right in front of them.
+func _check_shop_walls(md: MapData, region_root: Node3D, region: String) -> void:
+	var fronts: int = 0
+	var sides: int = 0
+	var bad_cell: int = 0
+	var straddle: int = 0
+	var no_col: int = 0
+	var tints: Dictionary = {}
+	var cell: float = 1.0 / 8.0
+	var corner_u: Dictionary = {}   # snapped position -> [[u, normal]] of side-row vertices
+	var front_rays: Array = []      # [centroid, outward] of sampled front triangles
+	var side_rays: Array = []       # the same for side triangles of walls of SHOP_FRONT_MIN_M + 1 m or more
+	for node: Node in _nodes_named_prefix(region_root.get_node("Buildings"), ""):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat == null or String(mat.get_meta("facade_style", "")) != "shophouse":
+				continue
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+			if cols.size() != verts.size():
+				no_col += 1
+				continue
+			for c: Color in cols:
+				tints[c.to_html()] = true
+			var idx: PackedInt32Array = _indices(arr)
+			var n_tri: int = idx.size() / 3 if idx.size() > 0 else verts.size() / 3
+			for t: int in range(n_tri):
+				var umin: float = INF
+				var umax: float = -INF
+				var vmin: float = INF
+				var vmax: float = -INF
+				for j: int in range(3):
+					var uv: Vector2 = uvs[idx[t * 3 + j] if idx.size() > 0 else t * 3 + j]
+					umin = minf(umin, uv.x)
+					umax = maxf(umax, uv.x)
+					vmin = minf(vmin, uv.y)
+					vmax = maxf(vmax, uv.y)
+				var i0: int = idx[t * 3] if idx.size() > 0 else t * 3
+				var i1: int = idx[t * 3 + 1] if idx.size() > 0 else t * 3 + 1
+				var i2: int = idx[t * 3 + 2] if idx.size() > 0 else t * 3 + 2
+				var cen: Vector3 = (verts[i0] + verts[i1] + verts[i2]) / 3.0
+				var out := Vector2(nrm[i0].x, nrm[i0].z).normalized()
+				var span: float = maxf(Vector2(verts[i0].x - verts[i1].x, verts[i0].z - verts[i1].z).length(),
+					maxf(Vector2(verts[i1].x - verts[i2].x, verts[i1].z - verts[i2].z).length(), Vector2(verts[i2].x - verts[i0].x, verts[i2].z - verts[i0].z).length()))
+				if vmax <= MapBuilder.SHOP_ATLAS_ROW_V:
+					fronts += 1
+					if floorf(umin / cell) != floorf(umax / cell) or umax - umin < cell * 0.99:
+						bad_cell += 1
+					if fronts % 7 == 0:
+						front_rays.append([Vector2(cen.x, cen.z), out])
+				elif vmin >= MapBuilder.SHOP_ATLAS_ROW_V:
+					sides += 1
+					for i: int in [i0, i1, i2]:
+						var key := Vector3i(roundi(verts[i].x * 100.0), roundi(verts[i].y * 100.0), roundi(verts[i].z * 100.0))
+						if not corner_u.has(key):
+							corner_u[key] = []
+						(corner_u[key] as Array).append([uvs[i].x, nrm[i]])
+					if span >= MapBuilder.SHOP_FRONT_MIN_M + 1.0 and sides % 7 == 0:
+						side_rays.append([Vector2(cen.x, cen.z), out])
+				else:
+					straddle += 1
+	print("  %s shophouse walls: %d front tris, %d side tris, %d tints" % [region, fronts, sides, tints.size()])
+	_check(no_col == 0, "%s: %d shophouse wall surfaces without vertex colours" % [region, no_col])
+	_check(fronts > 0 and sides > 0, "%s: shophouse fronts (%d) and side walls (%d) both present" % [region, fronts, sides])
+	_check(bad_cell == 0, "%s: %d front triangles not on one whole front cell" % [region, bad_cell])
+	_check(straddle == 0, "%s: %d shophouse triangles across both atlas rows" % [region, straddle])
+	_check(tints.size() >= 3, "%s: shophouse tints present (%d)" % [region, tints.size()])
+	# corners: side-row vertices at one position with different wall normals
+	var corners: int = 0
+	var seams: int = 0
+	for key: Vector3i in corner_u:
+		var l: Array = corner_u[key]
+		var n0: Vector3 = l[0][1]
+		var is_corner: bool = false
+		var u_lo: float = INF
+		var u_hi: float = -INF
+		for e: Array in l:
+			is_corner = is_corner or (e[1] as Vector3).dot(n0) < 0.99
+			u_lo = minf(u_lo, float(e[0]))
+			u_hi = maxf(u_hi, float(e[0]))
+		if is_corner:
+			corners += 1
+			if u_hi - u_lo > 0.002:
+				seams += 1
+	print("  %s side-row corners: %d, %d with a u seam" % [region, corners, seams])
+	_check(corners > 0 and seams * 10 <= corners * 3, "%s: side row continuous round the corners (%d seams at %d corners; one per ring allowed, about a quarter; the old jump at every corner gave 69-99 %%)" % [region, seams, corners])
+	# fronts face a carriageway (a ray along the bay's normal, with the edge test's lateral slack; a bay at the end of a
+	# long edge may miss it, so 85 %), long side walls do not have one right in front
+	var roads: Array = []
+	for r: Dictionary in md.roads():
+		if int(r.get("lanes", 0)) > 0:
+			var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+			if pts.size() >= 2:
+				roads.append([pts, float(r.get("width", 6.0)) * 0.5])
+	var front_ok: int = 0
+	for fr: Array in front_rays:
+		if _ray_hits_road(fr[0], fr[1], MapBuilder.SHOP_FRONT_REACH_M, roads, 4.0):
+			front_ok += 1
+	var side_bad: int = 0
+	for sr: Array in side_rays:
+		if _ray_hits_road(sr[0], sr[1], 4.0, roads, 0.0):
+			side_bad += 1
+	print("  %s fronts: %d of %d sampled face a carriageway; sides: %d of %d sampled have one within 4 m" % [region, front_ok, front_rays.size(), side_bad, side_rays.size()])
+	_check(front_rays.size() > 0 and front_ok * 20 >= front_rays.size() * 17, "%s: shophouse fronts face a carriageway (%d of %d)" % [region, front_ok, front_rays.size()])
+	_check(side_rays.size() > 0 and side_bad * 20 <= side_rays.size(), "%s: long side walls without a carriageway right in front (%d of %d)" % [region, side_bad, side_rays.size()])
+
+
+## True when the ray from p along dir (up to len m) comes within a road's half width + slack of its centre line.
+func _ray_hits_road(p: Vector2, dir: Vector2, len: float, roads: Array, slack: float) -> bool:
+	var q: Vector2 = p + dir * len
+	var lo: Vector2 = p.min(q)
+	var hi: Vector2 = p.max(q)
+	for rd: Array in roads:
+		var pts: PackedVector2Array = rd[0]
+		var hw: float = float(rd[1]) + slack
+		for i: int in range(pts.size() - 1):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			if minf(a.x, b.x) > hi.x + hw or maxf(a.x, b.x) < lo.x - hw or minf(a.y, b.y) > hi.y + hw or maxf(a.y, b.y) < lo.y - hw:
+				continue
+			var cp: PackedVector2Array = Geometry2D.get_closest_points_between_segments(p, q, a, b)
+			if cp[0].distance_to(cp[1]) < hw:
+				return true
+	return false
 
 
 ## OSM buildings of a region (the ones built one node each).
