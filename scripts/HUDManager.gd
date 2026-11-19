@@ -474,16 +474,7 @@ func _trigger_absent_screen() -> void:
 		player_bike.set("is_controls_locked", true)
 		if player_bike.has_method("park"):
 			player_bike.call("park")   # strobe / headlight off, horn melody stopped (owner-bike fix round)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_1_RACE, {"result": "fail", "score": 0, "rank": "C", "detail": "absent"})
-
-	absent_title.text = "BẠN ĐÃ BỊ ĐÁNH ABSENT!\nHẸN GẶP LẠI Ở KỲ RETAKE (HỌC LẠI)!\n\nSát nút %d · Drift boost %d · Va chạm %d · Phạt %.1fs" % [near_miss_count, drift_boosts, crashes, penalty_total]
-	absent_title.modulate = Color("#FF1E1E")
-	if next_stage_btn:
-		next_stage_btn.visible = false
-	absent_overlay.visible = true
-
-	var tween: Tween = create_tween()
-	tween.tween_property(absent_overlay, "modulate:a", 1.0, 1.1)
+	_shell_absent()   # Wave 9: the result is StageShell's card
 	if absent_player and absent_player.stream:
 		absent_player.play()
 	else:
@@ -510,19 +501,7 @@ func _on_destination_reached() -> void:
 	# S đòi hỏi ít nhất một chuỗi sát nút 3 (ngưỡng 1100 -> 1250). Wave 2: the bus cut-in, the jam and the flood make a
 	# clean run about 14 s slower (about -560 points): S 1250 -> 700, A 800 -> 380, B 450 -> 180.
 	var rank: String = GameFX.rank_for(float(score), 700.0, 380.0, 180.0)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_1_RACE, {
-		"result": "win", "score": score, "rank": rank,
-		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes]
-	})
-
-	absent_title.text = "ĐIỂM DANH SLOT 1 THÀNH CÔNG [PRESENT]! RANK %s\nCHÀO MỪNG ĐẾN ĐẠI HỌC FPT TP.HCM!\n\nCòn dư %ds · Sát nút %d (chuỗi dài nhất x%d) · Drift boost %d · Va chạm %d · Điểm %d" % [rank, int(time_left), near_miss_count, longest_chain, drift_boosts, crashes, score]
-	absent_title.modulate = Color("#4CD137")
-	if next_stage_btn:
-		next_stage_btn.visible = true
-	absent_overlay.visible = true
-
-	var tween: Tween = create_tween()
-	tween.tween_property(absent_overlay, "modulate:a", 1.0, 0.8)
+	_shell_present(score, rank, time_left, longest_chain)   # Wave 9: the result is StageShell's card
 	if victory_player and victory_player.stream:
 		victory_player.play()
 	GameFX.flash(Color("#2ECC71"), 0.4, 0.5)
@@ -596,3 +575,27 @@ func _on_campaign_hub_pressed() -> void:
 
 func _on_stage_select_pressed() -> void:
 	StageManager.toggle_stage_select()
+
+# ===========================================================================
+# Wave 9 stream class: Màn 1's result on StageShell (spec 8.0). Only these two functions and their two call lines in
+# _trigger_absent_screen / _on_destination_reached are this stream's; the old ABSENT / PRESENT overlay stays in the
+# .tscn but is no longer shown.
+# ===========================================================================
+func _shell_absent() -> void:
+	StageShell.finish(StageManager.StageID.STAGE_1_RACE, {"won": false, "score": 0, "detail": "absent", "host": get_parent(),
+		"title": "Đường tới lớp",
+		"tip": "Bạn đã bị đánh ABSENT. Né xe, ăn chuỗi sát nút, đừng leo lề.",
+		"lines": [["Sát nút", "%d" % near_miss_count, ""], ["Drift boost", "%d" % drift_boosts, ""],
+			["Va chạm", "%d" % crashes, ""], ["Phạt", "%s giây" % StageShell.num_vi(snappedf(penalty_total, 0.1)), ""]]})
+
+
+func _shell_present(score: int, rank: String, time_left: float, longest_chain: int) -> void:
+	StageShell.finish(StageManager.StageID.STAGE_1_RACE, {"won": true, "score": score, "rank": rank, "host": get_parent(),
+		"title": "Đường tới lớp · PRESENT",
+		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes],
+		"lines": [["Còn dư", "%d giây" % int(time_left), ""],
+			["Sát nút", "%d (chuỗi dài nhất x%d)" % [near_miss_count, longest_chain], "một chuỗi sát nút 3" if longest_chain < 3 and rank != "S" else ""],
+			["Drift boost", "%d" % drift_boosts, ""],
+			["Va chạm", "%d" % crashes, "ít va chạm hơn" if crashes > 0 and rank != "S" else ""],
+			["Điểm", "%d" % score, ""]],
+		"next": func() -> void: _on_next_stage_pressed()})
