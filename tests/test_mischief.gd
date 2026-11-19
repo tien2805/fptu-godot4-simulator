@@ -44,7 +44,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu]
+	sections = [_core, _loa, _coi, _siuuu, _dep]
 
 
 func _process(_d: float) -> bool:
@@ -408,6 +408,46 @@ func _siuuu() -> void:
 		book.advance(0.1)
 	_check(_said("Trời đất"), "siuuu: the guard facepalms")
 	_check(absf((ps[0] as Pedestrian).model.position.y - base_y) < 0.01, "siuuu: everyone is back on the ground")
+
+
+# ---------------------------------------------------------------------------
+# con_loc_dep: 10 dép knockouts in Vinhomes inside a rolling 60 s
+# ---------------------------------------------------------------------------
+func _dep() -> void:
+	print("  con_loc_dep")
+	var at: Vector3 = tpc.global_position
+	var out: Vector3 = at + Vector3(3000.0, 0.0, 0.0)
+	_check(book.in_vinhomes(at) and not book.in_vinhomes(out), "dep: the plaza is in Vinhomes, 3 km east is not")
+	var ps: Array = _peds(at, 4, 6.0, 500)
+	for k: int in 9:
+		weapons.mayhem.emit(1.0, at, "dep")
+	book.advance(61.0)
+	weapons.mayhem.emit(1.0, at, "dep")
+	_check(not Progress.done("prank", "con_loc_dep"), "dep: 9 then 1 more 61 s later is not a streak")
+	for k: int in 9:
+		weapons.mayhem.emit(1.0, out, "dep")
+	weapons.mayhem.emit(1.0, at, "loa")
+	_check(not Progress.done("prank", "con_loc_dep"), "dep: knockouts outside Vinhomes and other causes do not count")
+	for k: int in 8:   # with the one at 61 s: 9, not yet
+		weapons.mayhem.emit(1.0, at, "dep")
+	_check(not Progress.done("prank", "con_loc_dep"), "dep: 9 inside 60 s are not enough")
+	weapons.mayhem.emit(1.0, at, "dep")
+	_check(Progress.done("prank", "con_loc_dep"), "dep: 10 dép knockouts inside 60 s in Vinhomes tick the line")
+	var fled: int = 0
+	for v: Variant in ps:
+		if (v as Pedestrian).state == Pedestrian.State.FLEE:
+			fled += 1
+	_check(fled == 4, "dep: the crowd scatters (%d of 4)" % fled)
+	_check(_said("Dép bay kìa!"), "dep: someone shouts it")
+	var stunned: bool = false
+	for k: int in 20:
+		book.advance(0.1)
+		stunned = stunned or not tpc.controls_enabled
+	_check(stunned, "dep: the aunty's slipper dazes the player")
+	_check(book.get_node_or_null("ThrownDep") != null, "dep: her slipper flew")
+	for k: int in 12:
+		book.advance(0.1)
+	_check(tpc.controls_enabled and not tpc.is_knocked_down(), "dep: one second later the player is fine (no knockdown)")
 
 
 # ---------------------------------------------------------------------------

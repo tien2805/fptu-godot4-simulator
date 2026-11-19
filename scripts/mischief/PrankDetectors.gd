@@ -51,6 +51,8 @@ static func make(kind: String) -> Detector:
 			return CoiNuaDem.new()
 		"SiuuuSanh":
 			return SiuuuSanh.new()
+		"ConLocDep":
+			return ConLocDep.new()
 		_:
 			return null
 
@@ -139,3 +141,25 @@ class SiuuuSanh extends Detector:
 		if n < NEED or MischiefBook.flat(book.ppos(), BE6Site.door()) > R:
 			return
 		fire({"reactions": n})
+
+
+## "Cơn lốc dép": NEED dép knockouts (WeaponDirector.mayhem with cause "dep", emitted once per knockout) inside
+## Vinhomes within a rolling WINDOW of game seconds (signal-driven).
+class ConLocDep extends Detector:
+	const NEED: int = 10
+	const WINDOW: float = 60.0
+	var times: Array[float] = []
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		listen(b.weapons(), &"mayhem", _on_mayhem)
+
+	func _on_mayhem(_heat: float, at: Vector3, cause: String) -> void:
+		if cause != "dep" or done() or not book.in_vinhomes(at):
+			return
+		var now: float = book.clock
+		times.append(now)
+		while not times.is_empty() and now - times[0] > WINDOW:
+			times.pop_front()
+		if times.size() >= NEED and fire({"at": at}):
+			times.clear()

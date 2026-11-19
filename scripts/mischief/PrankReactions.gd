@@ -18,6 +18,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_coi_nua_dem(book)
 		"siuuu_sanh":
 			_siuuu_sanh(book)
+		"con_loc_dep":
+			_con_loc_dep(book)
 		_:
 			pass
 
@@ -91,6 +93,53 @@ static func _siuuu_sanh(book: MischiefBook) -> void:
 		if is_instance_valid(guard):
 			book.play_clip(guard, "facepalm", 1.6)
 			book.say(guard, "Trời đất...", 2.0))
+
+
+## The crowd within 20 m scatters shouting "Dép bay kìa!"; an aunty throws her own slipper back: it flies to the player,
+## who is dazed for one second (controls off, the flinch, the stars; no damage, no knockdown, no bust).
+static func _con_loc_dep(book: MischiefBook) -> void:
+	var p: Vector3 = book.ppos()
+	var run: Array = near_peds(book, p, 20.0, 10, true)
+	for k: int in run.size():
+		(run[k] as Pedestrian).flee_from(p, 4.0)
+		if k == 0:
+			book.say(run[k], "Dép bay kìa!", 2.2)
+	var at: Vector3 = _ground(spot_toward(p, BE6Site.door(), 7.0), p)
+	var aunty: Node3D = book.spawn_actor("aunty", at, p, 10.0)
+	book.later(0.6, func() -> void:
+		if not is_instance_valid(aunty):
+			return
+		book.play_clip(aunty, "punch", 0.8)
+		book.say(aunty, "Trả nè!", 1.8)
+		var dep: Node3D = WeaponProps.build(WeaponData.Slot.DEP)
+		dep.name = "ThrownDep"
+		book.keep(dep, 6.0)
+		dep.global_position = aunty.global_position + Vector3(0.0, 1.4, 0.0)
+		var pl: Node3D = book.player()
+		var to: Vector3 = (pl.global_position if pl else p) + Vector3(0.0, 1.5, 0.0)
+		book.walk_to(dep, to, 14.0, func() -> void: daze(book, 1.0)))
+
+
+## The comic one-second stun of the player: controls off, the flinch clip, the dizzy stars. Never a knockdown (no bust).
+static func daze(book: MischiefBook, secs: float) -> void:
+	var pl: Node3D = book.player()
+	if pl == null or book.mounted() or not ("controls_enabled" in pl):
+		return
+	book.sound("pop", pl.global_position, -2.0, 0.6)
+	if not bool(pl.get("controls_enabled")):
+		return                                # someone else (a cinematic, a menu) holds the controls
+	pl.set("controls_enabled", false)
+	var m: Variant = pl.get("model")
+	if m is Node3D:
+		CharacterBuilder.play(m, "flinch", 0.9)
+	var w: WeaponDirector = book.weapons()
+	if w and w.fx:
+		w.fx.stars(pl, secs)
+	book.set_meta("dazed", true)
+	book.later(secs, func() -> void:
+		if is_instance_valid(pl) and book.has_meta("dazed"):
+			book.remove_meta("dazed")
+			pl.set("controls_enabled", true))
 
 
 ## p with the height of ref (the reaction stands on the player's floor).

@@ -207,6 +207,11 @@ func _exit_tree() -> void:
 	for d: PrankDetectors.Detector in detectors:
 		d.disarm()
 	Interact.clear(self)
+	if has_meta("dazed"):                 # PrankReactions.daze took the controls: give them back
+		remove_meta("dazed")
+		var pl: Node3D = player()
+		if pl and is_instance_valid(pl):
+			pl.set("controls_enabled", true)
 	if live() == self:
 		_live = null
 
