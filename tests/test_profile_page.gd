@@ -34,6 +34,13 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 
+func _has_group(id: String) -> bool:
+	for g: Dictionary in Progress.completion()["groups"]:
+		if String(g["id"]) == id:
+			return true
+	return false
+
+
 func _wallet() -> int:
 	return int(sm.get("wallet"))
 
@@ -114,6 +121,27 @@ func _run() -> void:
 	Progress.mark("story_test", "x")   # the bus re-checks
 	_check(Progress.done("milestone", "m50") and _wallet() == w0 + 800 and "bike.underglow_pink" in Progress.unlocked("bike."),
 		"a later mark pays the 50 % (500) and unlocks the underglow")
+	# S4: a script with register_static (stream mischief's name) registers too; an extras script that does not load
+	# stops the milestones (its groups are unknown)
+	var gs := GDScript.new()
+	gs.source_code = "extends RefCounted
+static func register_static() -> void:
+	Progress.register_group(\"zz_static\", \"t\", 4, 998)
+"
+	gs.reload()
+	_check(ProfilePage.register_from(gs) and _has_group("zz_static"), "a static register_static() is called like register_groups()")
+	Progress.unregister_group("zz_static")
+	RoamExtras.paths_override = ["res://scenes/HUD.tscn"]   # exists, but is no script
+	var paid0: Array = ProfilePage.last_paid.duplicate()
+	ProfilePage.reset_for_test()
+	var w6: int = _wallet()
+	fill = 1000
+	_check(ProfilePage.check_milestones() == 0 and _wallet() == w6 and ProfilePage.others_missing.size() == 1,
+		"an extras script that does not load: no milestone pays (its groups are not counted)")
+	RoamExtras.paths_override = []
+	ProfilePage.reset_for_test()
+	ProfilePage.last_paid = paid0
+	fill = 500
 	Progress.unregister_group("zz_fill")
 	var w5: int = _wallet()
 	# the rest for real: every rank S, the six endings, every side start S, the 30 cards (75 % and 100 % in one check)

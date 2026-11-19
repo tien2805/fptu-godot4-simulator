@@ -15,8 +15,10 @@
 #   ending           the six endings reached (StoryChapters.reached_endings)
 #   side / side_s    the side activity starts with a record / with S (SideRecords)
 #   card             the lost student cards found (Progress [done] card; Collectibles.CARDS, CARDS_TOTAL)
-#   other streams    every RoamExtras script with a `static func register_groups()` is asked to register its own
-#                    (MischiefBook: prank, emote, toy), so the menu line counts them before any free roam was built.
+#   other streams    every RoamExtras script with a `static func register_groups()` or `register_static()` is asked to
+#                    register its own (MischiefBook.register_static: prank, emote, toy), so the menu line counts them
+#                    before any free roam was built. While an extras script that exists does not load, its groups are
+#                    unknown: check_milestones pays nothing (the percentage would read too high).
 # A "<id>_s" group shows on its base group's row ("hạng S: 2/31").
 # Milestones (Payouts.MILESTONES): check_milestones() pays each once (Progress.pay_once "milestone.m<pct>", so the money
 # only moves after the profile remembers it) and unlocks its items; it runs after a rank, a side finish, any
@@ -65,6 +67,10 @@ static var _details: Dictionary = {}    # group id -> build_fn(list, phone): the
 static var _wired: bool = false
 static var _checking: bool = false
 static var _other_done: bool = false
+## The static registration names asked of the other streams' scripts (stream mischief ships register_static).
+const REGISTER_FNS: Array[String] = ["register_groups", "register_static"]
+## RoamExtras scripts that exist but did not load: their groups are not counted, so no milestone pays meanwhile.
+static var others_missing: PackedStringArray = []
 ## Tests: the pct reached by the last check_milestones, the milestones it paid.
 static var last_paid: Array = []
 
@@ -97,16 +103,27 @@ static func register_groups() -> void:
 		_details["side"] = _list_side
 	if not _other_done:
 		_other_done = true
-		for p: String in RoamExtras.PATHS:
+		others_missing.clear()
+		var paths: Array[String] = RoamExtras.paths_override if not RoamExtras.paths_override.is_empty() else RoamExtras.PATHS
+		for p: String in paths:
 			if p.get_file() in ["SideHost.gd", "Collectibles.gd", "Reactions.gd"] or not ResourceLoader.exists(p):
 				continue
 			var s: Script = load(p) as Script
 			if s == null:
+				others_missing.append(p)
 				continue
-			for m: Dictionary in s.get_script_method_list():
-				if String(m.get("name", "")) == "register_groups" and (int(m.get("flags", 0)) & METHOD_FLAG_STATIC) != 0:
-					s.call("register_groups")
-					break
+			register_from(s)
+
+
+## Asks one other stream's script to register its completion groups: its static register_groups() or register_static()
+## (the first it has). true when it had one.
+static func register_from(s: Script) -> bool:
+	for m: Dictionary in s.get_script_method_list():
+		var n: String = String(m.get("name", ""))
+		if n in REGISTER_FNS and (int(m.get("flags", 0)) & METHOD_FLAG_STATIC) != 0:
+			s.call(n)
+			return true
+	return false
 
 
 ## Tests: forget the sections, the details and the other streams' registration.
@@ -114,6 +131,7 @@ static func reset_for_test() -> void:
 	_sections.clear()
 	_details.clear()
 	_other_done = false
+	others_missing.clear()
 	open_group = ""
 	last_paid.clear()
 
@@ -232,9 +250,11 @@ static func rows() -> Array:
 static func check_milestones() -> int:
 	if _checking:
 		return 0
+	var pct: int = percent()
+	if not others_missing.is_empty():
+		return 0   # an extras script did not load: its groups are missing from pct, which may read too high
 	_checking = true
 	var paid: int = 0
-	var pct: int = percent()
 	for m: Dictionary in Payouts.milestones_at(pct):
 		var key: String = "m%d" % int(m["pct"])
 		var cv: int = int(m["cv"])
