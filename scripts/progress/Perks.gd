@@ -45,7 +45,7 @@ const TABLE: Dictionary = {
 	"perk.lop_hoc_3": {"sprint_time": 1.15,
 		"name": "Tỉnh ngủ", "from": "Lớp học cấp 3", "line": "chạy nước rút lâu hơn 15 %"},
 	"perk.lop_hoc_5": {"stealth_detect": 0.85,
-		"name": "Mắt cú vọ", "from": "Lớp học cấp 5", "line": "khi lén, vạch nghi ngờ đầy chậm hơn 15 %"},
+		"name": "Mắt cú vọ", "from": "Lớp học cấp 5", "line": "khi lén, tầm nhìn bảo vệ ngắn hơn 15 % và vạch nghi ngờ đầy chậm hơn"},
 	"perk.do_an_1": {"typing_short_dmg": 1.15,
 		"name": "Gõ mười ngón", "from": "Đồ án cấp 1", "line": "từ ngắn (4 ký tự trở xuống) gây thêm 15 % sát thương khi gõ"},
 	"perk.do_an_3": {"typing_time": 1.08,
