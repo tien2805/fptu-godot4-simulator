@@ -51,7 +51,7 @@ const T_STANDS: String = "LẬP LUẬN ĐỨNG VỮNG"
 const T_WRONG: String = "Cái đó... không liên quan em ơi."
 const T_DUY: String = "Để anh. (Dịch: Anh đưa giùm.)"
 const T_STRUCK: String = "Bằng chứng số 7 bị loại: người nộp đã nhận tiền của bị đơn."
-const T_PHOTO: String = "Ảnh của Thị Lọ: vali tiền ướt sũng, ai đó đã nhận nó."
+const T_PHOTO: String = "Ảnh vali tiền ướt sũng: ai đó đã nhận nó."
 const T_PHOTO_CAPTION: String = "Thị Lọ nộp ảnh"
 const T_INTRO: String = "Thưa hội đồng, tôi sẽ chứng minh sinh viên này có tội. Bảy lập luận."
 const T_END: String = "ĐÃ BÁC BỎ %d/7"
@@ -354,22 +354,22 @@ func _build() -> void:
 	keys_label = _label(col, T_KEYS, 13, MUTED)
 	keys_label.name = "Keys"
 	lines_shown.append(T_KEYS)
-	# Thị Lọ's photo (claim 7 after the bribe)
+	# Thị Lọ's photo (claim 7 after the bribe): the right end of the claim panel, clear of the claim and the reply
 	photo = _Photo.new()
 	photo.name = "Photo"
-	photo.set_anchors_preset(Control.PRESET_CENTER)
-	photo.offset_left = -190.0
-	photo.offset_right = 190.0
-	photo.offset_top = -250.0
-	photo.offset_bottom = 70.0
+	photo.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	photo.offset_left = -360.0
+	photo.offset_right = -64.0
+	photo.offset_top = -190.0
+	photo.offset_bottom = 66.0
 	photo.rotation = deg_to_rad(4.0)
-	photo.pivot_offset = Vector2(190.0, 160.0)
+	photo.pivot_offset = Vector2(148.0, 128.0)
 	photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	photo.visible = false
 	add_child(photo)
 	var cap: Label = GameFXScript.make_label(T_PHOTO_CAPTION, 16, Color("#3A2A2A"), HORIZONTAL_ALIGNMENT_CENTER)
-	cap.position = Vector2(0.0, 278.0)
-	cap.size = Vector2(380.0, 30.0)
+	cap.position = Vector2(0.0, 214.0)
+	cap.size = Vector2(296.0, 30.0)
 	cap.add_theme_constant_override("outline_size", 0)
 	photo.add_child(cap)
 	lines_shown.append(T_PHOTO_CAPTION)

@@ -196,11 +196,14 @@ func _bribe_screen() -> void:
 			h.present(String((StoryHearing.CLAIMS[h.index] as Dictionary)["id"]))
 		if h.phase == "photo":
 			saw_photo = saw_photo or (h.photo.visible and h.index == 6 and strike.visible)
+			_check(h.reply_label.text.count("Thị Lọ") == 1, "bribe: the photo's line says her name once (%s)" % h.reply_label.text)
 		if h.phase == "stands" and h.index == 6:
 			saw_struck = saw_struck or (h.reply_label.text == StoryHearing.T_STRUCK and h.verdict_label.text == StoryHearing.T_STANDS)
 		h.step(DT)
 		n += 1
 	_check(saw_photo, "bribe: claim 7 opens with Thị Lọ's photo and E7 struck on screen")
+	_check(is_equal_approx(h.photo.anchor_left, 1.0) and h.photo.offset_right < 0.0 and h.photo.offset_left >= -380.0,
+		"bribe: the photo sits at the right end of the panel, clear of the claim and the reply")
 	_check(saw_struck, "bribe: 'Bằng chứng số 7 bị loại...' and LẬP LUẬN ĐỨNG VỮNG")
 	_check(h.refuted == 6 and h.end_label.text == "ĐÃ BÁC BỎ 6/7", "bribe: ĐÃ BÁC BỎ 6/7")
 	# a missing piece reads Chưa có, and the claim stands without waiting for the timeout
