@@ -123,6 +123,8 @@ var phone: StoryPhone = null
 ## w8-world: the "+N Cóc Vàng" toast (Payouts.Toast, every mode) and the side activities (SideHost sets it, every mode).
 var coin_toast: Payouts.Toast = null
 var side_activities: StorySideActivities = null
+## w8-world: RoamExtras nodes whose blips() -> Array[Dictionary] join the radar (Collectibles adds itself).
+var blip_sources: Array[Node] = []
 ## Random jump scares in both modes (RandomScares; GameFX "Hù dọa ngẫu nhiên").
 var random_scares: RandomScares = null
 var mounted: bool = false
@@ -1513,6 +1515,9 @@ func _update_vice_hud(blips_too: bool) -> void:
 		bl.append_array(side_activities.blips())   # w8-world: KHÁM PHÁ CAMPUS (StoryRoam.blips holds them in story mode)
 	if random_scares:
 		bl.append_array(random_scares.blips())
+	for src: Node in blip_sources:   # w8-world: RoamExtras systems with radar blips (Collectibles)
+		if is_instance_valid(src):
+			bl.append_array(src.call("blips"))
 	vice_hud.radar.blips = bl
 
 

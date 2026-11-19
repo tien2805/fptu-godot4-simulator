@@ -54,7 +54,7 @@ const GROUPS: Array = [
 	["side_s", "hạng S", 31],
 	["card", "Thẻ sinh viên thất lạc", 50],
 ]
-## The lost student cards (spec 11.3; Collectibles.CARDS holds them and sets the group's list with set_detail).
+## The lost student cards (spec 11.3; Collectibles.CARDS holds them, Collectibles.build_list is the group's list).
 const CARDS_TOTAL: int = 30
 ## The days of the story beats, for the "Nhiệm vụ cốt truyện" list.
 const DAY_NAME: String = "Ngày %d"
@@ -91,6 +91,7 @@ static func register_groups() -> void:
 	Progress.register_group("side_s", String(GROUPS[4][1]), StorySideActivities.spots().size(), int(GROUPS[4][2]), count_side_s)
 	Progress.register_group("card", String(GROUPS[5][1]), CARDS_TOTAL, int(GROUPS[5][2]))
 	if not _details.has("story"):
+		_details["card"] = Collectibles.build_list
 		_details["story"] = _list_story
 		_details["ending"] = _list_endings
 		_details["side"] = _list_side
