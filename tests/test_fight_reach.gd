@@ -3,7 +3,7 @@
 # ThirdPersonController + PlayerCombat + MeleeEnemy (ai off) on a flat floor:
 #   A  dash-in: the opener at a locked enemy 4 m off slides in (12 m/s, at most 0.2 s), its hit frame comes that much
 #      later and lands; no slide past him; 4 m in all at most; an enemy in reach or out by less than 0.9 m gets no dash; one
-#      whose red flash is on gets none either;
+#      whose red flash is on gets none either; a hit 0.05 s into a dash stops it (no 12 m/s slide: under 0.5 m after);
 #   B  tech roll: a heavy knock-down, [Space] pressed early is kept and rolls the player up at 0.5 s on the floor (the dodge
 #      roll, its i-frames), up well before the 2.4 s of lying and getting up; without a press the "[Space] lăn dậy" popup
 #      shows once when the roll opens; a fall from height keeps the whole time (no tech);
@@ -147,6 +147,8 @@ func _on_physics() -> void:
 			_a_near(t)
 		"a_flash":
 			_a_flash(t)
+		"a_hit":
+			_a_hit(t)
 		"b_tech":
 			_b_tech(t)
 		"b_popup":
@@ -214,6 +216,29 @@ func _a_flash(t: int) -> void:
 		_check(combat.state == PlayerCombat.St.LIGHT and combat.dashes == int(mark["d0"]) and is_zero_approx(combat.dash_left), "A: no dash at an enemy whose red flash is on")
 	elif t == 70:
 		e._set_flash(false)
+		_next("a_hit")
+
+
+## Fix round (review S2): hit 0.05 s into the dash: the dash and its velocity stop (the light hit's own 2.5 m/s push stays).
+func _a_hit(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		_place(e, Vector3(0.0, 0.0, -4.0))
+	elif t == 40:
+		mark["d0"] = combat.dashes
+		combat.light_override = true
+	elif t > 40 and t < 50 and not mark.has("dash_f") and combat.dash_left > 0.0:
+		mark["dash_f"] = t
+	elif mark.has("dash_f") and not mark.has("hit_at") and t == int(mark["dash_f"]) + 3:
+		mark["hit_at"] = player.global_position
+		mark["r"] = combat.receive_attack(e, {"damage": 5.0, "heavy": false})
+		_check(String(mark["r"]) == "hit" and is_zero_approx(combat.dash_left), "A: a hit 0.05 s into the dash lands and ends it (%s, %.2f s left)" % [str(mark["r"]), combat.dash_left])
+	elif t == 90:
+		_check(combat.dashes == int(mark["d0"]) + 1 and mark.has("hit_at"), "A: the hit-in-dash case ran (dash %s)" % str(mark.has("dash_f")))
+		if mark.has("hit_at"):
+			var moved: float = _flat(player.global_position, mark["hit_at"])
+			_check(moved < 0.5, "A: no slide after a hit in the dash (moved %.2f m)" % moved)
+		combat.revive()
 		_next("b_tech")
 
 

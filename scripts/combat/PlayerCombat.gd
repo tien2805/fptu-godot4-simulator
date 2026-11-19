@@ -595,8 +595,18 @@ func _end_dash(t: Node3D, reach: float) -> void:
 	_move_pose(move)
 
 
+## Wave 8 fix round (review S2): a dash-in cut short (a hit, a cancel, a roll) leaves no DASH_SPEED slide behind it.
+func _stop_dash() -> void:
+	if dash_left > 0.0:
+		dash_left = 0.0
+		if player:
+			player.velocity.x = 0.0
+			player.velocity.z = 0.0
+
+
 ## Drop the move in flight (its hit never lands); a held finisher target is let go.
 func _cancel_move() -> void:
+	_stop_dash()
 	if state == St.FINISHER and _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -940,6 +950,7 @@ func _counter(attacker: Node3D) -> void:
 
 
 func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = false) -> void:
+	_stop_dash()
 	if not god:
 		hp = maxf(0.0, hp - dmg)
 	since_damage = 0.0
@@ -1054,6 +1065,7 @@ func _start_tech() -> void:
 
 ## The roll: along the input direction, else away from the nearest hostile, else back from where the camera looks.
 func _start_dodge() -> void:
+	_stop_dash()
 	_buf_dodge_t = -99.0
 	var dir: Vector3 = _wish_dir()
 	if dir.length_squared() < 0.01:
