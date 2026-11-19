@@ -140,6 +140,7 @@ var _pallet_fly: bool = false
 const JOLT_S: float = 0.28
 const JOLT_LEAN: float = 0.3
 var jolts: int = 0
+var headshots_taken: int = 0             # Wave 8 (tests)
 var jolt_t: float = 0.0
 var flying_hat: Node3D = null
 var _jolt_dir: Vector3 = Vector3.ZERO
@@ -743,7 +744,12 @@ func take_hit(info: Dictionary) -> String:
 		return "none"
 	if shield_up and hit_kind != "blast" and front_hit(from):
 		return _pallet_hit(hit_kind, from)
-	hp -= float(GunData.GUNMAN_DMG_TAKEN[hit_kind])
+	var dmg: float = float(GunData.GUNMAN_DMG_TAKEN[hit_kind])
+	if hit_kind == "bullet" and info.get("head") == true:
+		dmg *= GunData.HEAD_MULT             # Wave 8: a headshot; the caller reads info.headshot (tick, popup, count)
+		info["headshot"] = true
+		headshots_taken += 1
+	hp -= dmg
 	_jolt(from)
 	if not is_alerted and st != St.HOLD:
 		alert(from)
@@ -756,6 +762,12 @@ func take_hit(info: Dictionary) -> String:
 	else:
 		CharacterBuilder.play(body, "flinch", GunData.STAGGER_S)
 	return "stumble"
+
+
+## Wave 8 (spec 16.4): point p (a bullet's hit on the capsule) is on the head: above GunData.HEAD_Y over the body's root
+## (the root sinks with the crouch drop, so a crouched gunman's head is lower too).
+func is_head_point(p: Vector3) -> bool:
+	return p.y - global_position.y > GunData.HEAD_Y
 
 
 ## The one place a knockout is finalised: the Q3 rim leaves the body here, before the mask flies off (a retry spawns fresh,

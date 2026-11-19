@@ -44,6 +44,10 @@ const ROUTE: Array[Vector3] = [Vector3(LANE_X, 0.0, 31.0), Vector3(LANE_X, 0.0, 
 
 var TMP: String = "user://sim_day5_%d.cfg" % OS.get_process_id()
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
+## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
+const HEAD_SHARE: float = 0.25
+var head_rng := RandomNumberGenerator.new()
 var bs: StoryBasement
 var m: StoryMission
 var done_flag: bool = false
@@ -137,6 +141,7 @@ func _run_all() -> void:
 ## One run: tries until done (fails counted), the totals.
 func _run(mission: String, sd: int) -> Dictionary:
 	rng.seed = sd * 7919 + (1 if Difficulty.easy else 0)
+	head_rng.seed = rng.seed + 104729
 	var opts: Dictionary = (StoryBasement.test_opts["missions"] as Dictionary)
 	opts["seed"] = sd
 	bs._opts["missions"] = opts
@@ -774,7 +779,8 @@ func _shoot(f: GunFight, diving: bool = false) -> bool:
 	if diving:
 		p = minf(0.95, p * 1.3)
 	if rng.randf() < p:
-		bs.weapons.hit_target(g, {"kind": "pellet" if shotgun else "bullet", "from": bs.player.global_position})
+		bs.weapons.hit_target(g, {"kind": "pellet" if shotgun else "bullet", "from": bs.player.global_position,
+			"head": not shotgun and head_rng.randf() < HEAD_SHARE})
 	return true
 
 

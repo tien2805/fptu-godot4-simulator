@@ -16,6 +16,10 @@ const COVER_MIN_H: float = 0.9           # lower boxes do not stop a bullet aime
 const SLOT_STEP: float = 1.1             # slots along a box face
 const SLOT_OUT: float = 0.6              # a slot stands this far out from the face
 const SLOT_EDGE: float = 0.25            # slots keep this far from a face's corners
+## Wave 8 (spec 16.4) cover shuffle: [A] / [D] in cover move to the next slot on the same face (slots are SLOT_STEP to
+## twice SLOT_STEP apart) over SHUFFLE_S, crouched the whole way.
+const SHUFFLE_S: float = 0.25
+const SHUFFLE_MAX_M: float = 2.0 * SLOT_STEP + 0.1
 const PROTECT_COS: float = 0.3           # a slot protects against a threat within ~72° of the face's inward normal
 const CROUCH_DROP: float = 0.75          # a crouched body's hit capsule is lowered this much (capsule top ~1.05 m)
 const KO_DROP: float = 1.5               # a knocked-out gunman: capsule (and its stars) lowered onto the floor
@@ -88,6 +92,11 @@ const RETRY_MERCY_MIN: float = 0.55      #   ... down to this factor (the long t
 ## Damage a gunman takes per hit kind (WeaponDirector / PlayerCombat info "kind").
 const GUNMAN_DMG_TAKEN: Dictionary = {"bullet": 25.0, "pellet": 70.0, "punch": 15.0, "melee": 60.0, "bonk": 60.0,
 	"blast": 999.0, "heavy": 30.0, "counter": 30.0}
+## Wave 8 (spec 16.4): a "bullet" above HEAD_Y on the hit capsule (WeaponDirector.SOFT_H from the body's root, which sinks
+## with the crouch drop) is a headshot: HEAD_MULT times the damage, so one 25 bullet knocks out a 60 HP gunman. A raised
+## pallet still stops it from the front.
+const HEAD_Y: float = 1.45
+const HEAD_MULT: float = 2.4
 const TRACER_S: float = 0.16
 const TRACER_W: float = 0.05
 const TRACER_COL := Color(1.0, 0.42, 0.22, 0.95)
@@ -150,7 +159,7 @@ const T_WAVE: String = "Đợt %d/%d"
 const T_WAVE_POP: String = "Đợt %d"
 const T_COVER_PROMPT: String = "[Ctrl] nấp · [Space] lăn né"
 const T_ROLL_PROMPT: String = "[Space] lăn né"   # Wave 7: the combat roll with a gun (shown in the open, not aiming)
-const T_IN_COVER: String = "[Chuột phải] nhô ra bắn · thả [Ctrl] để rời chỗ nấp"
+const T_IN_COVER: String = "[Chuột phải] nhô ra bắn · [A] / [D] dịch chỗ · thả [Ctrl] để rời chỗ nấp"
 const T_LOCKED: String = "Khoá"
 const T_NO_AMMO: String = "Hết đạn, tìm hộp đạn"
 const T_AMMO: String = "+%d viên %s"

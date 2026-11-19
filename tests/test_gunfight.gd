@@ -51,6 +51,9 @@ extends SceneTree
 
 const World: Script = preload("res://tests/support/mayhem_world.gd")
 const B0 := [Vector3(0.0, 0.5, -2.0), Vector3(2.0, 1.0, 0.8)]
+## Wave 8 (spec 16.4): the aimed rounds that count 25 damage aim this far down (rad): a level shot at a standing gunman 8 m
+## off is a headshot now (the camera sits 1.55 m up); this puts it on his chest.
+const BODY_PITCH: float = -0.07
 const BA := [Vector3(106.0, 0.5, -9.5), Vector3(2.0, 1.0, 0.8)]
 const BB := [Vector3(94.0, 0.5, -6.0), Vector3(2.0, 1.0, 0.8)]
 const B_LOW := [Vector3(0.0, 0.45, 80.0), Vector3(2.0, 0.9, 0.8)]
@@ -231,6 +234,8 @@ func _on_physics() -> void:
 	match phase:
 		"cover":
 			_ph_cover(t)
+		"shuffle":
+			_ph_shuffle(t)
 		"lowcover":
 			_ph_lowcover(t)
 		"duck":
@@ -314,6 +319,38 @@ func _ph_cover(t: int) -> void:
 		fight.cover_ctl.hold_override = false
 	elif t == 41:
 		_check(not fight.cover_ctl.in_cover and not player.move_lock and not fight.taken.has(3), "Ctrl released: out of cover, walking unlocked, slot freed")
+		_next("shuffle")
+
+
+## Wave 8 (spec 16.4): the cover shuffle on B0's front face (slots 2 at x -0.75 and 3 at x 0.75, the camera looking -z).
+func _ph_shuffle(t: int) -> void:
+	var cc: PlayerCover = fight.cover_ctl
+	if t == 1:
+		player.teleport(Vector3(0.75, 0.0, -1.0), 0.0)
+		cc.hold_override = true
+	elif t == 20:
+		_check(cc.in_cover and cc.slot == 3 and cc.slide_left <= 0.0, "Wave 8 shuffle: in cover at the front face's right slot (%d)" % cc.slot)
+		_check(cc.next_slot(3, 1) == -1 and cc.next_slot(3, -1) == 2, "the next slot on the face: none to the right, 2 to the left (%d, %d)" % [cc.next_slot(3, 1), cc.next_slot(3, -1)])
+		cc.shuffle_override = 1
+	elif t == 22:
+		_check(cc.slot == 3 and cc.shuffles == 0, "[D] at the end of the face does nothing (it never turns the corner)")
+		player.input_override = Vector2(-1.0, 0.0)   # [A] held: the movement keys reach the cover through wish_input
+	elif t == 24:
+		_check(cc.slot == 2 and cc.shuffles == 1 and fight.taken.get(2) == player and not fight.taken.has(3), "[A]: to the next slot on the same face, the old one freed (%d)" % cc.slot)
+		_check(cc.slide_left > 0.0 and cc.hidden() and absf(player.global_position.z + 1.0) < 0.05 and player.global_position.x < 0.75, "crouched along the face, not across it (%s)" % str(player.global_position))
+	elif t == 40:
+		_check(absf(player.global_position.x + 0.75) < 0.05 and cc.slide_left <= 0.0 and cc.shuffles == 1, "the shuffle ends on the slot 1.5 m along; a held key shuffles once (x %.2f, %d)" % [player.global_position.x, cc.shuffles])
+		player.input_override = null
+		dir.aim_override = true
+	elif t == 43:
+		player.input_override = Vector2(1.0, 0.0)
+	elif t == 47:
+		_check(cc.slot == 2 and cc.shuffles == 1, "popped out to aim: [D] does not shuffle (%d)" % cc.slot)
+		dir.aim_override = false
+		player.input_override = null
+		cc.hold_override = false
+	elif t == 51:
+		_check(not cc.in_cover and not fight.taken.has(2) and not player.move_lock, "Ctrl released after a shuffle: out, the slot freed")
 		_next("lowcover")
 
 
@@ -692,6 +729,7 @@ func _ph_ko(t: int) -> void:
 		fight.start()
 		g = fight.gunmen[0]
 		dir.aim_override = true
+		player.pitch = BODY_PITCH
 	elif t == 3:
 		_check(dir.soft_targets().has(g), "the gunman is one of the weapons' targets")
 		_check(g.body.has_meta("guard_mask"), "the wolf mask is on")
@@ -699,6 +737,7 @@ func _ph_ko(t: int) -> void:
 		_fire_edge()
 	elif t == 28:
 		_check(is_equal_approx(g.hp, 35.0) and dir.hit_log.size() > 0 and String(dir.hit_log[-1]["reaction"]) == "stumble", "an aimed pistol round hits for 25 (hp %.0f)" % g.hp)
+		_check(g.headshots_taken == 0, "Wave 8: aimed at the chest, no headshot")
 	elif t == 68:
 		_check(g.is_down() and ko_n == 1, "the third round knocks it out (hp %.0f)" % g.hp)
 		_check(absf(g.global_position.y + GunData.KO_DROP) < 0.01, "knocked out: its capsule lies on the floor")
@@ -906,6 +945,7 @@ func _ph_shield(t: int) -> void:
 		g = fight.gunmen[0]
 		g.shield_dropped.connect(func(_x: Gunman) -> void: aux["drops"] = int(aux["drops"]) + 1)
 		dir.aim_override = true
+		player.pitch = BODY_PITCH
 	elif t == 3:
 		_check(g.kind == "shield" and g.has_shield() and g.shield != null and g.shield.get_parent() == g.body, "E: the shield guard holds a pallet")
 		_check(Readability.rimmed_count(g.shield) > 0, "E: the pallet carries the enemy rim (%d meshes)" % Readability.rimmed_count(g.shield))

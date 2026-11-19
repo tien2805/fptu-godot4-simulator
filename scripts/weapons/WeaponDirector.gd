@@ -56,6 +56,14 @@ const RECOIL: Dictionary = {"hitscan": 0.12, "pellets": 0.3, "rocket": 0.4}
 ## Wave 8 (AnimLibrary.GunLayer): a hip shot holds the aim stance this long; the ready stance shows below this speed.
 const HIP_HOLD_S: float = 0.6
 const STANCE_IDLE_MS: float = 0.4
+## Wave 8 (spec 16.4) pistol bloom: each shot widens the next one's spread by BLOOM_SHOT_DEG (to BLOOM_MAX_DEG); it falls
+## back at BLOOM_DECAY_DEG a second once the trigger has rested BLOOM_SETTLE_S (shorter than the 0.25 s cycle, so a held
+## trigger gains about 0.1 degree a shot and a tap every half second stays accurate). The crosshair gap shows it.
+const BLOOM_SHOT_DEG: float = 0.4
+const BLOOM_DECAY_DEG: float = 3.0
+const BLOOM_SETTLE_S: float = 0.15
+const BLOOM_MAX_DEG: float = 1.5
+const BLOOM_PX: float = 5.0              # crosshair gap per degree of bloom
 
 var player: ThirdPersonController
 var wheel: WeaponWheel
@@ -108,6 +116,10 @@ var locked_slots: Dictionary = {}        # Phase C: slot -> true, cannot be equi
 var gun_layer: AnimLibrary.GunLayer = null
 var _gun_layer_tried: bool = false
 var _hip_t: float = -99.0
+## Wave 8 (spec 16.4): the pistol's bloom now (degrees), the trigger's rest since the last shot, headshots landed.
+var bloom_deg: float = 0.0
+var _bloom_rest: float = 0.0
+var headshots: int = 0
 
 
 func _ready() -> void:
@@ -238,6 +250,10 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	var wd: float = delta / maxf(Engine.time_scale, 0.01) if real_time else delta
 	cooldown = maxf(0.0, cooldown - wd)
+	if bloom_deg > 0.0:
+		_bloom_rest += wd
+		if _bloom_rest >= BLOOM_SETTLE_S:
+			bloom_deg = maxf(0.0, bloom_deg - BLOOM_DECAY_DEG * wd)
 	if player == null:
 		return
 	if reload_left > 0.0:
@@ -259,7 +275,7 @@ func _physics_process(delta: float) -> void:
 	aiming = not own and not blocked and not wheel_open and _aim_input() and not player.is_knocked_down() and not rolling
 	player.aiming = aiming
 	if hud:
-		hud.set_aim(aiming, 4.0 if aiming else 14.0)
+		hud.set_aim(aiming, (4.0 if aiming else 14.0) + bloom_deg * BLOOM_PX)
 	var raw: bool = _fire_input()
 	var forced: bool = fire_override is bool
 	var captured: bool = forced or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -484,6 +500,8 @@ func hit_target(n: Node3D, info: Dictionary) -> String:
 	if r == "knocked_out" or r == "launched":
 		var ko: Variant = n.get("ko_left")
 		fx.stars(n, (float(ko) if ko != null else 6.0) + (1.0 if r == "launched" else 0.0))
+	if info.get("headshot") == true:
+		headshots += 1                       # Wave 8: the target took it as a headshot (not a raised pallet)
 	_hit_feedback(n, info, r)
 	hit_log.append({"t": _t, "slot": current, "kind": String(info.get("kind", "")), "target": String(n.name), "reaction": r})
 	if hit_log.size() > LOG_MAX:
@@ -496,9 +514,12 @@ func _hit_feedback(n: Node3D, info: Dictionary, r: String) -> void:
 	if r == "none" or r == "":
 		return
 	var ko: bool = r == "knocked_out" or r == "launched"
+	var head: bool = info.get("headshot") == true
 	if hud:
-		hud.hit_marker(ko)
+		hud.hit_marker(ko, head)
 	Impact.sound(self, "ko_tick" if ko else "hit_tick", n.global_position, -2.0 if ko else -6.0)
+	if head:
+		Impact.sound(self, "counter_tick", n.global_position + Vector3(0.0, 1.6, 0.0), -3.0)   # Wave 8: the higher tick
 	var kind: String = String(info.get("kind", ""))
 	if ko and (kind == "bullet" or kind == "pellet"):
 		# an encounter enemy (Gunman, a fight's MeleeEnemy) gets the finisher tier; pedestrians and officers the heavy one
@@ -622,8 +643,10 @@ func first_hit(o: Vector3, d: Vector3, max_d: float, ex: Array[RID] = []) -> Dic
 ## Pistol: one hitscan round from the camera centre (spread 0.5° aimed, 3.5° hip), tracer from the hand.
 func _hitscan(w: Dictionary) -> void:
 	var d0: Vector3 = aim_dir()
-	var spread: float = float(w["spread_aim"] if aiming else w["spread_hip"]) * spread_scale
+	var spread: float = (float(w["spread_aim"] if aiming else w["spread_hip"]) + bloom_deg) * spread_scale
 	var d: Vector3 = WeaponMath.spread_dir(d0, spread, rng)
+	bloom_deg = minf(BLOOM_MAX_DEG, bloom_deg + BLOOM_SHOT_DEG)   # Wave 8: the next shot spreads wider
+	_bloom_rest = 0.0
 	var start: Vector3 = aim_origin() + d0 * (player.camera.position.z + 0.3)   # skip the stretch behind the player
 	var h: Dictionary = first_hit(start, d, float(w["range"]))
 	var muzzle: Vector3 = hand_position()
@@ -642,7 +665,10 @@ func _resolve_bullet(h: Dictionary, d: Vector3, heat_hit: float) -> void:
 	match String(h["kind"]):
 		"soft":
 			var n: Node3D = h["node"]
-			if hit_target(n, {"kind": "bullet", "from": player.global_position, "dir": WeaponMath.flat_dir(d)}) != "none":
+			var info: Dictionary = {"kind": "bullet", "from": player.global_position, "dir": WeaponMath.flat_dir(d)}
+			if n.has_method("is_head_point") and bool(n.call("is_head_point", h["pos"])):
+				info["head"] = true                  # Wave 8: the target decides (a pallet in front still stops it)
+			if hit_target(n, info) != "none":
 				_heat(heat_hit, n.global_position, "hit")
 			fx.impact(h["pos"], -d, true)
 		"vehicle":

@@ -35,6 +35,8 @@ signal won(info: Dictionary)
 
 const T_TOANG: String = "TOANG!"
 const T_LO: String = "BỊ LỘ"
+## Wave 8 (spec 16.4): the rank card's headshot line (shown only when there were some; it does not move the score).
+const T_HEADSHOTS: String = "Trúng đầu"
 const PINK := Color("#FF4FA3")
 const INK := Color("#F4F1FF")
 const WARN := Color("#FF5C7A")
@@ -77,6 +79,7 @@ var _radio_i: int = 0
 var stats: Dictionary = {"time": 0.0, "fails": 0, "dmg": 0.0}
 var _ko_base: int = 0                    # stats.ko at the encounter's retry checkpoint (a fail rolls back to it)
 var _hp_seen: float = -1.0
+var _hs0: int = 0                        # Wave 8: WeaponDirector.headshots when the mission began
 ## The finished run's letter ("" = unranked beat), its StoryRank.evaluate result and the results card while it shows.
 var rank: String = ""
 var rank_eval: Dictionary = {}
@@ -106,6 +109,7 @@ func begin() -> void:
 	stats = {"time": 0.0, "fails": 0, "dmg": 0.0}
 	_ko_base = 0
 	_hp_seen = -1.0
+	_hs0 = _headshots_now()
 	_sample_hp()
 	state = "running"
 	_radio_script = StoryRadio.lines(String(beat.get("id", "")))
@@ -169,10 +173,15 @@ func finish(info: Dictionary = {}) -> void:
 	_end()
 	var id: String = String(beat.get("id", ""))
 	StoryFail.clear_fails(id)
+	var hs: int = _headshots_now() - _hs0
+	if hs > 0:
+		stats["headshots"] = hs
 	rank_eval = StoryRank.evaluate(id, stats, info)
 	if rank_eval.is_empty():
 		done.emit(info)
 		return
+	if hs > 0:                               # Wave 8: shown on the card, weight 0 (the letter does not change)
+		(rank_eval["lines"] as Array).append({"key": "headshots", "label": T_HEADSHOTS, "value": str(hs), "k": 1.0, "weight": 0.0})
 	rank = String(rank_eval["letter"])
 	var out: Dictionary = info.duplicate()
 	out["rank"] = rank
@@ -580,6 +589,12 @@ func _label(text: String, size: int, col: Color) -> Label:
 func _off_bike() -> void:
 	if roam and bool(roam.get("mounted")) and roam.has_method("dismount_bike"):
 		roam.call("dismount_bike")
+
+
+## Wave 8: the headshots the roam's WeaponDirector has landed so far (0 without one).
+func _headshots_now() -> int:
+	var w: Variant = roam.get("weapons") if is_instance_valid(roam) else null
+	return (w as WeaponDirector).headshots if is_instance_valid(w) and w is WeaponDirector else 0
 
 
 ## Story campus missions are unarmed (S-D5): Tay không equipped, the wheel and scroll locked (not for `armed` missions).

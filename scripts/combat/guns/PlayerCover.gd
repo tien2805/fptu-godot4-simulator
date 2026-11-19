@@ -12,6 +12,9 @@
 # Dictionary (slot -> occupant) so no gunman takes it. Only a slot the player can walk to in a straight line (reach_fn:
 # GunFight.clear_walk; never across a wall or the box itself) is offered: prompt_slot = the nearest such free slot, the one
 # the HUD prompts "[Ctrl] nấp" for (re-checked at 10 Hz). Test hook: hold_override (bool = Ctrl held, null = key).
+# Wave 8 (spec 16.4): a fresh press of [A] / [D] while crouched in cover (not aiming, not sliding) moves to the next free
+# slot on the same face toward the camera's left / right (next_slot), crouched, over GunData.SHUFFLE_S. Test hook:
+# shuffle_override (-1 / +1 = one press, cleared when read).
 class_name PlayerCover
 extends Node
 
@@ -37,6 +40,10 @@ var slide_left: float = 0.0
 var _slide_from: Vector3 = Vector3.ZERO
 var _since_fire: float = 99.0
 var _prompt_t: float = 0.0
+var shuffles: int = 0
+var shuffle_override: int = 0
+var _slide_s: float = GunData.COVER_SLIDE_S   # the length of the slide in flight (entry or shuffle)
+var _side_prev: int = 0                  # the side key held last frame (-1 / 0 / +1): a shuffle needs a fresh press
 
 
 func _ready() -> void:
@@ -96,6 +103,7 @@ func _physics_process(delta: float) -> void:
 		if not hold or not can:
 			leave()
 		else:
+			_shuffle_input()
 			_hold_spot(delta)
 	else:
 		_prompt_t -= delta
@@ -129,7 +137,9 @@ func enter(i: int) -> void:
 	entries += 1
 	player.move_lock = true
 	slide_left = GunData.COVER_SLIDE_S       # _hold_spot carries the player to the slot
+	_slide_s = GunData.COVER_SLIDE_S
 	_slide_from = Vector3(player.global_position.x, 0.0, player.global_position.z)
+	_side_prev = _side_now()                 # a side key held while walking in is not a shuffle
 	player.velocity = Vector3(0.0, minf(player.velocity.y, 0.0), 0.0)
 	_face_obstacle()
 	entered.emit(i)
@@ -176,7 +186,7 @@ func _hold_spot(delta: float) -> void:
 	var p: Vector3 = map.pos[slot]
 	if slide_left > 0.0:
 		slide_left = maxf(0.0, slide_left - delta)
-		var u: float = 1.0 - slide_left / GunData.COVER_SLIDE_S
+		var u: float = 1.0 - slide_left / _slide_s
 		u = 1.0 - (1.0 - u) * (1.0 - u)      # ease out
 		p = Vector3(lerpf(_slide_from.x, p.x, u), p.y, lerpf(_slide_from.z, p.z, u))
 	player.global_position = Vector3(p.x, player.global_position.y, p.z)
@@ -184,6 +194,66 @@ func _hold_spot(delta: float) -> void:
 	player.velocity.z = 0.0
 	if not exposed():
 		_face_obstacle()
+
+
+## The side key held now: -1 [A], +1 [D], 0 none (the movement keys or the controller's input_override).
+func _side_now() -> int:
+	var x: float = player.wish_input().x
+	return 1 if x > 0.5 else (-1 if x < -0.5 else 0)
+
+
+func _shuffle_input() -> void:
+	var now: int = _side_now()
+	var side: int = now if now != 0 and now != _side_prev else 0
+	_side_prev = now
+	if shuffle_override != 0:
+		side = signi(shuffle_override)
+		shuffle_override = 0
+	if side == 0 or slide_left > 0.0 or player.aiming:
+		return
+	var j: int = next_slot(slot, side)
+	if j >= 0:
+		_shuffle_to(j)
+
+
+## The free slot next to slot i on the same face (same box, same normal) toward the camera's right (side +1) or left (-1),
+## at most GunData.SHUFFLE_MAX_M away and walkable (reach_fn); -1 = none (the face ends, or the next one is taken).
+func next_slot(i: int, side: int) -> int:
+	if map == null or i < 0 or i >= map.count():
+		return -1
+	var r: Vector3 = Vector3(cos(player.yaw), 0.0, -sin(player.yaw)) * float(side)
+	var p: Vector3 = map.pos[i]
+	var n: Vector3 = map.normal[i]
+	var best: int = -1
+	var bd: float = GunData.SHUFFLE_MAX_M
+	for j: int in map.count():
+		if j == i or map.slot_box[j] != map.slot_box[i] or map.normal[j].dot(n) < 0.95:
+			continue
+		var dv: Vector3 = map.pos[j] - p
+		dv.y = 0.0
+		if dv.dot(r) < 0.3:
+			continue
+		var d: float = dv.length()
+		if d < bd:
+			bd = d
+			best = j
+	if best < 0 or (taken.has(best) and taken[best] != player):
+		return -1
+	if reach_fn.is_valid() and not bool(reach_fn.call(p, map.pos[best])):
+		return -1
+	return best
+
+
+func _shuffle_to(j: int) -> void:
+	if taken.get(slot) == player:
+		taken.erase(slot)
+	slot = j
+	taken[j] = player
+	shuffles += 1
+	slide_left = GunData.SHUFFLE_S
+	_slide_s = GunData.SHUFFLE_S
+	_slide_from = Vector3(player.global_position.x, 0.0, player.global_position.z)
+	_face_obstacle()
 
 
 func _face_obstacle() -> void:
