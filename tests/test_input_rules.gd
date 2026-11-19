@@ -9,7 +9,8 @@
 #     press wins between a kept click and a kept roll.
 #   C the roll with a gun: a pistol in the hand, a fight running: Space rolls, a bullet in the roll is dodged, nothing
 #     aims or fires during the roll and the roll keeps its direction, a click late in the roll leaves as one shot after it,
-#     the armed cooldown is 0.35 s, a roll out of cover (move_lock) goes where the keys point.
+#     the armed cooldown is 0.35 s, a roll out of cover (move_lock) goes where the keys point; an ordinary roll outside a
+#     fight (a landing roll, not the combat's dodge) keeps the trigger.
 #   D the counter: the window is 0.3 s on Thường and 0.4 s on Dễ (data and behaviour); the gold cue lands on the attacker
 #     as the window opens, with one rising tick, and goes off when the hit resolves; of two attackers the one that lands
 #     first is gold, then the other (with [Q] held through the first counter); a held block also counters a second
@@ -445,6 +446,16 @@ func _c_gun(t: int) -> void:
 		_check(dir.aiming and player.aiming, "the aim comes back after the roll")
 	if t == 100:
 		_check(mark.has("end") and not jumped and max_y < 0.05, "the armed roll never hops (max y %.3f)" % max_y)
+		combat.fight_active = false              # free roam: the controller's own roll (a landing roll), not the dodge
+		mark["shots2"] = dir.shots
+		player.dodge_roll(Vector3(1.0, 0.0, 0.0), 0.5, 4.0)
+	if t == 102:
+		_check(player.move_state == "LAND_ROLL" and combat.state != PlayerCombat.St.DODGE, "test setup: a landing roll, not the combat's (%s)" % player.move_state)
+		dir.fire_override = true
+	if t == 105:
+		_check(player.move_state == "LAND_ROLL" and dir.shots == int(mark["shots2"]) + 1, "a landing roll outside a fight keeps the trigger (%d shot)" % (dir.shots - int(mark["shots2"])))
+		dir.fire_override = false
+	if t == 130:
 		dir.aim_override = false
 		_next("c_cover")
 

@@ -23,9 +23,10 @@
 # the camera director, else GameFX.shake); the muzzle flash lights one frame and impacts leave bullet holes (WeaponFX);
 # every hit on a person shows the HUD hit marker with its tick (red with a second tick on a knockout: WeaponHUD.hit_marker,
 # ImpactAudio hit_tick / ko_tick); a bullet / pellet knockout is a finisher-tier Impact (freeze, sting).
-# Wave 7 input rules (plan 2026-11-17-w7-input.md): during a roll (the controller's LAND_ROLL: PlayerCombat's dodge with a
-# weapon in the hand, or a landing roll) nothing aims or fires; a fire press made in the roll is kept
-# CombatData.INPUT_BUFFER_S and leaves as one shot on the first frame after it.
+# Wave 7 input rules (plan 2026-11-17-w7-input.md): during a combat roll (PlayerCombat's dodge with a weapon in the hand:
+# the controller's LAND_ROLL while unarmed_owner.is_dodging()) nothing aims or fires; a fire press made in the roll is kept
+# CombatData.INPUT_BUFFER_S and leaves as one shot on the first frame after it. An ordinary landing roll (free roam, a
+# jump from a height) keeps aim and fire as before (fix round, review item 8).
 # Wave 3 bullet time (plan 2026-10-30-w3-shared.md T4): while `real_time` is set (BulletTime, only while its dive owns the
 # time scale) the fire cooldown and the reload count real seconds, so the shots per real second stay the same in the dive.
 class_name WeaponDirector
@@ -246,7 +247,8 @@ func _physics_process(delta: float) -> void:
 	var blocked: bool = is_blocked() or not player.visible
 	var wheel_open: bool = wheel != null and wheel.is_open()
 	var own: bool = unarmed_owner != null and current == WeaponData.Slot.UNARMED
-	var rolling: bool = player.move_state == "LAND_ROLL"   # Wave 7: a roll neither aims nor fires (a click in it waits)
+	# Wave 7: a combat roll neither aims nor fires (a click in it waits); a landing roll is not one (asked only in a roll)
+	var rolling: bool = player.move_state == "LAND_ROLL" and is_instance_valid(unarmed_owner) and bool(unarmed_owner.call("is_dodging"))
 	aiming = not own and not blocked and not wheel_open and _aim_input() and not player.is_knocked_down() and not rolling
 	player.aiming = aiming
 	if hud:

@@ -947,6 +947,11 @@ func _buffered_dodge(can: bool) -> void:
 		_start_dodge()
 
 
+## The controller's LAND_ROLL is this combat's dodge, not a landing roll: WeaponDirector holds aim and fire only then.
+func is_dodging() -> bool:
+	return state == St.DODGE
+
+
 ## Space would roll now or be kept for a roll (a fight is on and the combat is in control): the gun HUD's roll prompt.
 ## The value of the last physics frame (roll_ready, set at the end of _physics_process): no lookup or scan per call.
 func can_roll() -> bool:
