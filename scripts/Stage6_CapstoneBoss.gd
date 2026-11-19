@@ -444,7 +444,7 @@ func _type_char(ch: String) -> void:
 		var found: Dictionary = _find_bullet_with_prefix(candidate)
 		if found.is_empty():
 			typos += 1
-			combo = 0
+			combo = 0 if typos > int(Perks.add("typo_shield")) else combo   # w9-allies: Hotfix (Anh Duy 3) forgives one typo
 			typed = ""
 			locked = {}
 			GameFX.play_sfx("error", -10.0)
