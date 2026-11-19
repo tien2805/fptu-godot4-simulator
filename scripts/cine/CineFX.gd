@@ -373,7 +373,7 @@ func _eval_flash(f: Dictionary, s: float) -> void:
 	mi.visible = age >= 0.0 and age <= FLASH_LEN
 	var u: float = clampf(age / FLASH_LEN, 0.0, 1.0)
 	var m: StandardMaterial3D = f["mat"]
-	m.albedo_color.a = FLASH_ALPHA * (1.0 - u)
+	m.albedo_color.a = FLASH_ALPHA * UserPrefs.flash * (1.0 - u)   # the "Chớp sáng" setting
 	mi.scale = Vector3.ONE * float(f["size"]) * lerpf(0.6, 1.0, u)
 
 
