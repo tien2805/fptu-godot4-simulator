@@ -68,7 +68,7 @@ func start_music(clip: String) -> bool:
 		(st as AudioStreamMP3).loop = false
 	music = AudioStreamPlayer.new()
 	music.name = "ClipMusic"
-	music.bus = CinePlayer._bus("Music")
+	music.bus = MusicDirector.bed_bus()   # Wave 8 (spec 15.8): every music player on MusicBed
 	music.stream = st
 	music.set_meta(&"gain_db", CineAudio.slot_gain_db(clip))   # Wave 8 (spec 15.2): the slot's levelling gain
 	music.volume_db = float(music.get_meta(&"gain_db"))
@@ -99,7 +99,7 @@ func play_file(path: String) -> bool:
 	player = VideoStreamPlayer.new()
 	player.expand = true
 	player.stream = vs
-	player.bus = CinePlayer._bus("Music")
+	player.bus = MusicDirector.bed_bus()   # Wave 8: the clip's own audio is music too
 	frame.add_child(player)
 	black = ColorRect.new()
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

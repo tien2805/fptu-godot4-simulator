@@ -25,7 +25,10 @@ const BOLERO_ROOT: float = 110.0         # A2
 static var _cache: Dictionary = {}
 
 
+## Wave 8 (spec 15.8): the World bus (under SFX, its own limiter) when GameFX made it, so every gameplay pool moves there.
 static func bus() -> StringName:
+	if AudioServer.get_bus_index("World") >= 0:
+		return &"World"
 	return &"SFX" if AudioServer.get_bus_index("SFX") >= 0 else &"Master"
 
 

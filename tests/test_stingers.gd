@@ -289,11 +289,14 @@ func _story_fail() -> void:
 	f.show_fail("TOANG!", "test")
 	_check(shown == ["TOANG!"], "StoryFail emits fail_shown")
 	_check(StingerAudio.played.has("sad_trombone"), "the fail card plays sad_trombone")
-	if fx != null:
-		_check(float(fx.call("music_duck_db")) <= StoryFail.FAIL_DUCK_DB + 0.01, "the music is ducked while the card shows (%.1f)" % float(fx.call("music_duck_db")))
+	var md: Variant = fx.get("music") if fx != null else null
+	if md is MusicDirector:
+		var req: Array = (md as MusicDirector).duck_requests.get(StoryFail.DUCK_KEY, [])
+		_check(req.size() == 3 and float(req[0]) == StoryFail.FAIL_DUCK_DB, "the music is ducked while the card shows (MusicDirector.duck_request)")
 	f.press_leave()
-	if fx != null:
-		_check(float(fx.call("music_duck_db")) == 0.0, "the duck is released when the card closes")
+	if md is MusicDirector:
+		var req2: Array = (md as MusicDirector).duck_requests.get(StoryFail.DUCK_KEY, [0.0])
+		_check(float(req2[0]) == 0.0, "the duck is released when the card closes")
 	f.queue_free()
 	await process_frame
 

@@ -105,7 +105,7 @@ func start(recorder: CineReplayRecorder, opts: Dictionary = {}) -> bool:
 	overlay.set_tag("REPLAY")
 	music = AudioStreamPlayer.new()
 	music.name = "Music"
-	music.bus = CinePlayer._bus("Music")
+	music.bus = MusicDirector.bed_bus()   # Wave 8 (spec 15.8): every music player on MusicBed
 	add_child(music)
 	var slot: String = String(opts.get("slot", ""))
 	var st: AudioStream = CineAudio.load_music(slot) if slot != "" else null

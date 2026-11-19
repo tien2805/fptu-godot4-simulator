@@ -186,7 +186,7 @@ func setup(tl: CineTimeline, xf: Transform3D = Transform3D.IDENTITY, opts: Dicti
 		card_nodes.append(cl)
 	music = AudioStreamPlayer.new()
 	music.name = "Music"
-	music.bus = _bus("Music")
+	music.bus = MusicDirector.bed_bus()   # Wave 8 (spec 15.8): every music player on MusicBed
 	add_child(music)
 	for i: int in SFX_POOL:
 		var sp := AudioStreamPlayer.new()
@@ -206,7 +206,7 @@ func setup(tl: CineTimeline, xf: Transform3D = Transform3D.IDENTITY, opts: Dicti
 	_sfx_db.resize(_sfx.size())
 	voice_player = AudioStreamPlayer.new()
 	voice_player.name = "Voice"
-	voice_player.bus = _bus("SFX")
+	voice_player.bus = _bus("Voice")   # Wave 8 (spec 15.8): the Voice bus (MusicBed's side-chain), under SFX
 	voice_player.volume_db = VOICE_DB
 	add_child(voice_player)
 	var voices: Array = []

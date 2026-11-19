@@ -76,7 +76,7 @@ static func radio_text(speaker_id: String, line: String, dich: String) -> String
 	return "%s: %s" % [prefix(speaker_id), line] + ("\nDịch: %s" % dich if dich != "" else "")
 
 
-func _init(bus: String = "SFX") -> void:
+func _init(bus: String = "Voice") -> void:   # Wave 8 (spec 15.8): voices on the Voice bus (under SFX)
 	name = "StoryRadio"
 	player = AudioStreamPlayer.new()
 	player.name = "Voice"

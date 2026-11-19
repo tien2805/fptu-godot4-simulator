@@ -50,7 +50,7 @@ func _ready() -> void:
 	for k: String in TRACKS.keys():
 		var p := AudioStreamPlayer.new()
 		p.name = "Track_" + k
-		p.bus = "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master"
+		p.bus = MusicDirector.bed_bus()   # Wave 8 (spec 15.8): every music player on MusicBed
 		p.volume_db = linear_to_db(0.0001)
 		add_child(p)
 		players[k] = p

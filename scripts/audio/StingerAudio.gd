@@ -219,10 +219,19 @@ static func loop_on(parent: Node, cue: String, db: float = 0.0, bus: StringName 
 	return p
 
 
-## The music duck of one owner (db <= 0; 0 releases it), through GameFX found in the tree (no compile-time dependency).
-static func duck(from: Node, key: String, db: float) -> void:
+## The music duck of one owner (db <= 0; 0 releases it): MusicDirector.duck_request / duck_release (faded) on GameFX's
+## director, found in the tree (no compile-time dependency); GameFX.set_music_duck when there is no director.
+static func duck(from: Node, key: String, db: float, fade_in: float = 0.25, fade_out: float = 0.6) -> void:
 	if from == null or not from.is_inside_tree():
 		return
 	var fx: Node = from.get_tree().root.get_node_or_null(^"GameFX")
-	if fx != null and fx.has_method(&"set_music_duck"):
+	if fx == null:
+		return
+	var md: Variant = fx.get(&"music")
+	if md is MusicDirector:
+		if db < 0.0:
+			(md as MusicDirector).duck_request(key, db, fade_in)
+		else:
+			(md as MusicDirector).duck_release(key, fade_out)
+	elif fx.has_method(&"set_music_duck"):
 		fx.call(&"set_music_duck", key, db)
