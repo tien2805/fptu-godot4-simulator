@@ -57,6 +57,8 @@ static func make(kind: String) -> Detector:
 			return CatDuoi.new()
 		"TamHoBoi":
 			return TamHoBoi.new()
+		"BamHetTang":
+			return BamHetTang.new()
 		_:
 			return null
 
@@ -248,3 +250,48 @@ class TamHoBoi extends Detector:
 				fx.spawn("splash", p + Vector3(0.0, 0.05, 0.0), Vector3.UP, 0.8)
 		if not done():
 			fire({"at": p})
+
+
+## "Bấm hết các tầng": [E] at BE6Site.lift() (Interact, on foot) opens the LiftPanel; all 30 floors lit inside its 6 s.
+class BamHetTang extends Detector:
+	const RADIUS: float = 2.2
+	const LABEL: String = "Bấm thang máy"
+	var at: Vector3 = Vector3.ZERO
+	var post: Node3D = null
+	var panel: LiftPanel = null
+	var entry: int = 0
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		at = BE6Site.lift(b.roam)
+		post = LiftPanel.build_post("lift")
+		post.name = "LiftCallPanel"
+		b.add_child(post)
+		post.global_position = at
+		var pz: Vector3 = BE6Site.plaza(b.roam)
+		if MischiefBook.flat(pz, at) > 0.5:
+			post.look_at(Vector3(pz.x, at.y, pz.z), Vector3.UP)   # the buttons (-Z) face the plaza
+		entry = Interact.add(b, func() -> Vector3: return at, RADIUS,
+			func() -> String: return "" if (panel and panel.is_open()) else LABEL, open_panel, {"rim": post})
+
+	func open_panel() -> bool:
+		if book == null or not is_instance_valid(book) or book.player() == null:
+			return false
+		if panel == null or not is_instance_valid(panel):
+			panel = LiftPanel.new()
+			panel.manual = book.manual
+			book.add_child(panel)
+			panel.all_lit.connect(_on_all_lit)
+			panel.floor_pressed.connect(func(n: int) -> void: book.sound("ding", at, -10.0, 0.85 + 0.012 * float(n)))
+		panel.open(book.player())
+		return true
+
+	func _on_all_lit(secs: float) -> void:
+		if not done():
+			fire({"secs": secs, "at": at})
+
+	func disarm() -> void:
+		super.disarm()
+		if entry > 0:
+			Interact.remove(entry)
+			entry = 0

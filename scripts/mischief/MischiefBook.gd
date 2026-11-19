@@ -573,7 +573,7 @@ func spawn_actor(kind: String, at: Vector3, face_to: Vector3, secs: float = 12.0
 	var model: Node3D = CharacterBuilder.build(opts)
 	model.name = "Model"
 	root.add_child(model)
-	add_child(root)
+	add_child(root, true)                 # readable names for duplicates: Actor_neighbour2
 	root.global_position = at
 	face(root, face_to)
 	_actors.append([root, clock + minf(secs, ACTOR_MAX_S)])

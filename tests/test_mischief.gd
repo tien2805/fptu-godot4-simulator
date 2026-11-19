@@ -45,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift]
 
 
 func _process(_d: float) -> bool:
@@ -528,6 +528,57 @@ func _pool() -> void:
 	bk.global_position = Vector3(0.0, -50.0, 0.0)
 	wanted.heat = 0.0
 	wanted.stars = 0
+
+
+# ---------------------------------------------------------------------------
+# bam_het_tang: [E] at the lift opens the panel; 30 floors inside 6 s
+# ---------------------------------------------------------------------------
+func _lift() -> void:
+	print("  bam_het_tang")
+	var det: PrankDetectors.BamHetTang = book.detector("bam_het_tang") as PrankDetectors.BamHetTang
+	var at: Vector3 = BE6Site.lift(roam)
+	_check(book.get_node_or_null("LiftCallPanel") != null, "lift: the call panel stands at the lift")
+	tpc.teleport(at + Vector3(1.0, 0.0, 0.0), 0.0)
+	var b: Dictionary = Interact.best(tpc.global_position, false, roam)
+	_check(String(b.get("label", "")) == "Bấm thang máy", "lift: [E] offers Bấm thang máy (%s)" % str(b.get("label", "")))
+	_check(Interact.best(tpc.global_position, true, roam).is_empty(), "lift: not from the bike")
+	_check(Interact.best(at + Vector3(4.0, 0.0, 0.0), false, roam).is_empty(), "lift: not from 4 m away")
+	_check(Interact.press(tpc.global_position, false, roam), "lift: [E] takes the key")
+	var panel: LiftPanel = det.panel
+	_check(panel != null and panel.is_open() and not tpc.controls_enabled, "lift: the panel opens and the player stands still")
+	_check(Interact.best(tpc.global_position, false, roam).is_empty(), "lift: no [E] prompt while it is open")
+	for i: int in 29:
+		panel.press_floor(i)
+		panel.advance(0.1)
+	_check(panel.lit_count() == 29 and panel.running, "lift: 29 lit, the clock runs")
+	panel.advance(3.5)
+	_check(panel.lit_count() == 0 and not panel.running and not Progress.done("prank", "bam_het_tang"), "lift: 29 lit then the time is up: the lights go off")
+	_check(not panel.press_floor(40) and not panel.press_floor(-1), "lift: no floor 41 or 0")
+	panel.press_floor(0)
+	_check(not panel.press_floor(0), "lift: a lit floor stays lit")
+	for k: int in 29:
+		panel.move_cursor(0)
+		panel.advance(0.15)
+		panel.press_floor(panel.cursor)   # the cursor jumps to the next dark floor
+	_check(Progress.done("prank", "bam_het_tang"), "lift: 30 floors inside 6 s tick the line (lit %d)" % panel.lit_count())
+	panel.advance(1.0)
+	_check(not panel.is_open() and tpc.controls_enabled, "lift: the panel closes and the controls come back")
+	var n: int = 0
+	for a: Node3D in book.actors():
+		if String(a.name).contains("Actor_neighbour"):   # duplicates get "@Actor_neighbour@N"
+			n += 1
+	var names: PackedStringArray = PackedStringArray()
+	for a: Node3D in book.actors():
+		names.append(String(a.name))
+	_check(n == 3, "lift: three neighbours queue (%d: %s)" % [n, str(names)])
+	for k: int in 14:
+		book.advance(0.1)
+	_check(_said("Đứa nào bấm hết tầng"), "lift: a neighbour complains")
+	_check(wanted.stars == 0, "lift: no star without an officer in sight")
+	Interact.press(tpc.global_position, false, roam)
+	_check(panel.is_open(), "lift: it can be played again after the line is done")
+	panel.close()
+	_check(tpc.controls_enabled, "lift: closing gives the controls back")
 
 
 # ---------------------------------------------------------------------------

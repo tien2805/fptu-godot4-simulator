@@ -8,6 +8,8 @@ class_name PrankReactions
 extends RefCounted
 
 const LOST_LINE: String = "Mất dấu thằng áo cam rồi sếp ơi"
+## An officer this close (flat) sees a prank that costs a star "with a guard in sight".
+const SEEN_M: float = 30.0
 
 
 static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
@@ -26,6 +28,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_cat_duoi(book, ctx)
 		"tam_ho_boi":
 			_tam_ho_boi(book)
+		"bam_het_tang":
+			_bam_het_tang(book, ctx)
 		_:
 			pass
 
@@ -156,6 +160,33 @@ static func _tam_ho_boi(book: MischiefBook) -> void:
 			book.play_clip(guard, "wave", 2.0))
 	book.say(guard, "Hồ bơi đóng cửa rồi em ơi!", 3.5)
 	one_star(book)
+
+
+## The lift dings thirty times, each a step higher; three neighbours queue up behind the player: "Đứa nào bấm hết tầng
+## vậy trời?!"; with an officer within SEEN_M, one star.
+static func _bam_het_tang(book: MischiefBook, ctx: Dictionary) -> void:
+	var p: Vector3 = book.ppos()
+	var lift: Vector3 = ctx.get("at", p)
+	for i: int in LiftPanel.FLOORS:
+		book.later(0.9 + 0.11 * float(i), func() -> void: book.sound("ding", lift, -6.0, 0.8 + 0.025 * float(i)))
+	var away := Vector3(p.x - lift.x, 0.0, p.z - lift.z)
+	away = away.normalized() if away.length_squared() > 1e-4 else Vector3.BACK
+	var first: Node3D = null
+	for k: int in 3:
+		var at: Vector3 = _ground(p + away * (1.6 + 0.9 * float(k)) + away.cross(Vector3.UP) * (0.3 * float(k % 2)), p)
+		var n: Node3D = book.spawn_actor("neighbour", at, lift, 14.0)
+		if k == 0:
+			first = n
+	book.later(1.2, func() -> void:
+		if is_instance_valid(first):
+			book.play_clip(first, "facepalm", 1.6)
+			book.say(first, "Đứa nào bấm hết tầng vậy trời?!", 3.0))
+	var w: WantedDirector = book.wanted()
+	if w:
+		for o: Variant in w.officers():
+			if o is Node3D and MischiefBook.flat((o as Node3D).global_position, p) <= SEEN_M:
+				one_star(book)
+				break
 
 
 ## Raises the wanted level to at least one star (a no-op at one star or more, busted or in service).
