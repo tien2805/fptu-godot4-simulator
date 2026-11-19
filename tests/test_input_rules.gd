@@ -478,7 +478,7 @@ func _c_cover(t: int) -> void:
 ## Dễ 0.37 s (perfect).
 func _d_window(t: int) -> void:
 	if t == 1:
-		_check(is_equal_approx(CombatData.perfect_block_s(), 0.3) and is_equal_approx(CombatData.BLOCK_REARM_S, 0.25), "Thường: the counter window is 0.3 s, re-arm 0.25 s")
+		_check(is_equal_approx(CombatData.perfect_block_s(), 0.3) and is_equal_approx(CombatData.BLOCK_REARM_S, 0.3), "Thường: the counter window is 0.3 s, re-arm 0.3 s")
 		Difficulty.set_easy(true)
 		_check(is_equal_approx(CombatData.perfect_block_s(), 0.4), "Dễ: the counter window is 0.4 s")
 		Difficulty.set_easy(false)

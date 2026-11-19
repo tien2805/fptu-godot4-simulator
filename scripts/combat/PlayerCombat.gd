@@ -6,7 +6,7 @@
 #     flinch, a finisher or a throw is kept INPUT_BUFFER_S and starts its move on the first idle frame;
 #   - right mouse: heavy kick (đá tạt): every enemy in its 70° arc, breaks blocks, knocks a staggered enemy down;
 #   - hold Q: block (speed capped). Pressed at most CombatData.perfect_block_s() (0.3 s Thường, 0.4 s Dễ) before an enemy
-#     hit lands = perfect block: automatic counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.25 s: no
+#     hit lands = perfect block: automatic counter-strike "PHẢN ĐÒN" (a press arms it only after Q was up 0.3 s: no
 #     mashing). Telegraphed heavies go through any block. Wave 7 counter cue (cue_enemy): the attacker whose light hit lands
 #     first inside that window glows gold, the HUD rings it with "[Q]" and a rising tick plays: gold = block now, red = roll.
 #     The cue shows only while a [Q] press would counter that hit (_counter_open: never in a flinch, a roll, a finisher or

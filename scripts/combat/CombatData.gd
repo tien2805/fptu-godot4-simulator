@@ -33,7 +33,9 @@ const SPEED_CAP: Dictionary = {"light": 0.8, "heavy": 0.4, "counter": 0.4, "fini
 ## read it through perfect_block_s(). The gold counter cue opens with this window (PlayerCombat.cue_enemy).
 const PERFECT_BLOCK_S: float = 0.3
 const PERFECT_BLOCK_EASY_S: float = 0.4
-const BLOCK_REARM_S: float = 0.25        # Q must have been up this long for a press to arm the perfect window (no mashing)
+## Q must have been up this long for a press to arm the perfect window (no mashing). Wave 7 fix round (review item 7):
+## 0.25 -> 0.3 s, as long as the Thường window, so tapping Q in a rhythm does not counter light hits without reading them.
+const BLOCK_REARM_S: float = 0.3
 const HITSTUN_S: float = 0.35
 const HEAVY_KNOCK_POWER: float = 3.0     # an unblockable heavy knocks the player down (ThirdPersonController.knock_down)
 const DODGE_HOSTILE_M: float = 6.0       # Space dodge-rolls when a hostile is this close (jumps otherwise)
