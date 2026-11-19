@@ -105,6 +105,11 @@ var _vanity_light: OmniLight3D = null
 var _vanity_e: float = 0.7
 
 
+## Trace (w9-allies): the sheep-masked guard.
+func stealth_guards() -> Array:
+	return [guard] if guard != null and is_instance_valid(guard) else []
+
+
 func _start() -> void:
 	level = opts.get("level") as LairCanal
 	pts = opts.get("points", {})
@@ -312,7 +317,7 @@ func _sight_check(dt: float) -> void:
 	if flat(guard.global_position, player.global_position) <= BUMP_M:
 		sus = 1.0
 	elif in_sight:
-		sus += dt / see_grace()
+		sus += dt / see_grace() * Perks.mul("stealth_detect")   # w9-allies: Lớp học 5, the meter fills 15 % slower
 	else:
 		sus = maxf(0.0, sus - dt * SUS_DECAY)
 	sus_peak = maxf(sus_peak, sus)
