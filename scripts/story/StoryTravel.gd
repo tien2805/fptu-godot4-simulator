@@ -742,14 +742,10 @@ func _build_ui() -> void:
 	ui.name = "TravelUI"
 	ui.layer = UI_LAYER
 	add_child(ui)
-	# the hold pill, above the bottom hint
+	# the hold pill, above the bottom hint: a HudSlots claim (bottom centre, over the key strip and the stamina bar)
 	hold_panel = PanelContainer.new()
 	hold_panel.name = "Hold"
-	hold_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hold_panel.offset_left = -170.0
-	hold_panel.offset_right = 170.0
-	hold_panel.offset_top = -238.0
-	hold_panel.offset_bottom = -186.0
+	hold_panel.custom_minimum_size = Vector2(340.0, 0.0)
 	hold_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hold_panel.add_theme_stylebox_override("panel", _box(PINK, Color(0.08, 0.02, 0.12, 0.9), 10, 12))
 	hold_panel.visible = false
@@ -766,6 +762,7 @@ func _build_ui() -> void:
 	hold_bar.add_theme_stylebox_override("background", _box(Color(0, 0, 0, 0), Color(0.2, 0.1, 0.3, 0.9), 4, 0))
 	hold_bar.add_theme_stylebox_override("fill", _box(Color(0, 0, 0, 0), PINK, 4, 0))
 	hv.add_child(hold_bar)
+	HudSlots.claim(hold_panel, HudSlots.BOTTOM_CENTER, 2, {"fit": true})
 	# the trip card
 	card = Control.new()
 	card.name = "Card"

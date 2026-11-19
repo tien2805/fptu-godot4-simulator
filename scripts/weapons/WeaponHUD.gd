@@ -169,7 +169,8 @@ class Widget extends Control:
 		WeaponIcons.draw(self, hud.slot, Vector2(36.0, size.y * 0.5), 48.0, Color("#F4F1FF"), Color(0.08, 0.05, 0.15, 0.95))
 		_text(f, Vector2(72.0, 24.0), WeaponData.name_of(hud.slot), 19, Color.WHITE)
 		_text(f, Vector2(72.0, 47.0), "Đang nạp..." if hud.reloading else hud.ammo, 18, acc)
-		_text(ThemeDB.fallback_font, Vector2(72.0, 64.0), "[Chuột giữa] vũ khí", 11, Color(0.85, 0.85, 0.9))
+		var key: String = "[Chuột giữa]/[%s]" % UserPrefs.wheel_key_label() if UserPrefs.wheel_key != KEY_NONE else "[Chuột giữa]"
+		_text(ThemeDB.fallback_font, Vector2(72.0, 64.0), key + " vũ khí", 11, Color(0.85, 0.85, 0.9))   # the key set in Cài đặt
 
 	func _text(f: Font, pos: Vector2, s: String, sz: int, col: Color) -> void:
 		draw_string_outline(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, size.x - pos.x - 6.0, sz, 4, WeaponHUD.INK)

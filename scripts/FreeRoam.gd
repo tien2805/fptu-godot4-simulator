@@ -80,7 +80,7 @@ const HINT_FADE_S: float = 0.6
 static var show_stats: bool = false
 const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
-const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [M] bản đồ · [ESC] tạm dừng"
+const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
 const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [CTRL] cúi · [H] còi · [L] đèn xa"
 const HINT_NO_DISMOUNT: String = "Không có chỗ trống cạnh xe để xuống (nước / tường / vật cản) – chạy ra chỗ rộng rồi bấm [F]"
 const HINT_RESCUED: String = "Rơi xuống kênh! Đã đưa bạn về chỗ khô gần nhất"
@@ -1452,6 +1452,8 @@ func _hint_text() -> String:
 			_hint_mode = "marker"
 			return sh
 	var base: String = HINT_STORY if story_mode else HINT_DEFAULT
+	if combat != null and combat.fight_active:
+		base = base.replace("[Space] nhảy", "[Space] lăn né")   # w7-input: Space never hops in a fight
 	if active_hotspot:
 		_hint_mode = "hotspot"
 		return "[E] Chơi %s" % _stage_title(int(active_hotspot.get_meta("stage_id")))
