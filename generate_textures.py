@@ -539,6 +539,115 @@ def make_student_life_poster():
     im.save(os.path.join(OUT_DIR, "fptu_student_life_poster.png"))
     print("Created fptu_student_life_poster.png")
 
+# 23. Atrium hall board (replaces a photo of a lecture hall with identifiable people): a drawn, empty hall in the game's
+# style, wood slat walls, a big screen with an invented event and a drawn stepped building, a podium, rows of empty seats.
+# 1024 x 512, shown on the courtyard board (9 x 3.2 m), the Lab 402 board (4 x 2.6 m) and the lobby photo wall.
+def make_atrium_hall_board():
+    W, H = 1024, 512
+    wall, wall_dk, slat, wood = (196, 172, 130), (150, 128, 92), (170, 146, 106), (96, 62, 40)
+    im = Image.new("RGB", (W, H), wall)
+    draw = ImageDraw.Draw(im)
+    # upper wall panels and the dark wood band
+    for x in range(0, W, 128):
+        draw.line([x, 0, x, 250], fill=wall_dk, width=3)
+    draw.rectangle([0, 250, W, 300], fill=wood)
+    # lower wall: vertical slats behind the stage
+    draw.rectangle([0, 300, W, 372], fill=slat)
+    for x in range(0, W, 12):
+        draw.line([x, 300, x, 372], fill=wall_dk, width=4)
+    # the screen: dark frame, sky, a drawn stepped building, the event title
+    sx0, sy0, sx1, sy1 = 250, 40, 760, 290
+    draw.rectangle([sx0 - 10, sy0 - 10, sx1 + 10, sy1 + 10], fill=(30, 32, 38))
+    for y in range(sy0, sy1):
+        t = (y - sy0) / (sy1 - sy0)
+        draw.line([sx0, y, sx1, y], fill=(int(70 + 90 * t), int(150 + 60 * t), int(225 + 20 * t)))
+    cx, base = 505, 262
+    for i, hw in enumerate([150, 130, 110, 88, 64]):
+        y1 = base - i * 26
+        draw.rectangle([cx - hw, y1 - 22, cx + hw, y1], fill=(248, 248, 246), outline=(160, 160, 160))
+        draw.rectangle([cx - hw - 3, y1 - 26, cx + hw + 3, y1 - 22], fill=(70, 175, 95))
+        for wx in range(cx - hw + 8, cx + hw - 10, 20):
+            draw.rectangle([wx, y1 - 17, wx + 10, y1 - 6], fill=(243, 112, 33) if (wx // 20 + i) % 3 == 0 else (80, 120, 160))
+    draw.rectangle([sx0, base, sx1, sy1], fill=(70, 80, 95))
+    font_big = get_font(29)
+    font_sub = get_font(20)
+    draw.text((505, 68), "TUẦN LỄ CHÀO TÂN SINH VIÊN", fill=(255, 255, 255), font=font_big, anchor="mm",
+              stroke_width=3, stroke_fill=(30, 60, 110))
+    draw.text((505, 104), "HỘI TRƯỜNG ATRIUM - 08:00 THỨ HAI", fill=(255, 240, 200), font=font_sub, anchor="mm",
+              stroke_width=2, stroke_fill=(30, 60, 110))
+    # the stage and an empty podium with a small orange plate
+    draw.rectangle([0, 372, W, 400], fill=(210, 160, 100))
+    draw.rectangle([0, 400, W, 410], fill=(120, 80, 50))
+    draw.rectangle([800, 300, 880, 372], fill=(225, 222, 215), outline=(150, 150, 150), width=2)
+    draw.rectangle([792, 292, 888, 304], fill=(200, 196, 188))
+    draw.rectangle([818, 318, 862, 334], fill=(243, 112, 33))
+    # rows of empty seats (blue backs) going down the slope
+    for r in range(4):
+        y0 = 418 + r * 24
+        off = (r % 2) * 18
+        for x in range(-20 + off, W, 38):
+            draw.rounded_rectangle([x, y0, x + 30, y0 + 20], radius=5, fill=(30, 70, 150), outline=(15, 35, 80))
+    im.save(os.path.join(OUT_DIR, "fptu_atrium_hall_board.png"))
+    print("Created fptu_atrium_hall_board.png")
+
+# 24. Campus map board by the main gate (replaces an aerial photo with people in it): a drawn plan of the campus, the
+# ring of wings around the courtyard, the lobby, the canteen side, the parking and the lotus pond, a "you are here" dot.
+# 1024 x 576, shown on the 5.6 x 3.2 m board.
+def make_campus_map_board():
+    W, H = 1024, 576
+    orange, ink, paper = (243, 112, 33), (40, 45, 50), (250, 247, 238)
+    im = Image.new("RGB", (W, H), paper)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([0, 0, W, 70], fill=orange)
+    font_big = get_font(38)
+    font_lab = get_font(20)
+    font_small = get_font_regular(18)
+    draw.text((W // 2, 36), "SƠ ĐỒ KHUÔN VIÊN FPTU", fill=(255, 255, 255), font=font_big, anchor="mm")
+    # the lot: grass, the D1 road at the bottom
+    draw.rectangle([40, 90, W - 40, 480], fill=(170, 215, 140), outline=ink, width=3)
+    draw.rectangle([0, 492, W, 540], fill=(90, 95, 100))
+    for x in range(10, W, 60):
+        draw.rectangle([x, 514, x + 30, 518], fill=(240, 240, 240))
+    draw.rectangle([W // 2 - 70, 503, W // 2 + 70, 529], fill=(90, 95, 100))
+    draw.text((W // 2, 516), "ĐƯỜNG D1", fill=(255, 255, 255), font=font_lab, anchor="mm")
+    # the ring of wings (white blocks) around the courtyard (red brick)
+    bx0, by0, bx1, by1 = 230, 130, 800, 430
+    draw.rectangle([bx0, by0, bx1, by1], fill=(245, 245, 242), outline=ink, width=3)
+    cx0, cy0, cx1, cy1 = bx0 + 70, by0 + 60, bx1 - 70, by1 - 60
+    draw.rectangle([cx0, cy0, cx1, cy1], fill=(214, 120, 90), outline=ink, width=2)
+    for x in range(cx0 + 40, cx1, 70):
+        draw.ellipse([x - 14, cy0 + 20, x + 14, cy0 + 48], fill=(60, 150, 80))
+        draw.ellipse([x - 14, cy1 - 48, x + 14, cy1 - 20], fill=(60, 150, 80))
+    draw.text(((cx0 + cx1) // 2, (cy0 + cy1) // 2), "SÂN TRONG", fill=(255, 255, 255), font=font_lab, anchor="mm")
+    # the lobby gap in the front wing, the back gap to the canteen and parking
+    lx = (bx0 + bx1) // 2 - 30
+    draw.rectangle([lx - 26, cy1, lx + 26, by1], fill=(240, 200, 120), outline=ink, width=2)
+    draw.text((lx, by1 + 18), "SẢNH TRỐNG ĐỒNG", fill=ink, font=font_lab, anchor="mm")
+    gx = (bx0 + bx1) // 2 + 120
+    draw.rectangle([gx - 22, by0, gx + 22, cy0], fill=(240, 200, 120), outline=ink, width=2)
+    draw.text((gx, by0 - 18), "CĂN TIN - CÓC MART 24H", fill=ink, font=font_lab, anchor="mm")
+    draw.text((bx0 + 35, (by0 + by1) // 2), "KHU A", fill=ink, font=font_lab, anchor="mm")
+    draw.text((bx1 - 35, (by0 + by1) // 2), "KHU B", fill=ink, font=font_lab, anchor="mm")
+    # parking (west) and the lotus pond (east)
+    draw.rectangle([W - 210, 120, W - 60, 300], fill=(150, 150, 155), outline=ink, width=2)
+    for y in range(135, 295, 22):
+        draw.line([W - 200, y, W - 130, y], fill=(250, 250, 250), width=2)
+    draw.text((W - 135, 320), "BÃI XE", fill=ink, font=font_lab, anchor="mm")
+    draw.ellipse([60, 150, 200, 280], fill=(80, 170, 200), outline=ink, width=2)
+    for px, py in [(100, 190), (140, 230), (160, 180)]:
+        draw.ellipse([px - 10, py - 7, px + 10, py + 7], fill=(60, 150, 80))
+        draw.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(255, 150, 190))
+    draw.text((130, 300), "HỒ SEN", fill=ink, font=font_lab, anchor="mm")
+    # gates on D1 and the "you are here" dot
+    for gx2, name in [(110, "CỔNG CHÍNH"), (W - 110, "CỔNG BÃI XE")]:
+        draw.rectangle([gx2 - 30, 474, gx2 + 30, 492], fill=orange, outline=ink, width=2)
+        draw.text((gx2, 458), name, fill=ink, font=font_lab, anchor="mm")
+    draw.ellipse([214, 462, 238, 486], fill=(220, 30, 40), outline=(255, 255, 255), width=3)
+    draw.text((248, 474), "BẠN ĐANG Ở ĐÂY", fill=(200, 20, 30), font=font_lab, anchor="lm")
+    draw.text((W // 2, 558), "LÔ E2A-7, ĐƯỜNG D1, KHU CÔNG NGHỆ CAO, TP. THỦ ĐỨC", fill=ink, font=font_small, anchor="mm")
+    im.save(os.path.join(OUT_DIR, "fptu_campus_map_board.png"))
+    print("Created fptu_campus_map_board.png")
+
 if __name__ == "__main__":
     make_asphalt()
     make_sidewalk()
@@ -562,4 +671,6 @@ if __name__ == "__main__":
     make_hutech_building()
     make_green_arch_plaque()
     make_student_life_poster()
+    make_atrium_hall_board()
+    make_campus_map_board()
     print("ALL REALISTIC TEXTURES GENERATED SUCCESSFULLY!")

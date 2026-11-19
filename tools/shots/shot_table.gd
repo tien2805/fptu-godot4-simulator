@@ -570,4 +570,11 @@ const SHOTS: Array = [
 	{"id": "student_poster_court", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 135, 0, 45],
 		"pos": ["campus", 136.0, 1.8, 36.5], "look": ["campus", 135, 2.6, 32.5], "fov": 62.0,
 		"place": "FPTU courtyard, front wing side", "desc": "The student activities board in the courtyard, noon"},
+	# W8 brands F7: the atrium hall board (courtyard face of the front wing) and the campus map board by the main gate
+	{"id": "atrium_board_court", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 100, 0, 45],
+		"pos": ["campus", 98, 1.8, 39.5], "look": ["campus", 95, 2.2, 30.6], "fov": 62.0,
+		"place": "FPTU courtyard, front wing by the lobby", "desc": "The atrium hall board on the courtyard face, noon"},
+	{"id": "map_board_gate", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 40, 0, -8],
+		"pos": ["campus", 40, 3.2, -3.0], "look": ["campus", 40, 2.0, 2.4], "fov": 62.0,
+		"place": "FPTU main gate on D1", "desc": "The campus map board next to the main gate, noon"},
 ]
