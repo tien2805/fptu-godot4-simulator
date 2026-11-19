@@ -44,7 +44,7 @@ const FORBIDDEN_SLUGS: Array[String] = ["seveneleven", "7eleven", "vinbus", "bac
 	"cocacola", "redbull", "honda", "yamaha", "milano"]
 ## Old texture files the fix round stopped loading; the integrator removes them with git rm at the merge (coordinator
 ## decision) and drops the entry here. The guard notes them instead of failing (no script, scene or tool loads them).
-const PENDING_REMOVAL: Array[String] = ["shop_milano.png"]
+const PENDING_REMOVAL: Array[String] = []
 const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · D2", "Monster Energy", "MONSTER x2",
 	"Sting dâu", "Mì trộn Indomie", "4G VIETTEL", "Apple Watch", "PASSIO COFFEE", "Passio", "WinMart+", "GS25", "Bách Hóa XANH",
 	"TTTM Vincom", "Highlands Coffee", "Gong Cha", "Nhà thuốc Long Châu", "Pharmacity", "Decathlon", "Napoli Coffee",
