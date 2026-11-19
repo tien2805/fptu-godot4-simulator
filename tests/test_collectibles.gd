@@ -199,6 +199,9 @@ func _run() -> void:
 		far_ok = far_ok and (b["pos"] as Vector2).distance_to(Vector2(fr.call("roam_position").x, fr.call("roam_position").z)) <= Collectibles.RADAR_M
 	_check(not bl.is_empty() and far_ok, "the perk puts the cards within 80 m on the radar (%d)" % bl.size())
 	Perks.release("test_radar")
+	Perks.hold("test_radar", {Collectibles.RADAR_PERK: true, "collect_radar_m": 5.0})   # w9-allies: the reach is a Perks key
+	_check(c.blips().size() < bl.size(), "collect_radar_m sets the reach (%d within 5 m)" % c.blips().size())
+	Perks.release("test_radar")
 	Perks.enabled = false
 	# --- Chú Bảy
 	var booth: Vector3 = c.booth_pos()
