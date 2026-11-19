@@ -202,6 +202,23 @@ func _slide() -> void:
 	Input.action_release("gas")
 	bike.lane_clamp_enabled = false
 	_check(peak_on == 0.0, "with the lane clamp on (a road-path stage) the drift does not slide")
+	# a profile without a steering curve (the chase, the duel): the old drift, no slide
+	var plain: Dictionary = PlayerBike.OWNER_PROFILE.duplicate()
+	plain.erase("steer_curve")
+	bike.apply_speed_profile(plain)
+	bike.current_speed_ms = 15.0
+	Input.action_press("gas")
+	Input.action_press("steer_left")
+	Input.action_press("drift")
+	var peak_plain: float = 0.0
+	for i: int in 30:
+		await physics_frame
+		peak_plain = maxf(peak_plain, absf(bike.slide_yaw))
+	Input.action_release("drift")
+	Input.action_release("steer_left")
+	Input.action_release("gas")
+	_check(peak_plain == 0.0, "a profile without a steering curve (the chase, the duel) does not slide")
+	bike.apply_speed_profile(PlayerBike.OWNER_PROFILE)
 	bike.speed_cap = INF
 	bike.apply_speed_profile(prof0)
 	bike.current_speed_ms = 0.0

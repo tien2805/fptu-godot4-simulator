@@ -24,9 +24,10 @@
 # "steer_curve" (points (m/s, rad/s), linear; OWNER_PROFILE has the owner's: a 4-9 m circle in town, about 30 m at
 # 120 km/h); a profile without one (the stage, the chase, the duels) keeps the old turn rate
 # steer_speed x clamp(speed / max_speed, 0.25, 1), so no tuned mission changes. turn_rate_for(speed).
-# The drift slide: with the lane clamp off, the travel direction lags the nose by up to SLIDE_MAX_DEG while drifting
-# (blended back at SLIDE_BLEND per second, twice that once the drift ends), so the bike visibly slides (slide_yaw);
-# road-path stages (the lane clamp on) keep the old drift.
+# The drift slide: on a profile with a steer_curve (the owner's) and the lane clamp off, the travel direction lags the
+# nose by up to SLIDE_MAX_DEG while drifting (blended back at SLIDE_BLEND per second, twice that once the drift ends), so
+# the bike visibly slides (slide_yaw); road-path stages (the lane clamp on) and the chase / duel profiles (no curve) keep
+# the old drift.
 # boost_for(sec): a short boost on the slipstream path (RideFeel's chain of 5, spec 16.2); boost_left().
 # Free look (spec 16.3): mouse motion (captured, this bike's camera current, not locked or parked) turns the chase
 # camera's look offset (BikeCamRig.look); [C] (look_behind) looks behind; the nitro recentres it.
@@ -1436,7 +1437,7 @@ func _physics_process(delta: float) -> void:
 		yaw_step = steer_input * turn_rate_for(current_speed_ms) * steer_mult * delta * dir_sign
 		rotate_y(yaw_step)
 	# the drift slide: the travel direction keeps its heading while the nose turns, then catches up
-	if is_drifting and not lane_clamp_enabled and current_speed_ms > 0.0:
+	if is_drifting and not lane_clamp_enabled and not steer_curve.is_empty() and current_speed_ms > 0.0:
 		var lim: float = deg_to_rad(SLIDE_MAX_DEG)
 		slide_yaw = clampf((slide_yaw - yaw_step) * exp(-SLIDE_BLEND * delta), -lim, lim)
 	elif slide_yaw != 0.0:
