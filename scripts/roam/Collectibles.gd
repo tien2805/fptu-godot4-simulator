@@ -160,6 +160,12 @@ func _setup() -> void:
 	if src is Array:
 		(src as Array).append(self)
 	interact_id = Interact.add(self, booth_pos, 3.0, _return_label, return_cards, {"priority": 1})
+	# the one-time work runs here, inside FreeRoam._ready under the loading card (physics queries already work there):
+	# the 30 placements (10-19 ms), the shared mesh, shader and hum (8 ms), and the cards near the spawn
+	positions(roam)
+	_shared()
+	if roam.has_method("roam_position"):
+		refresh_nodes(roam.call("roam_position"))
 
 
 # ---------------------------------------------------------------------------

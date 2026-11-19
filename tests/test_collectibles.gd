@@ -87,6 +87,8 @@ func _run() -> void:
 		_finish()
 		return
 	# --- placement
+	_check(Collectibles._placed_for == fr.get_instance_id() and Collectibles._placed.size() == 30 and Collectibles._mesh != null,
+		"placement and the shared mesh were done in _setup (under the loading card), not on the first tick")
 	var t0: int = Time.get_ticks_msec()
 	var pos: Array[Vector3] = Collectibles.positions(fr)
 	print("  placement took %d ms" % (Time.get_ticks_msec() - t0))
