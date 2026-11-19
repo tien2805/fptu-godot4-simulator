@@ -503,6 +503,13 @@ func _story_roam() -> void:
 	HudSlots.layout_now()
 	_check(not vh.top_column.visible and not vh.story_column.visible and not vh.area_column.visible, "a mission hold hides the clock / money column, the story column and the place name")
 	_check(vh.radar.is_visible_in_tree(), "the radar stays")
+	vh.set_stars(2, "CÔNG AN ĐỂ Ý")
+	await frames(3)
+	HudSlots.layout_now()
+	var star_r: Rect2 = vh.stars.get_global_rect()
+	_check(vh.stars.is_visible_in_tree() and vh.stars_label.is_visible_in_tree() and star_r.position.y < 200.0 and star_r.end.x > 900.0, "the wanted stars and their label stay in a mission, top right (%s)" % star_r)
+	_check(HudSlots.problems().is_empty(), "the stars overlap nothing (%s)" % str(HudSlots.problems()))
+	vh.set_stars(0)
 	_check(not (labels[0] as Node3D).visible, "no world name labels during a mission")
 	roam.set("_hint_mode_shown", "")
 	await create_timer(0.5).timeout

@@ -20,6 +20,8 @@
 # radar and the place / vehicle names are HudSlots claims; the two columns and the names are {"roam": true}, hidden while
 # a mission holds the screen. Without use_slots (the old stages, which lay their own panels around it) the corner
 # layout is unchanged.
+# Fix round: the wanted stars and their label are a claim of their own (wanted_column, under the clock / money column,
+# not "roam"): a mission hold does not hide them.
 class_name ViceHUD
 extends CanvasLayer
 
@@ -82,6 +84,7 @@ var unread_label: Label
 var top_column: VBoxContainer
 ## The story column: with use_slots the claimed wrapper (top left) around story_plate, else the corner column itself.
 var story_column: Control
+var wanted_column: VBoxContainer = null   # use_slots: the stars + label, a claim a mission hold does not quiet
 var story_plate: PanelContainer
 var area_column: VBoxContainer
 var area_label: Label
@@ -270,11 +273,21 @@ func _build() -> void:
 	stars.custom_minimum_size = Vector2(5.0 * STAR_CELL, STAR_CELL)
 	stars.size_flags_horizontal = Control.SIZE_SHRINK_END if right else Control.SIZE_SHRINK_BEGIN
 	stars.visible = false
-	col.add_child(stars)
+	var star_col: VBoxContainer = col
+	if use_slots:
+		# the wanted level stays on screen in a mission (it still matters there): its own claim, not "roam"
+		wanted_column = VBoxContainer.new()
+		wanted_column.name = "Wanted"
+		wanted_column.add_theme_constant_override("separation", -2)
+		wanted_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(wanted_column)
+		HudSlots.claim(wanted_column, HudSlots.TOP_RIGHT if right else HudSlots.TOP_LEFT, 1, {"fit": true})
+		star_col = wanted_column
+	star_col.add_child(stars)
 	stars_label = _hud_label("", 15, Color("#ffb3e6"), Color("#1b0f33"), 4, _italic(0.3, 0.15), align)
 	stars_label.name = "StarsLabel"
 	stars_label.visible = false
-	col.add_child(stars_label)
+	star_col.add_child(stars_label)
 
 	if show_radar:
 		radar = ViceRadar.new()
