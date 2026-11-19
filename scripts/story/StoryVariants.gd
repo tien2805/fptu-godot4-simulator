@@ -68,6 +68,9 @@ static func text(_beat_id: String, sender: String, text: String, choices: Dictio
 	if sender == "Mr.T" and text == D1_BED_MR_T:
 		if sd != null and sd.has_method("add_evidence"):
 			sd.call("add_evidence", "E2")
+			var fl: Variant = sd.get("flags")   # the locker side (E2) is done too: its marker goes away
+			if fl is Dictionary:
+				(fl as Dictionary)[String(StoryMissions.LOCKER_SIDE["id"])] = true
 		return D1_BED_REPORTED
 	if sender == "Phúc" and PHUC_CURT.has(text):
 		return String(PHUC_CURT[text])

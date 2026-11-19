@@ -1,8 +1,8 @@
 # File: res://tests/test_story_variants.gd
 # Headless test of "choices the world remembers" (spec 17.6, plan 2026-11-17-w9-hearing.md T5), StoryVariants:
 #   - reported Phúc: entering d1_bed, Mr.T's bedtime text reads "Phúc khai tên cả đám shipper rồi..." and E2 is in the
-#     evidence at once; covering for him: the old text, no E2; Phúc's d1_bed text (week stream) curt, never a morning
-#     beat's first text (the day-start cinematic shows it); texts plain;
+#     evidence at once, the locker side (E2) done: its marker gone; covering for him: the old text, no E2; Phúc's
+#     d1_bed text (week stream) curt, never a morning beat's first text (the day-start cinematic shows it); texts plain;
 #   - the radio: StoryRadio.lines("d6_shop" / "d6_boat") give Phúc's lines to Linh in her voice when he was reported, to
 #     Phúc otherwise; MissionShop has no Phúc line of its own left (all through StoryVariants.radio) and the biker's hint
 #     is gone with Linh on the radio, on Dễ too;
@@ -103,12 +103,16 @@ func _texts() -> void:
 	_check(_last_text("Mr.T") == String(sd.call("fmt", StoryVariants.D1_BED_REPORTED)) and _last_text("Mr.T").contains("Minh"),
 		"reported: Mr.T's bedtime text (%s)" % _last_text("Mr.T"))
 	_check(bool(sd.call("has_evidence", "E2")), "reported: E2 handed over at once")
+	(sd.get("flags") as Dictionary)["d1_key"] = true   # even with the key, the locker is done
+	_check(not bool(sd.call("side_available", StoryMissions.LOCKER_SIDE)), "reported: the E2 locker marker is gone")
 	sd.call("_enter", "d6_morning")
 	_check(_last_text("Phúc") == "Tao kiếm được bộ đồ shipper Trà Sữa Lọ rồi, chờ tao nha.", "reported: Phúc's Day 6 morning text as the cinematic shows it (%s)" % _last_text("Phúc"))
 	# covering for him: the old texts, no E2
 	_story("cover")
 	sd.call("_enter", "d1_bed")
 	_check(_last_text("Mr.T") == String(sd.call("fmt", StoryVariants.D1_BED_MR_T)) and not bool(sd.call("has_evidence", "E2")), "cover: the old bedtime text, no E2")
+	(sd.get("flags") as Dictionary)["d1_key"] = true
+	_check(bool(sd.call("side_available", StoryMissions.LOCKER_SIDE)), "cover: the locker still waits for the key")
 	sd.call("_enter", "d6_morning")
 	_check(_last_text("Phúc") == "Tao kiếm được bộ đồ shipper Trà Sữa Lọ rồi, chờ tao nha.", "cover: Phúc's text unchanged")
 	_check(StoryVariants.text("x", "Số lạ", "abc", {"phuc": "report"}) == "abc" and StoryVariants.text("x", "Phúc", "Ê", {"phuc": "report"}) == "Ê",
