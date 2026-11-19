@@ -583,6 +583,17 @@ func _toast_waits(cue: String) -> bool:
 	return cue == "phone_buzz" and (mission_node != null or (phone != null and phone.is_open()))
 
 
+## Fix round: the first queued toast that need not wait, taken out of the queue ([] = none): a phone text waiting for
+## the mission to end no longer holds back the mission's own toasts queued after it.
+func _next_toast() -> Array:
+	for i: int in _toasts.size():
+		if not _toast_waits(String(_toasts[i][1])):
+			var nx: Array = _toasts[i]
+			_toasts.remove_at(i)
+			return nx
+	return []
+
+
 ## Q5: a text message "Sender: text" types out with the sender's blip voice; other toasts show at once.
 func _type_toast(text: String, cue: String) -> void:
 	if toast_typer == null:
@@ -1368,9 +1379,10 @@ func _process(delta: float) -> void:
 		_toast_t -= delta
 		if _toast_t <= 0.0:
 			toast_panel.visible = false
-	if _toast_t <= 0.0 and not _toasts.is_empty() and not _toast_waits(String(_toasts[0][1])):
-		var nx: Array = _toasts.pop_front()
-		toast(String(nx[0]), String(nx[1]))
+	if _toast_t <= 0.0 and not _toasts.is_empty():
+		var nx: Array = _next_toast()
+		if not nx.is_empty():
+			toast(String(nx[0]), String(nx[1]))
 	_check_t -= delta
 	if _check_t > 0.0:
 		return

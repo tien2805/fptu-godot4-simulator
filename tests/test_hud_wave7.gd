@@ -480,6 +480,15 @@ func _story_roam() -> void:
 	_check(not vh.visible and not panel.is_visible_in_tree(), "the open phone hides the roam HUD and the key strip (hud %s, strip %s)" % [vh.visible, panel.is_visible_in_tree()])
 	sr.toast("Linh: Trưa ra căn tin nhé.")
 	_check(not sr.toast_panel.visible, "a phone text waits while the phone is open")
+	# fix round: a waiting phone text does not hold back a toast that need not wait, queued after it
+	sr.toast("Đã tới nơi.", "")
+	sr.toast("Linh: Nhớ mang thẻ sinh viên.")
+	sr.toast("Bằng chứng mới E9: thử nghiệm", "")
+	sr._toast_t = 0.01
+	await frames(3)
+	_check(sr.toast_label.text.begins_with("Bằng chứng mới") and sr._toasts.size() == 2, "the toast queued behind a waiting phone text shows (%s, %d queued)" % [sr.toast_label.text.left(20), sr._toasts.size()])
+	sr._toast_t = 0.01
+	await frames(3)
 	sr.phone.close()
 	await create_timer(0.5).timeout
 	_check(vh.visible and sr.toast_panel.visible, "closing the phone brings the HUD back and shows the text")
