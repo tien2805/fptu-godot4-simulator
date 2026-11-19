@@ -148,6 +148,7 @@ func _run() -> String:
 	_check(ch_vin > 0, "vinhomes has msft chunks")
 	_check_chunk_walls(md, vin, "vinhomes", [])
 	_check_shop_walls(vin, "vinhomes")
+	_check_aprons(md, vin, "vinhomes")
 
 	# --- corridor -----------------------------------------------------------------------
 	t0 = Time.get_ticks_msec()
@@ -657,6 +658,52 @@ func _check_building(mi: MeshInstance3D, mesh: ArrayMesh, b: Dictionary) -> void
 		if -(rv[i1] - rv[i0]).cross(rv[i2] - rv[i0]).y <= 0.0:
 			roof_bad += 1
 	_check(bad == 0 and roof_bad == 0 and n_roof > 0, "building %s: %d wall triangles inward/misnormal, %d roof triangles facing down (%d roof tris)" % [mi.name, bad, roof_bad, n_roof])
+
+
+## W8 city (spec 14.4, MapBuilder header "GROUND"): one "Aprons" mesh, no collider, flat at APRON_Y, every sampled
+## triangle beside a kerbed carriageway of the region (within its half width + kerb + apron) and off its ribbon.
+func _check_aprons(md: MapData, region_root: Node3D, region: String) -> void:
+	var ap: MeshInstance3D = region_root.get_node_or_null("Aprons") as MeshInstance3D
+	if not _check(ap != null and ap.mesh != null, "%s has Aprons" % region):
+		return
+	var bodies: int = 0
+	for c: Node in ap.get_children():
+		if c is StaticBody3D:
+			bodies += 1
+	_check(bodies == 0, "%s: Aprons have no collider" % region)
+	var kerbed: Array = []
+	for r: Dictionary in md.roads(region):
+		if int(r.get("lanes", 2)) > 0 and float(r.get("width", 6.0)) >= MapBuilder.KERB_MIN_ROAD_W and not bool(r.get("bridge", false)):
+			kerbed.append([MapData.poly(r["points"]), float(r["width"]) * 0.5])
+	var verts: PackedVector3Array = ap.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var off_y: int = 0
+	var far: int = 0
+	var on_road: int = 0
+	var checked: int = 0
+	for v: Vector3 in verts:
+		if absf(v.y - MapBuilder.APRON_Y) > 0.0001:
+			off_y += 1
+	for t: int in range(0, verts.size() / 3, 25):
+		var c: Vector3 = (verts[t * 3] + verts[t * 3 + 1] + verts[t * 3 + 2]) / 3.0
+		var p := Vector2(c.x, c.z)
+		var best: float = INF
+		var best_hw: float = 0.0
+		for k: Array in kerbed:
+			var pts: PackedVector2Array = k[0]
+			for i: int in range(pts.size() - 1):
+				var dd: float = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p) - float(k[1])
+				if dd < best:
+					best = dd
+					best_hw = float(k[1])
+		checked += 1
+		if best > MapBuilder.KERB_W + MapBuilder.APRON_W + 1.5:
+			far += 1
+		if best < 0.0:
+			on_road += 1
+	print("  %s aprons: %d triangles, %d sampled" % [region, verts.size() / 3, checked])
+	_check(off_y == 0, "%s: %d apron vertices off APRON_Y" % [region, off_y])
+	_check(checked > 0 and far == 0, "%s: %d sampled apron triangles away from every kerbed carriageway" % [region, far])
+	_check(on_road * 20 <= checked, "%s: %d of %d sampled apron triangles inside a carriageway ribbon" % [region, on_road, checked])
 
 
 ## W8 city (spec 14.3, MapBuilder header "SHOPHOUSE ATLAS"): every shophouse wall triangle lies on one row of the atlas;

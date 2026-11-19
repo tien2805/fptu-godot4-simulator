@@ -28,6 +28,7 @@ SPEC = {
     "city_canal_water.png": (512, 512, "RGB", True),
     "city_road_overlay.png": (512, 256, "RGBA", False),
     "city_roof_flat.png": (512, 512, "RGB", True),
+    "city_ground_vice.png": (512, 512, "RGB", True),   # W8 city: the calm vice ground (generate_ground_textures.py)
 }
 # Shophouse tile contract (generate_city_textures.TILE_W / TILE_STOREYS, MapBuilder "FACADE UV CONTRACT"): the tile is
 # SHOPHOUSE_STOREYS storeys high (shopfront below, windows above); MapBuilder maps the ground storey of a shophouse to

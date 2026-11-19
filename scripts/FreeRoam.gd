@@ -282,10 +282,7 @@ func _build_ground() -> void:
 	var pieces: Array = _ground_pieces(centre, GROUND_SIZE * 0.5, water)
 	# Mặt cỏ 12 km tại y = -0,05 (dưới mặt đất vùng -0,03, trên mặt nước -0,3) + sàn đi bộ y = 0 từ CÙNG các mảnh đã
 	# khoét nước: không che kênh đào / hồ, không ai đứng được trên mặt nước.
-	var grass: StandardMaterial3D = (FPTUCampusBuilder.make_materials()["grass"] as StandardMaterial3D).duplicate()
-	grass.uv1_triplanar = true
-	grass.uv1_scale = Vector3(0.2, 0.2, 0.2)
-	grass.albedo_color = Color(0.84, 0.84, 0.68)
+	var grass: StandardMaterial3D = MapBuilder.roam_ground_material()   # W8 city: classic grass, or the calm vice ground
 	var batch := MapBuilder.Batch.new()
 	var faces := PackedVector3Array()
 	for piece: PackedVector2Array in pieces:
