@@ -7,7 +7,7 @@ class_name SwordData
 extends RefCounted
 
 # ----- texts (plain, Vietnamese) -----
-const T_CONTROLS: String = "[Chuột trái] chém · [Chuột phải] đâm · [Q] đỡ, gạt · [Space] lăn né · [E] hạ gục"
+const T_CONTROLS: String = "[Chuột trái] chém · [Chuột phải] đâm · [Q] hoặc [F] đỡ, gạt · [Space] lăn né · [E] hạ gục"
 const T_PARRY: String = "GẠT ĐỠ"
 const T_BOSS: String = "Lê Minh Za Mẫn"
 ## Popups on a phase change (index = the new phase).

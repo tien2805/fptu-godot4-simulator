@@ -7,6 +7,7 @@
 #     wrong (the guard against a heavy, a dodge or nothing against a light);
 #   - between tells it walks to the nearest opponent (3.5 m/s, facing him) and throws light punches in reach every
 #     0.35-0.6 s, a heavy now and then (15 %), the finisher on a dazed one 65 % of the time.
+# Wave 8: knocked down, it presses [Space] for the tech roll half the time, a reaction after the roll opens.
 # A knockout fails the attempt like in the game; the bot starts the fight again from its spot until it wins (at most
 # MAX_TRIES), so the number per seed is the fails before the win.
 # Run (fast, no real-time sync):
@@ -30,6 +31,12 @@ var which: String = "all"
 var fr: Node
 var vo: SideVovinam
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.6): knocked down in a fight, the bot presses [Space] TECH_P of the time, a reaction (250-400 ms) after
+## the roll opens; its own generator, seeded from the run's, so every other roll of a seed stays as before.
+const TECH_P: float = 0.5
+var tech_rng := RandomNumberGenerator.new()
+var b_down_t: float = -1.0           # seconds on the floor of this knock-down (-1 = up)
+var b_tech_at: float = -1.0          # press [Space] at this floor time (-1 = no press this time)
 var runs: Array[Dictionary] = []
 # bot state
 var _last_st: Dictionary = {}       # enemy -> its last state
@@ -76,6 +83,7 @@ func _run() -> void:
 
 func _seed_run(fid: String, sd: int) -> void:
 	rng.seed = sd * 7919 + (1 if diff == "easy" else 0)
+	tech_rng.seed = rng.seed + 104729
 	Difficulty.set_easy(diff == "easy")
 	var fails: int = 0
 	var won: bool = false
@@ -154,8 +162,23 @@ func _react() -> float:
 	return d
 
 
+## Wave 8: the tech-roll press of the knock-down in progress (see TECH_P).
+func _tech_press(c: PlayerCombat, pl: ThirdPersonController) -> void:
+	if pl == null or not pl.is_knocked_down():
+		b_down_t = -1.0
+		return
+	if b_down_t < 0.0:
+		b_down_t = 0.0
+		b_tech_at = ThirdPersonController.TECH_AFTER_S + tech_rng.randf_range(0.25, 0.4) if tech_rng.randf() < TECH_P else -1.0
+	b_down_t += DT
+	if b_tech_at >= 0.0 and b_down_t >= b_tech_at:
+		b_tech_at = -1.0
+		c.try_dodge()
+
+
 func _bot(c: PlayerCombat) -> void:
 	var pl: Node3D = fr.get("player")
+	_tech_press(c, pl as ThirdPersonController)
 	var foes: Array = vo.fight.alive() if vo.fight else []
 	# the tells: a light wind-up or a red heavy tell entered near the player
 	for e0: Variant in foes:

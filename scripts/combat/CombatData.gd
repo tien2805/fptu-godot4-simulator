@@ -15,6 +15,12 @@ const REGEN_RATE: float = 10.0           # HP per second
 const COMBO_GRACE: float = 0.5           # next light press this long after a move ends continues the combo
 const CHAIN_AFTER_HIT: float = 0.06      # a queued light / heavy starts this long after the impact
 const LUNGE_MAX: float = 1.2             # m: an attack steps toward (and follows) a target out of reach, per move
+## Wave 8 (spec 16.6) dash-in: the opener on a locked target farther than reach + DASH_GAP_M slides at DASH_SPEED for up
+## to DASH_MAX_S (the move's clock waits, so its hit frame comes that much later); dash and lunge DASH_TOTAL_M at most.
+const DASH_GAP_M: float = 0.9
+const DASH_SPEED: float = 12.0
+const DASH_MAX_S: float = 0.2
+const DASH_TOTAL_M: float = 4.0
 const LUNGE_DECEL: float = 18.0          # = ThirdPersonController.DECEL (impulse v0 = sqrt(2 * decel * d))
 ## Wave 8 (spec 16.5 batch 2): the clips are the library's jab / cross / hook (AnimLibrary.SWAP); from / hit_at are the
 ## fallback pack clips' (Punch_Left, Punch_Right, Sword_Slash), the library clips fit with their own (AnimLibrary.CLIPS).
@@ -162,9 +168,10 @@ const T_COUNTER_KEY: String = "[Q]"      # over the attacker while the counter w
 const T_FINISHER_PROMPT: String = "[E] Hạ gục"
 const T_FINISHED: String = "HẠ GỤC"
 const T_GUARD_BREAK: String = "PHÁ THẾ THỦ"
+const T_TECH: String = "[Space] lăn dậy"   # Wave 8: once per knock-down, when the tech roll opens (key glyph: a control hint)
 const T_UNARMED_ONLY: String = "Nhiệm vụ này chỉ dùng tay không"
 ## Control hint under the HP bar during a fight (key glyphs: allowed in control hints).
-const T_CONTROLS: String = "[Chuột trái] đấm · [Chuột phải] đá tạt · [Q] đỡ · [Space] lăn né · [E] hạ gục, ném, nhặt đồ"
+const T_CONTROLS: String = "[Chuột trái] đấm · [Chuột phải] đá tạt · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném, nhặt đồ"
 ## Refusals while a fight runs (MeleeFight / FreeRoam).
 const T_FIGHT_BIKE: String = "Đang đánh nhau, chưa lấy xe được"
 const T_FIGHT_PHONE: String = "Đang đánh nhau, chưa xem điện thoại được"
@@ -175,7 +182,7 @@ const T_THROW: String = "QUẬT NGÃ"
 const T_PROP_BREAK: String = "GÃY RỒI"
 const T_PICKUP: String = "[E] Nhặt %s"
 const T_THROW_PROMPT: String = "[E] Ném"
-const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] đỡ · [Space] lăn né · [E] hạ gục, ném"
+const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
 # ----- sounds (CineAudio A1 cues, WeaponAudio Phase W cues) -----
 const CINE_CUES: Array[String] = ["impact_light", "impact_medium", "impact_heavy", "groan", "body_fall", "whoosh_down"]
