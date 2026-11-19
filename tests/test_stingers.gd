@@ -9,8 +9,8 @@
 extends SceneTree
 
 const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
-const FAKE_ROAM: String = "extends Node3D\nvar player = null\nvar wanted = null\nvar traffic = null\nvar weapon_wheel = null\nvar emote_wheel = null\nvar story_roam = null\nvar mounted := false\nvar cine_player = null\n"
-const FAKE_WANTED: String = "extends Node\nsignal stars_changed(stars: int)\nsignal cleared\nsignal busted(catcher: String)\nvar stars: int = 0\n"
+const FAKE_ROAM: String = "extends Node3D\nvar player = null\nvar wanted = null\nvar traffic = null\nvar weapon_wheel = null\nvar emote_wheel = null\nvar story_roam = null\nvar mounted := false\nvar cine_player = null\nvar music_calls := 0\nfunc roam_music():\n\tmusic_calls += 1\n"
+const FAKE_WANTED: String = "extends Node\nsignal stars_changed(stars: int)\nsignal cleared\nsignal busted(catcher: String)\nsignal service_started(on_campus: bool)\nvar stars: int = 0\nvar busts: int = 0\n"
 const FAKE_TRAFFIC: String = "extends Node3D\nsignal police_arrived(idx: int, at: Vector3)\nsignal blocked(index: int, secs: float)\nvar vehicles: Array = []\n"
 const FAKE_TRAFFIC_OLD: String = "extends Node3D\nsignal police_arrived(idx: int, at: Vector3)\nvar vehicles: Array = []\n"
 const FAKE_CAR: String = "extends RefCounted\nvar body: Node3D\nvar active := true\nvar police := true\nvar police_state := \"ride\"\n"
@@ -220,10 +220,30 @@ func _roam() -> void:
 	s._poll_sirens()
 	StingerAudio.played.clear()
 	paused = true
+	wanted.set("busts", 1)
 	wanted.emit_signal("busted", "guard")
 	_check(StingerAudio.played.slice(0, 2) == ["toang_sting", "record_scratch"] and s.sirens_playing() == 0, "busted: the stamp slam, the scratch, the sirens off (%s)" % str(StingerAudio.played))
 	_check(s._sfx[0].can_process() and s._ui[0].can_process(), "the stinger players run while the tree is paused")
 	paused = false
+	# the busted cinematic did not start: community service starts with the bed still cut -> roam music comes back
+	var gmd: Variant = fx.get("music") if fx != null else null
+	if gmd is MusicDirector:
+		wanted.emit_signal("service_started", true)
+		_check(int(r.get("music_calls")) == 1, "the roam music comes back when the service starts with the bed cut")
+		(gmd as MusicDirector).target_gain = 1.0   # the cinematic's path: the roam music is already playing
+		wanted.emit_signal("service_started", true)
+		(gmd as MusicDirector).target_gain = 0.0
+		_check(int(r.get("music_calls")) == 1, "a playing bed is left alone")
+	StingerAudio.played.clear()
+	wanted.emit_signal("stars_changed", 0)
+	wanted.emit_signal("cleared")
+	_check(not StingerAudio.played.has("success"), "the clear at the end of community service plays no success jingle (%s)" % str(StingerAudio.played))
+	wanted.set("stars", 1)
+	wanted.emit_signal("stars_changed", 1)
+	wanted.emit_signal("stars_changed", 0)
+	StingerAudio.played.clear()
+	wanted.emit_signal("cleared")
+	_check(StingerAudio.played.has("success"), "a later real escape still plays success")
 	# wheels: one found on the roam, one built later (node_added)
 	var w1 := WeaponWheel.new()
 	w1.manual = true
@@ -242,7 +262,11 @@ func _roam() -> void:
 	_check(StingerAudio.played.back() == "wheel_close" and not s.is_processing(), "the wheel closes softly and the segment watch stops")
 	w1.cycled.emit(1)
 	_check(StingerAudio.played.back() == "wheel_tick", "scrolling the weapons ticks")
-	w1.queue_free()
+	w1.open()
+	_check(s.is_processing(), "an open wheel is watched")
+	w1.free()   # freed while open: it never sends closed
+	s._process(0.016)
+	_check(not s.is_processing() and s._open_wheels.is_empty(), "a freed open wheel stops the per-frame watch")
 	Engine.time_scale = 1.0
 	# phone
 	var ph: Node = _mk(FAKE_PHONE)

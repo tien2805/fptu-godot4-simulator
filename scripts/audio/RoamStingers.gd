@@ -39,6 +39,7 @@ var sirens: Array[AudioStreamPlayer3D] = []
 var siren_on: PackedInt32Array = []
 var horns: int = 0
 var whistles: int = 0
+var _busts_seen: int = 0
 
 var _ui: Array[AudioStreamPlayer] = []
 var _ui_next: int = 0
@@ -46,9 +47,9 @@ var _sfx: Array[AudioStreamPlayer] = []
 var _sfx_next: int = 0
 var _p3: Array[AudioStreamPlayer3D] = []
 var _p3_next: int = 0
-var _open_wheels: Array[Node] = []
+## Open wheels: instance id -> highlighted segment (ids, so a wheel freed while open is dropped safely).
+var _open_wheels: Dictionary = {}
 var _wheels: Dictionary = {}   # instance id -> true (hooked once)
-var _wheel_hl: Dictionary = {}
 var _last_horn_ms: int = -100000
 var _horn: AudioStream = null
 var _poll: Timer
@@ -104,6 +105,9 @@ func hook_roam(r: Node) -> void:
 		wanted.connect(&"stars_changed", _on_stars)
 		wanted.connect(&"cleared", _on_cleared)
 		wanted.connect(&"busted", _on_busted)
+		_busts_seen = _busts()
+		if wanted.has_signal(&"service_started"):
+			wanted.connect(&"service_started", _on_service_started)
 	traffic = r.get(&"traffic") as Node
 	if traffic != null:
 		if traffic.has_signal(&"police_arrived"):
@@ -221,8 +225,27 @@ func _on_stars(stars: int) -> void:
 
 func _on_cleared() -> void:
 	stars_seen = 0
+	var busts: int = _busts()
+	if busts != _busts_seen:   # the clear() at the end of community service: the bust was no success
+		_busts_seen = busts
+		return
 	_sfx_cue("star_down", STAR_DB)
 	_fx("success", -6.0)
+
+
+func _busts() -> int:
+	var b: Variant = wanted.get(&"busts") if wanted != null and is_instance_valid(wanted) else null
+	return int(b) if b is int else 0
+
+
+## Community service started: if the bed is still cut from the bust (the busted cinematic did not start, so nothing
+## restarted it), the roam music comes back.
+func _on_service_started(_on_campus: bool = false) -> void:
+	var fx: Node = get_tree().root.get_node_or_null(^"GameFX") if is_inside_tree() else null
+	var md: Variant = fx.get(&"music") if fx != null else null
+	if md is MusicDirector and (md as MusicDirector).target_gain <= 0.0 and roam != null and roam.has_method(&"roam_music"):
+		roam.call(&"roam_music")
+		StingerAudio.note("roam_music")
 
 
 func _on_busted(_catcher: String) -> void:
@@ -380,16 +403,13 @@ func _on_blocked(idx: int, _secs: float = 0.0) -> void:
 # ---------------------------------------------------------------------------
 func _on_wheel_opened(w: RadialWheel) -> void:
 	_ui_cue("wheel_open", UI_DB - 2.0)
-	if not (w in _open_wheels):
-		_open_wheels.append(w)
-	_wheel_hl[w] = w.highlight
+	_open_wheels[w.get_instance_id()] = w.highlight
 	set_process(true)
 
 
 func _on_wheel_closed(changed: bool, w: RadialWheel) -> void:
 	_ui_cue("wheel_close" if not changed else "wheel_tick", UI_DB - 2.0, 0.8 if changed else 1.0)
-	_open_wheels.erase(w)
-	_wheel_hl.erase(w)
+	_open_wheels.erase(w.get_instance_id())
 	set_process(not _open_wheels.is_empty())
 
 
@@ -399,14 +419,18 @@ func _on_wheel_cycled(step: int) -> void:
 
 ## Only while a wheel is open: a tick when the highlighted segment changes (pitch by segment).
 func _process(_d: float) -> void:
-	for w: Node in _open_wheels:
-		if not is_instance_valid(w):
+	for id: int in _open_wheels.keys():
+		var w: RadialWheel = instance_from_id(id) as RadialWheel
+		if w == null:
+			_open_wheels.erase(id)   # freed while open (it never sent closed): stop watching it
 			continue
-		var hl: int = int((w as RadialWheel).highlight)
-		if hl != int(_wheel_hl.get(w, -2)):
-			_wheel_hl[w] = hl
+		var hl: int = w.highlight
+		if hl != int(_open_wheels[id]):
+			_open_wheels[id] = hl
 			if hl >= 0:
 				_ui_cue("wheel_tick", UI_DB, pow(SEMI, float(hl)))
+	if _open_wheels.is_empty():
+		set_process(false)
 
 
 func _on_phone(open: bool) -> void:

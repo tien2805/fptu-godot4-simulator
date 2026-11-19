@@ -70,7 +70,11 @@ def read_tsv(path):
             parts = line.strip().split("\t")
             if len(parts) < 5:
                 continue
-            rows[parts[0]] = (parts[1], float(parts[2]), float(parts[3]), float(parts[4]))
+            try:
+                rows[parts[0]] = (parts[1], float(parts[2]), float(parts[3]), float(parts[4]))
+            except ValueError:
+                continue   # a header row ("slot  ext  LUFS ...") or a damaged line
+
     return rows
 
 
