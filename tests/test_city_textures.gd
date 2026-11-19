@@ -1,6 +1,7 @@
 # File: res://tests/test_city_textures.gd
 # Headless check that every code-drawn city texture (generate_city_textures.py) loads through the
-# project's own loader (FileAccess + load_png_from_buffer, i.e. the importer="keep" path) and is 512 px wide.
+# project's own loader (FileAccess + load_png_from_buffer, i.e. the importer="keep" path) and is 512 px wide (the W8
+# shophouse atlas 2048, its emission map 1024).
 # Run:  godot --headless --path . --script tests/test_city_textures.gd
 extends SceneTree
 
@@ -14,6 +15,8 @@ const FILES: Array[String] = [
 	"city_industrial_facade_e.png",
 ]
 
+const WIDTHS: Dictionary = {"city_shophouse_facade.png": 2048, "city_shophouse_facade_e.png": 1024}
+
 
 func _initialize() -> void:
 	var problems: int = 0
@@ -23,8 +26,9 @@ func _initialize() -> void:
 			push_error("city texture missing or unreadable: " + f)
 			problems += 1
 			continue
-		if tex.get_width() != 512 or tex.get_height() < 128:
-			push_error("city texture %s has size %d x %d, expected 512 px wide" % [f, tex.get_width(), tex.get_height()])
+		var want_w: int = int(WIDTHS.get(f, 512))
+		if tex.get_width() != want_w or tex.get_height() < 128:
+			push_error("city texture %s has size %d x %d, expected %d px wide" % [f, tex.get_width(), tex.get_height(), want_w])
 			problems += 1
 	if problems > 0:
 		print("FAILED: %d city texture problem(s)" % problems)

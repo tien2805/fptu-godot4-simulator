@@ -22,7 +22,7 @@ SPEC = {
     "city_beverly_facade.png": (512, 546, "RGB", True),
     "city_beverly_facade_n.png": (512, 546, "RGB", True),
     "city_mall_facade.png": (512, 273, "RGB", True),
-    "city_shophouse_facade.png": (512, 307, "RGB", False),   # 12 m x 2 storeys of 3.6 m = one whole shophouse
+    "city_shophouse_facade.png": (2048, 1024, "RGB", False),  # W8 atlas: 8 fronts 4 m x 2 storeys over 32 m of side wall
     "city_industrial_facade.png": (512, 273, "RGB", True),
     "city_canal_water.png": (512, 512, "RGB", True),
     "city_road_overlay.png": (512, 256, "RGBA", False),
@@ -33,8 +33,10 @@ SPEC = {
 # the lower half and every upper storey to the upper half, so any storey count works as long as every shophouse has
 # the tile's storey height. The OSM shophouses are exactly SHOPHOUSE_STOREYS storeys (one tile over the whole
 # building, as drawn); the Microsoft tube houses ("source": "msft") have 1-4.
-SHOPHOUSE_TILE_W_M = 12.0
+SHOPHOUSE_TILE_W_M = 32.0         # W8 city atlas: 8 cells of 4 m across, 64 px/m
 SHOPHOUSE_STOREYS = 2
+SHOPHOUSE_ROWS = 2                # top row: the open fronts; bottom row: the side and back walls
+SHOPHOUSE_STOREY_M = 3.6          # the storey height the atlas is drawn at (generate_city_textures.SHOPHOUSE_STOREY_M)
 
 
 def check_shophouse_fits_data(errors, png_height):
@@ -55,11 +57,12 @@ def check_shophouse_fits_data(errors, png_height):
     if len(storey_h) != 1:
         errors.append("city_shophouse_facade.png: mapdata shophouses have several storey heights %s, one tile cannot fit all"
                       % storey_h)
-    ppm = 512 / SHOPHOUSE_TILE_W_M
-    want = int(round(storey_h[0] * SHOPHOUSE_STOREYS * ppm))
-    if png_height != want:
-        errors.append("city_shophouse_facade.png: height %d px, but %d storeys of %.1f m at %.2f px/m are %d px"
-                      % (png_height, SHOPHOUSE_STOREYS, storey_h[0], ppm, want))
+    if abs(storey_h[0] - SHOPHOUSE_STOREY_M) > 0.01:
+        errors.append("city_shophouse_facade.png: drawn at %.1f m storeys, mapdata shophouses have %.2f m"
+                      % (SHOPHOUSE_STOREY_M, storey_h[0]))
+    if png_height % (SHOPHOUSE_ROWS * SHOPHOUSE_STOREYS):
+        errors.append("city_shophouse_facade.png: %d px do not split into %d rows of %d storeys"
+                      % (png_height, SHOPHOUSE_ROWS, SHOPHOUSE_STOREYS))
 
 
 # W8 city (spec 14.2): the night emission maps. name -> (albedo it belongs to, has lit signs)
@@ -94,6 +97,8 @@ def check_emission(errors):
         if lit.mean() < 0.02 or lit.mean() > 0.85:   # the mall is mostly glass
             errors.append("%s: lit share %.2f, expected a map with dark and lit parts" % (name, lit.mean()))
             continue
+        if name == "city_shophouse_facade_e.png" and v.shape != (512, 1024):
+            errors.append("%s: size %s, expected half the atlas (1024, 512)" % (name, v.shape[::-1]))
         if name in GRID_MAPS:
             h, w = v.shape
             if h % GRID or w % GRID:

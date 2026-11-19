@@ -30,10 +30,9 @@
 #   are baked into the mesh UVs. u = u0 + distance along the edge / TILE_W[style], growing to the right as seen from
 #   outside whatever the ring winding (sign text never mirrored), restarting at u0 at the left end of every building
 #   edge, so each facade starts on a whole bay (u0 = 0 for OSM buildings). One-storey tiles (TILE_STOREYS 1): v = 0
-#   at the roof edge and v = levels at the ground. The 2-storey shophouse tile (shutters + sign below, windows under
-#   the cornice band above): the ground storey maps v 1 -> 0.5 and every upper storey v 0.5 -> 0, so the image bottom
-#   (floor line) lands on the pavement and the shopfront stays on the ground floor for any storey count; for the
-#   OSM shophouses (all levels 2) this is exactly v = levels / TILE_STOREYS = 1 at the ground .. 0 at the roof.
+#   at the roof edge and v = levels at the ground. The shophouse atlas (Wave 8 city, 32 m x two 2-storey rows): the
+#   ground storey maps v 0.5 -> 0.25 (the shop) and every upper storey v 0.25 -> 0 (the windows) of the fronts row, so
+#   the row bottom (floor line) lands on the pavement and the shopfront stays on the ground floor for any storey count.
 #   One tile row covers one storey of the building's own storey height (height / levels: 3.2 m towers, 3.6 m
 #   shophouse/mall); equivalent to the plan's "u = length / 3 m, v = levels" with uv1_scale = (3 / TILE_W,
 #   1 / TILE_STOREYS, 1) folded into the UVs. Roof uv = world (x, z) / 4 m.
@@ -72,7 +71,7 @@ class_name MapBuilder
 extends RefCounted
 
 # Task 2 tile table (= TILE_W / TILE_STOREYS in generate_city_textures.py)
-const TILE_W: Dictionary = {"tower": 3.0, "beverly": 3.0, "mall": 6.0, "industrial": 6.0, "shophouse": 12.0}
+const TILE_W: Dictionary = {"tower": 3.0, "beverly": 3.0, "mall": 6.0, "industrial": 6.0, "shophouse": 32.0}
 const TILE_STOREYS: Dictionary = {"tower": 1, "beverly": 1, "mall": 1, "industrial": 1, "shophouse": 2}
 const STOREY_M: float = 3.2
 const NORMAL_MAPPED_STYLES: Array[String] = ["tower", "beverly"]
@@ -125,7 +124,10 @@ const MSFT_MIN_WIDTH_M: float = 1.0     # 2 * area / perimeter of a kept piece (
 const MSFT_OPEN_R: float = 0.5          # opening radius: parts / fins narrower than 2 * MSFT_OPEN_R are dropped
 const MSFT_CONVEX_TOL_M2: float = 0.05  # hull area - piece area up to which a piece gets a convex collider
 const MSFT_TANK_SHARE: float = 0.4
-const SHOPHOUSE_BAY_M: float = 4.0      # one house of the 12 m shophouse tile
+const SHOPHOUSE_BAY_M: float = 4.0      # one front cell of the 32 m shophouse atlas (8 cells)
+## Wave 8 city atlas (city_shophouse_facade.png, 2048 x 1024): the top half (v 0 .. 0.5) holds the eight open fronts,
+## the bottom half (v 0.5 .. 1) the side and back walls; each half is one 2-storey row.
+const SHOP_ATLAS_ROW_V: float = 0.5
 const FOOTWAY_MIN_W: float = 1.5
 const FOOTWAY_MAX_W: float = 2.5
 const TANK_R: float = 0.45
@@ -1985,8 +1987,9 @@ static func _emit_facade(b: Batch, ring: PackedVector2Array, height: float, leve
 		_emit_walls(b, ring, 0.0, height, tile_w, float(levels), inward, 0.0, u0)
 		return
 	var sh: float = height / float(levels)
-	var band: float = 1.0 / float(storeys)
-	_emit_walls(b, ring, 0.0, sh, tile_w, 1.0, inward, 1.0 - band, u0)
+	var row: float = SHOP_ATLAS_ROW_V
+	var band: float = row / float(storeys)
+	_emit_walls(b, ring, 0.0, sh, tile_w, row, inward, row - band, u0)
 	for k: int in range(1, levels):
 		_emit_walls(b, ring, sh * float(k), sh * float(k + 1), tile_w, band, inward, 0.0, u0)
 
