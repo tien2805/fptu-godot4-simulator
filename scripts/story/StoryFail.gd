@@ -103,6 +103,7 @@ static func clear_fails(beat_id: String = "") -> void:
 func _ready() -> void:
 	layer = 116
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	StingerAudio.warm()   # Wave 8: the trombone is built on a worker before the first fail (lairs too)
 	visible = false
 	visibility_changed.connect(_on_visibility_changed)
 	var dim := ColorRect.new()

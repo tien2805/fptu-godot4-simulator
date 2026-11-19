@@ -55,6 +55,7 @@ var line_label: Label
 var _hold: float = 0.0
 var _was_paused: bool = false
 var _paused_by_me: bool = false
+var _heart_pending: bool = false
 var _last_us: int = 0
 var _mouse_was: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 
@@ -83,8 +84,16 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE   # FreeRoam captures the mouse: the buttons must be clickable
 	_set_focus(0)
 	_refresh()
-	StingerAudio.loop_on(self, "heartbeat", -12.0)   # Wave 8 (spec 15.4): ends with the overlay
+	StingerAudio.warm()   # Wave 8 (spec 15.4): the heartbeat bed and the confirm, built on workers
+	_start_heart()
 	choice_opened.emit(String(def.get("id", "")))
+
+
+## The heartbeat bed (ends with the overlay) once its cue is built: a frame or two late, never synthesized here.
+func _start_heart() -> void:
+	_heart_pending = not StoryAudio.ready_for(["heartbeat"])
+	if not _heart_pending:
+		StingerAudio.loop_on(self, "heartbeat", -12.0)
 
 
 func options() -> Array:
@@ -202,6 +211,8 @@ func remaining() -> float:
 
 
 func _process(_d: float) -> void:
+	if _heart_pending:
+		_start_heart()
 	if manual:
 		return
 	var now: int = Time.get_ticks_usec()

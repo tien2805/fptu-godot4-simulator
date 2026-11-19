@@ -305,7 +305,12 @@ func _story_choice() -> void:
 	var def: Dictionary = {"id": "t", "prompt": "?", "options": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}], "honest": "a", "record": false}
 	StingerAudio.played.clear()
 	var c: StoryChoice = StoryChoice.open(root, def, true)
-	var bed: AudioStreamPlayer = c.get_node_or_null("Stinger_heartbeat") as AudioStreamPlayer
+	var bed: AudioStreamPlayer = null
+	for i: int in 60:   # the bed starts once its cue is built (never synthesized on the main thread)
+		bed = c.get_node_or_null("Stinger_heartbeat") as AudioStreamPlayer
+		if bed != null:
+			break
+		await process_frame
 	_check(bed != null and bed.playing and StingerAudio.played.has("heartbeat"), "a heartbeat bed plays while the choice is open")
 	_check(c.has_signal("choice_opened"), "StoryChoice has choice_opened")
 	var got: Array[String] = []
