@@ -54,8 +54,8 @@ func _run() -> void:
 	_check(FileAccess.file_exists(real) == had and (not had or FileAccess.get_modified_time(real) == mtime), "headless: save_settings does not write the real settings.cfg")
 
 	# --- defaults
-	_check(int(fx.get("frame_cap")) == 60 and bool(fx.get("vsync")) and is_equal_approx(float(fx.get("render_scale")), 1.0) and not bool(fx.get("aspect_expand")),
-		"defaults: frame cap 60, V-Sync on, render scale 100 %%, aspect keep (%s %s %s %s)" % [str(fx.get("frame_cap")), str(fx.get("vsync")), str(fx.get("render_scale")), str(fx.get("aspect_expand"))])
+	_check(int(fx.get("frame_cap")) == 60 and bool(fx.get("vsync")) and is_equal_approx(float(fx.get("render_scale")), 1.0) and bool(fx.get("aspect_expand")),
+		"defaults: frame cap 60, V-Sync on, render scale 100 %%, fill the screen (%s %s %s %s)" % [str(fx.get("frame_cap")), str(fx.get("vsync")), str(fx.get("render_scale")), str(fx.get("aspect_expand"))])
 	_check(is_equal_approx(UserPrefs.mouse_sens, 1.0) and not UserPrefs.invert_y and UserPrefs.wheel_key == KEY_TAB and is_equal_approx(UserPrefs.shake, 1.0) and is_equal_approx(UserPrefs.flash, 1.0),
 		"defaults: sensitivity 1, no invert, wheel key Tab, shake and flash 100 %")
 	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
@@ -78,7 +78,7 @@ func _run() -> void:
 		"saving keeps the old keys and adds the new ones")
 
 	# --- every option round-trips through the file
-	var want: Dictionary = {"frame_cap": 120, "vsync": false, "render_scale": 0.75, "aspect_expand": true, "mouse_sens": 1.6,
+	var want: Dictionary = {"frame_cap": 120, "vsync": false, "render_scale": 0.75, "aspect_expand": false, "mouse_sens": 1.6,
 		"invert_y": true, "wheel_key": KEY_V, "shake": 0.25, "flash": 0.0}
 	var seen: Array[String] = []
 	var on_changed: Callable = func(n: String) -> void: seen.append(n)
@@ -100,15 +100,15 @@ func _run() -> void:
 	# --- the plan of what would be applied; nothing is applied headless
 	var plan: Dictionary = fx.call("display_plan")
 	_check(int(plan["max_fps"]) == 120 and int(plan["vsync"]) == DisplayServer.VSYNC_DISABLED and is_equal_approx(float(plan["scale"]), 0.75)
-		and int(plan["scale_mode"]) == Viewport.SCALING_3D_MODE_FSR and int(plan["aspect"]) == Window.CONTENT_SCALE_ASPECT_EXPAND,
-		"display_plan: cap 120, V-Sync off, 75 %% with FSR, expand (%s)" % str(plan))
+		and int(plan["scale_mode"]) == Viewport.SCALING_3D_MODE_FSR and int(plan["aspect"]) == Window.CONTENT_SCALE_ASPECT_KEEP,
+		"display_plan: cap 120, V-Sync off, 75 %% with FSR, keep (%s)" % str(plan))
 	fx.call("set_option", "frame_cap", 0, false)
 	fx.call("set_option", "render_scale", 1.0, false)
 	fx.call("set_option", "vsync", true, false)
-	fx.call("set_option", "aspect_expand", false, false)
+	fx.call("set_option", "aspect_expand", true, false)
 	plan = fx.call("display_plan")
 	_check(int(plan["max_fps"]) == 0 and int(plan["vsync"]) == DisplayServer.VSYNC_ENABLED and int(plan["scale_mode"]) == Viewport.SCALING_3D_MODE_BILINEAR
-		and int(plan["aspect"]) == Window.CONTENT_SCALE_ASPECT_KEEP, "display_plan: unlimited, V-Sync on, 100 %% bilinear, keep (%s)" % str(plan))
+		and int(plan["aspect"]) == Window.CONTENT_SCALE_ASPECT_EXPAND, "display_plan: unlimited, V-Sync on, 100 %% bilinear, expand (%s)" % str(plan))
 	_check(Engine.max_fps == fps0, "headless: the frame cap is not applied to the engine (max_fps %d, was %d)" % [Engine.max_fps, fps0])
 
 	# --- unsafe values

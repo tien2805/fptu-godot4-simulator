@@ -93,7 +93,7 @@ const OPTIONS: Dictionary = {
 	"frame_cap": ["video", "frame_cap", 60],
 	"vsync": ["video", "vsync", true],
 	"render_scale": ["video", "render_scale", 1.0],
-	"aspect_expand": ["video", "aspect_expand", false],
+	"aspect_expand": ["video", "aspect_expand", true],
 	"mouse_sens": ["controls", "mouse_sens", 1.0],
 	"invert_y": ["controls", "invert_y", false],
 	"wheel_key": ["controls", "wheel_key", KEY_TAB],
@@ -106,9 +106,9 @@ var frame_cap: int = 60
 var vsync: bool = true
 ## 3D render scale 0.5..1.0 (the HUD is drawn at full resolution on top).
 var render_scale: float = 1.0
-## false = keep 16:9 with black bars on other screens (the layout every screen was built for); true = fill the window
-## (16:10 laptops, ultrawide): the canvas grows sideways or downward and anchored HUD follows.
-var aspect_expand: bool = false
+## true (the default since Wave 7: the HudSlots layout was checked at 1920x1200) = fill the window (16:10 laptops,
+## ultrawide): the canvas grows sideways or downward and anchored HUD follows; false = keep 16:9 with black bars.
+var aspect_expand: bool = true
 ## Music bus offsets asked by gameplay (scares): owner key -> dB below the player's Music volume. The bus is always the
 ## slider plus the deepest of these, so a duck never overwrites the slider and a slider move during a duck is kept.
 var _music_ducks: Dictionary = {}
