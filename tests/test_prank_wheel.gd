@@ -20,6 +20,18 @@ const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 const StubRoam: Script = preload("res://tests/support/mischief_roam.gd")
 const MW: Script = preload("res://tests/support/mayhem_world.gd")
 
+
+class FakePhone extends RefCounted:
+	var open: bool = true
+
+	func is_open() -> bool:
+		return open
+
+
+class FakeCombat extends RefCounted:
+	var fight_active: bool = true
+
+
 var fails: Array[String] = []
 var frames: int = 0
 var roam: Node3D
@@ -166,6 +178,18 @@ func _wheel() -> void:
 	_check(not pw.key_up(), "no tool while the weapon wheel is open")
 	roam.weapon_wheel = null
 	other.free()
+	var ph := FakePhone.new()
+	roam.phone = ph
+	_check(pw.blocked(), "no wheel under the open free-roam phone")
+	ph.open = false
+	_check(not pw.blocked(), "the closed phone does not block")
+	roam.phone = null
+	var cb := FakeCombat.new()
+	roam.combat = cb
+	_check(pw.blocked(), "no wheel during a free-roam fight")
+	cb.fight_active = false
+	_check(not pw.blocked(), "no fight, no block")
+	roam.combat = null
 
 
 func _banana() -> void:

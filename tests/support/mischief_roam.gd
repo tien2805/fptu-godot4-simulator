@@ -36,6 +36,8 @@ var cine_player: Object = null
 var mission: bool = false
 var blocked: bool = false
 var weapon_wheel: RadialWheel = null
+var phone: Object = null                # the free-roam phone (world): only is_open() is read
+var combat: Object = null               # FreeRoam.combat: only fight_active is read
 var emote_wheel: RadialWheel = null
 
 

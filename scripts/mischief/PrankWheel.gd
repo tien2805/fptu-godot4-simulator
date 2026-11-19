@@ -67,6 +67,11 @@ func blocked() -> bool:
 		return true
 	if roam.has_method("mayhem_blocked") and bool(roam.call("mayhem_blocked")):
 		return true
+	if Interact.refused(roam):       # both phones (story and free roam), the map, a hold, a cinematic, not free
+		return true
+	var cb: Variant = roam.get("combat") if "combat" in roam else null
+	if is_instance_valid(cb) and cb is Object and "fight_active" in (cb as Object) and bool((cb as Object).get("fight_active")):
+		return true                  # a free-roam fight, as the emote wheel
 	for f: String in ["weapon_wheel", "emote_wheel"]:
 		var o: Variant = roam.get(f)
 		if o is RadialWheel and is_instance_valid(o) and (o as RadialWheel).is_open():
