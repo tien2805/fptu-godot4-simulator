@@ -199,6 +199,8 @@ func set_music_duck(owner_key: String, db: float) -> void:
 			return
 		_music_ducks.erase(owner_key)
 	else:
+		if _music_ducks.has(owner_key) and float(_music_ducks[owner_key]) == db:
+			return   # a held duck asks again every frame: nothing to apply
 		_music_ducks[owner_key] = db
 	_apply_volumes()
 

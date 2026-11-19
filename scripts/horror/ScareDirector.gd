@@ -499,10 +499,24 @@ func _update_duck(delta: float) -> void:
 		_music_base = INF
 
 
-## The autoload that owns the Music bus level (GameFX.set_music_duck), or null without it (bare tests).
+## The autoload that owns the Music bus level (GameFX.set_music_duck), or null without it (bare tests). Looked up once
+## and kept (a duck calls this every frame); looked up again only if the kept node was freed.
+var _fx_cache: Node = null
+var _fx_looked: bool = false
+var _duck_key: String = ""
 func _music_fx() -> Node:
-	var fx: Node = get_node_or_null("/root/GameFX") if is_inside_tree() else null
-	return fx if fx != null and fx.has_method("set_music_duck") else null
+	if _fx_looked:   # found nothing (bare test), or found a node that is still alive
+		if _fx_cache == null:
+			return null
+		if is_instance_valid(_fx_cache):
+			return _fx_cache
+		_fx_cache = null
+	if not is_inside_tree():
+		return null
+	var fx: Node = get_node_or_null("/root/GameFX")
+	_fx_cache = fx if fx != null and fx.has_method("set_music_duck") else null
+	_fx_looked = true
+	return _fx_cache
 
 
 ## The music g dB (<= 0) under the player's own Music volume; 0 gives it back. Through GameFX, the one writer of that
@@ -511,7 +525,9 @@ func _music_fx() -> Node:
 func _set_music_duck(g: float) -> void:
 	var fx: Node = _music_fx()
 	if fx != null:
-		fx.call("set_music_duck", "%s_%d" % [name, get_instance_id()], g)
+		if _duck_key.is_empty():
+			_duck_key = "%s_%d" % [name, get_instance_id()]
+		fx.call("set_music_duck", _duck_key, g)
 		return
 	var mb: int = AudioServer.get_bus_index("Music")
 	if mb != -1 and _music_base < INF:

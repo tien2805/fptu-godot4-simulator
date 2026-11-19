@@ -776,10 +776,10 @@ func _duck_sting() -> void:
 	# the player's Music volume, set the way the slider sets it (GameFX owns the bus; the scare only asks for a duck)
 	var gfx: Node = root.get_node("GameFX")
 	var vol0: float = float(gfx.call("get_volume", "Music"))
+	# the directors of the earlier parts sit un-stepped in _trash: each must have given its duck back when its scare
+	# ended, or the music would stay low for the rest of a stage
 	var stale: Dictionary = gfx.get("_music_ducks")
-	if not stale.is_empty():
-		print("  (ducks left by the directors of earlier parts, parked un-stepped in _trash: %s)" % str(stale.keys()))
-		stale.clear()
+	_check(stale.is_empty(), "no director of an earlier part left a duck on the music (%s)" % str(stale.keys()))
 	gfx.call("set_volume", "Music", db_to_linear(-3.0))
 	var hum := AudioStreamPlayer.new()
 	hum.volume_db = -4.0
