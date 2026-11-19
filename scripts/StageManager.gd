@@ -67,7 +67,7 @@ const CONTROLS_GUIDE: Array = [
 	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
-	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
+	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [SHIFT] nitro · [C] nhìn sau · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
 	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
 	["Màn 4 – Vovinam", "[←][→][↑][↓][SPACE] theo nốt (hoặc A D W S) · hít đất mash [SPACE] · finisher: giữ [W], [SPACE], [←][→] luân phiên, [SPACE], [↓]"],

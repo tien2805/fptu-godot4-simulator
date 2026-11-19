@@ -82,7 +82,7 @@ const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl
 const PHONE_BUSY_HINT: String = "Đang chơi dở, chưa xem điện thoại được"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
 const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
-const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [CTRL] cúi · [H] còi · [L] đèn xa"
+const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [C] nhìn sau · [CTRL] cúi · [H] còi · [L] đèn xa"
 const HINT_NO_DISMOUNT: String = "Không có chỗ trống cạnh xe để xuống (nước / tường / vật cản) – chạy ra chỗ rộng rồi bấm [F]"
 const HINT_RESCUED: String = "Rơi xuống kênh! Đã đưa bạn về chỗ khô gần nhất"
 const HINT_SERVICE_BIKE: String = "Đang lao động công ích – làm xong mới được lấy xe"
