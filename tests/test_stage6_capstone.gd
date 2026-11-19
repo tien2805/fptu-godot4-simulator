@@ -125,12 +125,14 @@ func _process(_delta: float) -> bool:
 		var members: Array = stage.get("members")
 		print("  frame %d: time_left %.1f boss %d words %d combo %d hp=[%d,%d,%d,%d] awake4=%s" % [frames, stage.get("time_left"), stage.get("boss_hp"), stage.get("words_destroyed"), stage.get("combo"), members[0]["hp"], members[1]["hp"], members[2]["hp"], members[3]["hp"], str(members[3]["awake"])])
 	if state == 4 or state == 5:
-		var title: String = (stage.get("modal_title") as Label).text
+		# Wave 9: the result is the shell's card (StageShell.last), shown after the win animation
+		var title: String = String(StageShell.last.get("headline", ""))
 		if title == "" and state == 4:
-			return false # chờ modal thắng hiện sau animation
+			return false # chờ thẻ thắng hiện sau animation
+		_check_shell(state == 4)
 		print("  Kết thúc sau %d frame: %s" % [frames, title])
 		print("  words=%d typos=%d hits=%d conflicts_right=%d awake4=%s" % [stage.get("words_destroyed"), stage.get("typos"), stage.get("hits_taken"), stage.get("conflicts_right"), str((stage.get("members") as Array)[3]["awake"])])
-		if state == 4 and int(stage.get("typos")) >= 1 and int(stage.get("conflicts_right")) == 2:
+		if shell_ok and state == 4 and int(stage.get("typos")) >= 1 and int(stage.get("conflicts_right")) == 2:
 			print("✅ SUCCESS: TYPING BATTLE, PHONE WAKE-UP, GIT CONFLICTS AND FINAL PUSH ALL WORK")
 			quit(0)
 		else:
@@ -142,3 +144,19 @@ func _process(_delta: float) -> bool:
 		quit(1)
 		return true
 	return false
+
+
+var shell_ok: bool = true
+
+## Wave 9: the win shows the shell card: QUA MÔN!, level 1 thresholds, MÀN TIẾP to the Extra.
+func _check_shell(won: bool) -> void:
+	var last: Dictionary = StageShell.last
+	var texts: String = " | ".join(PackedStringArray(last.get("texts", [])))
+	print("  shell card: %s" % texts)
+	if not won or String(last.get("result", "")) != "win" or String(last.get("headline", "")) != "QUA MÔN!" or not texts.contains("Nộp lúc") or not (last.get("actions", []) as Array).has("[Enter] MÀN TIẾP"):
+		shell_ok = false
+		print("  ✗ shell card %s" % str(last))
+	if not is_equal_approx(float(stage.call("gap_k")), 1.0) or not is_equal_approx((stage.call("rank_thresholds") as Vector3).x, 2600.0):
+		shell_ok = false
+		print("  ✗ level 1: spawn gap x1.0, S at 2600")
+

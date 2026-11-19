@@ -6,6 +6,9 @@
 #     chọn + [Enter] -> mash [SPACE] gọi điện tới khi bắt máy mới mở skill "git merge".
 #   - Boss còn 40% HP -> pha Git Merge Conflict: 3 lần chọn [←]/[→] đúng khối code trong 8s.
 #   - Cuối cùng gõ "git push origin main" để nộp đồ án. 2 thành viên gục hoặc hết giờ 23:59 = thua.
+# Wave 9 (spec 8.6 interim): the level (StageShell.level(): 1 outside a class) scales the spawn gap (x1.0 / 0.93 /
+#   0.86 / 0.8 / 0.74) and raises the rank thresholds 8 % per level (2 600 / 1 900 / 1 200 at level 1); Dễ spawns 25 %
+#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does). The result goes through StageShell.finish.
 class_name Stage6_CapstoneBoss
 extends Node3D
 
@@ -44,6 +47,10 @@ const WORDS_W1: Array[String] = ["404", "500", "null", "lag", "typo", "bug", "Na
 const WORDS_W2: Array[String] = ["NPE", "CORS", "leak", "OOM", "regex", "merge", "crash", "timeout", "403"]
 const WORDS_W3: Array[String] = ["deadlock", "segfault", "overflow", "conflict", "rollback", "hotfix", "race", "panic"]
 const FINAL_COMMAND: String = "git push origin main"
+const LEVEL_GAP: Array[float] = [1.0, 0.93, 0.86, 0.8, 0.74]
+const LEVEL_RANK_STEP: float = 0.08
+const EASY_GAP_K: float = 1.25
+const EASY_FALL_K: float = 1.25
 
 const CONFLICT_POOL: Array = [
 	{"hint": "Bản nào gọi đúng hàm submitCapstone() với ĐỦ 2 tham số?", "head": "submitCapstone(team);", "theirs": "submitCapstone(team, deadline);", "correct": KEY_RIGHT},
@@ -98,6 +105,22 @@ var log_lines: Array[String] = []
 var team_people: Array[Node3D] = []
 var team_meshes: Array[Node3D] = []
 var sleep_label: Label3D
+
+## Spawn gap factor of the level and difficulty.
+static func gap_k() -> float:
+	return LEVEL_GAP[StageShell.level() - 1] * float(Difficulty.pick(1.0, EASY_GAP_K))
+
+
+## Fall time factor (Dễ: words fall slower).
+static func fall_k() -> float:
+	return float(Difficulty.pick(1.0, EASY_FALL_K))
+
+
+## S / A / B thresholds of the level: 2 600 / 1 900 / 1 200 at level 1, +8 % a level.
+static func rank_thresholds() -> Vector3:
+	var k: float = 1.0 + LEVEL_RANK_STEP * float(StageShell.level() - 1)
+	return Vector3(2600.0, 1900.0, 1200.0) * k
+
 
 func _ready() -> void:
 	modal_overlay.visible = false
@@ -555,11 +578,11 @@ func _process_battle(delta: float) -> void:
 		spawn_timer -= delta
 		if spawn_timer <= 0.0:
 			var w: int = _wave()
-			spawn_timer = [1.7, 1.2, 0.85][w - 1] * randf_range(0.85, 1.15)
+			spawn_timer = [1.7, 1.2, 0.85][w - 1] * gap_k() * randf_range(0.85, 1.15)
 			_spawn_bullet(w)
 
 	# Di chuyển đạn
-	var fall_speed: float = [1.0 / 6.5, 1.0 / 5.0, 1.0 / 3.8][_wave() - 1]
+	var fall_speed: float = [1.0 / 6.5, 1.0 / 5.0, 1.0 / 3.8][_wave() - 1] / fall_k()
 	var h: float = arena.size.y
 	var lane_w: float = arena.size.x / float(LANE_COUNT)
 	for b: Dictionary in bullets:
@@ -951,22 +974,23 @@ func _win() -> void:
 func _show_win_modal() -> void:
 	var time_bonus: int = int(maxf(0.0, time_left) * 15.0)
 	score += time_bonus
-	var rank: String = GameFX.rank_for(float(score), 2600.0, 1900.0, 1200.0)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_6_CAPSTONE, {
-		"result": "win", "score": score, "rank": rank,
-		"detail": "words=%d maxcombo=%d typos=%d hits=%d conflicts=%d/3" % [words_destroyed, max_combo, typos, hits_taken, conflicts_right]
-	})
+	var th: Vector3 = rank_thresholds()
+	var rank: String = GameFX.rank_for(float(score), th.x, th.y, th.z)
 	var done_sec: int = 57 * 60 + 30 + int(BATTLE_TIME - time_left)
-	modal_title.text = "DANH HIỆU 'CÓC VÀNG FPTU' – NỘP CAPSTONE LÚC 23:%02d:%02d! RANK %s" % [done_sec / 60, done_sec % 60, rank]
-	modal_title.modulate = Color("#F1C40F")
-	modal_sub.text = "Bắn hạ %d viên đạn lỗi · combo cao nhất x%d (%d) · %d lần gõ sai · trúng %d đạn.\nGit conflict resolve đúng %d/3 · Bạn seen không rep: %s.\nĐiểm %d (thưởng thời gian +%d). Pháo hoa rực sáng campus FPTU!" % [
-		words_destroyed, 1 + mini(max_combo / 6, 2), max_combo, typos, hits_taken, conflicts_right,
-		("đã tỉnh và merge" if members[3]["awake"] else "ngủ tới sáng"), score, time_bonus
-	]
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	var next_need: String = ""
+	var i: int = StageShell.LETTERS.find(rank)
+	if i > 0:
+		next_need = "%d điểm" % int([th.x, th.x, th.y, th.z][i])
+	StageShell.finish(StageManager.StageID.STAGE_6_CAPSTONE, {"won": true, "rank": rank, "score": score, "host": self,
+		"title": "Đồ án Capstone · cấp %d" % StageShell.level(),
+		"detail": "words=%d maxcombo=%d typos=%d hits=%d conflicts=%d/3" % [words_destroyed, max_combo, typos, hits_taken, conflicts_right],
+		"lines": [["Nộp lúc", "23:%02d:%02d" % [done_sec / 60, done_sec % 60], ""],
+			["Điểm", "%d (thưởng thời gian +%d)" % [score, time_bonus], next_need],
+			["Đạn lỗi bắn hạ", "%d · combo cao nhất %d" % [words_destroyed, max_combo], ""],
+			["Gõ sai", "%d lần · trúng %d đạn" % [typos, hits_taken], ""],
+			["Git conflict đúng", "%d/3" % conflicts_right, ""],
+			["Bạn seen không rep", "đã tỉnh và merge" if members[3]["awake"] else "ngủ tới sáng", ""]],
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_EXTRA_EOS)})
 
 func _lose(reason: String) -> void:
 	if state == State.LOSE or state == State.WIN:
@@ -975,16 +999,11 @@ func _lose(reason: String) -> void:
 	StageManager.typing_mode = false
 	git_panel.visible = false
 	phone_panel.visible = false
-	StageManager.report_stage_result(StageManager.StageID.STAGE_6_CAPSTONE, {"result": "fail", "score": score, "rank": "C", "detail": reason})
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
-	modal_title.text = "THẤT BẠI TRƯỚC DEADLINE 23:59!"
-	modal_title.modulate = Color("#E74C3C")
-	modal_sub.text = reason + "\nBoss còn %d%% HP · bắn hạ %d đạn · combo cao nhất %d – thiếu chút nữa thôi!" % [int(boss_hp / BOSS_MAX_HP * 100.0), words_destroyed, max_combo]
-	extra_btn.visible = false
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(StageManager.StageID.STAGE_6_CAPSTONE, {"won": false, "score": score, "host": self,
+		"title": "Đồ án Capstone · cấp %d" % StageShell.level(), "detail": reason, "tip": reason,
+		"lines": [["Boss còn", "%d%% HP" % int(boss_hp / BOSS_MAX_HP * 100.0), ""],
+			["Đạn lỗi bắn hạ", "%d · combo cao nhất %d" % [words_destroyed, max_combo], ""]]})
 
 func _on_extra_pressed() -> void:
 	StageManager.change_stage(StageManager.StageID.STAGE_EXTRA_EOS)

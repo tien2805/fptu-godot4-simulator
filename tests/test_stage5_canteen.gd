@@ -26,6 +26,18 @@ func _initialize() -> void:
 	var packed: PackedScene = load("res://scenes/Stage5_Canteen.tscn")
 	stage = packed.instantiate()
 	root.add_child(stage)
+	# Wave 9 interim levels (spec 8.5): tickets 2/2/3/3/4, 60/56/52/48/44 s, Dễ +25 %; free play is level 1
+	var lv_ok: bool = int(stage.call("tickets")) == 2 and is_equal_approx(float(stage.call("serve_time")), 60.0)   # the orders themselves: "Giao đơn: 2/2" on the card
+	StageShell.force_level = 5
+	lv_ok = lv_ok and int(stage.call("tickets")) == 4 and is_equal_approx(float(stage.call("serve_time")), 44.0)
+	Difficulty.set_easy(true)
+	lv_ok = lv_ok and is_equal_approx(float(stage.call("serve_time")), 55.0)
+	Difficulty.set_easy(false)
+	StageShell.force_level = 0
+	if not lv_ok:
+		print("❌ FAILED: the interim level numbers")
+		quit(1)
+		return
 	Engine.time_scale = 2.5
 	print("--- TEST MÀN 5: BƯNG KHAY OVERCOOKED + CÓC MART COMBO ---")
 	started = true
@@ -167,12 +179,14 @@ func _process(_delta: float) -> bool:
 			frames, phase, stage.get("time_left"), player.global_position.x, player.global_position.z, str(stage.get("has_tray")), stage.get("tilt"), stage.get("orders_done"), stage.get("spills"), stage.get("bumps")])
 	if stage.get("is_stage_ended"):
 		_release_all()
-		var title: String = (stage.get("modal_title") as Label).text
+		var title: String = String(StageShell.last.get("headline", ""))   # Wave 9: the shell's card
+		var texts: String = " | ".join(PackedStringArray(StageShell.last.get("texts", [])))
+		print("  shell card: %s" % texts)
 		print("  Kết thúc sau %d frame: %s" % [frames, title])
 		var sm: Node = root.get_node_or_null("StageManager")
 		var monsters: int = int(sm.call("item_count", "monster")) if sm else -1
 		print("  orders=%d spills=%d bumps=%d monster_in_inventory=%d" % [stage.get("orders_done"), stage.get("spills"), stage.get("bumps"), monsters])
-		if title.begins_with("NO NÊ CĂN TIN"):
+		if title == "QUA MÔN!" and texts.contains("Giao đơn: 2/2") and (StageShell.last.get("actions", []) as Array).has("[Enter] MÀN TIẾP"):
 			print("✅ SUCCESS: SERVE + SHOP LOOP COMPLETED WITH A WIN")
 			quit(0)
 		else:

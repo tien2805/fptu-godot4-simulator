@@ -6,6 +6,9 @@
 #   Pha 2 (35s) – Cóc Mart 24h combo puzzle: KÉO THẢ (hoặc double-click) món vào giỏ trong ngân sách
 #            ngẫu nhiên 30k/40k/50k, đạt Năng lượng ≥60 & Tinh thần ≥40. Quái Thú/cà phê/bánh bao mua
 #            được lưu vào inventory dùng ở màn khác.
+# Wave 9 (spec 8.5 interim): the level (StageShell.level(): 1 outside a class) sets the tickets (2 / 2 / 3 / 3 / 4, one
+#   after another) and the serving time (60 / 56 / 52 / 48 / 44 s; Dễ 25 % longer through Difficulty.pick). The
+#   result goes through StageShell.finish (the story's rank card); the .tscn card is never shown.
 class_name Stage5_Canteen
 extends Node3D
 
@@ -49,8 +52,14 @@ var table_spots: Dictionary = {}
 
 const ORDERS: Array = [
 	{"food": "CƠM TẤM SƯỜN TRỨNG", "table": Vector3(10.0, 0.0, 5.0), "friend": "Minh 'ăn chực'"},
-	{"food": "TRÀ ĐÁ + MÌ XÀO BÒ", "table": Vector3(-10.0, 0.0, 5.0), "friend": "Hằng 'deadline'"}
+	{"food": "TRÀ ĐÁ + MÌ XÀO BÒ", "table": Vector3(-10.0, 0.0, 5.0), "friend": "Hằng 'deadline'"},
+	{"food": "BÚN BÒ + TRÀ TẮC", "table": Vector3(4.0, 0.0, 10.0), "friend": "Tuấn 'thức khuya'"},
+	{"food": "BÁNH MÌ ỐP LA", "table": Vector3(-4.0, 0.0, 10.0), "friend": "Vy 'lớp trưởng'"}
 ]
+## Wave 9 interim levels (spec 8.5): tickets and serving time by StageShell.level(); Dễ adds 25 % time.
+const LEVEL_TICKETS: Array[int] = [2, 2, 3, 3, 4]
+const LEVEL_TIME: Array[float] = [60.0, 56.0, 52.0, 48.0, 44.0]
+const EASY_TIME_K: float = 1.25
 
 # Giá được cân để: 30k có ĐÚNG 1 lời giải (mì + bánh bao + sting + trà), 40k thoải mái hơn,
 # 50k mới đủ tiền Quái Thú (18k) = phần thưởng mang sang màn khác.
@@ -70,6 +79,8 @@ const TARGET_SANITY: int = 30
 
 var phase: int = Phase.SERVE
 var time_left: float = SERVE_TIME
+## The tickets of this session (the first tickets() of ORDERS).
+var orders: Array = []
 var is_stage_ended: bool = false
 
 # Pha 1
@@ -109,6 +120,17 @@ var shop_focus_zone: int = 0 # 0 = kệ hàng, 1 = giỏ
 var basket_focus_idx: int = 0
 var basket_buttons: Array[Button] = []
 
+## Tickets of the level, delivered one after another.
+static func tickets() -> int:
+	return LEVEL_TICKETS[StageShell.level() - 1]
+
+
+## Serving time of the level (Dễ: 25 % longer).
+static func serve_time() -> float:
+	var t: float = LEVEL_TIME[StageShell.level() - 1]
+	return float(Difficulty.pick(t, t * EASY_TIME_K))
+
+
 class ShopCard extends PanelContainer:
 	var item: Dictionary
 	var stage: Node
@@ -141,6 +163,8 @@ func _ready() -> void:
 	_build_player()
 	_build_npcs(14)
 	_build_hud()
+	orders = ORDERS.slice(0, tickets())
+	time_left = serve_time()
 	_set_order(0)
 
 	next_btn.pressed.connect(_on_next_pressed)
@@ -580,7 +604,7 @@ func _interact() -> void:
 # PHA 1
 # ===========================================================================
 func _current_table() -> Vector3:
-	var p: Vector3 = ORDERS[order_idx]["table"]
+	var p: Vector3 = orders[order_idx]["table"]
 	return table_spots.get(p, p)
 
 
@@ -635,11 +659,11 @@ func _clear_table_spot(p: Vector3, columns: Array[Vector2], placed: Array[Vector
 	return p
 
 func _set_order(idx: int) -> void:
-	order_idx = clampi(idx, 0, ORDERS.size() - 1)
-	var o: Dictionary = ORDERS[order_idx]
+	order_idx = clampi(idx, 0, orders.size() - 1)
+	var o: Dictionary = orders[order_idx]
 	friend_root.position = table_spots.get(o["table"], o["table"]) + Vector3(0.0, 0.0, 1.3)
 	friend_label.text = "%s: 'ĐÂY NÈ!! %s CỦA TUI ĐÂU?!'" % [o["friend"], o["food"]]
-	mission_label.text = "ĐƠN %d/2: LẤY %s Ở QUẦY → GIAO TỚI BÀN %s (%s)" % [order_idx + 1, o["food"], ("BÊN PHẢI" if o["table"].x > 0 else "BÊN TRÁI"), o["friend"]]
+	mission_label.text = "ĐƠN %d/%d: LẤY %s Ở QUẦY → GIAO TỚI BÀN %s (%s)" % [order_idx + 1, orders.size(), o["food"], ("BÊN PHẢI" if o["table"].x > 0 else "BÊN TRÁI"), o["friend"]]
 
 func _take_tray() -> void:
 	has_tray = true
@@ -647,7 +671,7 @@ func _take_tray() -> void:
 	tilt = 0.0
 	tray_mesh.visible = true
 	GameFX.play_sfx("pop", -2.0)
-	_say("ĐÃ LẤY %s! Đi chậm thôi, né đám đông!" % ORDERS[order_idx]["food"], GameFX.FPT_GREEN)
+	_say("ĐÃ LẤY %s! Đi chậm thôi, né đám đông!" % orders[order_idx]["food"], GameFX.FPT_GREEN)
 	balance_hint.text = "Đang bưng khay: đi chậm, né người; đứng yên + [SPACE] để cân"
 
 func _deliver() -> void:
@@ -657,14 +681,15 @@ func _deliver() -> void:
 	orders_done += 1
 	GameFX.play_sfx("success")
 	GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
-	GameFX.popup("GIAO XONG! %s: 'Trời ơi cứu tinh!'" % ORDERS[order_idx]["friend"], GameFX.FPT_GREEN, 28, 1.4)
+	GameFX.popup("GIAO XONG! %s: 'Trời ơi cứu tinh!'" % orders[order_idx]["friend"], GameFX.FPT_GREEN, 28, 1.4)
 	score_phase1 += 300
-	if orders_done >= ORDERS.size():
+	if orders_done >= orders.size():
 		_start_to_shop()
 	else:
 		_set_order(order_idx + 1)
-		_build_npcs(5) # Đơn 2: đông hơn
-		_say("ĐƠN 2: quay lại quầy lấy TRÀ ĐÁ + MÌ XÀO cho Hằng (bàn BÊN TRÁI). Căn tin đông hơn rồi!", GameFX.FPT_YELLOW)
+		_build_npcs(5) # đơn sau: đông hơn
+		var o: Dictionary = orders[order_idx]
+		_say("ĐƠN %d: quay lại quầy lấy %s cho %s (bàn %s). Căn tin đông hơn rồi!" % [order_idx + 1, o["food"], String(o["friend"]).get_slice(" ", 0), ("BÊN PHẢI" if o["table"].x > 0 else "BÊN TRÁI")], GameFX.FPT_YELLOW)
 		balance_hint.text = "Chưa cầm khay – quay lại quầy cô Ba"
 
 func _spill() -> void:
@@ -819,7 +844,7 @@ func _update_camera(delta: float) -> void:
 func _start_to_shop() -> void:
 	phase = Phase.TO_SHOP
 	time_left = maxf(time_left, 20.0)
-	mission_label.text = "ĐÃ GIAO 2 ĐƠN! GHÉ CÓC MART (BÊN PHẢI) BẤM [E] MUA COMBO CỨU SINH CHO ĐÊM CAPSTONE"
+	mission_label.text = "ĐÃ GIAO %d ĐƠN! GHÉ CÓC MART (BÊN PHẢI) BẤM [E] MUA COMBO CỨU SINH CHO ĐÊM CAPSTONE" % orders.size()
 	mission_label.add_theme_color_override("font_color", Color("#2ECC71"))
 	balance_panel.visible = false
 	_say("Đi tới Cóc Mart bên phải rồi bấm [E]", GameFX.FPT_GREEN)
@@ -982,22 +1007,17 @@ func _complete_stage() -> void:
 	var serve_score: int = score_phase1 + maxi(0, 300 - spills * 150) + maxi(0, 150 - bumps * 15)
 	var score: int = serve_score + shop_score
 	var rank: String = GameFX.rank_for(float(score), 1250.0, 1000.0, 700.0)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_5_CANTEEN, {
-		"result": "win", "score": score, "rank": rank,
-		"detail": "spills=%d bumps=%d basket=%d money_left=%d" % [spills, bumps, basket.size(), money_left]
-	})
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
-	var inv_txt: String = "Quái Thú x%d · Cà phê x%d · Bánh bao x%d" % [StageManager.item_count("monster"), StageManager.item_count("coffee"), StageManager.item_count("banh_bao")]
-	modal_title.text = "NO NÊ CĂN TIN & NẠP ĐẦY PIN CÓC MART! RANK %s" % rank
-	modal_title.modulate = Color("#2ECC71")
-	modal_sub.text = "Giao 2 đơn · đổ cơm %d lần · va %d người.\nCombo Cóc Mart: %d món (năng lượng %d, tinh thần %d), còn dư %dk.\nTúi đồ mang sang màn khác: %s\nĐiểm %d (căn tin %d + Cóc Mart %d)" % [
-		spills, bumps, basket.size(), _basket_total("energy"), _basket_total("sanity"), money_left, inv_txt, score, serve_score, shop_score
-	]
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(StageManager.StageID.STAGE_5_CANTEEN, {"won": true, "rank": rank, "score": score, "host": self,
+		"title": "Căn tin · cấp %d" % StageShell.level(),
+		"detail": "spills=%d bumps=%d basket=%d money_left=%d" % [spills, bumps, basket.size(), money_left],
+		"lines": [["Giao đơn", "%d/%d" % [orders_done, orders.size()], ""],
+			["Đổ cơm", "%d lần" % spills, "không đổ cơm" if spills > 0 else ""],
+			["Va người", "%d lần" % bumps, "va ít người hơn" if bumps > 3 else ""],
+			["Cóc Mart", "%d món, còn dư %dk" % [basket.size(), money_left], "mua lẹ hơn" if spills == 0 and bumps <= 3 else ""],
+			["Túi đồ", "Quái Thú x%d · Cà phê x%d · Bánh bao x%d" % [StageManager.item_count("monster"), StageManager.item_count("coffee"), StageManager.item_count("banh_bao")], ""]],
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_6_CAPSTONE)})
 
 func _fail_stage(reason: String) -> void:
 	if is_stage_ended:
@@ -1005,16 +1025,10 @@ func _fail_stage(reason: String) -> void:
 	is_stage_ended = true
 	phase = Phase.DONE
 	shop_panel.visible = false
-	StageManager.report_stage_result(StageManager.StageID.STAGE_5_CANTEEN, {"result": "fail", "score": score_phase1, "rank": "C", "detail": reason})
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
-	modal_title.text = "THẤT BẠI TẠI CĂN TIN!"
-	modal_title.modulate = Color("#E74C3C")
-	modal_sub.text = reason + "\nĐã giao %d/2 đơn · đổ cơm %d lần." % [orders_done, spills]
-	next_btn.visible = false
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(StageManager.StageID.STAGE_5_CANTEEN, {"won": false, "score": score_phase1, "host": self,
+		"title": "Căn tin · cấp %d" % StageShell.level(), "detail": reason, "tip": reason,
+		"lines": [["Giao đơn", "%d/%d" % [orders_done, orders.size()], ""], ["Đổ cơm", "%d lần" % spills, ""]]})
 
 func _on_next_pressed() -> void:
 	StageManager.change_stage(StageManager.StageID.STAGE_6_CAPSTONE)
