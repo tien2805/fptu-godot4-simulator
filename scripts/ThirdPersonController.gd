@@ -130,6 +130,9 @@ var move_lock: bool = false
 ## Wave 7: the body is held facing something while it moves (PlayerCombat's block faces the lock target): with it, or
 ## while aiming, the legs play the strafe / back-pedal clips (RigAnimator param "move_angle").
 var strafe_facing: bool = false
+## The model's Animator, looked up once per model (_animator): the per-frame speed and params are written to it directly.
+var _anim: Node = null
+var _anim_of: Node3D = null
 ## Wave 3 bullet time: asked first on each jump press (-> bool, true = consumed by a dive); the dive's frame counters.
 var dive_filter: Callable
 var dive_frames: int = 0
@@ -373,20 +376,31 @@ func _physics_process(delta: float) -> void:
 	if model:
 		var moving_state: bool = move_state == "GROUND" or move_state == "LAND_SOFT"
 		var sprint_anim: bool = is_sprinting and horizontal_speed > JOG_SPEED + 0.5
-		CharacterBuilder.set_speed(model, horizontal_speed if moving_state else 0.0)
-		CharacterBuilder.set_param(model, "run", 0.45 if sprint_anim else 0.0)
-		CharacterBuilder.set_param(model, "sprint", 1.0 if sprint_anim else 0.0)
-		CharacterBuilder.set_param(model, "lean", _lean)
-		# Wave 7: the strafe / back clips while the body faces something else than its way (aiming, PlayerCombat's block),
-		# and the Walk clip for a Ctrl-walk (RigAnimator params "move_angle", "walk")
-		var ma: float = 0.0
-		if moving_state and (aiming or strafe_facing) and horizontal_speed > 0.4:
-			var a: float = model.rotation.y
-			ma = atan2(velocity.x * cos(a) - velocity.z * sin(a), -velocity.x * sin(a) - velocity.z * cos(a))
-		CharacterBuilder.set_param(model, "move_angle", ma)
-		CharacterBuilder.set_param(model, "walk", 1.0 if moving_state and want_walk and not is_sprinting and horizontal_speed < WALK_SPEED + 0.7 else 0.0)
+		var an: Node = _animator()            # (cached: no node lookup per frame)
+		if an:
+			an.speed = horizontal_speed if moving_state else 0.0
+			var p: Dictionary = an.params
+			p["run"] = 0.45 if sprint_anim else 0.0
+			p["sprint"] = 1.0 if sprint_anim else 0.0
+			p["lean"] = _lean
+			# Wave 7: the strafe / back clips while the body faces something else than its way (aiming, PlayerCombat's
+			# block), and the Walk clip for a Ctrl-walk (RigAnimator params "move_angle", "walk")
+			var ma: float = 0.0
+			if moving_state and (aiming or strafe_facing) and horizontal_speed > 0.4:
+				var a: float = model.rotation.y
+				ma = atan2(velocity.x * cos(a) - velocity.z * sin(a), -velocity.x * sin(a) - velocity.z * cos(a))
+			p["move_angle"] = ma
+			p["walk"] = 1.0 if moving_state and want_walk and not is_sprinting and horizontal_speed < WALK_SPEED + 0.7 else 0.0
 	if cam_rig:
 		cam_rig.physics_step(_real_delta(delta) if move_state == "DIVE" else delta)   # same tick as the player (a dive: real time)
+
+
+## The model's Animator (CharacterBuilder.get_animator), looked up again only when the model or the node changes.
+func _animator() -> Node:
+	if _anim_of != model or _anim == null or not is_instance_valid(_anim):
+		_anim_of = model
+		_anim = CharacterBuilder.get_animator(model) if model != null else null
+	return _anim
 
 
 func _look_input() -> void:

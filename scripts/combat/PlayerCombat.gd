@@ -155,6 +155,8 @@ var _throw_target: Node3D = null
 ## Wave 7 counter cue: the attacker whose light hit the next [Q] press would counter (null = none), and how many times the
 ## cue landed on an attacker (one tick each; tests).
 var cue_enemy: Node3D = null
+## Space would roll now or be kept for a roll: worked out once per physics frame (can_roll(); the gun HUD reads it).
+var roll_ready: bool = false
 var cue_ticks: int = 0
 
 
@@ -380,6 +382,7 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	_dt = delta
 	if player == null or not is_instance_valid(player):
+		roll_ready = false
 		return
 	state_t += delta
 	invuln_left = maxf(0.0, invuln_left - delta)
@@ -432,6 +435,7 @@ func _physics_process(delta: float) -> void:
 	elif light:
 		_keep_attack("light")
 	_apply_body()
+	roll_ready = state != St.DOWN and _can_dodge(blocked) and in_fight()   # (in_fight's scan last: only when it matters)
 	if hud:
 		var shown: bool = fight_active or hp < max_hp - 0.01 or state == St.DOWN
 		hud.visible = shown and enabled and player.visible and not blocked
@@ -944,8 +948,9 @@ func _buffered_dodge(can: bool) -> void:
 
 
 ## Space would roll now or be kept for a roll (a fight is on and the combat is in control): the gun HUD's roll prompt.
+## The value of the last physics frame (roll_ready, set at the end of _physics_process): no lookup or scan per call.
 func can_roll() -> bool:
-	return player != null and state != St.DOWN and in_fight() and _can_dodge(blocked_fn.is_valid() and bool(blocked_fn.call()))
+	return roll_ready
 
 
 ## The state can start a roll on this frame.

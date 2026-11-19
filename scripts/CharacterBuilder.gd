@@ -2578,6 +2578,7 @@ class RigAnimator extends Node:
 		var amp: float = clampf(speed / 1.4, 0.0, 1.6)
 		_phase += dt * TAU * speed / 1.5
 		var sprint: float = clampf(float(params.get("sprint", 0.0)), 0.0, 1.0)
+		var strafe: String = "" if _pack_clip_playing != "" or amp < 0.08 else _strafe_anim()   # (once per frame)
 		if _pack_clip_playing != "":
 			if clip == "lie" and not player.is_playing():
 				pass   # giữ khung cuối (Death)
@@ -2586,9 +2587,9 @@ class RigAnimator extends Node:
 			if _fidget != "neutral":
 				_play_anim("Idle")
 				player.speed_scale = 1.0
-		elif _strafe_anim() != "":
+		elif strafe != "":
 			_fidget_stop()               # Wave 7: sideways / backwards while the body faces something (aim, block)
-			_play_anim(_strafe_anim())
+			_play_anim(strafe)
 			player.speed_scale = clampf(speed / 3.2, 0.45, 1.5)
 		elif (amp < 1.05 or float(params.get("walk", 0.0)) > 0.5) and float(params.get("run", 0.0)) < 0.3:
 			_fidget_stop()               # (Wave 7: param "walk" = a Ctrl-walk at 1.7 m/s plays Walk, not Run slowed down)

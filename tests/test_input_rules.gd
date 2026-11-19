@@ -269,10 +269,13 @@ func _a_flinch(t: int) -> void:
 		player.jump_override = true              # the dodge that came a moment too late
 	if t == 21:
 		_check(combat.state == PlayerCombat.St.HITSTUN and player.move_state == "GROUND" and combat._buf_dodge_t > -90.0, "Space in a flinch: no hop, the press is kept (%s)" % player.move_state)
+	if t > 20 and combat.state == PlayerCombat.St.HITSTUN:
+		mark["last_hs"] = t
 	if t > 21 and not mark.has("roll") and combat.state == PlayerCombat.St.DODGE:
 		mark["roll"] = t
 		var n: int = t - 20
-		_check(n >= 20 and n <= 23, "the roll starts as the 0.35 s flinch ends (%d frames)" % n)
+		# (the hit's short hit-stop runs first, so the frame count varies by a frame or two: the rule is "the next frame")
+		_check(n >= 20 and t == int(mark.get("last_hs", -9)) + 1, "the roll starts on the first frame after the 0.35 s flinch (%d frames, flinch to %d)" % [n, int(mark.get("last_hs", -9)) - 20])
 	if t == 100:
 		_check(mark.has("roll") and combat.buffered_dodges == int(mark["n"]) + 1, "the kept roll came out of the flinch (%s, %d vs %d)" % [str(mark), combat.buffered_dodges, int(mark.get("n", -1))])
 		_check(not jumped and max_y < 0.05, "no hop in the flinch (max y %.3f)" % max_y)
