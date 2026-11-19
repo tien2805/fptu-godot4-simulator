@@ -8,6 +8,8 @@
 # Run:  bash tools/gdtest.sh tests/test_phone_pages.gd
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+
 var fails: Array[String] = []
 var sd: Node
 var phone: StoryPhone
@@ -59,7 +61,7 @@ func _run() -> void:
 	sd = (load("res://scripts/story/StoryDirector.gd") as Script).new()
 	sd.name = "PagesDirector"
 	sd.set("nav_enabled", false)
-	sd.set("save_path", "user://test_phone_pages_%d.cfg" % OS.get_process_id())
+	sd.set("save_path", TmpUser.file("test_phone_pages.cfg"))   # never user:// (the owner's folder)
 	root.add_child(sd)
 	layer = CanvasLayer.new()
 	root.add_child(layer)
@@ -138,7 +140,7 @@ func _run() -> void:
 
 func _finish() -> void:
 	PhonePages.reset()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_phone_pages_%d.cfg" % OS.get_process_id()))
+	TmpUser.cleanup()
 	if fails.is_empty():
 		print("SUCCESS: PHONE PAGES (registry, order, modes, number keys, legacy tabs, scrolling row)")
 		quit(0)
