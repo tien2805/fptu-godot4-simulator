@@ -245,6 +245,10 @@ func _process(_d: float) -> bool:
 		11:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(int(sd.get("day")) == 1 and String(sd.get("step")) == "d1_stakeout", "Day 1: the stake-out beat (Phase B)")
 			_check(String(fr.get("tod_preset")) == "night", "Day 1's mission is at night")
 			var chip: String = String(sd.call("day_chip_text"))

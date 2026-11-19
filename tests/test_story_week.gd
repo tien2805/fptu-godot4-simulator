@@ -3,12 +3,25 @@
 #   _migration: SAVE_VERSION 2; version 1 saves at a morning beat, a mission beat and a bed beat load, gain the default
 #     `week` and flags.legacy_f_rule, and continue; a save of a newer version is refused and left alone; a version 2
 #     round trip keeps `week`; an edited `week` cannot add junk.
+#   _slots: the chain order of the six days; use_slot once per free beat only ("class", "ally", "sleep"), the time of day
+#     moves to after_tod, a refused second use, complete_step on an unused slot records "sleep" (the sleeping bot), the
+#     chip's second line.
+#   _gpa: StoryWeek arithmetic (best four, a missing session counts 0, the 3.2 line), the tiết chính table.
+#   world (FreeRoam in story mode): the free beat's bed marker ("Ngủ tới tối", no beam), the chip line, the sleep confirm
+#     ([Esc] closes it without the pause menu, [Enter] sleeps), Day 4's "Ngủ tới trưa" and noon after a used slot.
 # Run:  bash tools/gdtest.sh tests/test_story_week.gd <LOG>
 extends SceneTree
 
 var TMP: String = "user://test_story_week_save_%d.cfg" % OS.get_process_id()
 var fails: Array[String] = []
 var sd: Node
+## The autoload (the world part): FreeRoam builds its StoryRoam from it.
+var ad: Node
+var fr: Node
+var sr: StoryRoam
+var phase: int = 0
+var frames: int = 0
+var total: int = 0
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -27,14 +40,203 @@ func _initialize() -> void:
 	sd.set("nav_enabled", false)
 	_rm(TMP)
 	_migration()
+	_slots()
+	_gpa()
 	_rm(TMP)
 	_rm(TMP + ".bak")
+	sd.queue_free()
+	ad = root.get_node("StoryDirector")
+	ad.set("save_path", TMP)
+	ad.set("nav_enabled", false)
+
+
+func _end() -> bool:
+	_rm(TMP)
+	_rm(TMP + ".bak")
+	if ad:
+		ad.call("reset_state")
+		ad.set("save_path", "user://story_save.cfg")
 	if fails.is_empty():
-		print("✅ SUCCESS: STORY WEEK (save version 2, v1 migration at morning / mission / bed beats, the week round trip)")
+		print("✅ SUCCESS: STORY WEEK (save version 2, v1 migration at morning / mission / bed beats, the week round trip, slots, GPA, the free beat in the world)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())
 		quit(1)
+	return true
+
+
+## Enters day n's morning beat on director d (from the previous day's call), as the night before would.
+func _to_morning(d: Node, n: int) -> void:
+	d.set("step", "d%d_call" % (n - 1) if n > 1 else "d0_intro")
+	d.call("complete_step", String(d.get("step")))
+
+
+func _key(code: Key) -> void:
+	for down: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.keycode = code
+		ev.pressed = down
+		Input.parse_input_event(ev)
+
+
+func _next(p: int) -> void:
+	phase = p
+	frames = 0
+
+
+func _chip() -> String:
+	var vh: ViceHUD = fr.get("vice_hud")
+	return vh.day_label.text if ViceHUD.style_active() and vh else sr.day_label.text
+
+
+func _process(_d: float) -> bool:
+	frames += 1
+	total += 1
+	if total > 20000:
+		_check(false, "timeout in phase %d" % phase)
+		return _end()
+	match phase:
+		0:
+			ad.call("new_story", {"name": "Tuần"})
+			_to_morning(ad, 3)
+			ad.call("complete_step", "d3_morning")
+			_check(String(ad.get("step")) == "d3_free", "the story is at d3_free")
+			fr = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate()
+			fr.set("crowd_enabled", false)
+			root.add_child(fr)
+			sr = fr.get("story_roam")
+			_next(1)
+		1:
+			if frames < 20:
+				return false
+			if not _check(sr != null, "story free roam has its StoryRoam"):
+				return _end()
+			_check(String(fr.get("tod_preset")) == "morning", "the free beat runs in the morning (%s)" % String(fr.get("tod_preset")))
+			var mk: Node3D = sr.markers.get("d3_free")
+			_check(mk != null and mk.get_node_or_null("Beam") == null, "the bed marker of the free beat, with no story beam")
+			var tl: Label3D = mk.get_node_or_null("Title") as Label3D if mk else null
+			_check(tl != null and tl.text == "Ngủ tới tối", "its label reads Ngủ tới tối (%s)" % (tl.text if tl else "-"))
+			var chip: String = _chip()
+			_check(chip.contains("NGÀY 3 · CÒN 5 NGÀY") and chip.contains("BAN NGÀY · Tối nay: Bến container"), "the day chip's two lines: %s" % chip.replace("\n", " | "))
+			sr.active_marker = "d3_free"
+			_check(sr.hint_text() == "[E] Ngủ tới tối", "the hint: %s" % sr.hint_text())
+			_check(sr.start_marker("d3_free") and sr.sleep_confirm_open() and String(ad.get("step")) == "d3_free",
+				"[E] with the slot unused asks first, the beat stays")
+			_check(sr.sleep_confirm_label.text.begins_with("Buổi hôm nay chưa dùng. Ngủ tới tối luôn?"), "the confirm text: %s" % sr.sleep_confirm_label.text)
+			_key(KEY_ESCAPE)
+			_next(2)
+		2:
+			if frames < 3:
+				return false
+			var sm: Node = root.get_node("StageManager")
+			_check(not sr.sleep_confirm_open() and not bool(sm.call("is_paused")) and String(ad.get("step")) == "d3_free",
+				"[Esc] closes the confirm, not into the pause menu, the beat stays")
+			sr.start_marker("d3_free")
+			_key(KEY_ENTER)
+			_next(3)
+		3:
+			if frames < 10:
+				return false
+			_check(String(ad.get("step")) == "d3_sneak" and String(fr.get("tod_preset")) == "night", "[Enter]: the slot is slept away, night, the yard mission")
+			_check(String(ad.call("slot_of", 3)) == "sleep", "slot 3 = sleep")
+			_check(sr.markers.has("d3_sneak") and (sr.markers["d3_sneak"] as Node).get_node_or_null("Beam") != null, "the night marker has its beam again")
+			_check(not _chip().contains("Tối nay"), "at night the chip has one line again")
+			_to_morning(ad, 4)
+			ad.call("complete_step", "d4_morning")
+			_next(4)
+		4:
+			if frames < 10:
+				return false
+			var mk4: Node3D = sr.markers.get("d4_free")
+			var tl4: Label3D = mk4.get_node_or_null("Title") as Label3D if mk4 else null
+			_check(tl4 != null and tl4.text == "Ngủ tới trưa", "Day 4: Ngủ tới trưa")
+			_check(bool(ad.call("use_slot", "ally", "phuc", {})) and String(fr.get("tod_preset")) == "noon", "a hangout uses the slot: noon (%s)" % String(fr.get("tod_preset")))
+			_check(_chip().contains("BUỔI TRƯA · Trưa nay: Căn tin"), "the chip after the slot: %s" % _chip().replace("\n", " | "))
+			_check(not bool(ad.call("use_slot", "sleep")), "a used slot is refused")
+			_check(sr.start_marker("d4_free") and not sr.sleep_confirm_open() and String(ad.get("step")) == "d4_canteen",
+				"[E] with the slot used: no question, the canteen beat")
+			fr.queue_free()
+			_next(5)
+		5:
+			if frames < 5:
+				return false
+			return _end()
+	return false
+
+
+func _slots() -> void:
+	sd.call("new_story", {"name": "Tuần"})
+	var chain: Array[String] = []
+	var cur: String = StoryMissions.first_beat()
+	while cur != "" and chain.size() < 200:
+		chain.append(cur)
+		cur = String(StoryMissions.beat(cur).get("next", ""))
+	var firsts: Dictionary = {1: "d1_stakeout", 2: "d2_chase", 3: "d3_sneak", 4: "d4_canteen", 5: "d5_stealth", 6: "d6_shop"}
+	for n: int in firsts.keys():
+		var i: int = chain.find("d%d_morning" % n)
+		_check(i >= 0 and chain[i + 1] == "d%d_free" % n and chain[i + 2] == String(firsts[n]), "Day %d: morning, free, %s" % [n, String(firsts[n])])
+	_check(chain.find("d0_free") < 0 and chain.find("d7_free") < 0, "no slot on Days 0 and 7")
+	# outside a free beat nothing uses a slot
+	_check(not bool(sd.call("use_slot", "sleep")) and String(sd.call("day_chip_line2")) == "", "no slot at d0_wake, no second chip line")
+	_to_morning(sd, 2)
+	_check(not bool(sd.call("use_slot", "ally", "phuc", {})), "no slot during the morning scene")
+	sd.call("complete_step", "d2_morning")
+	_check(String(sd.get("step")) == "d2_free" and bool(sd.call("in_free_beat")) and not bool(sd.call("slot_used")), "d2_free, the slot unused")
+	_check(String(sd.call("day_chip_line2")) == "BAN NGÀY · Tối nay: Bầy Sói", "chip line 2: %s" % String(sd.call("day_chip_line2")))
+	var used: Array = []
+	sd.connect("slot_spent", func(dd: int, u: String) -> void: used.append([dd, u]))
+	_check(not bool(sd.call("use_slot", "class", "nope", {"level": 1, "rank": "A"})) and not bool(sd.call("use_slot", "class", "vovinam", {"level": 1, "rank": "F"})),
+		"an unknown class or a failing rank uses nothing")
+	_check(bool(sd.call("use_slot", "class", "do_an", {"level": 2, "rank": "A"})), "a passed class uses the slot")
+	var wk: Dictionary = sd.get("week")
+	_check(String((wk["slots"] as Dictionary).get(2, "")) == "class:do_an:2:A" and (wk["classes"] as Array).size() == 1
+		and String(((wk["classes"] as Array)[0] as Dictionary).get("id", "")) == "do_an", "week: slot 2 = class:do_an:2:A, one class")
+	_check(String(sd.get("tod")) == "sunset" and used.size() == 1 and int(used[0][0]) == 2, "the time of day moves to after_tod (sunset), slot_spent fired")
+	_check(String(sd.call("day_chip_line2")) == "BUỔI CHIỀU · Tối nay: Bầy Sói", "after the slot: %s" % String(sd.call("day_chip_line2")))
+	_check(not bool(sd.call("use_slot", "ally", "phuc", {})) and not bool(sd.call("use_slot", "sleep")), "the slot is used once")
+	var saved: Dictionary = sd.call("read_save", TMP)
+	_check(String(((saved.get("week", {}) as Dictionary).get("slots", {}) as Dictionary).get(2, "")) == "class:do_an:2:A", "use_slot autosaves")
+	_check(bool(sd.call("end_free_beat")) and String(sd.get("step")) == "d2_chase" and String(sd.get("tod")) == "night", "end_free_beat: the night mission")
+	_check(not bool(sd.call("end_free_beat")), "end_free_beat outside a free beat does nothing")
+	# the sleeping bot: complete_step on an unused slot records sleep
+	_to_morning(sd, 3)
+	sd.call("complete_step", "d3_morning")
+	sd.call("complete_step", "d3_free")
+	_check(String(sd.call("slot_of", 3)) == "sleep" and String(sd.get("step")) == "d3_sneak", "a bot that sleeps: slot 3 = sleep")
+	# Day 4 is a morning only
+	_to_morning(sd, 4)
+	sd.call("complete_step", "d4_morning")
+	_check(String(sd.call("day_chip_line2")) == "BUỔI SÁNG · Trưa nay: Căn tin", "Day 4 chip: %s" % String(sd.call("day_chip_line2")))
+	_check(bool(sd.call("use_slot", "ally", "linh", {})) and String(sd.get("tod")) == "noon" and ((sd.get("week") as Dictionary)["hangouts"] as Array) == ["linh"],
+		"a Day 4 hangout: noon, the hangout listed")
+	sd.call("end_free_beat")
+	_check(String(sd.get("step")) == "d4_canteen" and String(sd.get("tod")) == "noon", "Day 4: the canteen at noon")
+
+
+func _gpa() -> void:
+	var w: Dictionary = StoryWeek.default_week()
+	_check(is_equal_approx(StoryWeek.gpa(w), 0.0) and StoryWeek.sessions(w) == 0 and not StoryWeek.passes(w), "an empty week: GPA 0")
+	(w["classes"] as Array).append({"day": 1, "id": "vovinam", "level": 1, "rank": "S"})
+	(w["classes"] as Array).append({"day": 2, "id": "do_an", "level": 1, "rank": "A"})
+	_check(is_equal_approx(StoryWeek.gpa(w), 7.5 / 4.0) and is_equal_approx(StoryWeek.gpa_so_far(w), 3.75), "two classes: GPA 1.875 over four, 3.75 so far")
+	(w["classes"] as Array).append({"day": 3, "id": "lop_hoc", "level": 1, "rank": "A"})
+	(w["classes"] as Array).append({"day": 4, "id": "can_tin", "level": 1, "rank": "C"})
+	_check(is_equal_approx(StoryWeek.gpa(w), (4.0 + 3.5 + 3.5 + 1.5) / 4.0) and not StoryWeek.passes(w), "S A A C: 3.125, under 3.2")
+	(w["classes"] as Array).append({"day": 5, "id": "coi_thi", "level": 1, "rank": "B"})
+	_check(is_equal_approx(StoryWeek.gpa(w), (4.0 + 3.5 + 3.5 + 2.5) / 4.0) and StoryWeek.passes(w), "the best four of five: S A A B = 3.375, a pass")
+	var w2: Dictionary = StoryWeek.default_week()
+	for r: String in ["A", "A", "A", "B"]:
+		(w2["classes"] as Array).append({"day": 1, "id": "vovinam", "level": 1, "rank": r})
+	_check(StoryWeek.passes(w2) and is_equal_approx(StoryWeek.gpa(w2), 3.25), "A A A B = 3.25: three of four at A or better pass")
+	var w3: Dictionary = StoryWeek.default_week()
+	for r3: String in ["S", "S", "S"]:
+		(w3["classes"] as Array).append({"day": 1, "id": "vovinam", "level": 1, "rank": r3})
+	_check(is_equal_approx(StoryWeek.gpa(w3), 3.0) and not StoryWeek.passes(w3), "three S and a missing session: 3.0, no pass")
+	_check(StoryWeek.fmt_gpa(3.0) == "3,0" and StoryWeek.fmt_gpa(3.375) == "3,4", "GPA written with a comma (%s)" % StoryWeek.fmt_gpa(3.375))
+	_check(StoryWeek.main_class(1) == "vovinam" and StoryWeek.main_class(2) == "do_an" and StoryWeek.main_class(3) == "lop_hoc"
+		and StoryWeek.main_class(4) == "can_tin" and StoryWeek.main_class(5) == "coi_thi" and StoryWeek.is_main(6, "can_tin")
+		and StoryWeek.main_class(7) == "" and not StoryWeek.is_main(1, "do_an"), "the tiết chính table")
 
 
 func _rm(p: String) -> void:

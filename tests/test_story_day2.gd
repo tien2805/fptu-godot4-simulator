@@ -162,6 +162,10 @@ func _process(_d: float) -> bool:
 		3:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d2_chase" and sr.markers.has("d2_chase") and String(fr.get("tod_preset")) == "night", "the chase marker at night")
 			var mp: Vector2 = sr.marker_pos.get("d2_chase", Vector2.ZERO)
 			var dp: Vector3 = sr.anchors["duy_corner"]["pos"]
@@ -397,6 +401,10 @@ func _process(_d: float) -> bool:
 		15:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d3_sneak" and String(sd.call("day_chip_text")) == "NGÀY 3 · CÒN 5 NGÀY", "Day 3: the yard marker")
 			_check(sd.call("has_evidence", "E3"), "E3 kept")
 			sd.call("on_leave_to_menu")
@@ -437,6 +445,10 @@ func _process(_d: float) -> bool:
 			_next(21)
 		21:
 			if frames < 5:
+				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
 				return false
 			_check(String(sd.get("step")) == "d3_sneak" and not sd.call("has_evidence", "E3") and not sr.markers.has("d2_ledger"), "skipped: no E3, the ledger is gone with Day 2")
 			sd.call("set_step", "d2_duel")

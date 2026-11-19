@@ -209,6 +209,10 @@ func _process(_d: float) -> bool:
 		3:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d6_shop" and sr.markers.has("d6_shop") and sr.mission_node == null, "the shop marker by the Rạch Hầm bridge")
 			_check(sr.start_marker("d6_shop") and _finish_cine_in(fr) == "cine_d6_intro", "[E]: cine_d6_intro (Phúc hands over the uniform)")
 			_check(String(sd.get("last_nav")) == "lair:" + CANAL and String((sm.get("story_context") as Dictionary).get("lair", "")) == "canal", "the canal scene is launched")

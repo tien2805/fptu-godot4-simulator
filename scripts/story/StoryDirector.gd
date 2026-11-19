@@ -31,6 +31,8 @@ signal evidence_added(id: String)
 signal objective_changed(text: String)
 signal text_received(msg: Dictionary)
 signal step_changed(step: String)
+## Wave 9: the day's daytime slot was used (use: "class:<id>:<level>:<rank>", "ally:<id>" or "sleep").
+signal slot_spent(day: int, use: String)
 
 const SAVE_PATH: String = "user://story_save.cfg"
 const SAVE_VERSION: int = 2
@@ -146,10 +148,13 @@ func set_step(id: String) -> void:
 
 
 ## Finishes beat `id` (ignored unless it is the current step): grants its evidence, enters the next beat, autosaves.
+## A free beat (the daytime slot) whose slot was never used records "sleep" first (the bed, or a bot that sleeps).
 func complete_step(id: String) -> bool:
 	if id != step or id == "":
 		return false
 	var b: Dictionary = StoryMissions.beat(id)
+	if String(b.get("kind", "")) == "free" and not slot_used():
+		_record_use("sleep", "sleep", "", {})
 	if b.has("evidence"):
 		add_evidence(String(b["evidence"]))
 	if b.has("flag"):
@@ -275,6 +280,92 @@ func day_chip_text() -> String:
 	if day <= 0:
 		return "NGÀY 0 · THI EOS"
 	return "NGÀY %d · CÒN %d NGÀY" % [day, days_left()]
+
+
+## Wave 9 (spec 5.1): the chip's second line during a free beat, "BAN NGÀY · Tối nay: Bến container" (Day 4: "BUỔI SÁNG
+## · Trưa nay: Căn tin"; after the slot: "BUỔI CHIỀU"); "" outside a free beat.
+func day_chip_line2() -> String:
+	var b: Dictionary = beat()
+	if String(b.get("kind", "")) != "free":
+		return ""
+	var noon: bool = String(b.get("after_tod", "")) == "noon"
+	var part: String = ("BUỔI SÁNG" if noon else "BAN NGÀY") if not slot_used() else ("BUỔI TRƯA" if noon else "BUỔI CHIỀU")
+	var tonight: String = String(b.get("tonight", ""))
+	if tonight == "":
+		return part
+	return "%s · %s: %s" % [part, "Trưa nay" if noon else "Tối nay", tonight]
+
+
+# ---------------------------------------------------------------------------
+# Wave 9: the daytime slot (spec 5.3)
+# ---------------------------------------------------------------------------
+const T_SLOT_USED: String = "Hôm nay đã dùng buổi ban ngày rồi"
+
+
+func in_free_beat() -> bool:
+	return active and String(beat().get("kind", "")) == "free"
+
+
+## The use of day n's slot ("" = unused); on a free day after an ending, today's free_slot.
+func slot_of(n: int = -1) -> String:
+	if step == StoryMissions.FREE_DAY and (n < 0 or n == day):
+		return String(flags.get("free_slot", ""))
+	var v: Variant = (week.get("slots", {}) as Dictionary).get(day if n < 0 else n, "")
+	return String(v) if v is String else ""
+
+
+## true when today's slot is spent (a class passed, a hangout, or sleep).
+func slot_used() -> bool:
+	return slot_of() != ""
+
+
+## Records the day's one use of the slot (spec 5.3): kind "class" (id, info {"level", "rank"}), "ally" (id) or "sleep".
+## Only during a free beat and only once a day ("Hôm nay đã dùng buổi ban ngày rồi" is the caller's line). The time of day
+## moves on to the beat's after_tod; autosaves. false when refused.
+func use_slot(kind: String, id: String = "", info: Dictionary = {}) -> bool:
+	if not in_free_beat() or slot_used():
+		return false
+	var use: String = ""
+	match kind:
+		"class":
+			if not (id in StoryWeek.CLASS_IDS) or not StoryWeek.POINTS.has(String(info.get("rank", ""))):
+				return false
+			use = StoryWeek.class_use(id, clampi(int(info.get("level", 1)), 1, StoryWeek.MAX_LEVEL), String(info["rank"]))
+		"ally":
+			if id == "":
+				return false
+			use = "ally:" + id
+		"sleep":
+			use = "sleep"
+		_:
+			return false
+	_record_use(kind, use, id, info)
+	save_game()
+	return true
+
+
+func _record_use(kind: String, use: String, id: String, info: Dictionary) -> void:
+	var b: Dictionary = beat()
+	if step == StoryMissions.FREE_DAY:
+		flags["free_slot"] = use   # a free day after an ending: no GPA, the week of the finished run stays as it was
+	else:
+		(week["slots"] as Dictionary)[day] = use
+		if kind == "class":
+			(week["classes"] as Array).append({"day": day, "id": id, "level": clampi(int(info.get("level", 1)), 1, StoryWeek.MAX_LEVEL),
+				"rank": String(info.get("rank", "C"))})
+		elif kind == "ally" and not (week["hangouts"] as Array).has(id):
+			(week["hangouts"] as Array).append(id)
+	if b.has("after_tod"):
+		tod = String(b["after_tod"])
+	slot_spent.emit(day, use)
+
+
+## Ends the free beat (spec 5.3): the bed marker, "Chờ tới tối" in the phone and "TỚI TỐI LUÔN" call it. The player
+## stays where they stand. An unused slot is recorded as "sleep". false outside a free beat.
+func end_free_beat() -> bool:
+	if not in_free_beat():
+		return false
+	return complete_step(step)
 
 
 # ---------------------------------------------------------------------------

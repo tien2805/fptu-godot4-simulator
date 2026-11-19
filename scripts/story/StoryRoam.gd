@@ -27,6 +27,10 @@
 # Day 2 "Tokyo Drift" (plan 2026-10-27-d2x-drift.md): mission drift_duel (MissionDriftDuel, beat d2_drift); its slot
 # race_d2_drift is in MISSION_MUSIC for the catalogue, but SELF_MUSIC missions start their own track (the duel: silence
 # under the countdown, the track on GO); the chase track is never replaced by the roam track between the two beats.
+# Wave 9 stream week (spec 5.3, plan 2026-11-17-w9-week.md): kind "free" (the daytime slot): the bed marker at be6_bed
+# reads "Ngủ tới tối" (Day 4 "Ngủ tới trưa") and has no story beam; [E] there asks once when the slot is unused (sleep
+# confirm, [Enter] / [Esc] in _input before StageManager's pause key), then StoryDirector.end_free_beat; the time of day
+# follows the slot (slot_spent -> after_tod); the guidance points at the class picked in the phone, if any.
 class_name StoryRoam
 extends Node
 
@@ -145,7 +149,15 @@ const SELF_MUSIC: Array[String] = ["drift_duel"]
 const FIGHT_MUSIC: Dictionary = {"d2": "boss_d2"}
 ## Phase C: the yard missions run on the yard level (mission -> LairYard.mission_points task).
 const YARD_MISSIONS: Array[String] = ["sneak", "gunfight", "crates", "forklift"]
-const MARKER_KINDS: Array[String] = ["stage", "bed", "mission", "fight", "horror", "cine", "lair"]
+const MARKER_KINDS: Array[String] = ["stage", "bed", "mission", "fight", "horror", "cine", "lair", "free"]
+## Wave 9: the sleep confirm of a free beat with its slot unused.
+const T_SLEEP_ASK: String = "Buổi hôm nay chưa dùng. Ngủ tới %s luôn?  [Enter] Ngủ   [Esc] Thôi"
+const T_FREE_TOAST: String = "Ban ngày tự do: mở điện thoại [P], tab Hôm nay (đi học, nhắn bạn, ngủ tới tối)"
+var sleep_confirm: PanelContainer = null
+var sleep_confirm_label: Label = null
+## Wave 9: the class marker picked in the phone ("Chỉ đường"): the guidance of a free beat points at it (null = none).
+var picked_target: Node3D = null
+var picked_title: String = ""
 
 
 func setup(r: Node3D) -> void:
@@ -172,6 +184,8 @@ func setup(r: Node3D) -> void:
 		director.connect("day_changed", _on_day)
 		director.connect("evidence_added", _on_evidence)
 		director.connect("step_changed", _on_step)
+		if director.has_signal("slot_spent"):
+			director.connect("slot_spent", _on_slot_used)
 	StoryAudio.warm(beat_cues(director.call("beat") if director else {}, director) + WARM)   # the current beat's cues first
 	refresh()
 	_run_t = RUN_DELAY
@@ -180,8 +194,8 @@ func setup(r: Node3D) -> void:
 func _exit_tree() -> void:
 	if director and is_instance_valid(director):
 		for pair: Array in [["objective_changed", _on_objective], ["text_received", _on_text], ["day_changed", _on_day],
-				["evidence_added", _on_evidence], ["step_changed", _on_step]]:
-			if director.is_connected(String(pair[0]), pair[1]):
+				["evidence_added", _on_evidence], ["step_changed", _on_step], ["slot_spent", _on_slot_used]]:
+			if director.has_signal(String(pair[0])) and director.is_connected(String(pair[0]), pair[1]):
 				director.disconnect(String(pair[0]), pair[1])
 		director.call("register_roam", null)
 
@@ -287,7 +301,8 @@ func _rebuild_markers() -> void:
 	var b: Dictionary = director.call("beat") if director else {}
 	var kind: String = String(b.get("kind", ""))
 	if mission_node == null and kind in MARKER_KINDS and anchors.has(String(b.get("anchor", ""))):
-		_add_marker(String(b["id"]), anchors[String(b["anchor"])]["pos"], String(b.get("title", "")), kind)
+		var title: String = bed_label(b) if kind == "free" else String(b.get("title", ""))
+		_add_marker(String(b["id"]), anchors[String(b["anchor"])]["pos"], title, kind)
 	if mission_node == null and director:
 		for sd: Dictionary in b.get("side", []):
 			if bool(director.call("side_available", sd)) and anchors.has(String(sd.get("anchor", ""))):
@@ -331,7 +346,7 @@ func _make_marker(id: String, pos: Vector3, title: String, _kind: String) -> Nod
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.material_override = _glow(0.55)
 	root.add_child(ring)
-	if _kind != "side":
+	if _kind != "side" and _kind != "free":   # Wave 9: no story beam by day, the day has no single objective
 		StoryTravel.add_beam(root, travel)   # w7-travel: the story marker shows over the rooftops (side markers stay low)
 	for pair: Array in [["Title", title, 44, 5.7, Color(1.0, 0.95, 0.98)], ["Key", "[E]", 64, 6.5, PINK]]:
 		var l := Label3D.new()
@@ -492,6 +507,9 @@ func _update_chip() -> void:
 	if director == null:
 		return
 	var text: String = String(director.call("day_chip_text"))
+	var line2: String = String(director.call("day_chip_line2")) if director.has_method("day_chip_line2") else ""
+	if line2 != "":
+		text += "\n" + line2   # Wave 9: "BAN NGÀY · Tối nay: Bến container"
 	var unread: int = int(director.call("unread_count"))
 	var vh: ViceHUD = roam.get("vice_hud")
 	if vh:
@@ -521,14 +539,20 @@ static func distance_text(m: float) -> String:
 func _sync_guidance() -> void:
 	var id: String = String(director.get("step")) if director else ""
 	var node: Node3D = null
-	if mission_node == null and not HudSlots.quiet() and markers.has(id) and is_instance_valid(markers[id]):
+	var free: bool = String((_marker_info.get(id, {}) as Dictionary).get("kind", "")) == "free"
+	if free:
+		# Wave 9: by day the guidance points at the class picked in the phone, never at the bed
+		if mission_node == null and not HudSlots.quiet() and picked_target != null and is_instance_valid(picked_target):
+			node = picked_target
+	elif mission_node == null and not HudSlots.quiet() and markers.has(id) and is_instance_valid(markers[id]):
 		node = markers[id] as Node3D          # (quiet: a side activity runs, it has its own markers)
 	var nid: int = node.get_instance_id() if node != null else 0
 	if nid != _guide_id:
 		_guide_id = nid
 		guide.clear()
 		if node != null:
-			guide.track(node, "goal", String((_marker_info.get(id, {}) as Dictionary).get("title", "")), GUIDE_Y)
+			var gt: String = picked_title if free else String((_marker_info.get(id, {}) as Dictionary).get("title", ""))
+			guide.track(node, "goal", gt, GUIDE_Y)
 		_sync_radar_route(node)
 		_guide_t = 0.0
 	if node == null:
@@ -537,7 +561,8 @@ func _sync_guidance() -> void:
 			_update_chip()
 		return
 	var p: Vector3 = roam.call("roam_position")
-	goal_m = Vector2(p.x, p.z).distance_to(marker_pos[id])
+	var gp: Vector2 = Vector2(node.global_position.x, node.global_position.z) if free else marker_pos[id]
+	goal_m = Vector2(p.x, p.z).distance_to(gp)
 	guide.ref = roam.get("bike") if bool(roam.get("mounted")) else roam.get("player")
 	guide.set_on(node, goal_m > GUIDE_NEAR_M)
 	_guide_t -= CHECK_S
@@ -751,6 +776,8 @@ func run_step() -> void:
 		if phone.is_open():
 			phone.close()   # never leave the phone open under a cinematic / the call / the video
 	refresh()
+	if kind == "free" and live:
+		toast(T_FREE_TOAST)   # Wave 9: the phone buzzes, tab Hôm nay lists the day's three ways
 	var id: String = String(b.get("id", ""))
 	runs += 1
 	step_started.emit(id)
@@ -1315,6 +1342,8 @@ func hint_text() -> String:
 	var text: String = "[E] Nhiệm vụ: %s" % String(info.get("title", ""))
 	if String(info.get("kind", "")) == "bed":
 		text = "[E] Đi ngủ (kết thúc ngày) · " + String(info.get("title", ""))
+	elif String(info.get("kind", "")) == "free":
+		text = "[E] " + String(info.get("title", ""))
 	elif String(info.get("kind", "")) == "side":
 		text = "[E] Mở: %s" % String(info.get("title", ""))
 	return MOUNTED_PREFIX + text.trim_prefix("[E] ") if bool(roam.get("mounted")) else text
@@ -1358,7 +1387,94 @@ func start_marker(id: String) -> bool:
 		"bed":
 			director.set("spawn", null)
 			return bool(director.call("complete_step", id))
+		"free":
+			if not bool(director.call("slot_used")):
+				open_sleep_confirm(b)   # asks once: "Buổi hôm nay chưa dùng. Ngủ tới tối luôn?"
+				return true
+			director.set("spawn", null)
+			return bool(director.call("end_free_beat"))
 	return false
+
+
+# ---------------------------------------------------------------------------
+# Wave 9: the free beat (the daytime slot)
+# ---------------------------------------------------------------------------
+## The bed marker's label of free beat b: "Ngủ tới tối" (a morning-only beat: "Ngủ tới trưa").
+static func bed_label(b: Dictionary) -> String:
+	return "Ngủ tới trưa" if String(b.get("after_tod", "")) == "noon" else "Ngủ tới tối"
+
+
+func open_sleep_confirm(b: Dictionary) -> void:
+	if sleep_confirm == null:
+		sleep_confirm = PanelContainer.new()
+		sleep_confirm.name = "SleepConfirm"
+		sleep_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+		sleep_confirm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.08, 0.02, 0.12, 0.94)
+		st.border_color = PINK
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(12)
+		st.content_margin_left = 22
+		st.content_margin_right = 22
+		st.content_margin_top = 12
+		st.content_margin_bottom = 12
+		sleep_confirm.add_theme_stylebox_override("panel", st)
+		sleep_confirm.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		sleep_confirm.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		sleep_confirm.grow_vertical = Control.GROW_DIRECTION_BOTH
+		ui.add_child(sleep_confirm)
+		sleep_confirm_label = _label("", 20, Color("#FFE6F3"))
+		sleep_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sleep_confirm.add_child(sleep_confirm_label)
+	sleep_confirm_label.text = T_SLEEP_ASK % ("trưa" if String(b.get("after_tod", "")) == "noon" else "tối")
+	sleep_confirm.visible = true
+
+
+func sleep_confirm_open() -> bool:
+	return sleep_confirm != null and sleep_confirm.visible
+
+
+## [Enter] on the sleep confirm: the slot is slept away and the night (or noon) comes.
+func confirm_sleep() -> bool:
+	if not sleep_confirm_open():
+		return false
+	sleep_confirm.visible = false
+	director.set("spawn", null)
+	return bool(director.call("end_free_beat"))
+
+
+func cancel_sleep() -> void:
+	if sleep_confirm != null:
+		sleep_confirm.visible = false
+
+
+## The slot was used (a class passed, a hangout, sleep): the time of day moves on, the chip says so.
+func _on_slot_used(_day: int, _use: String) -> void:
+	if roam.get("cine_player") == null:
+		roam.call("set_time_of_day", String(director.get("tod")))
+	_update_chip()
+
+
+## The class picked in the phone ("Chỉ đường"): the free beat's guidance points at it (null clears it).
+func pick_target(node: Node3D, title: String) -> void:
+	picked_target = node
+	picked_title = title
+	_guide_id = -1
+
+
+func _input(event: InputEvent) -> void:
+	if not sleep_confirm_open() or not (event is InputEventKey):
+		return
+	var k: InputEventKey = event
+	if not k.pressed or k.echo:
+		return
+	if k.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+		confirm_sleep()
+		get_viewport().set_input_as_handled()
+	elif k.physical_keycode == KEY_ESCAPE:
+		cancel_sleep()   # before StageManager's pause key (as StoryPhone does)
+		get_viewport().set_input_as_handled()
 
 
 ## [E] at a side marker (E2 locker): its evidence once, a toast with its line.
