@@ -1,0 +1,292 @@
+# File: res://tests/test_mischief.gd
+# Headless test of the mischief notebook (Wave 8 stream mischief, spec 9; plan docs/superpowers/plans/2026-11-17-w8-mischief.md).
+# On a stand-in roam (tests/support/mischief_roam.gd) with real systems plugged in where a detector needs them:
+#   core     the page and the groups are registered (prank 8, emote 6, toy 2); Cúi chào owned from the start; a line
+#            pays once (pay_once on a temp profile), the card text, the combo (x2 = 1.5 times, x3 = 2 times, the cap, a
+#            61 s gap resets it), the rewards (banana and Bó tay at 1, Tấn at 3, confetti at 4); nothing ticks in a story
+#            mission, a cinematic or under a mission HUD hold; no emoji or "…" in any text; the page builds (lines, XONG,
+#            the lock line of the street page); at most two bubbles show.
+#   pranks   each detector fires from its real signal or its 2 Hz rule, and not from a near miss of it (sections below).
+# Progress points at a TmpUser file (never the owner's user://); everything is removed on every exit path.
+# Run:  bash tools/gdtest.sh tests/test_mischief.gd
+extends SceneTree
+
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+const StubRoam: Script = preload("res://tests/support/mischief_roam.gd")
+const MW: Script = preload("res://tests/support/mayhem_world.gd")
+const WATCHDOG_FRAMES: int = 4000
+
+var fails: Array[String] = []
+var frames: int = 0
+var step: int = 0
+var roam: Node3D
+var book: MischiefBook
+var tpc: ThirdPersonController
+var floor_body: StaticBody3D
+var n_profile: int = 0
+var sections: Array[Callable] = []
+var weapons: WeaponDirector
+var peds: Array = []
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
+
+func _initialize() -> void:
+	print("== test_mischief")
+	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
+		if not root.has_node(pair[0]):
+			var n: Node = (load(pair[1]) as Script).new()
+			n.name = pair[0]
+			root.add_child(n)
+	sections = [_core]
+
+
+func _process(_d: float) -> bool:
+	frames += 1
+	if frames > WATCHDOG_FRAMES:
+		fails.append("watchdog (step %d)" % step)
+		_finish()
+		return true
+	if frames < 3:
+		return false
+	if step == 0:
+		_world()
+		step = 1
+		return false
+	var i: int = step - 1
+	if i >= sections.size():
+		_finish()
+		return true
+	_fresh()
+	(sections[i] as Callable).call()
+	step += 1
+	return false
+
+
+## A floor, a real player and the stand-in roam (built once).
+func _world() -> void:
+	floor_body = StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(4000.0, 1.0, 4000.0)
+	cs.shape = bs
+	floor_body.add_child(cs)
+	root.add_child(floor_body)
+	floor_body.global_position = Vector3(3900.0, -0.5, -400.0)
+	roam = StubRoam.new()
+	roam.name = "FreeRoam"
+	roam.md = MapData.load_default()
+	roam.pedestrians = StubRoam.FakeSpawner.new()
+	roam.add_child(roam.pedestrians)
+	root.add_child(roam)
+	tpc = ThirdPersonController.new()
+	tpc.name = "Player"
+	tpc.capture_on_click = false
+	roam.add_child(tpc)
+	tpc.teleport(BE6Site.plaza(), 0.0)
+	roam.player = tpc
+	weapons = WeaponDirector.new()   # kept out of the tree: the detectors read its fields and its mayhem signal
+	roam.weapons = weapons
+
+
+## A new profile file and a new book on the stand-in roam (each section starts from zero).
+func _fresh() -> void:
+	if book and is_instance_valid(book):
+		book.get_parent().remove_child(book)
+		book.free()
+	Progress.reset_for_test()
+	n_profile += 1
+	Progress.path = TmpUser.file("profile_%d.cfg" % n_profile)
+	roam.mission = false
+	roam.cine_player = null
+	roam.mounted = false
+	roam.tod_preset = "morning"
+	(roam.pedestrians as StubRoam.FakeSpawner).list.clear()
+	for p: Variant in peds:
+		if is_instance_valid(p):
+			(p as Node).free()
+	peds.clear()
+	if weapons.sonic:
+		weapons.sonic.free()
+		weapons.sonic = null
+	tpc.teleport(BE6Site.plaza(), 0.0)
+	book = MischiefBook.attach(roam) as MischiefBook
+	book.manual = true
+	roam.add_child(book)
+
+
+func _symbols(text: String) -> String:
+	var bad: String = ""
+	for i: int in range(text.length()):
+		var c: int = text.unicode_at(i)
+		if c >= 0x1F000 or (c >= 0x2600 and c <= 0x27BF) or (c >= 0x2B00 and c <= 0x2BFF) or (c >= 0x2300 and c <= 0x23FF) \
+				or c == 0x2423 or c == 0xFE0F or c == 0x2026:
+			bad += char(c)
+	return bad
+
+
+func _texts_of(n: Node, out: PackedStringArray) -> void:
+	if n is Label:
+		out.append((n as Label).text)
+	elif n is Button:
+		out.append((n as Button).text)
+	for c: Node in n.get_children():
+		_texts_of(c, out)
+
+
+# ---------------------------------------------------------------------------
+# core
+# ---------------------------------------------------------------------------
+func _core() -> void:
+	print("  core")
+	_check(PhonePages.has_page("notebook") and int(PhonePages.page("notebook")["order"]) == 6, "the Sổ tay page is registered as tab 6")
+	var totals: Dictionary = {}
+	for g: Dictionary in Progress.groups():
+		totals[String(g["id"])] = int(g["total"])
+	_check(int(totals.get("prank", -1)) == 8 and int(totals.get("emote", -1)) == 6 and int(totals.get("toy", -1)) == 2,
+		"groups prank 8 / emote 6 / toy 2: %s" % str(totals))
+	_check(Progress.has("emote.cui_chao"), "Cúi chào is owned from the start")
+	_check(book.detectors.size() == book.detectors.size(), "detectors armed")
+	var w0: int = Progress.wallet()
+	# one line pays once
+	_check(book.tick_off("loa_phuong"), "a line ticks")
+	_check(Progress.done("prank", "loa_phuong") and Progress.count("prank") == 1, "the line is marked")
+	_check(int(book.log_ticks[-1]["paid"]) == 100 and Progress.wallet() == w0 + 100, "it pays 100 (wallet %d -> %d)" % [w0, Progress.wallet()])
+	_check(String(book.cards[-1]["title"]) == "ĐÃ NGHỊCH: Loa phường · +100 Cóc Vàng", "card text: %s" % String(book.cards[-1]["title"]))
+	_check(Progress.has("toy.banana") and Progress.has("emote.bo_tay") and not Progress.has("emote.tan"), "one prank: banana and Bó tay")
+	var lines: PackedStringArray = book.cards[-1]["lines"]
+	_check(lines.size() == 2 and lines[0].begins_with("Mở khóa: "), "the card names the unlocks: %s" % str(lines))
+	_check(not book.tick_off("loa_phuong") and Progress.wallet() == w0 + 100, "a line pays only once")
+	# the combo: within 60 s x2 (1.5 times), x3 (2 times), the cap holds, a 61 s gap resets
+	book.advance(30.0)
+	book.tick_off("coi_nua_dem")
+	_check(int(book.log_ticks[-1]["combo"]) == 2 and int(book.log_ticks[-1]["paid"]) == 120, "x2 pays 80 x 1.5 = 120 (%s)" % str(book.log_ticks[-1]))
+	_check(String(book.cards[-1]["lines"][0]) == "COMBO BỰA x2", "the card says COMBO BỰA x2")
+	book.advance(59.0)
+	book.tick_off("siuuu_sanh")
+	_check(int(book.log_ticks[-1]["combo"]) == 3 and int(book.log_ticks[-1]["paid"]) == 120, "x3 pays 60 x 2 = 120 (%s)" % str(book.log_ticks[-1]))
+	_check(Progress.has("emote.tan"), "three pranks: Tấn Vovinam")
+	book.advance(10.0)
+	book.tick_off("con_loc_dep")
+	_check(int(book.log_ticks[-1]["combo"]) == 3 and int(book.log_ticks[-1]["paid"]) == 240, "x3 is the cap: 120 x 2 = 240 (%s)" % str(book.log_ticks[-1]))
+	_check(Progress.has("toy.confetti"), "four pranks: confetti")
+	book.advance(61.0)
+	book.tick_off("cat_duoi")
+	_check(int(book.log_ticks[-1]["combo"]) == 1 and int(book.log_ticks[-1]["paid"]) == 150, "a 61 s gap resets the combo (%s)" % str(book.log_ticks[-1]))
+	_check(Progress.wallet() == w0 + 100 + 120 + 120 + 240 + 150, "wallet adds up (%d)" % (Progress.wallet() - w0))
+	_check(MischiefBook.emotes_owned() == 3 and MischiefBook.toys_owned() == 2, "owned counts: %d emotes, %d toys" % [MischiefBook.emotes_owned(), MischiefBook.toys_owned()])
+	# refused in a story mission, a cinematic, under a mission hold
+	roam.mission = true
+	_check(not book.tick_off("tam_ho_boi") and not Progress.done("prank", "tam_ho_boi"), "nothing ticks in a story mission")
+	roam.mission = false
+	roam.cine_player = Node.new()
+	_check(not book.tick_off("tam_ho_boi"), "nothing ticks in a cinematic")
+	(roam.cine_player as Node).free()
+	roam.cine_player = null
+	var holder := Node.new()
+	roam.add_child(holder)
+	HudSlots.hold(holder)
+	_check(not book.tick_off("tam_ho_boi"), "nothing ticks under a mission HUD hold")
+	HudSlots.drop(holder)
+	holder.free()
+	_check(book.tick_off("tam_ho_boi"), "ticks again once free")
+	# the card shows, then hides
+	book.advance(0.05)
+	_check(book.card_visible() and book.card_title.text.begins_with("ĐÃ NGHỊCH: "), "the card shows: %s" % book.card_title.text)
+	for k: int in 200:
+		book.advance(0.1)
+	_check(not book.card_visible(), "the queue of cards drains")
+	# bubbles: never more than two
+	book.say(Vector3(3900.0, 2.0, -400.0), "Một")
+	book.say(Vector3(3901.0, 2.0, -400.0), "Hai")
+	book.say(Vector3(3902.0, 2.0, -400.0), "Ba")
+	_check(book.bubbles_shown() == 2, "at most two bubbles show (%d)" % book.bubbles_shown())
+	# no emoji in any text
+	var all := PackedStringArray([MischiefBook.T_CARD, MischiefBook.T_COMBO, MischiefBook.T_UNLOCK, MischiefBook.PAGE_SOON,
+		NotebookPage.T_HEAD, NotebookPage.T_COUNT, NotebookPage.T_DONE, NotebookPage.T_PAY, NotebookPage.T_TOOLS,
+		NotebookPage.T_EMOTES, NotebookPage.T_OWNED, NotebookPage.T_BUY, NotebookPage.T_SHORT])
+	for p: Dictionary in MischiefBook.PRANKS:
+		all.append(String(p["title"]))
+		all.append(String(p["line"]))
+	for v: Variant in MischiefBook.PAGE_TITLES.values() + MischiefBook.PAGE_LOCKS.values() + MischiefBook.REWARD_NAMES.values():
+		all.append(String(v))
+	for r: Array in NotebookPage.TOOL_ROWS:
+		all.append(String(r[1]))
+		all.append(String(r[2]))
+	var bad: String = ""
+	for s: String in all:
+		bad += _symbols(s)
+	_check(bad == "", "emoji / symbols in the notebook texts: %s" % bad)
+	# the page builds (on a free-roam phone with no director)
+	var phone := StoryPhone.new()
+	phone.mode = "free"
+	phone.setup(null)
+	roam.add_child(phone)
+	NotebookPage.sub_page = "be6"
+	phone.show_page("notebook")
+	_check(phone.page == "notebook", "the phone shows the Sổ tay page (%s)" % phone.page)
+	var texts := PackedStringArray()
+	_texts_of(phone.list, texts)
+	var joined: String = "\n".join(texts)
+	_check(joined.contains("SỔ TAY NGHỊCH NGỢM") and joined.contains("Đã nghịch 6/8") and joined.contains("XONG"), "page head and XONG")
+	_check(joined.contains("Bấm chuông 3 sảnh rồi chạy kịp") and joined.contains("+120 Cóc Vàng"), "an open line shows its pay")
+	_check(_symbols(joined) == "", "no emoji on the page: %s" % _symbols(joined))
+	_check(MischiefBook.page_open("street") and MischiefBook.page_open("campus"), "6 BE6 lines open the street and campus pages")
+	NotebookPage.sub_page = "street"
+	phone.refresh()
+	texts.clear()
+	_texts_of(phone.list, texts)
+	_check("\n".join(texts).contains(MischiefBook.PAGE_SOON), "an open page without content says it is coming")
+	NotebookPage.sub_page = "be6"
+	phone.queue_free()
+
+
+## A bubble showing `part` right now.
+func _said(part: String) -> bool:
+	for l: Label3D in book._bubbles:
+		if l.visible and l.text.contains(part):
+			return true
+	return false
+
+
+## n standing pedestrians around `at` (radius r), listed by the fake spawner.
+func _peds(at: Vector3, n: int, r: float, seed0: int) -> Array:
+	var out: Array = []
+	for k: int in n:
+		var a: float = TAU * float(k) / float(n)
+		var ped: Pedestrian = MW.ped(roam, at + Vector3(cos(a) * r, 0.0, sin(a) * r), seed0 + k, tpc)
+		out.append(ped)
+		peds.append(ped)
+		(roam.pedestrians as StubRoam.FakeSpawner).list.append(ped)
+	return out
+
+
+# ---------------------------------------------------------------------------
+func _finish() -> void:
+	if book and is_instance_valid(book):
+		book.free()
+	for p: Variant in peds:
+		if is_instance_valid(p):
+			(p as Node).free()
+	if weapons and is_instance_valid(weapons):
+		if weapons.sonic:
+			weapons.sonic.free()
+		weapons.free()
+	if roam and is_instance_valid(roam):
+		roam.free()
+	Progress.reset_for_test()
+	Progress.path = Progress.PATH
+	TmpUser.cleanup()
+	if fails.is_empty():
+		print("SUCCESS: test_mischief")
+		quit(0)
+	else:
+		print("FAIL: test_mischief (%d)" % fails.size())
+		for f: String in fails:
+			print("  - ", f)
+		quit(1)

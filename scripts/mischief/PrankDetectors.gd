@@ -1,0 +1,50 @@
+# File: res://scripts/mischief/PrankDetectors.gd
+# The detectors of the notebook's lines (spec 9.2, 9.3): one small object per prank, made by make(name) from the
+# "detector" field of MischiefBook.PRANKS. A detector is armed once (arm(book)): it connects to the signals of the roam's
+# systems, or sets `ticks` and gets tick() from the book at 2 Hz (MischiefBook.TICK_S), never per frame. When its rule
+# holds it calls fire(ctx) = book.tick_off(id, ctx); the book refuses while it is not armed (cinematic, mission, hold).
+# disarm() drops every connection (the book's _exit_tree). Everything reads the roam through the book's accessors.
+class_name PrankDetectors
+extends RefCounted
+
+
+class Detector extends RefCounted:
+	var id: String = ""
+	var book: MischiefBook = null
+	var ticks: bool = false               # true: the book calls tick() at 2 Hz
+	var _conns: Array = []                # [Signal, Callable]
+
+	func arm(b: MischiefBook) -> void:
+		book = b
+
+	func tick() -> void:
+		pass
+
+	func disarm() -> void:
+		for c: Array in _conns:
+			var s: Signal = c[0]
+			if not s.is_null() and s.is_connected(c[1]):
+				s.disconnect(c[1])
+		_conns.clear()
+
+	func listen(obj: Object, sig: StringName, fn: Callable) -> void:
+		if obj == null or not is_instance_valid(obj) or not obj.has_signal(sig):
+			return
+		var s: Signal = Signal(obj, sig)
+		if not s.is_connected(fn):
+			s.connect(fn)
+			_conns.append([s, fn])
+
+	func done() -> bool:
+		return Progress.done("prank", id)
+
+	func fire(ctx: Dictionary = {}) -> bool:
+		return book != null and book.tick_off(id, ctx)
+
+
+## The detector named in PRANKS ("LoaPhuong" ...); null for a name this build does not have.
+static func make(kind: String) -> Detector:
+	match kind:
+		_:
+			return null
+

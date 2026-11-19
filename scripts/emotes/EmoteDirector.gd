@@ -78,6 +78,21 @@ var _bubble_left: float = 0.0
 var _extras: Array = []                  # [node, seconds left]: shout-back bubbles and voices
 
 
+## w8-mischief: the emotes the notebook lists (every entry with an unlock id), in wheel order.
+static func shop_rows() -> Array:
+	var out: Array = []
+	for e: Dictionary in EMOTES:
+		if String(e.get("unlock", "")) != "":
+			out.append(e)
+	return out
+
+
+## w8-mischief: an emote is owned when it has no unlock id, is owned from the start, or Progress has its id.
+static func owned(e: Dictionary) -> bool:
+	var u: String = String(e.get("unlock", ""))
+	return u == "" or bool(e.get("start", false)) or Progress.has(u)
+
+
 func _ready() -> void:
 	process_priority = 20                # after the RigAnimator (10): the emote pose wins
 	rng.seed = 2210
