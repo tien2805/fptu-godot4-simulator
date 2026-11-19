@@ -122,7 +122,7 @@ func _start() -> void:
 		bb.visible = false
 	biker = {"body": bb, "path": [], "slot": -1, "tag": _tag(bb, "BẦY SÓI", Color("#FF8A3C"), 2.3), "bubble": _tag(bb, "", INK, 2.6)}
 	_fresh_shift()
-	radio_as("phuc", "Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Nhanh tay lên mày!", "", 5.0)
+	_phuc("Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Nhanh tay lên mày!", 5.0)
 
 
 ## A new shift (start and THỬ LẠI): trust, the queue, the events, the cups.
@@ -203,18 +203,24 @@ func _tick(dt: float) -> void:
 	_bot_tick(dt)
 
 
+## Phúc on the phone, or Linh in his place when he was reported (StoryVariants, spec 17.6).
+func _phuc(line: String, secs: float) -> void:
+	var v: Array = StoryVariants.radio("phuc", line, StoryVariants.choices_now())
+	radio_as(String(v[0]), String(v[1]), "", secs)
+
+
 ## The event is announced as it comes due (the radio / the sound), its customer takes the next ticket.
 func _announce(ev: String) -> void:
 	beats.append(ev)
 	match ev:
 		"biker":
 			play_cue("engine_roar", -6.0)
-			radio_as("phuc", "Bầy Sói tới! Tụi nó gọi \"như cũ\" là ly L, trà truyền thống, trân châu. Nhớ nha!", "", 5.0)
+			_phuc("Bầy Sói tới! Tụi nó gọi \"như cũ\" là ly L, trà truyền thống, trân châu. Nhớ nha!", 5.0)
 		"rush":
 			rush_left = RUSH_N
 			popup(T_RUSH, 1.8, WARN)
 			play_cue("school_bell", -10.0)
-			radio_as("phuc", "Tan ca rồi, khách vô ào ào kìa. Lẹ tay lên!", "", 4.0)
+			_phuc("Tan ca rồi, khách vô ào ào kìa. Lẹ tay lên!", 4.0)
 		"intercom":
 			codeword = true
 			play_cue("static_burst", -8.0)
@@ -248,7 +254,7 @@ func _new_order(c: Dictionary) -> void:
 			want = [USUAL.duplicate()]
 			cups = _cups_for(want)
 			text = "NHƯ CŨ"
-			hint = "(Như cũ = ly L, Trà truyền thống, Trân châu)" if Difficulty.easy else "Như cũ là gì ta... Phúc vừa nói mà?"
+			hint = StoryVariants.shop_hint(Difficulty.easy, StoryVariants.choices_now())   # w9-hearing: Linh does not know it
 			c = _swap_biker(c)
 			_say(c, "Như cũ!", 1.6)
 		"vip":

@@ -228,6 +228,7 @@ func has_evidence(id: String) -> bool:
 
 
 func add_text(from: String, text: String) -> void:
+	text = StoryVariants.text(step, from, text, choices, self)   # w9-hearing: choices the world remembers (spec 17.6)
 	var msg: Dictionary = {"from": from, "text": fmt(text), "day": day, "read": false}
 	texts.append(msg)
 	text_received.emit(msg)

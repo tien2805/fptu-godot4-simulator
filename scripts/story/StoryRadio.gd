@@ -62,7 +62,7 @@ var player: AudioStreamPlayer
 
 ## The radio lines of a beat (copy; [] when it has none).
 static func lines(beat_id: String) -> Array:
-	return (SCRIPTS.get(beat_id, CastD7.RADIO.get(beat_id, [])) as Array).duplicate(true)   # Day 7 lines: CastD7 (w4-day7)
+	return StoryVariants.radio_lines(beat_id, (SCRIPTS.get(beat_id, CastD7.RADIO.get(beat_id, [])) as Array).duplicate(true))   # Day 7 lines: CastD7 (w4-day7); w9-hearing: the choice variants (spec 17.6)
 
 
 static func prefix(speaker_id: String) -> String:

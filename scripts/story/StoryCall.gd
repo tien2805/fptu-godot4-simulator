@@ -25,6 +25,8 @@ const RED := Color("#FF3B5C")
 
 var days: int = 7
 var manual: bool = false
+## w9-hearing (spec 17.6): a second playthrough, the caller opens with "Lại là mày à?" (StoryVariants.second_run()).
+var again: bool = false
 var reduce: bool = false
 var force_skip_hold: bool = false
 var phase: String = "idle"       # idle | fade | ring | voice | hangup | out | done
@@ -51,10 +53,11 @@ var _screen_pos: Vector2 = Vector2.ZERO
 var _ended: bool = false
 
 
-## opts: manual (step() drives), reduce (default: the "Giảm hù dọa" setting).
+## opts: manual (step() drives), reduce (default: the "Giảm hù dọa" setting), again (default: an ending already reached).
 func start(n: int, opts: Dictionary = {}) -> void:
 	days = n
 	manual = bool(opts.get("manual", false))
+	again = bool(opts.get("again", StoryVariants.second_run()))
 	reduce = bool(opts.get("reduce", StoryUtil.reduce_scares()))
 	layer = 121   # above StageManager.modal_layer / CinePreview (120) and the cinematic overlay (110)
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -64,7 +67,7 @@ func start(n: int, opts: Dictionary = {}) -> void:
 
 
 func full_line() -> String:
-	return "...Mày... còn... %d ngày..." % days
+	return StoryVariants.call_line(days, again)
 
 
 func _build() -> void:
