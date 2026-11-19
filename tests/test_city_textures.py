@@ -23,6 +23,7 @@ SPEC = {
     "city_beverly_facade_n.png": (512, 546, "RGB", True),
     "city_mall_facade.png": (512, 273, "RGB", True),
     "city_shophouse_facade.png": (2048, 1024, "RGB", False),  # W8 atlas: 8 fronts 4 m x 2 storeys over 32 m of side wall
+    "city_shophouse_facade_shut.png": (2048, 1024, "RGB", False),   # W8: the night albedo, six fronts shuttered
     "city_industrial_facade.png": (512, 273, "RGB", True),
     "city_canal_water.png": (512, 512, "RGB", True),
     "city_road_overlay.png": (512, 256, "RGBA", False),

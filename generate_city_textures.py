@@ -15,6 +15,7 @@ phủ trọn một căn từ lan can mái xuống vỉa hè. Mép DƯỚI ảnh 
   city_mall_facade.png           6,0 m x 1 tầng    Vincom: 4 tấm kính lớn 1,3 m dưới dải biển hiệu cam
   city_shophouse_facade.png     atlas 2048 x 1024  (Wave 8 city) hàng trên 8 mặt tiền mở 4 m x 2 tầng (TRÀ SỮA .. CƠM TẤM),
                                  hàng dưới tường hông / sau 32 m liền (lặp theo u); emission _e nửa cỡ
+  city_shophouse_facade_shut.png như atlas         ban đêm: 6 mặt tiền kéo cửa cuốn, NET CỎ 5K và CƠM TẤM vẫn mở
   city_industrial_facade.png     6,0 m x 1 tầng    tôn sóng bạc hà, cửa cuốn, ô cửa sổ cao 1,2 m, ống thoát nước
   city_<style>_facade_e.png      như mặt đứng      bản đồ phát sáng ban đêm (Wave 8 city): biển hiệu đủ sáng, cửa sổ 30-45 %
                                  (tower, beverly: lưới 8 x 8 ô cửa trên UV2, 22 / 64 ô sáng)
@@ -649,6 +650,8 @@ def make_shophouse():
     im, em = draw_shophouse()
     save(im, "city_shophouse_facade.png")
     save(em, "city_shophouse_facade_e.png")
+    shut, _ = draw_shophouse(shut=True)   # the night albedo (spec 14.2 item 4): six fronts shuttered, two open
+    save(shut, "city_shophouse_facade_shut.png")
 
 
 def make_industrial():

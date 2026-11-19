@@ -12,10 +12,10 @@ const FILES: Array[String] = [
 	"city_canal_water.png", "city_road_overlay.png", "city_roof_flat.png",
 	# W8 city: the night emission maps (spec 14.2), read by ViceStyle.window_emission_texture
 	"city_tower_facade_e.png", "city_beverly_facade_e.png", "city_mall_facade_e.png", "city_shophouse_facade_e.png",
-	"city_industrial_facade_e.png",
+	"city_industrial_facade_e.png", "city_shophouse_facade_shut.png",
 ]
 
-const WIDTHS: Dictionary = {"city_shophouse_facade.png": 2048, "city_shophouse_facade_e.png": 1024}
+const WIDTHS: Dictionary = {"city_shophouse_facade.png": 2048, "city_shophouse_facade_e.png": 1024, "city_shophouse_facade_shut.png": 2048}
 
 
 func _initialize() -> void:

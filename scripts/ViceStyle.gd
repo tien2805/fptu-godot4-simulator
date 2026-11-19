@@ -54,7 +54,7 @@ const OUTLINE_SHADER_FILE: String = "outline.gdshader"
 const NIGHT_LINE_META: StringName = &"night_line"
 const FACADE_META: StringName = &"facade_style"
 const NIGHT_LINE_ENERGY: float = 0.45
-const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_emitter", &"vice_window", &"vice_window_k"]
+const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_emitter", &"vice_window", &"vice_window_k", &"vice_day_albedo"]
 
 ## Bảng look theo giờ. top/horizon/ground_* = ProceduralSky; sun/energy/elev/azim = DirectionalLight3D;
 ## fog_* = sương DEPTH (fog_max = độ đặc ở fog_end, fog_on = false trong nhà); glow/bloom/thr = glow;
@@ -386,6 +386,26 @@ static func window_emission_texture(style: String, _mat: BaseMaterial3D = null) 
 	return tex
 
 
+## Shophouses at night (spec 14.2 item 4): the shut albedo city_shophouse_facade_shut.png (six fronts with their
+## shutters down, NET CỎ 5K and CƠM TẤM open, lit by the emission map); by day and in classic the day albedo again
+## (kept in meta "vice_day_albedo").
+static func _shutters(mat: BaseMaterial3D, style: String, night: bool) -> void:
+	if style != "shophouse":
+		return
+	if night:
+		if not _window_tex.has("shophouse_shut"):
+			_window_tex["shophouse_shut"] = FPTUCampusBuilder.load_texture("city_shophouse_facade_shut.png")
+		var shut: Texture2D = _window_tex["shophouse_shut"]
+		if shut == null:
+			return
+		if not mat.has_meta("vice_day_albedo"):
+			mat.set_meta("vice_day_albedo", mat.albedo_texture)
+		mat.albedo_texture = shut
+	elif mat.has_meta("vice_day_albedo"):
+		mat.albedo_texture = mat.get_meta("vice_day_albedo")
+		mat.remove_meta("vice_day_albedo")
+
+
 ## Night energy of a facade style at full night (LOOKS night "windows" = 1): sign_energy or window_energy.
 static func facade_energy(style: String) -> float:
 	return sign_energy if style in SIGN_STYLES else window_energy
@@ -601,6 +621,8 @@ static func _unstylize(m: Material) -> bool:
 		s.emission_enabled = bool(o["emission_enabled"])
 	elif m is ShaderMaterial and o.has("next_pass"):
 		(m as ShaderMaterial).next_pass = o["next_pass"]
+	if m is BaseMaterial3D and m.has_meta("vice_day_albedo"):
+		(m as BaseMaterial3D).albedo_texture = m.get_meta("vice_day_albedo")   # shutters up again (W8 city)
 	for tag: StringName in VICE_TAGS:
 		if m.has_meta(tag):
 			m.remove_meta(tag)
@@ -612,6 +634,7 @@ static func _unstylize(m: Material) -> bool:
 ## k = LOOKS[look]["windows"] (1 at night); the energy is facade_energy(style) x k.
 static func _window_light(mat: BaseMaterial3D, k: float) -> void:
 	var st: String = String(mat.get_meta(FACADE_META, ""))
+	_shutters(mat, st, k > 0.0)
 	var t: Texture2D = window_emission_texture(st) if k > 0.0 and st in WINDOW_STYLES else null
 	if t == null:
 		mat.emission_enabled = false

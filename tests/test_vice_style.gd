@@ -280,6 +280,12 @@ func _process(_d: float) -> bool:
 				return true
 			if not _check(not facade.has_meta("vice_soft_emitter"), "mặt tiền có đèn cửa sổ không được thành soft emitter"):
 				return true
+	var day_alb: Texture2D = null
+	if facade and String(facade.get_meta("facade_style", "")) == "shophouse":
+		# W8 city (spec 14.2 item 4): the shophouse shutters come down at night (albedo swap), the day albedo is kept
+		if not _check(facade.has_meta("vice_day_albedo") and facade.albedo_texture != facade.get_meta("vice_day_albedo"), "đêm: nhà phố kéo cửa cuốn (albedo shut, meta vice_day_albedo)"):
+			return true
+		day_alb = facade.get_meta("vice_day_albedo")
 	# --- trong nhà ban ngày (Extra "exam" -> indoor): không sương, ambient ấm
 	ViceStyle.apply(scene, "exam", 2, true)
 	var ind: Dictionary = ViceStyle.LOOKS["indoor"]
@@ -291,6 +297,13 @@ func _process(_d: float) -> bool:
 		return true
 	if facade and facade.albedo_texture:
 		if not _check(not facade.emission_enabled, "ban ngày: đèn cửa sổ tắt"):
+			return true
+	if day_alb:
+		if not _check(facade.albedo_texture == day_alb and not facade.has_meta("vice_day_albedo"), "ban ngày: nhà phố mở cửa lại (albedo ngày)"):
+			return true
+		ViceStyle.apply(scene, "night", 2, true)
+		ViceStyle.restore_classic(scene)
+		if not _check(facade.albedo_texture == day_alb and not facade.has_meta("vice_day_albedo"), "cổ điển: albedo ngày của nhà phố"):
 			return true
 
 	# --- node thêm SAU apply (xe cộ, NPC, khay cơm...): đang đêm -> chuyển kiểu + soft emitter / vạch sơn bật ở frame sau
