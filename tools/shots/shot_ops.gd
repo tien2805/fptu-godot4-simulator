@@ -1267,3 +1267,77 @@ func op_look(_s: Dictionary, kind: String, set_id: String) -> bool:
 		print("  look: no LookSwitch")
 		return false
 	return bool(ls.call("pick", kind, set_id, false))
+
+
+## w8-mischief: the notebook's pranks for a shot, without doing the prank by hand. what: "react" plays the reaction of
+## prank `id` (PrankReactions.play, nothing ticked off: bam_chuong gets a resident at the first intercom, bam_het_tang
+## the lift, cat_duoi a guard ahead), "reset" starts a fresh profile file in the sandbox (no line done, nothing paid),
+## "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly (`id` = a comma
+## list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
+func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
+	var book: MischiefBook = roam.get_node_or_null("MischiefBook") as MischiefBook if roam else null
+	if book == null:
+		print("  prank: no MischiefBook")
+		return false
+	match what:
+		"react":
+			var ctx: Dictionary = {}
+			if id == "bam_het_tang":
+				ctx["at"] = BE6Site.lift(roam)
+			elif id == "bam_chuong":
+				ctx["resident"] = PrankReactions.resident(book, BE6Site.intercoms(roam)[0], true, true)
+			elif id == "cat_duoi" and book.wanted():   # a guard 6 m ahead of the player, so his radio line is in view
+				var o: Officer = book.wanted().spawn_officer("guard", book.ppos() + EmoteEffects.facing(book.player()) * 6.0)
+				ctx["officers"] = [o] if o else book.wanted().officers()
+			PrankReactions.play(book, id, ctx)
+			return true
+		"reset":
+			Progress.path = "user://shots_w8_mischief_profile.cfg"
+			for ext: String in ["", SaveFile.TMP_EXT, SaveFile.BAK_EXT]:   # the .bak too: SaveFile recovers from it
+				if FileAccess.file_exists(Progress.path + ext):
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path + ext))
+			Progress.reload_file()
+			return true
+		"info":   # the log: the bubbles showing and where, the joke actors
+			var cam: Camera3D = roam.get_viewport().get_camera_3d()
+			print("  camera %s at %s" % [str(cam.get_path()) if cam else "none", str(cam.global_position) if cam else "-"])
+			for b: Label3D in book._bubbles:
+				if b.visible:
+					var seen: String = "-"
+					if cam:
+						seen = "in frustum %s, on screen %s" % [str(cam.is_position_in_frustum(b.global_position)),
+							str(cam.unproject_position(b.global_position))]
+					print("  bubble '%s' at %s (%s)" % [b.text, str(b.global_position), seen])
+			for a: Node3D in book.actors():
+				print("  actor %s at %s" % [a.name, str(a.global_position)])
+			print("  player at %s" % str(book.ppos()))
+			print("  cards %d (queued %d, showing %s), quiet %s, armed %s" % [book.cards.size(), book._card_queue.size(),
+				str(book.card_visible()), str(HudSlots.quiet()), str(book.armed())])
+			return true
+		"clear":   # the joke actors, pending lines and bubbles of the last shot gone
+			book._later.clear()
+			for i: int in range(book._actors.size() - 1, -1, -1):
+				book._free_actor(i)
+			for b: Label3D in book._bubbles:
+				b.visible = false
+			return true
+		"mark":   # notebook lines done (a comma list), the rewards they reach unlocked; no card, no reaction
+			for p: String in id.split(",", false):
+				Progress.mark("prank", p)
+			book._rewards()
+			return true
+		"lift", "lift_close":
+			var d: Variant = book.detector("bam_het_tang")
+			if d == null:
+				print("  prank: no lift detector")
+				return false
+			if what == "lift_close":
+				if d.panel and is_instance_valid(d.panel):
+					d.panel.close()
+				return true
+			d.open_panel()
+			for f: String in id.split(",", false):
+				d.panel.press_floor(int(f))
+			return true
+	print("  prank: unknown '%s'" % what)
+	return false

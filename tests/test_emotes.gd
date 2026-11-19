@@ -1,6 +1,7 @@
 # File: res://tests/test_emotes.gd
 # Headless test of the Phase W emotes (spec W-D10..W-D13, section 9): the emote wheel opens on a B hold (not a tap) with
-# slot 0 "Siuuu!" and 7 greyed slots that cannot be chosen; the emote is refused while blocked, aiming, firing, reloading,
+# slot 0 "Siuuu!", slot 1 "Cúi chào" (owned from the start), slots 2-6 greyed until owned and slot 7 "Sắp có" (Wave 8
+# mischief); the emote is refused while not owned, blocked, aiming, firing, reloading,
 # knocked down or with the weapon wheel open; "Siuuu!" runs ~4.5 m away from the camera, takes off at 1.10 s, turns 180° by
 # the 1.70 s landing, starts the shout at landing - 0.31 s (vowel burst within one physics frame of the landing), hides and
 # restores the weapon, lasts 3.30 s, can only be cancelled by movement from 2.20 s; bystanders within 10 m react by share
@@ -161,10 +162,16 @@ func _on_physics() -> void:
 		"wheel":
 			if t == 5:
 				_check(wheel.slots.size() == 8 and String(wheel.slots[0]["name"]) == "Siuuu!" and wheel.is_enabled(0), "slot 0 is 'Siuuu!'")
+				# Wave 8 mischief: slot 1 Cúi chào is owned from the start; slots 2-6 (the other clip emotes) are greyed with
+				# how to get them on an empty profile; slot 7 stays "Sắp có"
+				_check(String(wheel.slots[1]["name"]) == "Cúi chào" and wheel.is_enabled(1), "slot 1 is 'Cúi chào', owned from the start")
 				var greyed: bool = true
-				for i: int in range(1, 8):
-					greyed = greyed and not wheel.is_enabled(i) and String(wheel.slots[i]["name"]) == RadialWheel.SOON
-				_check(greyed, "slots 1-7 are greyed 'Sắp có'")
+				for i: int in range(2, 7):
+					greyed = greyed and not wheel.is_enabled(i) and String(wheel.slots[i]["name"]) == String(EmoteDirector.EMOTES[i]["name"]) \
+						and String(wheel.slots[i]["off_text"]) != ""
+				_check(greyed, "slots 2-6 are greyed with how to get them")
+				_check(not wheel.is_enabled(7) and String(wheel.slots[7]["name"]) == RadialWheel.SOON, "slot 7 is greyed 'Sắp có'")
+				_check(not emotes.play(2), "an emote not owned is refused")
 				_key_b(true)
 				wheel.step_real(0.05)
 				_key_b(false)
