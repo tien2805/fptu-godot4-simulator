@@ -53,6 +53,8 @@ func book() -> MischiefBook:
 	var b: MischiefBook = MischiefBook.live()
 	if b and tools.book != b:
 		tools.book = b
+		if not b.scene_cut.is_connected(tools.clear):
+			b.scene_cut.connect(tools.clear)       # a cinematic or a mission: the peels go
 	return b
 
 
@@ -63,7 +65,7 @@ static func key() -> Key:
 
 func blocked() -> bool:
 	var b: MischiefBook = book()
-	if b == null or not b.armed() or roam == null or not is_instance_valid(roam):
+	if b == null or not b.armed() or b.modal_open() or roam == null or not is_instance_valid(roam):
 		return true
 	if roam.has_method("mayhem_blocked") and bool(roam.call("mayhem_blocked")):
 		return true

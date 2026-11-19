@@ -4,6 +4,9 @@
 # [Space] presses the button under it and moves on to the next dark one; [Esc] or [E] closes. The FLOOR_S timer starts at
 # the first press: all 30 lit inside it emits all_lit(secs); when it runs out the lights go off and the player may try
 # again. While open the player's controls are off and the mouse is free (both given back on close, also when freed).
+# Modal: while open it eats every key press ([F] bike, [P] phone, [B] emotes, [G] tools, [E]...) and the middle mouse
+# button (the weapon wheel); the prank wheel asks MischiefBook.modal_open(). It closes by itself when must_close() turns
+# true (a cinematic, a mission, a bust: set by PrankDetectors.BamHetTang) and then leaves the controls to whoever took them.
 # Code-built UI only. `manual` (tests): no _process, drive with advance(dt).
 class_name LiftPanel
 extends CanvasLayer
@@ -43,6 +46,9 @@ var _took_mouse: bool = false
 var _style_on: StyleBoxFlat
 var _style_off: StyleBoxFlat
 var _style_cur: StyleBoxFlat
+## true = something else needs the player now (a cinematic, a mission, a bust, the bike): the panel closes and does not
+## give the controls back. Empty = never.
+var must_close: Callable = Callable()
 
 
 func _ready() -> void:
@@ -97,14 +103,19 @@ func close() -> void:
 	visible = false
 	set_process(false)
 	set_process_input(false)
-	_give_back()
+	_give_back(not _held_elsewhere())
 	closed.emit(lit_count())
 
 
-func _give_back() -> void:
+func _held_elsewhere() -> bool:
+	return must_close.is_valid() and bool(must_close.call())
+
+
+## The mouse always; the controls only when `controls` (nobody else holds the player now) and still off.
+func _give_back(controls: bool = true) -> void:
 	if _took_controls:
 		_took_controls = false
-		if is_instance_valid(player):
+		if controls and is_instance_valid(player) and not bool(player.get("controls_enabled")):
 			player.set("controls_enabled", true)
 	if _took_mouse:
 		_took_mouse = false
@@ -150,6 +161,9 @@ func _process(delta: float) -> void:
 
 
 func advance(dt: float) -> void:
+	if _held_elsewhere():
+		close()
+		return
 	if _close_left >= 0.0:
 		_close_left -= dt
 		if _close_left < 0.0:
@@ -169,11 +183,26 @@ func advance(dt: float) -> void:
 	status.text = T_LEFT % [left, lit_count()]
 
 
+## true for an event the open panel keeps from the roam: every key press (and its echoes) and the middle mouse button.
+## The left button is not eaten (the floor buttons are Controls).
+func eats(event: InputEvent) -> bool:
+	if not visible:
+		return false
+	if event is InputEventKey:
+		return (event as InputEventKey).pressed or (event as InputEventKey).echo
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE
+	return false
+
+
 func _input(event: InputEvent) -> void:
-	if not visible or not (event is InputEventKey):
+	if not eats(event):
+		return
+	get_viewport().set_input_as_handled()      # modal: [F] [P] [B] [G] and the weapon wheel stay off while it is open
+	if not (event is InputEventKey):
 		return
 	var k: InputEventKey = event
-	if not k.pressed or k.echo:
+	if k.echo:
 		return
 	match k.physical_keycode:
 		KEY_A, KEY_LEFT:
@@ -188,9 +217,6 @@ func _input(event: InputEvent) -> void:
 			press_floor(cursor)
 		KEY_ESCAPE, KEY_E:
 			close()
-		_:
-			return
-	get_viewport().set_input_as_handled()
 
 
 func _box(bg: Color, border: Color, w: int) -> StyleBoxFlat:

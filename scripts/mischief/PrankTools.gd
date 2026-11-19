@@ -106,6 +106,8 @@ func step(dt: float) -> void:
 	if peels.is_empty():
 		_acc = 0.0
 		return
+	if book == null or not is_instance_valid(book) or not book.armed():
+		return                    # a hold, the pause: the peels lie still and trip nobody
 	_acc += dt
 	if _acc < TICK_S:
 		return

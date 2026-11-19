@@ -22,6 +22,9 @@ class_name MischiefBook
 extends Node
 
 signal ticked(id: String, paid: int, combo: int)
+## A cinematic or a story mission started (seen at the 2 Hz tick): the joke actors, the bubbles and the pending lines are
+## gone already; PrankWheel drops its peels on it.
+signal scene_cut
 
 const PRANKS: Array[Dictionary] = [
 	{"id": "loa_phuong", "page": "be6", "title": "Loa phường", "pay": 100, "detector": "LoaPhuong",
@@ -89,6 +92,7 @@ var card_sub: Label = null
 var _card_queue: Array[Dictionary] = []
 var _card_left: float = 0.0
 var _tick_acc: float = 0.0
+var _cut: bool = false                    # cut_active() at the last tick (scene_cut fires on its rising edge)
 var _later: Array = []                   # [clock time, Callable]
 var _movers: Array = []                  # Dictionaries, see walk_to / chase
 var _actors: Array = []                  # [Node3D, clock time to free]
@@ -258,6 +262,44 @@ func armed() -> bool:
 		if sm != null and bool(sm.get("cinematic_active")):
 			return false
 	return true
+
+
+## A cinematic plays or a story mission runs: nothing of the jokes may stand in its scene.
+func cut_active() -> bool:
+	if roam == null or not is_instance_valid(roam):
+		return false
+	if roam.get("cine_player") != null:
+		return true
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return true
+	if is_inside_tree():
+		var sm: Node = get_node_or_null("/root/StageManager")
+		if sm != null and bool(sm.get("cinematic_active")):
+			return true
+	return false
+
+
+## Clears the stage for a cinematic or a mission: the actors, the bubbles, the pending lines (the daze's give-back of
+## the controls is kept), then scene_cut (the peels).
+func clear_scene() -> void:
+	var pl: Node3D = player()
+	for i: int in range(_later.size() - 1, -1, -1):
+		var wr: Variant = _later[i][2]
+		if wr == null or pl == null or (wr as WeakRef).get_ref() != pl:
+			_later.remove_at(i)
+	for i: int in range(_actors.size() - 1, -1, -1):
+		_free_actor(i)
+	for i: int in _bubbles.size():
+		_bubbles[i].visible = false
+		_bubble_follow[i] = null
+	scene_cut.emit()
+
+
+## A modal panel of the book is open (the lift panel): the prank wheel stays shut.
+func modal_open() -> bool:
+	var d: PrankDetectors.Detector = detector("bam_het_tang")
+	var p: Variant = d.get("panel") if d else null
+	return is_instance_valid(p) and p is LiftPanel and (p as LiftPanel).is_open()
 
 
 func player() -> Node3D:
@@ -801,6 +843,10 @@ func advance(dt: float) -> void:
 
 
 func tick_detectors() -> void:
+	var cut: bool = cut_active()
+	if cut and not _cut:
+		clear_scene()
+	_cut = cut
 	if not armed():
 		return
 	for d: PrankDetectors.Detector in detectors:

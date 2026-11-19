@@ -168,7 +168,8 @@ static func _bam_het_tang(book: MischiefBook, ctx: Dictionary) -> void:
 	away = away.normalized() if away.length_squared() > 1e-4 else Vector3.BACK
 	var first: Node3D = null
 	for k: int in 3:
-		var at: Vector3 = _ground(p + away * (1.6 + 0.9 * float(k)) + away.cross(Vector3.UP) * (0.3 * float(k % 2)), p)
+		var want: Vector3 = p + away * (1.6 + 0.9 * float(k)) + away.cross(Vector3.UP) * (0.3 * float(k % 2))
+		var at: Vector3 = _ground(spot_toward(p, want, MischiefBook.flat(p, want)), p)   # out of the keep-clear circles
 		var n: Node3D = book.spawn_actor("neighbour", at, lift, 14.0)
 		if k == 0:
 			first = n

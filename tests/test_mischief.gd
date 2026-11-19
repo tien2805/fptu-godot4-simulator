@@ -45,7 +45,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift, _bell]
+	sections = [_core, _loa, _coi, _siuuu, _dep, _cat, _pool, _lift, _bell, _cut]
 
 
 func _process(_d: float) -> bool:
@@ -590,6 +590,9 @@ func _lift() -> void:
 	for a: Node3D in book.actors():
 		names.append(String(a.name))
 	_check(n == 3, "lift: three neighbours queue (%d: %s)" % [n, str(names)])
+	for a: Node3D in book.actors():
+		if String(a.name).contains("Actor_neighbour"):
+			_check(not BE6Site.in_keep_clear(a.global_position), "lift: %s stands outside the keep-clear circles" % a.name)
 	for k: int in 14:
 		book.advance(0.1)
 	_check(_said("Đứa nào bấm hết tầng"), "lift: a neighbour complains")
@@ -598,6 +601,32 @@ func _lift() -> void:
 	_check(panel.is_open(), "lift: it can be played again after the line is done")
 	panel.close()
 	_check(tpc.controls_enabled, "lift: closing gives the controls back")
+	# modal: the open panel eats every key press and the middle button, not the left button
+	Interact.press(tpc.global_position, false, roam)
+	var eaten: bool = true
+	for kc: Key in [KEY_F, KEY_P, KEY_B, KEY_G, KEY_V, KEY_M]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = kc
+		ev.pressed = true
+		eaten = eaten and panel.eats(ev)
+	var mid := InputEventMouseButton.new()
+	mid.button_index = MOUSE_BUTTON_MIDDLE
+	mid.pressed = true
+	var left := InputEventMouseButton.new()
+	left.button_index = MOUSE_BUTTON_LEFT
+	left.pressed = true
+	_check(eaten and panel.eats(mid) and not panel.eats(left), "lift: open, it eats [F] [P] [B] [G] [V] [M] and the middle button, not the left")
+	_check(book.modal_open(), "lift: the book reports the modal panel (the prank wheel stays shut)")
+	# a mission starts: the panel closes and leaves the controls to the mission
+	roam.mission = true
+	panel.advance(0.05)
+	_check(not panel.is_open() and not tpc.controls_enabled, "lift: a mission closes it and the controls stay with the mission")
+	roam.mission = false
+	tpc.controls_enabled = true
+	Interact.press(tpc.global_position, false, roam)
+	tpc.controls_enabled = true                        # something else gave them back meanwhile
+	panel.close()
+	_check(tpc.controls_enabled and not panel.eats(mid), "lift: closed, nothing eaten, the controls as they were")
 
 
 # ---------------------------------------------------------------------------
@@ -680,3 +709,32 @@ func _finish() -> void:
 		for f: String in fails:
 			print("  - ", f)
 		quit(1)
+
+
+# ---------------------------------------------------------------------------
+# a cinematic or a mission starts: the jokes leave the scene
+# ---------------------------------------------------------------------------
+func _cut() -> void:
+	print("  scene cut")
+	var p: Vector3 = tpc.global_position
+	book.spawn_actor("guard", p + Vector3(3.0, 0.0, 0.0), p, 15.0)
+	book.say(p + Vector3(0.0, 2.0, 0.0), "Một", 3.0)
+	var fired: Array = [false]
+	book.later(1.0, func() -> void: fired[0] = true)
+	var cuts: Array = [0]
+	book.scene_cut.connect(func() -> void: cuts[0] += 1)
+	book.tick_detectors()
+	_check(book.actors().size() == 1 and cuts[0] == 0, "cut: nothing goes while free")
+	roam.cine_player = Node.new()
+	book.tick_detectors()
+	book.tick_detectors()
+	_check(book.actors().is_empty() and book.bubbles_shown() == 0 and cuts[0] == 1, "cut: a cinematic clears actors and bubbles once (%d actors, %d cuts)" % [book.actors().size(), cuts[0]])
+	book.advance(1.5)
+	_check(not fired[0], "cut: a pending line does not run into the cinematic")
+	(roam.cine_player as Node).free()
+	roam.cine_player = null
+	book.tick_detectors()                            # free again
+	roam.mission = true
+	book.tick_detectors()
+	_check(cuts[0] == 2, "cut: a story mission is a cut too")
+	roam.mission = false

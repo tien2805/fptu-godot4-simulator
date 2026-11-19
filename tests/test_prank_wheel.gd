@@ -229,6 +229,26 @@ func _banana() -> void:
 	book.advance(61.0)
 	pw.tools.tick()
 	_check(pw.tools.peels.is_empty(), "a peel rots after 60 s")
+	# not armed (a mission HUD hold): the peel lies still; a cinematic starts: the peels go
+	book.advance(2.1)
+	pw.tools.use("toy.banana")
+	at = (pw.tools.peels[0][0] as Node3D).global_position
+	var holder := Node.new()
+	roam.add_child(holder)                           # not under the root: GameFX themes new root children
+	HudSlots.hold(holder)
+	var ped2: Pedestrian = _ped(at + Vector3(0.3, 0.0, 0.0), 702)
+	pw.tools.step(0.2)
+	_check(ped2.state != Pedestrian.State.KNOCKED_OUT and pw.tools.peels.size() == 1, "not armed: the peel trips nobody")
+	HudSlots.drop(holder)
+	holder.free()
+	ped2.global_position = at + Vector3(6.0, 0.0, 0.0)
+	var cine := Node.new()
+	roam.cine_player = cine
+	book.tick_detectors()
+	_check(pw.tools.peels.is_empty(), "a cinematic starts: the peels are gone")
+	roam.cine_player = null
+	cine.free()
+	book.tick_detectors()
 
 
 func _confetti() -> void:

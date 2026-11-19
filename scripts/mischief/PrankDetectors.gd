@@ -283,11 +283,16 @@ class BamHetTang extends Detector:
 		if panel == null or not is_instance_valid(panel):
 			panel = LiftPanel.new()
 			panel.manual = book.manual
+			panel.must_close = _must_close
 			book.add_child(panel)
 			panel.all_lit.connect(_on_all_lit)
 			panel.floor_pressed.connect(func(n: int) -> void: book.sound("ding", at, -10.0, 0.85 + 0.012 * float(n)))
 		panel.open(book.player())
 		return true
+
+	## A cinematic, a story mission, a hold, a bust, the bike or a phone: the panel closes and leaves the controls alone.
+	func _must_close() -> bool:
+		return book == null or not is_instance_valid(book) or book.mounted() or not book.armed() or Interact.refused(book.roam)
 
 	func _on_all_lit(secs: float) -> void:
 		if not done():
