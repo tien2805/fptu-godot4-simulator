@@ -4,7 +4,7 @@
 # the back row) as the stage. A session is a run of micro-requests: a big verb banner and a four-beat count on the drum
 # (the request's time, 2.6 to 3.5 s by level; Dễ 20 % longer). The lecturer's patience is the lives ("KIÊN NHẪN CỦA CÔ: 3",
 # four on Dễ, one less when the run to class was late, StageShell.late()). Every failure plays out in 3D: she walks one
-# step of the way to the hero's desk, a classmate snickers, the camera pushes in on her (CameraDirector.preview_cut). At
+# step of the way to the hero's desk, a classmate snickers, the camera turns from the seat and pushes in on her. At
 # zero she is at the hero's desk: fail. A free miss (StageShell.free_misses(): the run's "ĐÚNG GIỜ", the perk of Linh)
 # forgives one failure. The last request is the boss: the roll-call code.
 #
@@ -752,6 +752,27 @@ func _show_card(ok: bool, rank: String, score: int) -> void:
 		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_4_VOVINAM)})
 
 
+## Shots: jump to a request of verb `v` now ("boss" = the roll call), after restarting at level `lv` when > 0.
+func shot_request(v: String, lv: int = 0) -> void:
+	if lv > 0:
+		StageShell.force_level = lv
+		start_session()
+		StageShell.force_level = 0
+	_cleanup_request()
+	if v == "boss":
+		req_i = queue.size() - 2
+	else:
+		var at: int = mini(req_i + 1, queue.size() - 2)
+		queue[at] = {"verb": v, "dont": false, "parts": [v]}
+		req_i = at - 1
+	_next_request()
+
+
+## Shots: fail the current request now (the 3D failure beat).
+func shot_fail() -> void:
+	_fail_part("Trả lời sai")
+
+
 ## S no life lost, A one, B two, C more (Dễ only).
 static func rank_for(lost_n: int, _max_n: int) -> String:
 	return ["S", "A", "B"][lost_n] if lost_n < 3 else "C"
@@ -770,18 +791,15 @@ func _fail_stage(_reason: String = "") -> void:
 # ===========================================================================
 # 3D
 # ===========================================================================
+## The projector: a plain lit screen (the old portal picture said "ENTER CODE: FPT999", which fought the real code);
+## the code and the title are Label3D in front of it.
 func _apply_projector_texture() -> void:
-	var path: String = "res://assets/textures/fap_portal_screen.png"
-	if FileAccess.file_exists(path):
-		var img: Image = GameFX.load_image_any(path)
-		if img:
-			var tex: ImageTexture = ImageTexture.create_from_image(img)
-			var mat := StandardMaterial3D.new()
-			mat.albedo_texture = tex
-			mat.emission_enabled = true
-			mat.emission_texture = tex
-			mat.emission_energy_multiplier = 0.85
-			projector_screen.material_override = mat
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#EEF3FA")
+	mat.emission_enabled = true
+	mat.emission = Color("#DCE8F7")
+	mat.emission_energy_multiplier = 0.55
+	projector_screen.material_override = mat
 
 
 ## LAB 402 THẬT: campus dựng xoay 180° quanh gốc để phòng (cánh phải, module 0, lầu 4) nằm đúng gốc toạ độ.
@@ -813,15 +831,17 @@ func _build_room_extras() -> void:
 	code_label3d.text = ""
 	code_label3d.font_size = 110
 	code_label3d.outline_size = 18
-	code_label3d.modulate = Color("#FFD23F")
-	code_label3d.outline_modulate = Color(0, 0, 0, 0.9)
+	code_label3d.modulate = Color("#1B0F33")
+	code_label3d.outline_modulate = Color("#FFD23F")
 	code_label3d.position = Vector3(0.0, 2.0, -5.5)
 	$Room.add_child(code_label3d)
 	code_title3d = Label3D.new()
 	code_title3d.text = "LAB 402 · ĐIỂM DANH CUỐI GIỜ"
 	code_title3d.font_size = 30
 	code_title3d.outline_size = 8
-	code_title3d.position = Vector3(0.0, 2.85, -5.5)
+	code_title3d.position = Vector3(0.0, 2.95, -5.5)
+	code_title3d.modulate = Color("#1B0F33")
+	code_title3d.outline_modulate = Color(1, 1, 1, 0.6)
 	$Room.add_child(code_title3d)
 	# the lecturer at her desk: rotation 0 = at the board (back to the class), PI = facing the class
 	lecturer = CharacterBuilder.build({"preset": "lecturer", "seed": 12, "female": true, "name": "Lecturer", "hair_style": "bun"})
@@ -912,8 +932,8 @@ func _build_room_extras() -> void:
 	friend_bubble.visible = false
 	classmates[7].add_child(friend_bubble)
 	# over the hero's shoulder: the projector, the lecturer's desk and the aisle in view
-	camera.position = Vector3(1.9, 2.15, 4.6)
-	camera.look_at(Vector3(0.3, 1.45, -4.2), Vector3.UP)
+	camera.position = Vector3(3.2, 2.1, 4.2)
+	camera.look_at(Vector3(-0.2, 1.3, -4.2), Vector3.UP)
 	cam_home = camera.transform
 	cam_fov = camera.fov
 
@@ -1034,7 +1054,7 @@ func _ring_stop() -> void:
 
 
 ## The 3D failure beat: she walks one step closer (at zero: to the hero's desk), a classmate snickers, the camera
-## pushes in on her (CameraDirector.preview_cut, else a FOV push).
+## turns from the hero's seat and pushes in on her.
 func _fail_beat(reason: String) -> void:
 	_refresh_hud()
 	if sim:
@@ -1070,12 +1090,15 @@ func _fail_beat(reason: String) -> void:
 			snick.queue_free()
 		if is_instance_valid(mate):
 			CharacterBuilder.set_expression(mate, "open"))
-	var cd: CameraDirector = CameraDirector.live()
-	if cd == null or not cd.preview_cut(lecturer, 0.9, {"dist": 2.6, "up": 0.5}):
-		var tw3 := create_tween()
-		tw3.tween_property(camera, "fov", cam_fov - 14.0, 0.25)
-		tw3.tween_interval(0.5)
-		tw3.tween_property(camera, "fov", cam_fov, 0.35)
+	# the push-in: from the hero's seat the camera turns to her where she will stand and zooms (a preview_cut framed
+	# her from behind at the board, away from the hero), then comes back
+	var look := Transform3D(cam_home.basis, cam_home.origin).looking_at(to + Vector3(0.0, 1.45, 0.0), Vector3.UP)
+	var tw3 := create_tween().set_parallel(true)
+	tw3.tween_property(camera, "transform", look, 0.3).set_trans(Tween.TRANS_SINE)
+	tw3.tween_property(camera, "fov", 34.0, 0.3).set_trans(Tween.TRANS_SINE)
+	tw3.chain().tween_interval(0.75)
+	tw3.chain().tween_property(camera, "transform", cam_home, 0.35).set_trans(Tween.TRANS_SINE)
+	tw3.parallel().tween_property(camera, "fov", cam_fov, 0.35)
 
 
 # ===========================================================================
