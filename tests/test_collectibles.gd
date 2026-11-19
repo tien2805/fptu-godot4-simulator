@@ -61,6 +61,24 @@ func _put(p: Vector3) -> void:
 		(pl as CharacterBody3D).velocity = Vector3.ZERO
 
 
+## How many of 16 level rays from 1 m above p hit something within 25 m (16 = shut in, like the fenced pitch).
+func _blocked_rays(p: Vector3) -> int:
+	var space: PhysicsDirectSpaceState3D = fr.get_world_3d().direct_space_state
+	var from: Vector3 = p + Vector3.UP * 1.0
+	var skip: Array[RID] = []
+	var pl: Node = fr.get("player")
+	if pl is CollisionObject3D:
+		skip.append((pl as CollisionObject3D).get_rid())
+	var n: int = 0
+	for k: int in 16:
+		var a: float = TAU * float(k) / 16.0
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(cos(a), 0.0, sin(a)) * 25.0)
+		q.exclude = skip
+		if not space.intersect_ray(q).is_empty():
+			n += 1
+	return n
+
+
 func _run() -> void:
 	for i: int in 6:
 		await physics_frame
@@ -81,6 +99,7 @@ func _run() -> void:
 	var cine_ok: bool = true
 	var gap_ok: bool = true
 	var road_ok: bool = true
+	var open_ok: bool = true
 	for i: int in pos.size():
 		var p: Vector3 = pos[i]
 		var q := Vector2(p.x, p.z)
@@ -108,10 +127,17 @@ func _run() -> void:
 			print("    no road near card %d (%.0f m from the route's end)" % [i + 1, end_d])
 		elif end_d > 60.0:
 			print("    card %d: %.0f m on foot from the nearest road (campus or estate inside)" % [i + 1, end_d])
+		var shut: int = _blocked_rays(p)
+		if shut >= 16:
+			open_ok = false
+			print("    card %d is walled in: all 16 rays at 1 m hit within 25 m" % (i + 1))
+		elif shut >= 12:
+			print("    card %d: %d of 16 rays blocked within 25 m (still open)" % [i + 1, shut])
 	print("  moved off the table point (45 m rule, 40 m gap, floor): ", ", ".join(moved))
 	_check(floor_ok, "every card stands on dry floor with room for a person")
 	_check(cine_ok, "every card is 45 m or more from every baked cinematic stage point (and outside the BE6 keep-clear)")
 	_check(gap_ok, "the cards are at least 40 m apart")
+	_check(open_ok, "no card is walled in (16 rays at 1 m height: not all blocked within 25 m)")
 	_check(road_ok, "every card is reachable (a road route from the spawn ends within 150 m: the campus and estate insides have no roads)")
 	# --- building near the player only
 	var k4: int = 3   # Lê Thị Deadline, the bus stop opposite BS11

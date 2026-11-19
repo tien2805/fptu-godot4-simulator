@@ -79,7 +79,7 @@ const CARDS: Array = [
 	["Trương Thị Sen · K18", "rớt thẻ lúc ngắm hồ", "pond"],
 	["Ngô Văn Trễ · K19", "tới lớp đúng lúc tan học", Vector2(16.1, 99.5)],
 	["Châu Thị Phao · K16", "đã bỏ phao, giờ học thật", "room311"],
-	["Tạ Văn Tạ · K17", "tập gym thay vì tập code", Vector2(68.9, 4.5)],
+	["Tạ Văn Tạ · K17", "tập gym thay vì tập code", "pitch"],
 	["La Thị Hét · K18", "cổ vũ to nhất khán đài", Vector2(81.5, 214.9)],
 	["Huỳnh Văn Mì · K19", "ăn mì trộn 21 ngày liên tiếp", Vector2(-40.3, 6.1)],
 	["Thái Văn Bug · K17", "máy em chạy được mà thầy", Vector2(-36.4, -47.7)],
@@ -213,6 +213,9 @@ static func planned(i: int, r: Node = null) -> Vector3:
 		"pond":   # the lotus pond's rim on the side away from its second lobe
 			var cv: float = rc.get_center().y
 			return _campus_xf(r) * Vector3(rc.get_center().x + 11.0 - 9.0, 0.0, cv + 3.0)
+		"pitch":   # outside the glass fence of the mini pitch, beside the Màn 4 hotspot (its centre is walled in)
+			return _campus_xf(r) * (FPTUCampusBuilder.pitch_center_local()
+					+ Vector3(FPTUCampusBuilder.PITCH_LEN * 0.5 + 4.0, 0.0, 3.0))
 		"room311":   # the courtyard face of the module of room 311 (the EOS hotspot's spot)
 			return _campus_xf(r) * Vector3(FPTUCampusBuilder.room311_center().x, 0.0, rc.position.y + 1.5)
 	return Vector3.ZERO
