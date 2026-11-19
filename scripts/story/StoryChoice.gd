@@ -21,6 +21,8 @@ class_name StoryChoice
 extends CanvasLayer
 
 signal chosen(key: String, timed_out: bool)
+## Wave 8 (spec 15.4): the overlay opened (a low heartbeat bed plays while it is open, a heavy confirm on the pick).
+signal choice_opened(id: String)
 
 const TIMEOUT: float = 10.0
 const PICK_HOLD: float = 0.45
@@ -81,6 +83,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE   # FreeRoam captures the mouse: the buttons must be clickable
 	_set_focus(0)
 	_refresh()
+	StingerAudio.loop_on(self, "heartbeat", -12.0)   # Wave 8 (spec 15.4): ends with the overlay
+	choice_opened.emit(String(def.get("id", "")))
 
 
 func options() -> Array:
@@ -316,6 +320,7 @@ func _close() -> void:
 	if _paused_by_me and is_inside_tree():
 		get_tree().paused = _was_paused
 	Input.mouse_mode = _mouse_was
+	StingerAudio.one_shot(self, "choice_confirm", -4.0)   # Wave 8 (spec 15.4): outlives the overlay
 	chosen.emit(result, timed_out)
 	queue_free()
 

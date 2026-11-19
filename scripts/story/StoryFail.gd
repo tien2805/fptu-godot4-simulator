@@ -18,8 +18,12 @@ const GameFXScript: Script = preload("res://scripts/GameFX.gd")
 signal retry_pressed
 signal leave_pressed
 signal easy_pressed
+## Wave 8 (spec 15.4): the card was shown (it plays sad_trombone and ducks the music while it shows).
+signal fail_shown(title: String)
 
 const EASY_AT: int = 3
+const FAIL_DUCK_DB: float = -10.0
+const DUCK_KEY: String = "story_fail"
 const T_TIP: String = "Mẹo: %s"
 const T_EASY: String = "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI"
 const T_EASY_ON: String = "Đang chơi Chế độ Dễ. Đổi lại trong Tạm dừng, mục Cài đặt."
@@ -184,10 +188,12 @@ func _ready() -> void:
 func _on_visibility_changed() -> void:
 	if not visible:
 		HudSlots.curtain(self, false)
+		StingerAudio.duck(self, DUCK_KEY, 0.0)
 
 
 func _exit_tree() -> void:
 	HudSlots.curtain(self, false)
+	StingerAudio.duck(self, DUCK_KEY, 0.0)
 
 
 func _button(n: String, text: String) -> Button:
@@ -226,6 +232,9 @@ func show_fail(title: String, reason: String, mission: Node = null) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if retry_button.is_inside_tree():
 		retry_button.grab_focus.call_deferred()
+	StingerAudio.one_shot(self, "sad_trombone", -4.0)   # Wave 8 (spec 15.4): the trombone over a ducked bed
+	StingerAudio.duck(self, DUCK_KEY, FAIL_DUCK_DB)
+	fail_shown.emit(title)
 
 
 func _close(retry: bool, easy: bool = false) -> void:
