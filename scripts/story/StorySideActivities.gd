@@ -59,6 +59,8 @@ var current_id: String = ""
 var near_id: String = ""
 var markers: Dictionary = {}
 var last_result: Dictionary = {}
+## w8-world: the Cóc Vàng the last finish paid.
+var last_pay: int = 0
 ## Tests: hold the quit key without a keyboard.
 var quit_held: bool = false
 var _check_t: float = 0.0
@@ -300,6 +302,9 @@ func _on_done(id: String, res: Dictionary) -> void:
 		line += " · Về thứ %d/%d" % [int(res["place"]), int(res.get("of", 1))]
 	if nb:
 		line += " · Kỷ lục mới!"
+	last_pay = Payouts.pay_side(id, String(res.get("rank", "C")))   # w8-world (spec 3.2): the side activity pays
+	if last_pay > 0:
+		line += " · +%d Cóc Vàng" % last_pay
 	_toast(line, "success_fanfare")
 	if not opened.is_empty():
 		_toast("Mở khóa trong Tủ đồ: %s" % ", ".join(PackedStringArray(opened)), "")

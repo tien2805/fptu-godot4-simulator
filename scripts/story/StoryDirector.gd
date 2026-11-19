@@ -65,6 +65,8 @@ var migrated: bool = false
 var result_layer: CanvasLayer
 var result_title: Label
 var result_buttons: Dictionary = {}
+## w8-world: the Cóc Vàng the last record_rank paid (0 = nothing new); a rank card may show it.
+var last_pay: int = 0
 
 
 func _ready() -> void:
@@ -759,6 +761,9 @@ func launch_horror_beat(id: String, win_xf: Variant = null, fail_xf: Variant = n
 func record_rank(id: String, letter: String) -> bool:
 	if not StoryRank.is_ranked(id) or not (letter in StoryRank.LETTERS):
 		return false
+	# w8-world (spec 3.2): the rank pays Payouts.MISSION once per beat, a better rank later the difference (the paid rank
+	# is global, in the profile: a CHỌN CẢNH rewind or a new run never pays a rank twice). last_pay: what this call paid.
+	last_pay = Payouts.pay_story(id, letter, String(StoryMissions.beat(id).get("title", "")))
 	if not StoryRank.better(letter, String(ranks.get(id, ""))):
 		return false
 	ranks[id] = letter
