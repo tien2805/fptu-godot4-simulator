@@ -159,6 +159,23 @@ func _strides() -> void:
 		var same: int = sig.count(cls)
 		print("  %s: %.2f m -> %d steps (want %d), %s" % [cls, d, sig.size(), want, str(sig.slice(0, 3))])
 		_check(absi(sig.size() - want) <= 1 and same == sig.size(), "%s: one step per %.1f m (%d steps over %.2f m)" % [cls, float(c[1]), sig.size(), d])
+	# a sprint's carry (up to 1.6 m) dropped straight into a walk: one step, never two a frame apart
+	p.walk_override = true
+	p.sprint_override = false
+	for i5: int in 40:
+		await physics_frame
+	var at: Array[int] = []
+	var cb := func(_sc: String) -> void: at.append(Engine.get_physics_frames())
+	p.stepped.connect(cb)
+	p._stride = 1.55
+	for i6: int in 90:
+		await physics_frame
+	p.stepped.disconnect(cb)
+	var min_gap: int = 1000
+	for k: int in range(1, at.size()):
+		min_gap = mini(min_gap, at[k] - at[k - 1])
+	print("  sprint carry into a walk: %d steps, smallest gap %d frames" % [at.size(), min_gap])
+	_check(at.size() >= 2 and min_gap >= 10, "a sprint's stride carry gives one step, not a double step (smallest gap %d frames)" % min_gap)
 	p.input_override = Vector2.ZERO
 	p.sprint_override = false
 	p.walk_override = false

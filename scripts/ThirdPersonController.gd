@@ -381,7 +381,7 @@ func _physics_process(delta: float) -> void:
 		var sc: String = "walk" if horizontal_speed < (WALK_SPEED + JOG_SPEED) * 0.5 else ("jog" if horizontal_speed < (JOG_SPEED + SPRINT_SPEED) * 0.5 else "sprint")
 		_stride += horizontal_speed * delta
 		if _stride >= float(STRIDES[sc]):
-			_stride -= float(STRIDES[sc])
+			_stride = fmod(_stride - float(STRIDES[sc]), float(STRIDES[sc]))   # a sprint's carry never double-steps a walk
 			stepped.emit(sc)
 	if model:
 		var moving_state: bool = move_state == "GROUND" or move_state == "LAND_SOFT"
