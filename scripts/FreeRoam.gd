@@ -2416,7 +2416,11 @@ class RoamMap extends Control:
 	var _guides_px: Dictionary = {}
 	var _guide_size := Vector2(-1.0, -1.0)
 	const GUIDE := Color("#27E8FF")
-	const GUIDE_SIDE := Color("#FFB627")   # the side activity's "Chỉ đường" line, apart from the story's cyan
+	const GUIDE_SIDE := Color("#FFB627")
+	const PIN_LABEL_SIZE: int = 13
+	## w8-world: the screen rects of the side pin labels drawn by the last static draw, and how many found no free spot.
+	var pin_label_rects: Array[Rect2] = []
+	var pin_labels_skipped: int = 0   # the side activity's "Chỉ đường" line, apart from the story's cyan
 	var bike_shown: bool = false         # xe máy đang đỗ (người chơi đã xuống xe)
 	var bike_pos := Vector2.ZERO
 	var bike_dist: int = 0
@@ -2638,6 +2642,14 @@ class RoamMap extends Control:
 		var gp: Vector2 = xf * gate
 		RenderingServer.canvas_item_add_circle(mci, gp, 8.0, INK)
 		RenderingServer.canvas_item_add_circle(mci, gp, 6.0, GATE)
+		# w8-world: the side pins' labels never overlap one another or a pin: each tries right, left, below, above of
+		# its pin and is left out when none is free (pin_label_rects / pin_labels_skipped for tests and shots)
+		pin_label_rects.clear()
+		pin_labels_skipped = 0
+		var pin_rects: Array[Rect2] = []
+		for h: Array in hotspot_pts:
+			if h.size() >= 4 and String(h[3]) == "square":
+				pin_rects.append(Rect2(xf * (h[0] as Vector2) - Vector2(7.0, 7.0), Vector2(14.0, 14.0)))
 		for h: Array in hotspot_pts:
 			var hp: Vector2 = xf * (h[0] as Vector2)
 			if h.size() >= 4 and String(h[3]) == "square":
@@ -2649,7 +2661,11 @@ class RoamMap extends Control:
 				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), INK)
 				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), col)
 				if h.size() >= 3 and String(h[2]) != "":
-					_outlined_text(mci, font, hp + Vector2(10.0, 5.0), String(h[2]), 13, DIM if dim else TEXT, false)
+					var at: Vector2 = _pin_label_at(font, hp, String(h[2]), pin_rects)
+					if at.x < INF:
+						_outlined_text(mci, font, at, String(h[2]), PIN_LABEL_SIZE, DIM if dim else TEXT, false)
+					else:
+						pin_labels_skipped += 1
 				continue
 			RenderingServer.canvas_item_add_circle(mci, hp, 7.0, INK)
 			RenderingServer.canvas_item_add_circle(mci, hp, 5.0, h[1])
@@ -2702,6 +2718,30 @@ class RoamMap extends Control:
 				RenderingServer.canvas_item_add_rect(ci, Rect2(x + 2.0, y - 10.0, 10.0, 10.0), col)
 		font.draw_string(ci, Vector2(x + 19.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		return x + 19.0 + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE).x + 16.0
+
+	## Where a side pin's label goes (its baseline start): right of the pin, else left, below, above; the first spot whose
+	## rect overlaps no label drawn so far and no other pin. Vector2(INF, INF) when none is free. Keeps the rect taken.
+	func _pin_label_at(font: Font, hp: Vector2, text: String, pins: Array[Rect2]) -> Vector2:
+		var sz: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, PIN_LABEL_SIZE)
+		var asc: float = font.get_ascent(PIN_LABEL_SIZE)
+		var own := Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0))
+		for at: Vector2 in [hp + Vector2(10.0, 5.0), hp + Vector2(-10.0 - sz.x, 5.0),
+				hp + Vector2(-sz.x * 0.5, 9.0 + asc), hp + Vector2(-sz.x * 0.5, -10.0)]:
+			var r := Rect2(at.x - 2.0, at.y - asc - 1.0, sz.x + 4.0, sz.y + 2.0)
+			var free: bool = true
+			for o: Rect2 in pin_label_rects:
+				if o.intersects(r):
+					free = false
+					break
+			if free:
+				for pr: Rect2 in pins:
+					if pr != own and pr.intersects(r):
+						free = false
+						break
+			if free:
+				pin_label_rects.append(r)
+				return at
+		return Vector2(INF, INF)
 
 	## Chữ có viền tối (đọc được trên nền nhà / đường), căn giữa tại pos khi centred.
 	static func _outlined_text(ci: RID, font: Font, pos: Vector2, text: String, font_size: int, col: Color, centred: bool) -> void:

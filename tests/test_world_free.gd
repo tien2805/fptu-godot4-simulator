@@ -273,6 +273,15 @@ func _map_and_page_part() -> void:
 		if h.size() >= 4 and String(h[3]) == "square":
 			shown += 1
 	_check(shown == pins.size(), "the open map holds the pins (%d)" % shown)
+	map.call("_ensure_static")
+	var lr: Array = map.get("pin_label_rects")
+	var overlap: int = 0
+	for i: int in lr.size():
+		for j: int in i:
+			if (lr[i] as Rect2).intersects(lr[j] as Rect2):
+				overlap += 1
+	_check(lr.size() + int(map.get("pin_labels_skipped")) == pins.size() and overlap == 0 and lr.size() >= pins.size() / 2,
+		"no two pin labels overlap (%d drawn, %d left out)" % [lr.size(), int(map.get("pin_labels_skipped"))])
 	fr.call("toggle_map")
 	var ph: StoryPhone = fr.get("phone")
 	fr.call("_unhandled_input", _key(KEY_P))
