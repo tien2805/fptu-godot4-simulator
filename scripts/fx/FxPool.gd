@@ -4,14 +4,15 @@
 #   spawn(kind, pos, dir = Vector3.UP, scale = 1.0) -> bool
 # guarded by has_method (the Q2 combat-feel stream: get_tree().get_first_node_in_group("fx_pool")).
 #
-# Kinds (KINDS): sparks, dust, dust_ring, smoke, debris, splash, fire, rain_burst, speed_lines, nitro_flame. Every kind owns
+# Kinds (KINDS): sparks, dust, dust_ring, smoke, debris, splash, fire, rain_burst, speed_lines, nitro_flame, confetti (Wave 8
+# mischief: the prank tool "Pháo giấy", flat paper bits in five colours that tumble down). Every kind owns
 # a fixed number of prebuilt CPUParticles3D emitters (its budget), all built in _ready with shared meshes, materials,
 # colour ramps and curves (static caches): spawning never creates a node or a resource. A spawn takes a free emitter of
 # the kind, else steals the one that frees soonest (`steals` counts them); the emitter moves to pos (world-space particles:
 # moving it later never drags live particles).
 # dir contract: dust, dust_ring, smoke, fire and rain_burst always stand upright (local +Y = UP, dir is ignored: a
 # horizontal attacker-to-target dir never tips a dust ring into a vertical disc); sparks, debris, splash, speed_lines
-# and nitro_flame point their local +Y along dir (UP_KINDS lists the upright ones). One-shot kinds burst once; continuous kinds
+# nitro_flame and confetti point their local +Y along dir (UP_KINDS lists the upright ones). One-shot kinds burst once; continuous kinds
 # (fire, rain_burst, speed_lines, nitro_flame) emit for their "dur" seconds (x scale) and are stopped by the pool's
 # _process, which only walks the few continuous emitters. scale multiplies particle size and emission radius, speeds by
 # sqrt(scale). Quality 0 (GameFX THẤP) halves every particle amount (decided once in _ready).
@@ -34,11 +35,13 @@ const KINDS: Dictionary = {
 	"rain_burst": {"budget": 2, "amount": 60, "life": 0.6, "dur": 1.5},
 	"speed_lines": {"budget": 2, "amount": 24, "life": 0.25, "dur": 0.6},
 	"nitro_flame": {"budget": 2, "amount": 24, "life": 0.18, "dur": 0.4},
+	"confetti": {"budget": 2, "amount": 40, "life": 1.6, "dur": 0.0},
 }
 ## Kinds that ignore spawn()'s dir and always emit upright (ground puffs, rising smoke and flames, falling rain).
 const UP_KINDS: Array[String] = ["dust", "dust_ring", "smoke", "fire", "rain_burst"]
 ## Spawn order of the kinds in the flat emitter list (fixed, so indices are stable).
-const ORDER: Array[String] = ["sparks", "dust", "dust_ring", "smoke", "debris", "splash", "fire", "rain_burst", "speed_lines", "nitro_flame"]
+const ORDER: Array[String] = ["sparks", "dust", "dust_ring", "smoke", "debris", "splash", "fire", "rain_burst", "speed_lines", "nitro_flame",
+	"confetti"]
 
 static var _soft_tex: GradientTexture2D = null
 static var _res: Dictionary = {}           # cached meshes / materials / ramps / curves by key
@@ -369,6 +372,24 @@ func _build(kind: String) -> CPUParticles3D:
 			p.scale_amount_max = 1.0
 			p.scale_amount_curve = _curve("shrink", 1.0, 0.25)
 			p.color_ramp = _ramp("nitro", [Color(0.9, 0.97, 1.0, 0.95), Color(0.3, 0.6, 1.0, 0.8), Color(0.15, 0.3, 1.0, 0.0)])
+		"confetti":
+			p.mesh = _quad("confetti", Vector2(0.09, 0.055))
+			p.material_override = _mat("confetti", false, false)   # flat paper: no soft dot, turns around its own Y
+			p.spread = 38.0
+			p.initial_velocity_min = 5.0
+			p.initial_velocity_max = 8.5
+			p.gravity = Vector3(0.0, -4.5, 0.0)
+			p.damping_min = 1.8
+			p.damping_max = 3.2
+			p.emission_sphere_radius = 0.15
+			p.angle_min = -180.0
+			p.angle_max = 180.0
+			p.angular_velocity_min = -720.0
+			p.angular_velocity_max = 720.0
+			p.scale_amount_min = 0.7
+			p.scale_amount_max = 1.3
+			p.color_initial_ramp = _steps("confetti", [Color("#FF4FA3"), Color("#FFE14D"), Color("#3FF2FF"), Color("#7CFF6B"), Color("#B58CFF")])
+			p.color_ramp = _ramp("confetti_fade", [Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
 	return p
 
 
@@ -456,6 +477,8 @@ static func _mat(key: String, dot: bool, add: bool) -> StandardMaterial3D:
 		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES if dot else BaseMaterial3D.BILLBOARD_FIXED_Y
 		m.billboard_keep_scale = true
+		if key == "confetti":
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES   # flat bits that spin by the particle angle
 		if dot:
 			m.albedo_texture = _soft()
 		if add:
@@ -477,6 +500,24 @@ static func _ramp(key: String, cols: Array) -> Gradient:
 		pc.append(cols[i])
 	g.offsets = offs
 	g.colors = pc
+	_res[k] = g
+	return g
+
+
+## A stepped gradient (constant interpolation): each particle picks one of `cols` (color_initial_ramp).
+static func _steps(key: String, cols: Array) -> Gradient:
+	var k: String = "steps_" + key
+	if _res.has(k):
+		return _res[k]
+	var g := Gradient.new()
+	var offs := PackedFloat32Array()
+	var pc := PackedColorArray()
+	for i: int in range(cols.size()):
+		offs.append(float(i) / float(cols.size()))
+		pc.append(cols[i])
+	g.offsets = offs
+	g.colors = pc
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
 	_res[k] = g
 	return g
 
