@@ -15,6 +15,7 @@ phủ trọn một căn từ lan can mái xuống vỉa hè. Mép DƯỚI ảnh 
   city_mall_facade.png           6,0 m x 1 tầng    Vincom: 4 tấm kính lớn 1,3 m dưới dải biển hiệu cam
   city_shophouse_facade.png     12,0 m x 2 tầng    3 nhà phố 4 m cao 7,2 m (tầng 3,6 m như mapdata): cửa cuốn + bảng hiệu, 2 cửa sổ tầng trên, mỗi căn một màu pastel
   city_industrial_facade.png     6,0 m x 1 tầng    tôn sóng bạc hà, cửa cuốn, ô cửa sổ cao 1,2 m, ống thoát nước
+  city_<style>_facade_e.png      như mặt đứng      bản đồ phát sáng ban đêm (Wave 8 city): biển hiệu đủ sáng, cửa sổ 30-45 %
   city_canal_water.png           8 m x 8 m          nước kênh xanh ngọc, lặp 2 chiều
   city_road_overlay.png (RGBA)   4 m dọc x 1 lòng đường ngang: vạch mép trắng + vạch tim vàng đứt (2 m vạch / 2 m trống)
   city_roof_flat.png             4 m x 4 m          mái bằng xám hồng nhạt với khe co giãn 2 m, lặp 2 chiều
@@ -52,6 +53,18 @@ PAL = {
 }
 # Bảng hiệu nhà phố: loại hình quán chung chung, không dùng thương hiệu thật
 SIGN_WORDS = ["CÀ PHÊ", "TẠP HÓA", "SỬA XE", "PHỞ BÒ", "KARAOKE", "BÁNH MÌ", "TRÀ SỮA", "NAIL SPA"]
+
+
+# Emission maps (Wave 8 city, spec 14.2): city_<style>_facade_e.png beside each facade. Signs in their own colour at
+# full value (ViceStyle sign energy 1.6 > the night glow threshold 1.4: they bloom), lit windows at 30 to 45 % in a warm
+# interior colour (x 1.6 stays under the threshold). ViceStyle reads these maps; no pixel test on the albedo any more.
+WIN_WARM = (255, 196, 128)
+
+
+def full_value(c):
+    """The colour at full value (HSV V = 1): its brightest channel at 255."""
+    m = max(1, max(c[:3]))
+    return tuple(int(round(v * 255.0 / m)) for v in c[:3])
 
 
 # ---------------------------------------------------------------- tiện ích (chép từ generate_facade_texture.py)
@@ -125,6 +138,12 @@ class Canvas:
             self.hm = Image.new("L", (w, h), int(round(height * 255)))
         self.d = ImageDraw.Draw(self.im, "RGBA")
         self.dh = ImageDraw.Draw(self.hm)
+        # Emission layer (spec 14.2 item 1): black; glass() paints the window colour, an opaque rect() drawn later
+        # (mullions, frames) paints it black again, rect(..., emit=colour) / text(..., emit=colour) paint signs.
+        self.em = Image.new("RGB", (w, h), (0, 0, 0))
+        self.de = ImageDraw.Draw(self.em)
+        self.win_col = WIN_WARM
+        self.win_val = 0.38
         ys = (-h, 0, h) if wrap_y else (0,)
         self.offsets = [(dx, dy) for dx in (-w, 0, w) for dy in ys]
 
@@ -136,9 +155,14 @@ class Canvas:
         for b in self._boxes(box):
             self.dh.rectangle(b, fill=int(round(height * 255)))
 
-    def rect(self, box, fill, height=None):
+    def rect(self, box, fill, height=None, emit=None):
+        opaque = len(fill) == 3 or fill[3] >= 255
         for b in self._boxes(box):
             self.d.rectangle(b, fill=fill)
+            if emit is not None:
+                self.de.rectangle(b, fill=tuple(emit[:3]))
+            elif opaque:
+                self.de.rectangle(b, fill=(0, 0, 0))
         if height is not None:
             self.hrect(box, height)
 
@@ -149,14 +173,16 @@ class Canvas:
             if height is not None:
                 self.dh.polygon(p, fill=int(round(height * 255)))
 
-    def vgrad(self, box, top, bottom, height=None):
+    def vgrad(self, box, top, bottom, height=None, emit=False):
         x0, y0, x1, y1 = [int(round(v)) for v in box]
         n = max(1, y1 - y0 - 1)
         for i, yy in enumerate(range(y0, y1)):
             t = i / n
             c = tuple(int(round(top[k] + (bottom[k] - top[k]) * t)) for k in range(3)) + (255,)
+            e = full_value(c) if emit else (0, 0, 0)
             for dx, dy in self.offsets:
                 self.d.line([(x0 + dx, yy + dy), (x1 - 1 + dx, yy + dy)], fill=c)
+                self.de.line([(x0 + dx, yy + dy), (x1 - 1 + dx, yy + dy)], fill=e)
         if height is not None:
             self.hrect(box, height)
 
@@ -189,12 +215,17 @@ class Canvas:
             gd.polygon([(sx, bh), (sx + wd, bh), (sx + wd + bh // 2, 0), (sx + bh // 2, 0)], fill=col)
         gd.rectangle([0, 0, bw, max(1, bh // 18)], fill=(255, 255, 255, 44))
         self.paste(g, (x0, y0))
+        lit = tuple(int(round(v * self.win_val)) for v in self.win_col)
+        for b in self._boxes(box):
+            self.de.rectangle([b[0], b[1], b[2] - 1, b[3] - 1], fill=lit)
         if height is not None:
             self.hrect(box, height)
 
-    def text(self, xy, s, fill, fnt):
+    def text(self, xy, s, fill, fnt, emit=None):
         for dx, dy in self.offsets:
             self.d.text((xy[0] + dx, xy[1] + dy), s, fill=fill, font=fnt, anchor="mm")
+            if emit is not None:
+                self.de.text((xy[0] + dx, xy[1] + dy), s, fill=tuple(emit[:3]), font=fnt, anchor="mm")
 
     def height(self):
         return np.asarray(self.hm, dtype=np.float32) / 255.0
@@ -232,6 +263,7 @@ def make_tower():
     c.rect([-P(0.035), 0, P(0.035), H], PAL["white"], 0.9)                   # pinstripe dọc trụ
     save(c.im, "city_tower_facade.png")
     save(c.normal(12), "city_tower_facade_n.png")
+    save(c.em, "city_tower_facade_e.png")
 
 
 def make_beverly():
@@ -254,6 +286,7 @@ def make_beverly():
     c.rect([-P(0.25), 0, P(0.25), H], PAL["white_warm"], 0.85)               # vách ngăn căn hộ giữa mép
     save(c.im, "city_beverly_facade.png")
     save(c.normal(22), "city_beverly_facade_n.png")
+    save(c.em, "city_beverly_facade_e.png")
 
 
 def make_mall():
@@ -263,12 +296,15 @@ def make_mall():
     c = Canvas(W, H, PAL["lilac_light"], noise_amp=3, seed=31, height=0.7)
     c.rect([0, H - P(0.05), W, H], PAL["slab"], 0.6)
     c.rect([0, 0, W, P(0.03)], PAL["slab"], 0.6)
-    c.vgrad([0, P(0.03), W, P(0.78)], PAL["orange"], PAL["orange_deep"], 0.76)   # dải biển hiệu
-    c.rect([0, P(0.03), W, P(0.08)], (255, 204, 128), 0.76)
-    c.rect([0, P(0.72), W, P(0.78)], PAL["cream"], 0.76)
+    c.vgrad([0, P(0.03), W, P(0.78)], PAL["orange"], PAL["orange_deep"], 0.76, emit=True)   # dải biển hiệu (phát sáng)
+    c.rect([0, P(0.03), W, P(0.08)], (255, 204, 128), 0.76, emit=full_value((255, 204, 128)))
+    c.rect([0, P(0.72), W, P(0.78)], PAL["cream"], 0.76, emit=PAL["white"])
     for k in range(5):                                                      # hoạ tiết thoi art-deco
         cx, cy, s = P(1.0 + k), P(0.40), P(0.15)
-        c.poly([(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)], PAL["cream"] + (210,), 0.78)
+        diamond = [(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)]
+        c.poly(diamond, PAL["cream"] + (210,), 0.78)
+        for dx, dy in c.offsets:
+            c.de.polygon([(x + dx, y + dy) for x, y in diamond], fill=PAL["white"])
     c.rect([P(0.34), P(0.78), P(5.66), H - P(0.05)], PAL["frame"], 0.66)
     c.glass([P(0.40), P(0.84), P(5.60), H - P(0.05)], seed=3, height=0.4)
     for k in range(1, 4):
@@ -277,6 +313,7 @@ def make_mall():
     c.rect([-P(0.40), 0, P(0.40), H], PAL["lilac"], 0.9)                      # trụ giữa mép
     c.rect([-P(0.05), 0, P(0.05), H], PAL["magenta"], 0.9)
     save(c.im, "city_mall_facade.png")
+    save(c.em, "city_mall_facade_e.png")
 
 
 def make_shophouse():
@@ -307,13 +344,14 @@ def make_shophouse():
             c.rect([P(x0 + wx + 0.6) - 1, bx[1], P(x0 + wx + 0.6) + 1, bx[3]], PAL["white"], 0.66)
             c.rect([bx[0] - 5, bx[3] + 3, bx[2] + 5, bx[3] + 7], PAL["white"], 0.72)       # bệ cửa
         c.rect([P(x0), H - P(0.25), P(x0 + cw), H], PAL["concrete"], 0.7)                  # chân tường
-        c.rect([P(x0 + 0.3), P(g0 + 0.25), P(x0 + 3.7), P(g0 + 0.95)], accents[i], 0.74)   # bảng hiệu 0,7 m
-        c.text((P(x0 + 2.0), P(g0 + 0.6)), words[i], PAL["white"] + (255,), fnt)
+        c.rect([P(x0 + 0.3), P(g0 + 0.25), P(x0 + 3.7), P(g0 + 0.95)], accents[i], 0.74, emit=full_value(accents[i]))   # bảng hiệu 0,7 m
+        c.text((P(x0 + 2.0), P(g0 + 0.6)), words[i], PAL["white"] + (255,), fnt, emit=PAL["white"])
         c.rect([P(x0 + 0.45), P(g0 + 0.95), P(x0 + 3.55), P(g0 + 1.12)], (120, 120, 130), 0.7)   # hộp cửa cuốn
         c.slats([P(x0 + 0.5), P(g0 + 1.12), P(x0 + 3.5), H], PAL["shutter"], P(0.1), 0.62)       # cửa cuốn 3 x 2,5 m
     for i in range(cols):
         c.rect([P(i * cw) - P(0.1), 0, P(i * cw) + P(0.1), H], PAL["white_warm"], 0.85)   # vách ngăn
     save(c.im, "city_shophouse_facade.png")
+    save(c.em, "city_shophouse_facade_e.png")
 
 
 def make_industrial():
@@ -327,6 +365,7 @@ def make_industrial():
     base = base + ((noise(W, H, 3, 0.5, 61) - 0.5) * 8.0)[:, :, None]
     hbase = np.broadcast_to(0.6 + rib[None, :] * 0.1, (H, W))
     c = Canvas(W, H, base, height=hbase)
+    c.win_val = 0.32
     c.rect([0, H - P(0.03), W, H], PAL["dark"], 0.55)
     c.rect([0, 0, W, P(0.03)], PAL["dark"], 0.55)
     c.rect([0, P(0.03), W, P(0.30)], PAL["salmon"], 0.7)                     # dải mái
@@ -339,6 +378,7 @@ def make_industrial():
     c.glass([P(4.2), P(0.6), P(5.4), P(1.2)], seed=4, height=0.42)
     c.rect([P(5.77), 0, P(5.83), H], (110, 110, 120), 0.85)                  # ống thoát nước
     save(c.im, "city_industrial_facade.png")
+    save(c.em, "city_industrial_facade_e.png")
 
 
 # ---------------------------------------------------------------- nước, đường, mái

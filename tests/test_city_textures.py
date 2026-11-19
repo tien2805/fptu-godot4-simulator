@@ -62,6 +62,47 @@ def check_shophouse_fits_data(errors, png_height):
                       % (png_height, SHOPHOUSE_STOREYS, storey_h[0], ppm, want))
 
 
+# W8 city (spec 14.2): the night emission maps. name -> (albedo it belongs to, has lit signs)
+EMISSION = {
+    "city_tower_facade_e.png": ("city_tower_facade.png", False),
+    "city_beverly_facade_e.png": ("city_beverly_facade.png", False),
+    "city_mall_facade_e.png": ("city_mall_facade.png", True),
+    "city_shophouse_facade_e.png": ("city_shophouse_facade.png", True),
+    "city_industrial_facade_e.png": ("city_industrial_facade.png", False),
+}
+WINDOW_LO, WINDOW_HI = 0.30 * 255, 0.45 * 255   # lit windows: 30 to 45 % value
+SIGN_MIN = 0.9 * 255                             # signs: their own colour at full value
+
+
+def check_emission(errors):
+    """Every emission map exists with its keep stub, is mostly dark, holds lit windows at 30-45 % value and, for the
+    sign styles, signs at full value (brighter than every window)."""
+    for name, (albedo, signs) in EMISSION.items():
+        path = os.path.join(TEX, name)
+        if not os.path.exists(path):
+            errors.append("%s: missing" % name)
+            continue
+        stub = path + ".import"
+        if not os.path.exists(stub) or 'importer="keep"' not in open(stub, encoding="utf-8").read():
+            errors.append("%s: .import keep stub missing" % name)
+        a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+        v = a.max(axis=2)
+        lit = v > 8
+        if lit.mean() < 0.02 or lit.mean() > 0.85:   # the mall is mostly glass
+            errors.append("%s: lit share %.2f, expected a map with dark and lit parts" % (name, lit.mean()))
+            continue
+        win = v[(v > 8) & (v < SIGN_MIN)]
+        if win.size == 0 or not (WINDOW_LO - 2 <= np.median(win) <= WINDOW_HI + 2):
+            errors.append("%s: lit windows should sit at 30-45 %% value (median %.0f)" % (name, np.median(win) if win.size else -1))
+        sign = v[v >= SIGN_MIN]
+        if signs and sign.size < 0.002 * v.size:
+            errors.append("%s: no sign at full value" % name)
+        if not signs and sign.size > 0.002 * v.size:
+            errors.append("%s: a window-only map with full-value pixels (%d)" % (name, sign.size))
+        if signs and win.size and sign.size and sign.min() <= win.max():
+            errors.append("%s: a sign pixel is not brighter than every window" % name)
+
+
 def seam(a, axis):
     """Mean difference between the two opposite edges vs. the mean difference between ordinary neighbours.
     A tileable image has no bigger step at the wrap-around than inside the image."""
@@ -109,12 +150,13 @@ def main():
                 errors.append("%s: overlay must be mostly transparent with some opaque paint" % name)
         if a.std() < 4.0:
             errors.append("%s: image is flat (std %.1f), nothing drawn" % (name, a.std()))
+    check_emission(errors)
     for e in errors:
         print("FAIL", e)
     if errors:
         print("FAILED: %d problem(s)" % len(errors))
         return 1
-    print("SUCCESS: CITY TEXTURES OK n=%d" % len(SPEC))
+    print("SUCCESS: CITY TEXTURES OK n=%d" % (len(SPEC) + len(EMISSION)))
     return 0
 
 

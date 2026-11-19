@@ -274,7 +274,9 @@ func _process(_d: float) -> bool:
 			win_tex = ViceStyle.window_emission_texture(String(style_key))
 			print("  facade at night: emission %s energy %.2f (window texture %s, facade_style %s)" % [str(facade.emission_enabled), facade.emission_energy_multiplier, str(win_tex != null), str(facade.get_meta("facade_style", "?"))])
 		if win_tex:
-			if not _check(facade.emission_enabled and is_equal_approx(facade.emission_energy_multiplier, float(ViceStyle.LOOKS["night"]["windows"])), "đêm: đèn cửa sổ mặt tiền"):
+			# W8 city: the energy of the style (window_energy for towers, sign_energy for shophouse / mall) x LOOKS night "windows"
+			var want_e: float = ViceStyle.facade_energy(String(style_key)) * float(ViceStyle.LOOKS["night"]["windows"])
+			if not _check(facade.emission_enabled and is_equal_approx(facade.emission_energy_multiplier, want_e), "đêm: đèn cửa sổ mặt tiền (năng lượng %.2f, cần %.2f)" % [facade.emission_energy_multiplier, want_e]):
 				return true
 			if not _check(not facade.has_meta("vice_soft_emitter"), "mặt tiền có đèn cửa sổ không được thành soft emitter"):
 				return true
