@@ -216,6 +216,10 @@ func _process(_d: float) -> bool:
 				if int(fx.get("frame_cap")) != want or int(cfg.get_value("video", "frame_cap", -1)) != want:
 					_fail("chọn giới hạn %d khung hình không đổi / không lưu GameFX.frame_cap" % want)
 					return true
+			var cap_hint: Label = sp.find_child("FrameCapOptionHint", true, false) as Label
+			if cap_hint == null or cap_hint.text != SettingsPanel.frame_cap_hint(SettingsPanel.screen_hz(), int(fx.get("frame_cap"))):
+				_fail("gợi ý giới hạn khung hình phải theo màn hình (%s)" % (cap_hint.text if cap_hint else "không có"))
+				return true
 			var sens: HSlider = sp.find_child("MouseSensSlider", true, false) as HSlider
 			sens.value = 1.5
 			if not is_equal_approx(UserPrefs.mouse_sens, 1.5):

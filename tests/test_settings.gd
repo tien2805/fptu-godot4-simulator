@@ -155,6 +155,21 @@ func _run() -> void:
 		"wheel keys: Tab, none allowed; W and X (a mission key) refused")
 	UserPrefs.reset()
 
+	# --- the frame cap hint follows the screen (words only: the default cap stays 60)
+	var h60: String = SettingsPanel.FRAME_CAP_HINT
+	_check(SettingsPanel.frame_cap_hint(60.0, 60) == h60 and SettingsPanel.frame_cap_hint(59.94, 60) == h60 and SettingsPanel.frame_cap_hint(120.0, 60) == h60
+		and SettingsPanel.frame_cap_hint(144.0, 144) == h60 and SettingsPanel.frame_cap_hint(-1.0, 60) == h60 and SettingsPanel.frame_cap_hint(144.0, 0) == h60,
+		"frame cap hint: the default when the cap divides the screen evenly, is unlimited, or the screen is not known")
+	var h144: String = SettingsPanel.frame_cap_hint(144.0, 60)
+	_check(h144 == "Màn 144 Hz: 60 có thể hơi không đều. Thử 144, hoặc đặt màn hình về 120 Hz", "frame cap hint on 144 Hz at 60: %s" % h144)
+	var h165: String = SettingsPanel.frame_cap_hint(165.0, 60)
+	_check(h165.contains("165 Hz") and h165.contains("Không giới hạn") and h165.contains("120 Hz"), "frame cap hint on 165 Hz at 60: %s" % h165)
+	var h_over: String = SettingsPanel.frame_cap_hint(60.0, 144)
+	_check(h_over.contains("60 Hz") and h_over.contains("thử 60"), "frame cap hint: a cap above the screen says what the screen shows (%s)" % h_over)
+	for t: String in [h144, h165, h_over]:
+		_check(not t.contains("…") and not t.contains("!"), "frame cap hint: plain text (%s)" % t)
+	print("  frame cap hint on this screen (%.0f Hz, cap %d): %s" % [SettingsPanel.screen_hz(), int(fx.get("frame_cap")), SettingsPanel.frame_cap_hint(SettingsPanel.screen_hz(), int(fx.get("frame_cap")))])
+
 	# --- the Music duck never overwrites the slider
 	var mb: int = AudioServer.get_bus_index("Music")
 	fx.call("set_volume", "Music", 0.8)

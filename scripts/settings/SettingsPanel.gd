@@ -161,9 +161,14 @@ func _build_display(page: VBoxContainer) -> void:
 	var caps: Array = []
 	for c: int in GFX.FRAME_CAPS:
 		caps.append(["Không giới hạn" if c == 0 else ("%d khung hình / giây" % c), c])
-	_option_row(page, "FrameCapOption", "Giới hạn khung hình", caps, "game chuyển động 60 nhịp mỗi giây",
+	var cap_opt: OptionButton = _option_row(page, "FrameCapOption", "Giới hạn khung hình", caps, FRAME_CAP_HINT,
 		func() -> Variant: return int(fx.get("frame_cap")),
 		func(v: Variant) -> void: fx.call("set_option", "frame_cap", int(v)))
+	var cap_hint: Label = cap_opt.get_parent().get_node_or_null("FrameCapOptionHint") as Label
+	if cap_hint and fx:
+		var show_cap: Callable = func() -> void: cap_hint.text = frame_cap_hint(screen_hz(), int(fx.get("frame_cap")))
+		show_cap.call()
+		_syncs.append(show_cap)
 	_check_row(page, "VSyncCheck", "V-Sync", "chống xé hình",
 		func() -> bool: return bool(fx.get("vsync")),
 		func(on: bool) -> void: fx.call("set_option", "vsync", on))
@@ -330,7 +335,9 @@ func _option_row(page: Control, node_name: String, text: String, items: Array, h
 	opt.focus_mode = Control.FOCUS_ALL
 	row.add_child(opt)
 	if hint != "":
-		row.add_child(_hint_label(hint))
+		var h: Label = _hint_label(hint)
+		h.name = node_name + "Hint"
+		row.add_child(h)
 	var pick: Callable = func() -> void:
 		var v: Variant = getter.call()
 		for i2: int in range(opt.item_count):
@@ -345,6 +352,31 @@ func _option_row(page: Control, node_name: String, text: String, items: Array, h
 			fx.call("play_ui", "pop", -6.0))
 	_syncs.append(pick)
 	return opt
+
+
+## The frame cap's hint. The default; or, when the screen's refresh rate is known and the cap does not divide it
+## evenly (60 on a 144 Hz screen), one honest line: some frames stay up longer than others, the motion is a little
+## uneven, and what to pick instead. Only words: the default cap stays 60 and nothing is changed for the player.
+const FRAME_CAP_HINT: String = "game chuyển động 60 nhịp mỗi giây"
+static func frame_cap_hint(hz: float, cap: int) -> String:
+	var r: int = int(round(hz))
+	if r <= 0 or cap <= 0 or r % cap == 0:
+		return FRAME_CAP_HINT
+	if cap > r:
+		return "Màn %d Hz chỉ hiện được %d khung hình mỗi giây, thử %d" % [r, r, r]
+	var try_cap: String = "Không giới hạn"
+	for c: int in GFX.FRAME_CAPS:
+		if c > 0 and r % c == 0 and c != cap:
+			try_cap = str(c)   # the largest that divides the screen evenly (the list is in rising order)
+	var screen: int = cap * floori(float(r) / float(cap))
+	return "Màn %d Hz: %d có thể hơi không đều. Thử %s, hoặc đặt màn hình về %d Hz" % [r, cap, try_cap, screen]
+
+
+## The refresh rate of the screen the window is on, in Hz; -1 when it is not known (headless, some drivers).
+static func screen_hz() -> float:
+	if DisplayServer.get_name() == "headless":
+		return -1.0
+	return DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
 
 
 static func _row_label(text: String) -> Label:
