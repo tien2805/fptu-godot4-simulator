@@ -194,6 +194,8 @@ static func _data() -> ConfigFile:
 	_cfg_path = path
 	_stat_dirty = false
 	last_catchup = 0
+	revision += 1          # another copy: caches built from the old one are stale
+	unlock_revision += 1
 	if guarded():
 		_cfg = _fresh()
 		_memory = true
