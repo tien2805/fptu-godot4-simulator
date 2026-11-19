@@ -155,6 +155,11 @@ static func register_static() -> void:
 		SideRecords.record(String(sp["id"]), {"rank": "S", "time": 1.0, "score": 99999})
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
+	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned
+	for p: Dictionary in MischiefBook.PRANKS:
+		Progress.mark("prank", String(p["id"]))
+	for e: String in MischiefBook.EMOTE_IDS + MischiefBook.TOYS:
+		Progress.unlock(e, true)
 	ProfilePage.check_milestones()   # (the last card's mark already checked through the bus)
 	paid = _wallet() - w5
 	var un: PackedStringArray = Progress.unlocked()
