@@ -10,7 +10,7 @@
 #     has one more wolf in wave 1 (Sói Dò) and wave 1 a notch more aggressive on Thường, the other waves unchanged; Dễ
 #     unchanged (its radio line promises no extra rider);
 #   - a second playthrough: StoryVariants.second_run() follows the unlock file (a temp one), StoryCall opens with
-#     "Lại là mày à?" by default then; evaluate_ending is never touched by any of it.
+#     "Lại là mày à?" by default then, on the first call (7 days) only; evaluate_ending is never touched by any of it.
 # Run:  bash tools/gdtest.sh tests/test_story_variants.gd
 extends SceneTree
 
@@ -191,6 +191,11 @@ func _second_run() -> void:
 	_check(StoryVariants.second_run(), "an ending reached: a second playthrough")
 	var c2 := StoryCall.new()
 	root.add_child(c2)
-	c2.start(5, {"manual": true, "reduce": true})
-	_check(c2.again and c2.full_line() == "Lại là mày à? ...Mày... còn... 5 ngày...", "a second playthrough: Lại là mày à? (%s)" % c2.full_line())
+	c2.start(7, {"manual": true, "reduce": true})
+	_check(c2.again and c2.full_line() == "Lại là mày à? ...Mày... còn... 7 ngày...", "a second playthrough: the first call opens Lại là mày à? (%s)" % c2.full_line())
 	c2.queue_free()
+	var c3 := StoryCall.new()
+	root.add_child(c3)
+	c3.start(5, {"manual": true, "reduce": true})
+	_check(not c3.again and c3.full_line() == "...Mày... còn... 5 ngày...", "a second playthrough: the later calls as before (%s)" % c3.full_line())
+	c3.queue_free()

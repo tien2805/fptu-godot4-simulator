@@ -52,12 +52,15 @@ var _shake: float = 0.0
 var _screen_pos: Vector2 = Vector2.ZERO
 var _ended: bool = false
 
+const FIRST_CALL_DAYS: int = 7   # d0_call: the run's first 3 a.m. call
 
-## opts: manual (step() drives), reduce (default: the "Giảm hù dọa" setting), again (default: an ending already reached).
+
+## opts: manual (step() drives), reduce (default: the "Giảm hù dọa" setting), again (default: the run's first call, 7
+## days left, after an ending was already reached: "Lại là mày à?" opens the second run once, not every night).
 func start(n: int, opts: Dictionary = {}) -> void:
 	days = n
 	manual = bool(opts.get("manual", false))
-	again = bool(opts.get("again", StoryVariants.second_run()))
+	again = bool(opts.get("again", n == FIRST_CALL_DAYS and StoryVariants.second_run()))
 	reduce = bool(opts.get("reduce", StoryUtil.reduce_scares()))
 	layer = 121   # above StageManager.modal_layer / CinePreview (120) and the cinematic overlay (110)
 	process_mode = Node.PROCESS_MODE_ALWAYS
