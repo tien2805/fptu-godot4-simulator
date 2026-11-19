@@ -169,12 +169,38 @@ func _test_verbs() -> void:
 	_check(st.lives == 2 and st.fails[-1] == "Gõ sai mã", "code: a wrong character fails")
 	_force("boss", 1)
 	_key(KEY_Z if String(st.cur["code"])[0] != "Z" else KEY_Y)
-	_check(String(st.cur["typed"]) == "" and st.lives == 3, "boss: a wrong character clears, no life lost")
+	_check(String(st.cur["typed"]) == "" and st.lives == 2 and st.phase == REQ, "boss on Thường: the first wrong character clears and costs one life")
+	_key(KEY_Z if String(st.cur["code"])[0] != "Z" else KEY_Y)
+	_check(String(st.cur["typed"]) == "" and st.lives == 2, "boss: later wrong characters only clear")
 	_type(String(st.cur["code"]))
 	_check(st.won and st.is_stage_ended, "boss: the right code wins the session")
 	_force("code")
 	_type(String(st.cur["code"]))
 	_check(st.passed == 1 and st.phase == GAP, "code: passes")
+	# Dễ: a wrong code character only clears, the roll call costs no life, the beat window is wider
+	_session(2, true, 555)
+	st.queue[0] = {"verb": "code", "dont": false, "parts": ["code"]}
+	_run_until(func() -> bool: return st.phase == REQ, 5.0)
+	_key(KEY_Z if String(st.cur["code"])[0] != "Z" else KEY_Y)
+	_check(st.lives == 4 and st.phase == REQ and String(st.cur["typed"]) == "", "Dễ: a wrong code character only clears")
+	_session(1, true, 556)
+	st.queue[0] = {"verb": "boss", "dont": false, "parts": ["boss"]}
+	_run_until(func() -> bool: return st.phase == REQ, 5.0)
+	_key(KEY_Z if String(st.cur["code"])[0] != "Z" else KEY_Y)
+	_check(st.lives == 4, "Dễ: the roll call's wrong character costs no life")
+	_check(is_equal_approx(st._beat_window(), float(K["BEAT_WINDOW_EASY"])) and float(K["BEAT_WINDOW_EASY"]) > float(K["BEAT_WINDOW"]), "Dễ: wider beat window")
+	# level 1 draws: weighted after the bag, never three in a row
+	var counts: Dictionary = {}
+	var triple: bool = false
+	for sd: int in 30:
+		_session(1, false, 4000 + sd)
+		for i: int in st.queue.size() - 1:
+			var v: String = String(st.queue[i]["verb"])
+			counts[v] = int(counts.get(v, 0)) + 1
+			if i >= 2 and v == String(st.queue[i - 1]["verb"]) and v == String(st.queue[i - 2]["verb"]):
+				triple = true
+	_check(not triple, "level 1: never the same verb three in a row")
+	_check(int(counts.get("code", 0)) > int(counts.get("answer", 0)) and int(counts.get("answer", 0)) > int(counts.get("hide", 0)), "level 1: NHẬP MÃ drawn most, GIẤU least (%s)" % str(counts))
 	# code: time out costs a life
 	_force("code")
 	_tick_s(4.0)
@@ -560,9 +586,10 @@ func _sims() -> void:
 			fail_rate[key] = float(fail_n) / float(SIMS)
 			print("SIM %s level %d: lives lost %.2f, fail %d%%, ranks %s, causes %s" % ["Dễ" if easy else "Thường", lv,
 				lost_mean[key], roundi(fail_rate[key] * 100.0), str(ranks), str(why)])
-	# the tuning bounds (spec 8.3 aims at two lives at level 1 on Thường; measured 1.35 with fail 15 % at 40 sessions,
-	# 2026-11-19, see the plan's decisions): Dễ kinder by fail rate, later levels not easier
-	_check(float(lost_mean["thuong/1"]) >= 1.1 and float(lost_mean["thuong/1"]) <= 2.6, "sloppy bot loses about 2 lives at level 1 on Thường (%.2f)" % float(lost_mean["thuong/1"]))
+	# the tuning bounds (spec 8.3 aims at two lives at level 1 on Thường; fix round 2026-11-19: weighted level 1 draws,
+	# the roll call's first wrong character costs a life on Thường, measured 1.90 with fail 38 % at 40 sessions, see the
+	# plan's fix round): Dễ kinder by fail rate, later levels not easier
+	_check(float(lost_mean["thuong/1"]) >= 1.7 and float(lost_mean["thuong/1"]) <= 2.3, "sloppy bot loses about 2 lives at level 1 on Thường (%.2f)" % float(lost_mean["thuong/1"]))
 	_check(float(fail_rate["thuong/1"]) <= 0.45, "level 1 Thường: the sloppy bot passes most sessions (%.2f)" % float(fail_rate["thuong/1"]))
 	for lv: int in range(1, 6):
 		_check(float(fail_rate["de/%d" % lv]) <= float(fail_rate["thuong/%d" % lv]) + 0.05, "Dễ no harder than Thường at level %d" % lv)

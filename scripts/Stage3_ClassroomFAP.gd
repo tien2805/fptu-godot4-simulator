@@ -15,9 +15,12 @@
 # nothing), CHUYỀN MÃ (type the 4 characters a friend mouths: a bubble for RELAY_SHOW s), CHÉP BÀI ([A] [D] alternately
 # COPY_PRESSES times), the grey "ĐỪNG ...!" banner (do nothing of that verb), the boss ĐIỂM DANH (a code in BOSS_TIME s:
 # level 1 four clear characters on the projector; from level 2 three on the projector and three in a friend's message
-# among decoys). A wrong character fails NHẬP MÃ and CHUYỀN MÃ (the portal rejects it) and only clears the input of the
-# boss (time is the cost there); the key of another verb fails the request
-# ("Sai yêu cầu": read the banner; while typing, letters are characters).
+# among decoys). A wrong character fails NHẬP MÃ and CHUYỀN MÃ (the portal rejects it; Dễ: it only clears the input);
+# on the boss it clears the input, and on Thường the first one also costs a life. A failed boss (time out, caught)
+# fails the class. The key of another verb of the level fails the request ("Sai yêu cầu": read the banner; while
+# typing, letters are characters); keys of verbs the level has not shown do nothing. GẬT ĐẦU has its own drum: a
+# count-in at 0, then dot k on target k (Dễ: a 0.2 s window). Every part of a combo runs its own time.
+# Level 1 draws (after one of each verb) are weighted toward NHẬP MÃ (LEVELS[0]["weights"]), never three in a row.
 # Levels (LEVELS, StageShell.level()): 1 the four first verbs, 10 requests, 3.5 s; 2 adds ĂN LẸ and TẮT CHUÔNG with
 # decoys, a code of 6; 3 adds CHUYỀN MÃ and the grey banners; 4 adds two-verb combos and CHÉP BÀI; 5 "Thi giữa kỳ": she
 # walks the aisle with a gaze cone on the floor; while it covers the hero's desk (telegraphed GAZE_TELL s by her head)
@@ -43,6 +46,7 @@ const GAP_S: float = 0.8              # between requests: the last result, then 
 const FAIL_BEAT_S: float = 1.3        # the 3D failure beat
 const END_BEAT_S: float = 1.6         # the last beat before the card
 const BEAT_WINDOW: float = 0.15
+const BEAT_WINDOW_EASY: float = 0.2
 const NOD_NEED: int = 3
 const NOD_BAD_MAX: int = 2
 const HIDE_TELL: float = 0.6
@@ -84,9 +88,11 @@ const COMBO_VERBS: Array[String] = ["code", "nod", "hide", "copy", "ring"]
 ## The second part of a combo: this share of its verb's own time.
 const COMBO_K: float = 0.9
 const QUIET: Array[String] = ["code", "relay", "copy", "eat", "boss"]
-## level -> {"count" (requests, the boss included), "time" (s each), "verbs", "boss_len", "decoys", "dont", "combo", "aisle"}
+## level -> {"count" (requests, the boss included), "time" (s each), "verbs", "boss_len", "decoys", "dont", "combo", "aisle",
+## optional "weights" (verb -> weight of the draws after the one-of-each bag: a repeat is allowed, three in a row is not)}
 const LEVELS: Array[Dictionary] = [
-	{"count": 10, "time": 3.5, "verbs": ["code", "nod", "hide", "answer"], "boss_len": 4, "decoys": 0, "dont": 0.0, "combo": 0.0, "aisle": false},
+	{"count": 10, "time": 3.5, "verbs": ["code", "nod", "hide", "answer"], "boss_len": 4, "decoys": 0, "dont": 0.0, "combo": 0.0, "aisle": false,
+		"weights": {"code": 0.6, "nod": 0.35, "answer": 0.15, "hide": 0.05}},
 	{"count": 12, "time": 3.3, "verbs": ["code", "nod", "hide", "answer", "eat", "ring"], "boss_len": 6, "decoys": 2, "dont": 0.0, "combo": 0.0, "aisle": false},
 	{"count": 12, "time": 3.0, "verbs": ["code", "nod", "hide", "answer", "eat", "ring", "relay"], "boss_len": 6, "decoys": 2, "dont": 0.25, "combo": 0.0, "aisle": false},
 	{"count": 14, "time": 2.8, "verbs": ["code", "nod", "hide", "answer", "eat", "ring", "relay", "copy"], "boss_len": 6, "decoys": 2, "dont": 0.2, "combo": 0.3, "aisle": false},
@@ -190,6 +196,8 @@ var eat_bar: ProgressBar
 var _last_beat: int = -1
 ## The current part's drum times (its own clock, cur["t"]): tests and the sloppy bot's ears.
 var drum_at: PackedFloat32Array = PackedFloat32Array()
+## The input line of a code / relay / roll call ("A B _ _"), rebuilt only on a key (_typed_changed).
+var typed_text: String = ""
 
 
 func _ready() -> void:
@@ -267,10 +275,17 @@ func _plan() -> Array[Dictionary]:
 		bag[i] = bag[j]
 		bag[j] = tmp
 	var prev: String = ""
+	var prev2: String = ""
 	for i: int in n:
 		var v: String = ""
 		if i < bag.size():
 			v = String(bag[i])
+		elif cfg.has("weights"):
+			var wts: Dictionary = cfg["weights"]
+			if prev != "" and prev == prev2:
+				wts = wts.duplicate()
+				wts.erase(prev)           # a repeat is fine, three in a row is not
+			v = _weighted(wts)
 		else:
 			v = String(verbs[rng.randi_range(0, verbs.size() - 1)])
 			var guard: int = 0
@@ -285,9 +300,28 @@ func _plan() -> Array[Dictionary]:
 		elif i >= 1 and float(cfg["dont"]) > 0.0 and DONTABLE.has(v) and rng.randf() < float(cfg["dont"]):
 			r["dont"] = true
 		out.append(r)
+		prev2 = prev
 		prev = v
 	out.append({"verb": "boss", "dont": false, "parts": ["boss"]})
 	return out
+
+
+## One verb drawn by weight.
+func _weighted(w: Dictionary) -> String:
+	var total: float = 0.0
+	for k: Variant in w:
+		total += float(w[k])
+	var x: float = rng.randf() * total
+	for k: Variant in w:
+		x -= float(w[k])
+		if x < 0.0:
+			return String(k)
+	return String(w.keys()[0])
+
+
+## The nod's window around each beat (Dễ: wider).
+func _beat_window() -> float:
+	return BEAT_WINDOW_EASY if StageShell.easy() else BEAT_WINDOW
 
 
 func _time_k() -> float:
@@ -360,7 +394,7 @@ func _part_dur(v: String) -> float:
 	if v == "boss":
 		return BOSS_TIME * _time_k()
 	if v == "nod":
-		return _beat_len() * 4.0 + BEAT_WINDOW
+		return _beat_len() * 4.0 + _beat_window()
 	return float(cfg["time"]) * _time_k() * float(VERB_K.get(v, 1.0))
 
 
@@ -556,17 +590,23 @@ func bot_key(key: int, pressed: bool) -> bool:
 			if code[typed.length()] == ch:
 				typed += ch
 				cur["typed"] = typed
+				_typed_changed()
 				if not sim:
 					GameFX.play_sfx("typing", -10.0, 1.2)
 				if typed == code:
 					_pass_part()
-			elif v != "boss":
-				_fail_part(T_WRONG_CODE)      # the portal rejects a wrong code (the boss: retype)
+			elif v != "boss" and not StageShell.easy():
+				_fail_part(T_WRONG_CODE)      # the portal rejects a wrong code (Dễ and the boss: retype)
 			else:
 				cur["typed"] = ""
+				_typed_changed()
 				cur["wrong"] = int(cur.get("wrong", 0)) + 1
 				if not sim:
 					GameFX.play_sfx("error", -8.0)
+				# the roll call on Thường: the first wrong character costs her patience once (the portal logs it), later
+				# ones only cost time
+				if v == "boss" and int(cur["wrong"]) == 1 and not StageShell.easy():
+					_lose_life_in_place(T_WRONG_CODE)
 			return true
 		"nod":
 			if key != KEY_SPACE:
@@ -574,7 +614,7 @@ func bot_key(key: int, pressed: bool) -> bool:
 			var bl: float = _beat_len()
 			var t: float = float(cur["t"])
 			var k: int = roundi(t / bl)
-			if k >= 1 and k <= 4 and absf(t - float(k) * bl) <= BEAT_WINDOW and not (cur["hit_beats"] as Array).has(k):
+			if k >= 1 and k <= 4 and absf(t - float(k) * bl) <= _beat_window() and not (cur["hit_beats"] as Array).has(k):
 				(cur["hit_beats"] as Array).append(k)
 				cur["good"] = int(cur["good"]) + 1
 				_nod()
@@ -713,6 +753,28 @@ func _fail_part(reason: String) -> void:
 	phase = Phase.FAIL_BEAT
 	phase_t = 0.0
 	_fail_beat(reason)
+
+
+## A life lost without ending the request (the roll call's first wrong character): the free miss forgives it; at zero
+## patience the request fails as usual.
+func _lose_life_in_place(reason: String) -> void:
+	if free_left > 0:
+		free_left -= 1
+		fails.append(reason)
+		_refresh_hud()
+		return
+	if lives <= 1:
+		_fail_part(reason)
+		return
+	fails.append(reason)
+	lives -= 1
+	lost += 1
+	_refresh_hud()
+	if sim:
+		return
+	GameFX.play_sfx("miss", -4.0)
+	GameFX.shake(0.15)
+	lecturer_bubble.text = "Sai mã rồi em. Gõ lại."
 
 
 func _to_gap() -> void:
@@ -1310,3 +1372,15 @@ func _refresh_request_hud() -> void:
 		banner_input.text = "%d/%d" % [int(cur["presses"]), COPY_PRESSES]
 	elif v == "nod":
 		banner_input.text = "%d/%d" % [int(cur["good"]), NOD_NEED]
+
+
+## The typed characters of a code / relay / roll call, "A B _ _" (rebuilt only when the input changes).
+func _typed_changed() -> void:
+	if sim or banner_input == null:
+		return
+	var typed: String = String(cur["typed"])
+	var s: String = ""
+	for i: int in String(cur["code"]).length():
+		s += (typed[i] if i < typed.length() else "_") + " "
+	typed_text = s.strip_edges()
+	banner_input.text = typed_text
