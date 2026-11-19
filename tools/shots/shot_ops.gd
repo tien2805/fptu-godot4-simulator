@@ -1275,17 +1275,26 @@ func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
 			return true
 		"reset":
 			Progress.path = "user://shots_w8_mischief_profile.cfg"
-			if FileAccess.file_exists(Progress.path):
-				DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path))
+			for ext: String in ["", SaveFile.TMP_EXT, SaveFile.BAK_EXT]:   # the .bak too: SaveFile recovers from it
+				if FileAccess.file_exists(Progress.path + ext):
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path + ext))
 			Progress.reload_file()
 			return true
 		"info":   # the log: the bubbles showing and where, the joke actors
+			var cam: Camera3D = roam.get_viewport().get_camera_3d()
+			print("  camera %s at %s" % [str(cam.get_path()) if cam else "none", str(cam.global_position) if cam else "-"])
 			for b: Label3D in book._bubbles:
 				if b.visible:
-					print("  bubble '%s' at %s" % [b.text, str(b.global_position)])
+					var seen: String = "-"
+					if cam:
+						seen = "in frustum %s, on screen %s" % [str(cam.is_position_in_frustum(b.global_position)),
+							str(cam.unproject_position(b.global_position))]
+					print("  bubble '%s' at %s (%s)" % [b.text, str(b.global_position), seen])
 			for a: Node3D in book.actors():
 				print("  actor %s at %s" % [a.name, str(a.global_position)])
 			print("  player at %s" % str(book.ppos()))
+			print("  cards %d (queued %d, showing %s), quiet %s, armed %s" % [book.cards.size(), book._card_queue.size(),
+				str(book.card_visible()), str(HudSlots.quiet()), str(book.armed())])
 			return true
 		"clear":   # the joke actors, pending lines and bubbles of the last shot gone
 			book._later.clear()

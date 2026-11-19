@@ -61,7 +61,7 @@ static func build(outer: VBoxContainer, phone: StoryPhone) -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_font_size_override("font_size", 11)              # "Trang đường phố" whole beside the margin
 		b.add_theme_color_override("font_color", CYAN if pg == sub_page else (TEXT if MischiefBook.page_open(pg) else GREY))
 		b.pressed.connect(_go.bind(pg, phone))
 		row.add_child(b)
