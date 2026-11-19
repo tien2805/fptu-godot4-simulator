@@ -623,6 +623,12 @@ func drop(n: Node3D, to: Vector3, secs: float = 12.0) -> void:
 		"fall": true, "vy": 0.0})
 
 
+## A little jump of a visual node (a pedestrian's model): `h` metres, `dur` seconds, starting `delay` seconds from now.
+func hop(n: Node3D, h: float, dur: float, delay: float = 0.0) -> void:
+	_movers.append({"node": n, "to": Vector3.ZERO, "chase": null, "speed": 0.0, "until": INF, "arrive": Callable(), "near": 0.0,
+		"hop": true, "t0": clock + delay, "dur": maxf(dur, 0.05), "h": h, "base": n.position.y})
+
+
 ## Keeps a code-built prop for `secs` (freed with the actors, counted in ACTOR_CAP).
 func keep(n: Node3D, secs: float) -> void:
 	while _actors.size() >= ACTOR_CAP:
@@ -653,6 +659,16 @@ func _tick_movers(dt: float) -> void:
 			_movers.remove_at(i)
 			continue
 		var n: Node3D = a
+		if mv.has("hop"):
+			var k: float = (clock - float(mv["t0"])) / float(mv["dur"])
+			if k < 0.0:
+				continue
+			if k >= 1.0:
+				n.position.y = float(mv["base"])
+				_movers.remove_at(i)
+			else:
+				n.position.y = float(mv["base"]) + 4.0 * float(mv["h"]) * k * (1.0 - k)
+			continue
 		if mv.has("fall"):
 			var vy: float = float(mv["vy"]) + 9.8 * dt
 			mv["vy"] = vy

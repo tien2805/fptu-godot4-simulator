@@ -49,6 +49,8 @@ static func make(kind: String) -> Detector:
 			return LoaPhuong.new()
 		"CoiNuaDem":
 			return CoiNuaDem.new()
+		"SiuuuSanh":
+			return SiuuuSanh.new()
 		_:
 			return null
 
@@ -113,3 +115,27 @@ class CoiNuaDem extends Detector:
 			return
 		if cheers - base >= NEED:
 			fire({"cheers": cheers - base})
+
+
+## "Siuuu trước sảnh": EmoteDirector.finished("siuuu") after a landing with NEED or more bystander reactions, the player
+## within R m of BE6Site.door() (signal-driven).
+class SiuuuSanh extends Detector:
+	const NEED: int = 6
+	const R: float = 20.0
+
+	func arm(b: MischiefBook) -> void:
+		super.arm(b)
+		listen(b.emotes(), &"finished", _on_finished)
+
+	func _on_finished(emote_id: String, _cancelled: bool) -> void:
+		if done() or emote_id != "siuuu":
+			return
+		var e: EmoteDirector = book.emotes()
+		if e == null or e.landed_t < 0.0:
+			return
+		var n: int = 0
+		for v: Variant in e.reactions.values():
+			n += int(v)
+		if n < NEED or MischiefBook.flat(book.ppos(), BE6Site.door()) > R:
+			return
+		fire({"reactions": n})

@@ -27,6 +27,7 @@ var n_profile: int = 0
 var sections: Array[Callable] = []
 var weapons: WeaponDirector
 var peds: Array = []
+var emotes: EmoteDirector
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -43,7 +44,7 @@ func _initialize() -> void:
 			var n: Node = (load(pair[1]) as Script).new()
 			n.name = pair[0]
 			root.add_child(n)
-	sections = [_core, _loa, _coi]
+	sections = [_core, _loa, _coi, _siuuu]
 
 
 func _process(_d: float) -> bool:
@@ -92,6 +93,8 @@ func _world() -> void:
 	roam.player = tpc
 	weapons = WeaponDirector.new()   # kept out of the tree: the detectors read its fields and its mayhem signal
 	roam.weapons = weapons
+	emotes = EmoteDirector.new()     # out of the tree too: the test emits its finished signal with set reactions
+	roam.emotes = emotes
 
 
 ## A new profile file and a new book on the stand-in roam (each section starts from zero).
@@ -365,6 +368,49 @@ func _coi() -> void:
 
 
 # ---------------------------------------------------------------------------
+# siuuu_sanh: EmoteDirector.finished("siuuu") with 6 reactions within 20 m of the BE6 door
+# ---------------------------------------------------------------------------
+func _siuuu() -> void:
+	print("  siuuu_sanh")
+	var door: Vector3 = BE6Site.door()
+	var near: Vector3 = PrankReactions.spot_toward(door, BE6Site.plaza(), 8.0)
+	near.y = BE6Site.plaza().y
+	tpc.teleport(near, 0.0)
+	var ps: Array = _peds(near, 6, 4.0, 400)
+	emotes.landed_t = 1.7
+	emotes.reactions = {"clap": 3, "shout": 1, "film": 1, "look": 0}
+	emotes.finished.emit("siuuu", false)
+	_check(not Progress.done("prank", "siuuu_sanh"), "siuuu: 5 reactions are not enough")
+	emotes.reactions = {"clap": 3, "shout": 1, "film": 1, "look": 1}
+	emotes.landed_t = -1.0
+	emotes.finished.emit("siuuu", true)
+	_check(not Progress.done("prank", "siuuu_sanh"), "siuuu: cancelled before the landing does not count")
+	emotes.landed_t = 1.7
+	tpc.teleport(PrankReactions.spot_toward(door, BE6Site.plaza(), 24.0), 0.0)
+	emotes.finished.emit("siuuu", false)
+	_check(not Progress.done("prank", "siuuu_sanh"), "siuuu: 24 m from the door does not count")
+	tpc.teleport(near, 0.0)
+	emotes.finished.emit("siuuu", false)
+	_check(Progress.done("prank", "siuuu_sanh"), "siuuu: 6 reactions within 20 m of the door tick the line")
+	var kinds: PackedStringArray = PackedStringArray()
+	for a: Node3D in book.actors():
+		kinds.append(String(a.name))
+	_check(kinds.has("Actor_guard"), "siuuu: the guard is there (%s)" % str(kinds))
+	var base_y: float = (ps[0] as Pedestrian).model.position.y
+	var top: float = -1.0
+	for k: int in 14:
+		book.advance(0.1)
+		for v: Variant in ps:
+			top = maxf(top, (v as Pedestrian).model.position.y - base_y)
+	_check(top > 0.2, "siuuu: bystanders copy the jump (%.2f m)" % top)
+	_check(_said("Siuuu!"), "siuuu: one shouts it back")
+	for k: int in 10:
+		book.advance(0.1)
+	_check(_said("Trời đất"), "siuuu: the guard facepalms")
+	_check(absf((ps[0] as Pedestrian).model.position.y - base_y) < 0.01, "siuuu: everyone is back on the ground")
+
+
+# ---------------------------------------------------------------------------
 func _finish() -> void:
 	if book and is_instance_valid(book):
 		book.free()
@@ -375,6 +421,8 @@ func _finish() -> void:
 		if weapons.sonic:
 			weapons.sonic.free()
 		weapons.free()
+	if emotes and is_instance_valid(emotes):
+		emotes.free()
 	if roam and is_instance_valid(roam):
 		roam.free()
 	Progress.reset_for_test()

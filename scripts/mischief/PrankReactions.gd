@@ -16,6 +16,8 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 			_loa_phuong(book, ctx)
 		"coi_nua_dem":
 			_coi_nua_dem(book)
+		"siuuu_sanh":
+			_siuuu_sanh(book)
 		_:
 			pass
 
@@ -64,6 +66,31 @@ static func _coi_nua_dem(book: MischiefBook) -> void:
 		dep.global_position = land + Vector3(0.0, 14.0, 0.0)
 		book.drop(dep, land, 20.0)
 		book.later(1.7, func() -> void: book.sound("throw", land, -2.0, 0.7)))
+
+
+## Three bystanders copy the jump one beat late (a hop of their model and the cheer), one shouts it; the guard at the
+## door does a facepalm.
+static func _siuuu_sanh(book: MischiefBook) -> void:
+	var p: Vector3 = book.ppos()
+	var copy: Array = near_peds(book, p, 12.0, 3, false)
+	for k: int in copy.size():
+		var ped: Pedestrian = copy[k]
+		if ped.model == null:
+			continue
+		var beat: float = 0.45 + 0.22 * float(k)
+		book.hop(ped.model, 0.45, 0.55, beat)
+		book.later(beat, func() -> void:
+			if is_instance_valid(ped) and ped.model:
+				CharacterBuilder.play(ped.model, "cheer_once", 1.6))
+		if k == 0:
+			book.later(beat + 0.5, func() -> void:
+				if is_instance_valid(ped):
+					book.say(ped, "Siuuu!", 1.6))
+	var guard: Node3D = book.spawn_actor("guard", _ground(spot_toward(BE6Site.door(), p, 3.0), p), p, 8.0)
+	book.later(1.3, func() -> void:
+		if is_instance_valid(guard):
+			book.play_clip(guard, "facepalm", 1.6)
+			book.say(guard, "Trời đất...", 2.0))
 
 
 ## p with the height of ref (the reaction stands on the player's floor).
