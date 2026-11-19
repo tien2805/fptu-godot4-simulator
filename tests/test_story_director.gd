@@ -124,13 +124,13 @@ func _registry() -> void:
 	while cur != "" and chain.size() < 200:   # wave4: the whole story is 83 beats
 		chain.append(cur)
 		cur = String(StoryMissions.beat(cur).get("next", ""))
-	var want: Array[String] = ["d0_wake", "d0_race", "d0_exam", "d0_exam_end", "d0_bed", "d0_midnight", "d0_call", "d0_intro", "d1_start", "d1_morning",
+	var want: Array[String] = ["d0_wake", "d0_race", "d0_exam", "d0_exam_end", "d0_bed", "d0_midnight", "d0_call", "d0_intro", "d1_start", "d1_morning", "d1_free",
 		"d1_stakeout", "d1_chase", "d1_brawl", "d1_corridor", "d1_choice", "d1_choice_tail", "d1_end", "d1_bed", "d1_call",
-		"d2_start", "d2_morning", "d2_chase", "d2_drift", "d2_bridge", "d2_duel", "d2_end", "d2_bed", "d2_call",
-		"d3_start", "d3_morning", "d3_sneak", "d3_mannequins", "d3_gunfight", "d3_crates", "d3_boss", "d3_end", "d3_bed", "d3_call",
-		"d4_start", "d4_morning", "d4_canteen", "d4_stare", "d4_brawl", "d4_escape", "d4_end", "d4_bed", "d4_call",
-		"d5_start", "d5_morning", "d5_stealth", "d5_monitors", "d5_gunfight", "d5_hack", "d5_choice", "d5_choice_tail", "d5_duel",
-		"d5_end", "d5_bed", "d5_call", "d6_start", "d6_morning", "d6_shop", "d6_backroom", "d6_caught", "d6_boat", "d6_choice",
+		"d2_start", "d2_morning", "d2_free", "d2_chase", "d2_drift", "d2_bridge", "d2_duel", "d2_end", "d2_bed", "d2_call",
+		"d3_start", "d3_morning", "d3_free", "d3_sneak", "d3_mannequins", "d3_gunfight", "d3_crates", "d3_boss", "d3_end", "d3_bed", "d3_call",
+		"d4_start", "d4_morning", "d4_free", "d4_canteen", "d4_stare", "d4_brawl", "d4_escape", "d4_end", "d4_bed", "d4_call",
+		"d5_start", "d5_morning", "d5_free", "d5_stealth", "d5_monitors", "d5_gunfight", "d5_hack", "d5_choice", "d5_choice_tail", "d5_duel",
+		"d5_end", "d5_bed", "d5_call", "d6_start", "d6_morning", "d6_free", "d6_shop", "d6_backroom", "d6_caught", "d6_boat", "d6_choice",
 		"d6_choice_tail", "d6_reveal", "d6_bed", "d6_call", "d7_start", "d7_morning", "d7_parking", "d7_warehouse", "d7_servers",
 		"d7_mannequins", "d7_lasers", "d7_boss1", "d7_monologue", "d7_boss2", "d7_boss3", "d7_typing", "d7_ending"]
 	_check(chain == want, "story chain is %s (got %s)" % [str(want), str(chain)])   # wave4: the whole story, Day 0 to the ending
@@ -160,6 +160,18 @@ func _registry() -> void:
 		"d1_stakeout": "night", "d1_chase": "night", "d4_canteen": "noon", "d4_escape": "night"}
 	for k: String in tods.keys():
 		_check(String(StoryMissions.beat(k)["tod"]) == String(tods[k]), "A2-D13: %s at %s" % [k, String(tods[k])])
+	# Wave 9 (spec 5.2): the daytime slot of Days 1-6 sits between the morning scene and the night's first beat
+	var firsts: Dictionary = {1: "d1_stakeout", 2: "d2_chase", 3: "d3_sneak", 4: "d4_canteen", 5: "d5_stealth", 6: "d6_shop"}
+	for n: int in firsts.keys():
+		var fb: Dictionary = StoryMissions.beat("d%d_free" % n)
+		_check(String(fb.get("kind", "")) == "free" and String(StoryMissions.beat("d%d_morning" % n).get("next", "")) == "d%d_free" % n
+			and String(fb.get("next", "")) == String(firsts[n]) and String(fb.get("anchor", "")) == "be6_bed" and String(fb.get("tod", "")) == "morning"
+			and String(fb.get("after_tod", "")) == ("noon" if n == 4 else "sunset") and String(fb.get("tonight", "")) != "",
+			"d%d_free: kind free, morning -> %s, after the slot %s, the bed anchor" % [n, String(firsts[n]), "noon" if n == 4 else "sunset"])
+		_check(not StoryMissions.beat(String(firsts[n])).has("texts") or n != 1, "the appointment text left %s" % String(firsts[n]))
+	_check(StoryMissions.free_beat_of(0) == "" and StoryMissions.free_beat_of(7) == "" and StoryMissions.free_beat_of(3) == "d3_free", "no slot on Days 0 and 7")
+	var fd: Dictionary = StoryMissions.beat(StoryMissions.FREE_DAY)
+	_check(String(fd.get("kind", "")) == "free" and String(fd.get("next", "x")) == "" and String(fd.get("title", "")) == "Ngày tự do", "the synthetic free_day beat (spec 5.6)")
 
 
 func _state() -> void:
@@ -205,7 +217,12 @@ func _state() -> void:
 	_check(old_unread.is_empty() and int(sd.call("unread_count")) == today.size() and today.size() >= 1, "a new day: the old days' texts are read, the badge counts today's (%d)" % int(sd.call("unread_count")))
 	_check(String(sd.get("tod")) == "morning", "Day 1 morning")
 	sd.call("complete_step", "d1_morning")
-	_check(String(sd.get("step")) == "d1_stakeout" and String(sd.get("tod")) == "night", "d1_morning -> d1_stakeout at night")
+	_check(String(sd.get("step")) == "d1_free" and String(sd.get("tod")) == "morning", "d1_morning -> d1_free (the daytime slot) in the morning")
+	var appt: Array = (sd.get("texts") as Array).filter(func(m: Dictionary) -> bool: return String(m["from"]) == "Mr.T" and int(m["day"]) == 1)
+	_check(appt.size() == 2 and String(appt[0]["text"]).contains("8 giờ tối") and String(appt[1]["text"]).contains("bảng điểm"),
+		"d1_free: Mr.T's appointment text (moved from d1_stakeout) and his new text about the week's grades")
+	sd.call("complete_step", "d1_free")
+	_check(String(sd.get("step")) == "d1_stakeout" and String(sd.get("tod")) == "night", "d1_free -> d1_stakeout at night")
 	_check(String(sd.get("objective")).contains("cổng chính"), "Day 1 objective: the main gate")
 	var d1: Array = (sd.get("texts") as Array).filter(func(m: Dictionary) -> bool: return String(m["text"]) == "Ê, tao nghe chuyện rồi... tối nay gặp ở campus nhé.")
 	_check(d1.size() == 1 and int(d1[0]["day"]) == 1 and String(d1[0]["from"]) == "Phúc", "Phúc's Day-1 text is stamped Day 1, not Day 0")
@@ -225,7 +242,8 @@ func _phase_b() -> void:
 	_check(String(sd.get("step")) == "d1_stakeout" and String(sd.get("tod")) == "night" and String(sd.get("objective")).contains("cổng chính")
 		and sd.call("has_evidence", "E1"), "the old save resumes at d1_stakeout (night, its objective, evidence kept)")
 	var mt_n: int = (sd.get("texts") as Array).size()
-	_check(mt_n == 1 and bool(sd.call("load_game")) and (sd.get("texts") as Array).size() == 1, "the migrated save gets the beat's text once (saved at load)")
+	# Wave 9: the appointment text lives on d1_free now, so a save resuming at d1_stakeout gets no text (and none on reload)
+	_check(mt_n == 0 and bool(sd.call("load_game")) and (sd.get("texts") as Array).size() == 0, "the migrated save gets no new text, once or on reload")
 	# side marker (E2) once, only with the key
 	var side: Dictionary = StoryMissions.LOCKER_SIDE
 	_check(not bool(sd.call("side_available", side)) and not bool(sd.call("grant_side", side)), "the locker needs Mũ Đỏ's key")
