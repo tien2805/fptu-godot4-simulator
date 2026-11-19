@@ -37,6 +37,11 @@
 #   One tile row covers one storey of the building's own storey height (height / levels: 3.2 m towers, 3.6 m
 #   shophouse/mall); equivalent to the plan's "u = length / 3 m, v = levels" with uv1_scale = (3 / TILE_W,
 #   1 / TILE_STOREYS, 1) folded into the UVs. Roof uv = world (x, z) / 4 m.
+#   UV2 (Wave 8 city, spec 14.2): the walls of WINDOW_GRID_STYLES (tower, beverly) also carry uv2 = (uv + offset) /
+#   WINDOW_GRID, the offset a whole number of tiles per building and edge (_window_grid_base): their night emission map
+#   is a WINDOW_GRID x WINDOW_GRID grid of window tiles with about a third lit, sampled on UV2 (ViceStyle sets
+#   emission_on_uv2), so every tower lights a different scatter of rooms. Every building of >= 10 storeys with a plant
+#   room gets a red warning light on it: one MultiMeshInstance3D "RoofLights" per region, group vice_neon (night only).
 #
 # MICROSOFT FOOTPRINTS ("source": "msft", ~2.5k unnamed tube houses / warehouses merged by tools/osm_to_mapdata.py,
 #   ids >= 9e9): never one node per building. msft_footprints() first clips every footprint MSFT_ROAD_CLEAR m off each
@@ -71,6 +76,13 @@ const TILE_W: Dictionary = {"tower": 3.0, "beverly": 3.0, "mall": 6.0, "industri
 const TILE_STOREYS: Dictionary = {"tower": 1, "beverly": 1, "mall": 1, "industrial": 1, "shophouse": 2}
 const STOREY_M: float = 3.2
 const NORMAL_MAPPED_STYLES: Array[String] = ["tower", "beverly"]
+## Styles whose walls carry UV2 into the WINDOW_GRID x WINDOW_GRID window grid of their emission map (header).
+const WINDOW_GRID_STYLES: Array[String] = ["tower", "beverly"]
+const WINDOW_GRID: int = 8
+## Rooftop warning light: a small red box on top of the plant room (6 x 2.6 x 4 m at height + 1.3).
+const ROOF_LIGHT_SIZE: float = 0.9
+const ROOF_LIGHT_COLOR: Color = Color(1.0, 0.12, 0.08)
+const ROOF_LIGHT_ENERGY: float = 3.0
 
 const GROUND_Y: float = -0.03
 const ROAD_Y: float = 0.05
@@ -139,6 +151,8 @@ const MAX_PALMS_PER_REGION: int = 1500
 
 static var _mats: Dictionary = {}
 static var _style_mats: Dictionary = {}
+## Rooftop light points (Array of Vector3) collected while build_region() builds its buildings (null outside).
+static var _roof_lights: Variant = null
 static var _tree_meshes: Array = []          # ArrayMesh variants: 3 baked FPTUCampusBuilder tropical trees
 static var _hash_md: MapData = null
 static var _seg_hash: Dictionary = {}        # Vector2i cell -> Array[Vector2i(carriageway index, segment index)]
@@ -167,6 +181,11 @@ static var _palm_water: Array = []           # [PackedVector2Array polygon, Rect
 class Batch:
 	var st: SurfaceTool
 	var n: int = 0
+	## Window grid walls (WINDOW_GRID_STYLES): every vertex also gets uv2 = (uv + uv2_off) / WINDOW_GRID; uv2_base is
+	## the building's whole-tile offset, _emit_walls() adds a per-edge one.
+	var uv2_on: bool = false
+	var uv2_base: Vector2 = Vector2.ZERO
+	var uv2_off: Vector2 = Vector2.ZERO
 
 	func _init() -> void:
 		st = SurfaceTool.new()
@@ -205,7 +224,10 @@ static func build_region(parent: Node3D, md: MapData, region: String, opts: Dict
 	if bool(o["roads"]):
 		_build_roads(root, md, region, m, o)
 	if bool(o["buildings"]):
+		_roof_lights = []
 		_build_buildings(root, md, region, m, o)
+		_build_roof_lights(root, _roof_lights)
+		_roof_lights = null
 	if bool(o["labels"]) and int(o["lod"]) == 0:
 		_build_pois(root, md, region, m)
 	if bool(o["palms"]):
@@ -339,6 +361,9 @@ static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {})
 	var wb := Batch.new()
 	var rb := Batch.new()
 	var pb := Batch.new()
+	if style in WINDOW_GRID_STYLES:
+		wb.uv2_on = true
+		wb.uv2_base = _window_grid_base(int(b.get("id", 0)))
 	_emit_building(wb, rb, pb, outer, inners, style, levels, height, 0.0)
 	var mesh := ArrayMesh.new()
 	wb.st.generate_tangents()
@@ -739,6 +764,35 @@ static func _build_buildings(root: Node3D, md: MapData, region: String, m: Dicti
 	_build_msft_chunks(holder, md, region, m, o)
 
 
+## Red warning lights on the plant rooms of the region's tall buildings (header, UV2): one MultiMeshInstance3D
+## "RoofLights" in group vice_neon (ViceStyle shows it at night only; hidden until then), no shadow, no collider.
+static func _build_roof_lights(root: Node3D, pts: Array) -> void:
+	if pts.is_empty():
+		return
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * ROOF_LIGHT_SIZE
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = ROOF_LIGHT_COLOR
+	mat.emission_enabled = true
+	mat.emission = ROOF_LIGHT_COLOR
+	mat.emission_energy_multiplier = ROOF_LIGHT_ENERGY
+	box.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = pts.size()
+	for i: int in range(pts.size()):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pts[i] as Vector3))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "RoofLights"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visible = false
+	mmi.add_to_group(&"vice_neon")
+	mmi.set_meta("light_count", pts.size())
+	root.add_child(mmi)
+
+
 static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary) -> void:
 	var holder := Node3D.new()
 	holder.name = "POIs"
@@ -1032,7 +1086,9 @@ static func _build_msft_chunk(entries: Array, lod: int, m: Dictionary, colliders
 			continue
 		if not walls.has(style):
 			walls[style] = Batch.new()
+			(walls[style] as Batch).uv2_on = style in WINDOW_GRID_STYLES
 			styles.append(style)
+		(walls[style] as Batch).uv2_base = _window_grid_base(id)
 		var u0: float = _msft_bay(id, style)
 		var biggest: PackedVector2Array = pieces[0]
 		for p: PackedVector2Array in pieces:
@@ -1144,6 +1200,11 @@ static func _msft_bay(id: int, style: String) -> float:
 		return 0.0
 	var bays: int = int(round(float(TILE_W["shophouse"]) / SHOPHOUSE_BAY_M))
 	return float(int(_hash01(id, 2) * float(bays))) / float(bays)
+
+
+## Whole-tile offset of a building into the window grid (header, UV2): a different scatter of lit rooms per building.
+static func _window_grid_base(id: int) -> Vector2:
+	return Vector2(floorf(_hash01(id, 7) * float(WINDOW_GRID)), floorf(_hash01(id, 8) * float(WINDOW_GRID)))
 
 
 ## Deterministic 0..1 per (id, salt): two xorshift-multiply rounds on 32 bits (no int64 overflow).
@@ -1912,6 +1973,8 @@ static func _emit_building(walls: Batch, roof: Batch, parapet: Batch, outer: Pac
 		var c: Vector2 = _centroid(outer)
 		if Geometry2D.is_point_in_polygon(c, outer):
 			_emit_box(parapet, Vector3(c.x, height + 1.3, c.y), Vector3(6.0, 2.6, 4.0))
+			if _roof_lights != null:
+				(_roof_lights as Array).append(Vector3(c.x + 2.6, height + 2.6 + ROOF_LIGHT_SIZE * 0.5, c.y + 1.6))
 
 
 ## Facade walls of one ring (header "FACADE UV CONTRACT"). One-storey tiles: one quad per edge, v = 0 at the roof ..
@@ -1952,6 +2015,8 @@ static func _emit_walls(b: Batch, ring: PackedVector2Array, y0: float, y1: float
 		if d.dot(Vector2(outward.y, -outward.x)) < 0.0:
 			ua = uc
 			uc = u0
+		if b.uv2_on:
+			b.uv2_off = b.uv2_base + Vector2(float((i * 3) % WINDOW_GRID), float((i * 5) % WINDOW_GRID))
 		_quad(b, Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y), Vector2(ua, v_ground), Vector2(uc, v_ground), Vector2(uc, v_top), Vector2(ua, v_top), want)
 
 
@@ -2423,21 +2488,35 @@ static func _tri(b: Batch, p0: Vector3, p1: Vector3, p2: Vector3, uv0: Vector2, 
 	if l2 < 1e-10:
 		return
 	var st: SurfaceTool = b.st
+	var g: bool = b.uv2_on
+	var inv: float = 1.0 / float(WINDOW_GRID)
 	if nrm.dot(want) > 0.0:
 		st.set_normal(nrm / sqrt(l2))
 		st.set_uv(uv0)
+		if g:
+			st.set_uv2((uv0 + b.uv2_off) * inv)
 		st.add_vertex(p0)
 		st.set_uv(uv2)
+		if g:
+			st.set_uv2((uv2 + b.uv2_off) * inv)
 		st.add_vertex(p2)
 		st.set_uv(uv1)
+		if g:
+			st.set_uv2((uv1 + b.uv2_off) * inv)
 		st.add_vertex(p1)
 	else:
 		st.set_normal(-nrm / sqrt(l2))
 		st.set_uv(uv0)
+		if g:
+			st.set_uv2((uv0 + b.uv2_off) * inv)
 		st.add_vertex(p0)
 		st.set_uv(uv1)
+		if g:
+			st.set_uv2((uv1 + b.uv2_off) * inv)
 		st.add_vertex(p1)
 		st.set_uv(uv2)
+		if g:
+			st.set_uv2((uv2 + b.uv2_off) * inv)
 		st.add_vertex(p2)
 	b.n += 3
 

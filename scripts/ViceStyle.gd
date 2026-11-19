@@ -622,6 +622,7 @@ static func _window_light(mat: BaseMaterial3D, k: float) -> void:
 	mat.emission = Color.BLACK
 	mat.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 	mat.emission_texture = t
+	mat.emission_on_uv2 = st in MapBuilder.WINDOW_GRID_STYLES   # tower / beverly: the window grid on UV2 (MapBuilder header)
 	mat.emission_energy_multiplier = facade_energy(st) * k
 
 

@@ -104,6 +104,22 @@ func _run() -> String:
 	_check(absf(vmin) < 0.001 and absf(vmax - 30.0) < 0.001, "BE6 wall v spans 0..30 storeys (got %.2f..%.2f)" % [vmin, vmax])
 	_check(umax > 5.0, "BE6 wall u counts 3 m tiles along the edges (got max %.2f)" % umax)
 	_check((arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0, "normal-mapped facade has tangents")
+	# W8 city (spec 14.2): tower / beverly walls carry uv2 = (uv + whole-tile offset) / WINDOW_GRID (the window grid)
+	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] if arrays[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
+	var uv2_bad: int = 0
+	for i: int in range(mini(uv2s.size(), uvs.size())):
+		var off: Vector2 = uv2s[i] * float(MapBuilder.WINDOW_GRID) - uvs[i]
+		if absf(off.x - roundf(off.x)) > 0.01 or absf(off.y - roundf(off.y)) > 0.01:
+			uv2_bad += 1
+	_check(uv2s.size() == uvs.size() and uv2_bad == 0, "BE6 walls carry UV2 into the window grid (%d of %d, %d off a whole tile)" % [uv2s.size(), uvs.size(), uv2_bad])
+	var roof_lights: MultiMeshInstance3D = vin.get_node_or_null("RoofLights") as MultiMeshInstance3D
+	if _check(roof_lights != null, "vinhomes has RoofLights"):
+		var tall: int = 0
+		for b: Dictionary in md.buildings("vinhomes"):
+			if MapBuilder._building_levels(b) >= 10:
+				tall += 1
+		_check(roof_lights.multimesh.instance_count > 0 and roof_lights.multimesh.instance_count <= tall, "RoofLights: %d lights for %d buildings of 10+ storeys" % [roof_lights.multimesh.instance_count, tall])
+		_check(roof_lights.is_in_group(&"vice_neon") and not roof_lights.visible, "RoofLights in vice_neon, hidden until night")
 
 	# roads: merged per class, every data segment covered by >= 2 triangles
 	var road_meshes: Array = _nodes_named_prefix(vin, "Roads_")

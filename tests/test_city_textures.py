@@ -72,6 +72,9 @@ EMISSION = {
 }
 WINDOW_LO, WINDOW_HI = 0.30 * 255, 0.45 * 255   # lit windows: 30 to 45 % value
 SIGN_MIN = 0.9 * 255                             # signs: their own colour at full value
+# Tower and beverly (spec 14.2 item 2): an 8 x 8 grid of window tiles sampled on UV2, 30 to 40 % of the cells lit.
+GRID_MAPS = ("city_tower_facade_e.png", "city_beverly_facade_e.png")
+GRID = 8
 
 
 def check_emission(errors):
@@ -91,6 +94,13 @@ def check_emission(errors):
         if lit.mean() < 0.02 or lit.mean() > 0.85:   # the mall is mostly glass
             errors.append("%s: lit share %.2f, expected a map with dark and lit parts" % (name, lit.mean()))
             continue
+        if name in GRID_MAPS:
+            h, w = v.shape
+            if h % GRID or w % GRID:
+                errors.append("%s: %s is not a whole %d x %d grid of cells" % (name, (w, h), GRID, GRID))
+            cells = lit[:h - h % GRID, :w - w % GRID].reshape(GRID, h // GRID, GRID, w // GRID).any(axis=(1, 3))
+            if not (0.30 <= cells.mean() <= 0.40):
+                errors.append("%s: %.0f %% of the window cells lit, expected 30-40 %%" % (name, cells.mean() * 100))
         win = v[(v > 8) & (v < SIGN_MIN)]
         if win.size == 0 or not (WINDOW_LO - 2 <= np.median(win) <= WINDOW_HI + 2):
             errors.append("%s: lit windows should sit at 30-45 %% value (median %.0f)" % (name, np.median(win) if win.size else -1))

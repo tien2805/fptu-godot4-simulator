@@ -16,6 +16,7 @@ phủ trọn một căn từ lan can mái xuống vỉa hè. Mép DƯỚI ảnh 
   city_shophouse_facade.png     12,0 m x 2 tầng    3 nhà phố 4 m cao 7,2 m (tầng 3,6 m như mapdata): cửa cuốn + bảng hiệu, 2 cửa sổ tầng trên, mỗi căn một màu pastel
   city_industrial_facade.png     6,0 m x 1 tầng    tôn sóng bạc hà, cửa cuốn, ô cửa sổ cao 1,2 m, ống thoát nước
   city_<style>_facade_e.png      như mặt đứng      bản đồ phát sáng ban đêm (Wave 8 city): biển hiệu đủ sáng, cửa sổ 30-45 %
+                                 (tower, beverly: lưới 8 x 8 ô cửa trên UV2, 22 / 64 ô sáng)
   city_canal_water.png           8 m x 8 m          nước kênh xanh ngọc, lặp 2 chiều
   city_road_overlay.png (RGBA)   4 m dọc x 1 lòng đường ngang: vạch mép trắng + vạch tim vàng đứt (2 m vạch / 2 m trống)
   city_roof_flat.png             4 m x 4 m          mái bằng xám hồng nhạt với khe co giãn 2 m, lặp 2 chiều
@@ -59,6 +60,33 @@ SIGN_WORDS = ["CÀ PHÊ", "TẠP HÓA", "SỬA XE", "PHỞ BÒ", "KARAOKE", "BÁ
 # full value (ViceStyle sign energy 1.6 > the night glow threshold 1.4: they bloom), lit windows at 30 to 45 % in a warm
 # interior colour (x 1.6 stays under the threshold). ViceStyle reads these maps; no pixel test on the albedo any more.
 WIN_WARM = (255, 196, 128)
+WIN_COOL = (214, 228, 255)
+WIN_TV = (120, 160, 255)
+# Tower and beverly (spec 14.2 item 2): the map is an 8 x 8 grid of the window tile, sampled on UV2 (MapBuilder writes
+# uv2 = (uv + a per-building whole-cell offset) / 8): 22 of 64 cells lit (13 warm, 6 cool white, 3 TV blue; 3 of them a
+# little brighter), so a tower shows scattered lit rooms instead of every window at once.
+WINDOW_GRID = 8
+GRID_LIT = 22
+GRID_COLOURS = [WIN_WARM] * 13 + [WIN_COOL] * 6 + [WIN_TV] * 3
+
+
+def window_grid(em, seed):
+    """The 8 x 8 grid map of one window tile's emission layer `em` (lit where em is not black)."""
+    w, h = em.size
+    cw, ch = w // WINDOW_GRID, max(1, int(round(h / WINDOW_GRID)))
+    mask = np.asarray(em.resize((cw, ch), Image.NEAREST)).max(axis=2) > 0
+    rng = random.Random(seed)
+    cells = list(range(WINDOW_GRID * WINDOW_GRID))
+    rng.shuffle(cells)
+    out = np.zeros((ch * WINDOW_GRID, cw * WINDOW_GRID, 3), dtype=np.float32)
+    for k, cell in enumerate(cells[:GRID_LIT]):
+        col = GRID_COLOURS[k]
+        val = 0.44 if k % 7 == 3 else 0.36
+        gx, gy = cell % WINDOW_GRID, cell // WINDOW_GRID
+        block = out[gy * ch:(gy + 1) * ch, gx * cw:(gx + 1) * cw]
+        for i in range(3):
+            block[..., i][mask] = col[i] * val
+    return Image.fromarray(np.clip(np.round(out), 0, 255).astype(np.uint8), "RGB")
 
 
 def full_value(c):
@@ -263,7 +291,7 @@ def make_tower():
     c.rect([-P(0.035), 0, P(0.035), H], PAL["white"], 0.9)                   # pinstripe dọc trụ
     save(c.im, "city_tower_facade.png")
     save(c.normal(12), "city_tower_facade_n.png")
-    save(c.em, "city_tower_facade_e.png")
+    save(window_grid(c.em, 101), "city_tower_facade_e.png")
 
 
 def make_beverly():
@@ -286,7 +314,7 @@ def make_beverly():
     c.rect([-P(0.25), 0, P(0.25), H], PAL["white_warm"], 0.85)               # vách ngăn căn hộ giữa mép
     save(c.im, "city_beverly_facade.png")
     save(c.normal(22), "city_beverly_facade_n.png")
-    save(c.em, "city_beverly_facade_e.png")
+    save(window_grid(c.em, 102), "city_beverly_facade_e.png")
 
 
 def make_mall():
