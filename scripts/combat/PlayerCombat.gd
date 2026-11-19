@@ -158,6 +158,7 @@ var cue_enemy: Node3D = null
 ## Space would roll now or be kept for a roll: worked out once per physics frame (can_roll(); the gun HUD reads it).
 var roll_ready: bool = false
 var cue_ticks: int = 0
+var _reacts: int = 0                     # Wave 8: light hits taken (the reaction alternates head / chest)
 
 
 func _ready() -> void:
@@ -894,7 +895,8 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 	if heavy:
 		player.knock_down(away, CombatData.HEAVY_KNOCK_POWER)
 	else:
-		CombatData.play_clip(player.model, "flinch", CombatData.HITSTUN_S)
+		_reacts += 1                         # Wave 8: Hit_Head and Hit_Chest by turns (AnimLibrary.SWAP)
+		CombatData.play_clip(player.model, "flinch" if _reacts % 2 == 1 else "hit_b", CombatData.HITSTUN_S)
 		var a: Vector3 = WeaponMath.flat_dir(away)
 		player.velocity.x += a.x * 2.5
 		player.velocity.z += a.z * 2.5

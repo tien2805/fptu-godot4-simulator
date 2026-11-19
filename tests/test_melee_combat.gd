@@ -232,8 +232,9 @@ func _combo(t: int) -> void:
 	if t == 6:
 		_check(combat.state == PlayerCombat.St.LIGHT and combat.combo_i == 0, "left mouse starts the jab")
 		var ap: AnimationPlayer = CharacterBuilder.get_animator(player.model).get("player")
-		var want: float = (0.57 - 0.25) / 0.18
-		_check(ap.current_animation == "Punch_Left" and absf(ap.speed_scale - want) < 0.05, "the jab plays Punch_Left fitted to its impact (%s x%.2f)" % [ap.current_animation, ap.speed_scale])
+		var je: Dictionary = AnimLibrary.CLIPS["jab"]   # Wave 8: the library's Punch_Jab, fitted by its own impact
+		var want: float = (float(je["hit"]) - float(je["from"])) / 0.18
+		_check(ap.current_animation == "lib/jab" and absf(ap.speed_scale - want) < 0.05, "the jab plays the library's Punch_Jab fitted to its impact (%s x%.2f)" % [ap.current_animation, ap.speed_scale])
 	if t == 75:
 		var k: Array[Dictionary] = _kinds(["jab", "cross", "elbow"])
 		var names: Array[String] = []

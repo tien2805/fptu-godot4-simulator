@@ -16,10 +16,12 @@ const COMBO_GRACE: float = 0.5           # next light press this long after a mo
 const CHAIN_AFTER_HIT: float = 0.06      # a queued light / heavy starts this long after the impact
 const LUNGE_MAX: float = 1.2             # m: an attack steps toward (and follows) a target out of reach, per move
 const LUNGE_DECEL: float = 18.0          # = ThirdPersonController.DECEL (impulse v0 = sqrt(2 * decel * d))
+## Wave 8 (spec 16.5 batch 2): the clips are the library's jab / cross / hook (AnimLibrary.SWAP); from / hit_at are the
+## fallback pack clips' (Punch_Left, Punch_Right, Sword_Slash), the library clips fit with their own (AnimLibrary.CLIPS).
 const LIGHT: Array[Dictionary] = [
-	{"id": "jab", "clip": "punch_l", "from": 0.25, "hit_at": 0.57, "dur": 0.34, "hit": 0.18, "dmg": 8.0, "stagger": 16.0, "reach": 1.5, "half_deg": 60.0, "push": 0.25},
-	{"id": "cross", "clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.38, "hit": 0.20, "dmg": 10.0, "stagger": 20.0, "reach": 1.5, "half_deg": 60.0, "push": 0.3},
-	{"id": "elbow", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.50, "hit": 0.24, "dmg": 14.0, "stagger": 30.0, "reach": 1.4, "half_deg": 60.0, "push": 0.6},
+	{"id": "jab", "clip": "jab", "from": 0.25, "hit_at": 0.57, "dur": 0.34, "hit": 0.18, "dmg": 8.0, "stagger": 16.0, "reach": 1.5, "half_deg": 60.0, "push": 0.25},
+	{"id": "cross", "clip": "cross", "from": 0.25, "hit_at": 0.57, "dur": 0.38, "hit": 0.20, "dmg": 10.0, "stagger": 20.0, "reach": 1.5, "half_deg": 60.0, "push": 0.3},
+	{"id": "elbow", "clip": "hook", "from": 0.2, "hit_at": 0.5, "dur": 0.50, "hit": 0.24, "dmg": 14.0, "stagger": 30.0, "reach": 1.4, "half_deg": 60.0, "push": 0.6},
 ]
 ## Đá tạt: sweeping roundhouse, hits every enemy in its arc, breaks blocks.
 const HEAVY: Dictionary = {"id": "heavy", "clip": "kick", "from": 0.1, "hit_at": 0.5, "dur": 0.72, "hit": 0.36, "dmg": 18.0, "stagger": 40.0,
