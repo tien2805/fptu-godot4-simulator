@@ -955,9 +955,9 @@ const SHOTS: Array = [
 	# The ride rows use the free camera on the route frame (1.5 m right of the centreline, 6 m back, 2.4 m up, looking
 	# 30 m ahead) with the player teleported there and hidden: a "bike" row would keep the previous row's mount, so every
 	# bike row after the first framed the same spot (review rs-data B1). Each row is self-contained in any order.
-	{"id": "rs_gate_day", "group": "rs", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 2145.0, 0.1, 285.0], "pos": ["abs", 2145.0, 1.7, 285.0], "look": ["abs", 2180.0, 7.0, 258.0], "fov": 70.0, "after": [["perf"]],
+	{"id": "rs_gate_day", "group": "rs", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 2145.0, 0.1, 285.0], "pos": ["abs", 2145.0, 1.7, 285.0], "look": ["abs", 2198.5, 7.0, 247.0], "fov": 70.0, "after": [["perf"]],
 		"place": "Nguyen Xien x Cau Vong 5", "desc": "The VGP gate over Cau Vong 5 from the Nguyen Xien kerb (SV7.3), morning"},
-	{"id": "rs_gate_night", "group": "rs", "tod": "night", "cam": "free", "hide_player": true, "tp": ["abs", 2145.0, 0.1, 285.0], "pos": ["abs", 2145.0, 1.7, 285.0], "look": ["abs", 2180.0, 7.0, 258.0], "fov": 70.0, "after": [["perf"]],
+	{"id": "rs_gate_night", "group": "rs", "tod": "night", "cam": "free", "hide_player": true, "tp": ["abs", 2145.0, 0.1, 285.0], "pos": ["abs", 2145.0, 1.7, 285.0], "look": ["abs", 2198.5, 7.0, 247.0], "fov": 70.0, "after": [["perf"]],
 		"place": "Nguyen Xien x Cau Vong 5", "desc": "The VGP gate over Cau Vong 5 from the Nguyen Xien kerb (SV7.3), night"},
 	{"id": "rs_rainbow_air_day", "group": "rs", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 2450.0, 0.1, 650.0], "pos": ["abs", 2450.0, 140.0, 650.0], "look": ["abs", 2550.0, 40.0, 300.0], "fov": 70.0, "after": [["perf"]],
 		"place": "Above The Rainbow", "desc": "The Rainbow towers along Cau Vong 5 from the air, the restored S1-S3 towers, morning"},

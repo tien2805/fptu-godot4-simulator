@@ -17,6 +17,9 @@ ra kẻ đứng sau "tool đen" và tự minh oan. Truyện vui, nhiều meme, c
 Trong lúc chơi: **[Esc]** mở menu tạm dừng (bên trái là các nút, bên phải là cài đặt và bảng phím; THOÁT GAME hỏi lại và
 tự lưu vị trí trước khi thoát). Game cũng tự tạm dừng khi bạn chuyển sang cửa sổ khác. Trong cảnh phim, **giữ [Esc] hoặc
 [Enter]** khoảng nửa giây để bỏ qua. **[F3]** bật / tắt bảng đo khung hình (FPS, thời gian mỗi khung hình, 1% thấp).
+Trong KHÁM PHÁ CAMPUS (kiểu đồ họa Xavalo City): **[F10]** đổi bộ màu của thành phố, **[Shift+F10]** chọn [F10] đổi cái
+gì: tự động (ban đêm là độ sáng cửa sổ và biển hiệu, ban ngày là màu nền đất), tòa (màu các tòa tháp), phố (độ dày đồ
+trên vỉa hè) hoặc cây đèn (cây đèn ở công viên). Lựa chọn được lưu lại và dùng cho cả cốt truyện.
 
 ## 2. Điều khiển
 
