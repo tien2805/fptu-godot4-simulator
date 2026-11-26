@@ -216,15 +216,16 @@ func _table(p: Vector3, yaw: float, food: bool) -> Dictionary:
 
 
 ## The upright table the player can flip right now (within FLIP_M, roughly in front), else -1. None while [E] belongs to
-## the combat (a finisher, a throw, a pickup) or the player is down, stunned or mid-move.
+## the combat (PlayerCombat.e_action: a takedown, a throw, a pickup; the table flip comes last) or the player is down,
+## stunned or mid-move.
 func flip_target() -> int:
 	var pl: ThirdPersonController = mission.player if mission else null
 	if pl == null or kind != "d4" or not pl.controls_enabled or pl.is_knocked_down():
 		return -1
 	var cmb: PlayerCombat = fight.combat if fight else null
 	if cmb != null:
-		if cmb.finisher_target() != null or cmb.throw_target() != null or cmb.prop_target() != null:
-			return -1
+		if not cmb.e_action().is_empty():
+			return -1                            # Wave 10: [E] is the combat's first (flow, env, finisher, throw, ground, prop)
 		if cmb.state in [PlayerCombat.St.DOWN, PlayerCombat.St.HITSTUN, PlayerCombat.St.FINISHER, PlayerCombat.St.THROW, PlayerCombat.St.DODGE]:
 			return -1
 	var best: int = -1

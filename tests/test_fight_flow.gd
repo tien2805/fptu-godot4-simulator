@@ -12,7 +12,8 @@
 #      rác" next to a bin (he goes in legs up, the bin spent until a reset), a wall behind him, the sleeper hold from behind
 #      (Z z z), the plain finisher in front with nothing near, Dolly's knock-down by the cart (the finisher's outcome), never
 #      a boss; a stool stack scatters and stacks again on reset; the street contract through a stub (proxies at a free-roam
-#      fight's start, freed at its end), none without the static.
+#      fight's start, freed at its end), none without the static;
+#   E. the [E] order with all of them in reach: flow > env > finisher > throw > ground > prop > nothing.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  bash tools/gdtest.sh tests/test_fight_flow.gd
 extends SceneTree
@@ -170,6 +171,8 @@ func _on_physics() -> void:
 			_ground(t)
 		"env":
 			_env(t)
+		"order":
+			_order(t)
 		"rank":
 			_rank()
 
@@ -530,7 +533,69 @@ func _env(t: int) -> void:
 				_go(18)
 		18:
 			if st == 5:
-				_next("rank")
+				_next("order")
+
+
+# ---------------------------------------------------------------------------
+# E: the [E] order (PlayerCombat.e_action): flow > env > finisher > throw > ground > prop, then nothing (the table flip)
+# ---------------------------------------------------------------------------
+var foes: Dictionary = {}
+var tray: ImprovisedWeapon
+
+
+func _order(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		fin.reset()
+		combat.env_fin = fin
+		combat.fight_active = true
+		foes["up"] = _enemy("clone", Vector3(0.0, 0.0, -1.2), {"hp": 100.0})
+		foes["dazed"] = _enemy("clone", Vector3(0.6, 0.0, -1.3), {"hp": 100.0})
+		foes["reeling"] = _enemy("clone", Vector3(-1.0, 0.0, -0.9), {"hp": 100.0})
+		foes["lying"] = _enemy("clone", Vector3(-1.2, 0.0, 0.5), {"hp": 100.0})
+		(foes["dazed"] as MeleeEnemy).force_daze()
+		(foes["reeling"] as MeleeEnemy).force_stagger(5.0)
+		_knock(foes["lying"])
+		tray = ImprovisedWeapon.new()
+		tray.setup("tray")
+		tray.top_level = true
+		tray.position = Vector3(0.3, 0.0, 0.3)
+		arena.add_child(tray)
+		combat.add_prop(tray)
+		combat.flow.count = 7
+		combat.flow.add()
+	if t == 4:
+		var got: Array[String] = []
+		var want: Array[String] = ["flow:up", "env:dazed", "finisher:dazed", "throw:reeling", "ground:lying", "prop:tray", ""]
+		for i: int in want.size():
+			var act: Dictionary = combat.e_action()
+			var k: String = String(act.get("kind", ""))
+			var who: String = ""
+			for n: String in foes.keys():
+				if act.get("target") == foes[n]:
+					who = n
+			if act.get("target") == tray:
+				who = "tray"
+			got.append(k + ":" + who if k != "" else "")
+			match i:                             # take away what won, so the next one shows
+				0:
+					combat.flow.spend()
+				1:
+					for sp: Dictionary in fin.spots:   # every object spent: the plain finisher on the same foe
+						sp["used"] = true
+				2:
+					_drop(foes["dazed"])
+				3:
+					_drop(foes["reeling"])
+				4:
+					_drop(foes["lying"])
+				5:
+					combat.remove_prop(tray)
+		_check(got == want, "[E] order flow > env > finisher > throw > ground > prop > nothing: %s" % str(got))
+		_drop(foes["up"])
+		tray.queue_free()
+		combat.env_fin = null
+		_next("rank")
 
 
 func _rank() -> void:
@@ -550,7 +615,7 @@ func _rank() -> void:
 
 func _finish() -> void:
 	if fails.is_empty():
-		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, rank line)")
+		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, [E] order, rank line)")
 	else:
 		print("FAILED: %d checks" % fails.size())
 	quit(0 if fails.is_empty() else 1)

@@ -19,7 +19,11 @@
 #     becomes a jump. Outside a fight Space jumps. The roll works with any weapon in the hand (a gunfight's evasive move;
 #     WeaponDirector neither aims nor fires during it);
 #   - E on a dazed enemy within 2.2 m: takedown finisher (throw or sweep, alternating) with 0.3 real seconds of slow motion;
-#     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too;
+#     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too. Wave 10 fight2: what
+#     [E] does is e_action(), the first that applies: the flow takedown (flow x8, a foe who is up), the environmental
+#     finisher (a dazed foe by a marked object, a wall, or with the player behind him: env_fin, Finishers), the finisher,
+#     a throw, the ground finisher (a foe lying after a knock-down), picking up a prop; then the arena's table flip
+#     (ArenaDressing.flip_target refuses while e_action() has one), a marker, a call;
 #   - soft lock-on: the nearest hostile in front (input direction, else the body's facing) within 7 m, 2.5 m any direction
 #     as a fallback; attacks turn to it and step in up to 0.9 m.
 # HP 100, regenerates 10 HP/s after 4 s without damage; 0 = `down` (the player is knocked down and stays out of the fight
@@ -38,10 +42,10 @@
 # light; elbow-daze, heavy kick, counter, guard break, knockdown, improvised weapons heavy; a knockout finisher), the
 # enemy's impact_react giving the directional reaction and knockback; hits on the player get a hit-stop, a camera jolt and a
 # red edge flash; blocked hits spark (a clash). The finisher's slow motion runs on the Impact clock after its freeze;
-# last_fn (MeleeFight) marks the last enemy, whose knockout gets the 0.5 s slow-motion orbit instead. [E] priorities: a dazed
-# enemy in reach = finisher, else a staggered / blocking / recovering one within THROW_RANGE = throw (St.THROW), else an
-# improvised weapon within PICKUP_R = pick it up (props: add_prop / remove_prop; held_prop swaps the move set until it
-# breaks; drop_prop() for retries).
+# last_fn (MeleeFight) marks the last enemy, whose knockout gets the 0.5 s slow-motion orbit instead. [E] priorities
+# (e_action, see above): ... a dazed enemy in reach = finisher, else a staggered / blocking / recovering one within
+# THROW_RANGE = throw (St.THROW), else ..., else an improvised weapon within PICKUP_R = pick it up (props: add_prop /
+# remove_prop; held_prop swaps the move set until it breaks; drop_prop() for retries).
 # Autoloads are never referenced here.
 class_name PlayerCombat
 extends Node

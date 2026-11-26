@@ -396,6 +396,11 @@ func _food_fight_start(mf: MissionFight) -> void:
 	var back: Vector3 = Vector3(tpos.x - tp.x, 0.0, tpos.z - tp.z).normalized()
 	var stand: Vector3 = tpos + back * 1.1
 	_player().teleport(stand, MissionFight.yaw_of(-back))
+	var pr: ImprovisedWeapon = mf.fight.add_prop("tray", stand)
+	_check(ar.flip_target() == -1 and String(mf.fight.combat.e_action().get("kind", "")) == "prop", "Wave 10 [E] order: a prop at the feet is picked up before any flip")
+	mf.fight.combat.remove_prop(pr)
+	mf.fight.props.erase(pr)
+	pr.queue_free()
 	_check(ar.flip_target() == best, "the nearest table is in reach for a flip")
 	var hp0: float = mf.fight.combat.hp
 	_check(ar.try_flip() and bool(ar.tables[best]["flipped"]) and ar.flips == 1 and ar.soup_splashes >= 1, "[E] flips the table: soup everywhere")
