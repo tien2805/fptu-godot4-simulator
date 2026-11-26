@@ -27,13 +27,15 @@
 #     between BELT_FROM and BELT_TO, and a 1.8 m green mesh fence (road_fence.png) at 20 m, by the same skips.
 #   - SIGNS: yellow street-name plates (#F2C200, black letters, the real street name as a Label3D seen up to 35 m, group
 #     world_name_labels) on 3 m grey poles at the VGP junctions of named roads, one per road per junction, at most 80
-#     (the ones nearest the BE6 -> FPTU route first); round "30" signs at five VGP entrances.
+#     (the ones nearest the BE6 -> FPTU route first); round "30" signs at the VGP entrances (five
+#     wanted; the data has three VGP way ends within 15 m of a primary / secondary / tertiary road), the "30" a fading
+#     world_name_labels Label3D.
 #   - Every plate, sign and EV post keeps FURNITURE_CLEAR (1.2 m) from a street tree and from a NightRoads lamp base
 #     (attach() reads the roam's night_roads, built before RoamExtras).
 #   - EV POSTS: white 1.4 m posts with a blue screen (the screens glow at night: group vice_neon) in yellow-marked bays,
 #     20 on the park side of Hải Đăng between x 3900 and 4100, 12 on D2A by the Light Park; one MultiMesh.
-#   - THE NGUYỄN VĂN TĂNG LIGHTS at nvt_junction.lights: a pole, an arm over the road, two signal heads (lenses glow at
-#     night, group vice_neon).
+#   - THE NGUYỄN VĂN TĂNG LIGHTS at nvt_junction.lights: a pole, an arm over the road, two signal heads (the green lens glows
+#     at night only: group vice_neon, hidden by day).
 # Repeated things are MultiMeshes per kind per CELL m cell (visibility TREE_RANGE m, shadows up close only, the
 # CityProps "Shadow" child); vertex-colour meshes share CityProps.material(). No tree colliders.
 class_name RoadDress
@@ -419,8 +421,8 @@ func _build_street_trees(md: MapData) -> void:
 	_cells("StreetTrees_shade", rain_tree_mesh(), by_kind["shade"], TREE_RANGE, true)
 
 
-## A 1.2 m grass square under each broadleaf tree whose pit lies wholly on its road's apron (kerb + walk; a tree
-## beyond the apron stands on bare ground and gets none). Shade trees stand on the grass verge already.
+## A 1.2 m grass square under each broadleaf tree whose pit lies wholly on its road's apron (kerb + walk, off every
+## carriageway and water; a tree beyond the apron stands on bare ground and gets none). Shade trees stand on the grass verge already.
 func _build_tree_pits(md: MapData) -> void:
 	var by_id: Dictionary = {}
 	for r: Dictionary in md.roads():
@@ -436,10 +438,24 @@ func _build_tree_pits(md: MapData) -> void:
 			continue
 		var p: Vector3 = t[0]
 		var q := PackedVector2Array([Vector2(p.x - h, p.z - h), Vector2(p.x + h, p.z - h), Vector2(p.x + h, p.z + h), Vector2(p.x - h, p.z + h)])
+		if not _pit_on_apron(q):
+			continue
 		MapBuilder._quad(_lawn, Vector3(q[0].x, y, q[0].y), Vector3(q[1].x, y, q[1].y), Vector3(q[2].x, y, q[2].y), Vector3(q[3].x, y, q[3].y),
 			q[0] * 0.5, q[1] * 0.5, q[2] * 0.5, q[3] * 0.5, Vector3.UP)
 		tree_pits.append(q)
 	counts["tree_pits"] = tree_pits.size()
+
+
+## False when a corner of the pit square lies over water, where MapBuilder skips the apron pieces (a pit would float
+## on bare ground). No corner reaches a carriageway: a tree keeps 1 m from its own and 1.5 m from any other (spot_ok),
+## a corner is 0.85 m from the tree.
+static func _pit_on_apron(q: PackedVector2Array) -> bool:
+	for c: Vector2 in q:
+		for wi: int in _water_hash().get(MapBuilder._cell(c), []):
+			var w: Array = MapBuilder._palm_water[wi]
+			if (w[1] as Rect2).has_point(c) and Geometry2D.is_point_in_polygon(c, w[0]):
+				return false
+	return true
 
 
 ## Small props cast no shadow (a shadow caster is drawn again in every shadow cascade it falls in): the node's own
@@ -926,7 +942,7 @@ func _build_signs(md: MapData) -> void:
 			l.double_sided = false
 			l.shaded = false
 			l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-			l.position = Vector3(base.x, 2.75, base.y) + Vector3(-d.y, 0.0, d.x) * 0.0 + Vector3(sin(yaw + PI * 0.5), 0.0, cos(yaw + PI * 0.5)) * 0.03 * side
+			l.position = Vector3(base.x, 2.75, base.y) + Vector3(sin(yaw + PI * 0.5), 0.0, cos(yaw + PI * 0.5)) * 0.03 * side
 			l.rotation = Vector3(0.0, yaw + PI * 0.5 + (0.0 if side > 0.0 else PI), 0.0)
 			l.visibility_range_end = PLATE_RANGE
 			l.visibility_range_end_margin = 5.0
@@ -984,6 +1000,9 @@ func _build_signs(md: MapData) -> void:
 		l.position = Vector3(p.x, 2.55, p.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * 0.06
 		l.rotation = Vector3(0.0, yaw, 0.0)
 		l.visibility_range_end = 60.0
+		l.visibility_range_end_margin = 6.0
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		MapBuilder.as_world_label(l)   # world_name_labels: cinematics hide it like the plates
 		add_child(l)
 	if not sxf.is_empty():
 		_no_shadow(CityProps.multimesh(self, speed_sign_mesh(), sxf, 160.0)).name = "SpeedSigns"
@@ -1119,14 +1138,18 @@ func _build_nvt_lights(md: MapData) -> void:
 		var at := Vector3(hp.x, float(h[2]), hp.y)
 		_box_col(b, at, Vector3(0.38, 1.05, 0.28), hy, Color("#202226"))
 		var fwd := Vector3(sin(hy), 0.0, cos(hy))
-		var cols: Array = [Color("#5A1414"), Color("#5A4A14"), Color("#3CFF7A")]
+		var cols: Array = [Color("#5A1414"), Color("#5A4A14"), Color("#1F5A30")]
 		for k: int in range(3):
 			var lc: Vector3 = at + fwd * 0.15 + Vector3(0.0, 0.32 - 0.32 * float(k), 0.0)
-			_box_col(lens if k == 2 else b, lc, Vector3(0.22, 0.22, 0.03), hy, cols[k])
+			_box_col(b, lc, Vector3(0.22, 0.22, 0.03), hy, cols[k])   # the unlit lenses, day and night
+			if k == 2:   # the green one glows at night only (vice_neon), just in front of its unlit lens
+				_box_col(lens, lc + fwd * 0.02, Vector3(0.22, 0.22, 0.03), hy, Color("#3CFF7A"))
 	_add_mesh(b, CityProps.material(), "NVTLights", true)
 	var lmi: MeshInstance3D = _add_mesh(lens, CityProps.material(), "NVTLightsGreen", false)
 	if lmi:
 		lmi.material_override = _glow_material(Color("#3CFF7A"))
+		lmi.add_to_group(ViceStyle.NEON_GROUP)
+		lmi.visible = false
 	counts["nvt_lights"] = 1
 
 

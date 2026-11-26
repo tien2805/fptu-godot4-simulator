@@ -325,16 +325,22 @@ func _run() -> String:
 	_check(d.plates.size() > 10 and d.plates.size() <= RoadDress.MAX_PLATES, "street-name plates %d (10..%d)" % [d.plates.size(), RoadDress.MAX_PLATES])
 	var labels: int = 0
 	var bad_lab: int = 0
+	var bad_thirty: int = 0
 	var names: Dictionary = {}
 	for r: Dictionary in md.roads():
 		names[str(r.get("name", "")).to_upper()] = true
 	for l: Node in d.find_children("*", "Label3D", true, false):
 		var lab: Label3D = l as Label3D
 		if lab.text == "30":
+			if not lab.is_in_group(&"world_name_labels") or lab.visibility_range_fade_mode != GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF:
+				bad_thirty += 1
 			continue
 		labels += 1
 		if not lab.is_in_group(&"world_name_labels") or lab.visibility_range_end > RoadDress.PLATE_RANGE + 0.1 or not names.has(lab.text):
 			bad_lab += 1
+	_check(bad_thirty == 0, "%d \"30\" labels outside world_name_labels or without a fade" % bad_thirty)
+	var nvt_g: Node = d.get_node_or_null("NVTLightsGreen")
+	_check(nvt_g != null and nvt_g.is_in_group(ViceStyle.NEON_GROUP) and not (nvt_g as Node3D).visible, "the NVT green lens glows at night only (vice_neon, hidden by day)")
 	_check(labels == d.plates.size() * 2 and bad_lab == 0, "plate labels: %d (want %d), %d off the rules" % [labels, d.plates.size() * 2, bad_lab])
 	# fix round S3: every plate, sign and EV post keeps 1.2 m from a street tree and from a lamp base
 	var furn: Array = []
