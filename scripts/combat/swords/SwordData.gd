@@ -71,8 +71,9 @@ static func dmg_scale() -> float:
 ## Wave 8 (spec 16.6 / 17.1, the pressure lever after the last-third one): the phase marks and the input help took the
 ## sloppy bot's Day 5 duel to 0.81 fails a run and Day 7's katana floor to 0.56-0.75 on Thường, and the last third
 ## alone barely moved them (most fails come before 33 %), so Thường's tempo goes 0.7 -> 0.63 (he attacks about 10 %
-## more often all fight); the glints and Dễ are untouched.
-const TEMPO_K: float = 0.63
+## more often all fight); the glints and Dễ are untouched. Fix round (review B1): 0.63 -> 0.57 (Day 5 0.78, Day 7's
+## floor 0.91 over 32 seeds).
+const TEMPO_K: float = 0.57
 const TEMPO_K_EASY: float = 1.0
 
 
