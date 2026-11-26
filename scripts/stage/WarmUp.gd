@@ -226,6 +226,7 @@ func _on_answered(_c: Dictionary) -> void:
 func _on_finished(t: Dictionary) -> void:
 	result = t
 	mark(flag)
+	_unhook()
 	if panel:
 		panel.visible = false
 	if fight != null and is_instance_valid(fight):
@@ -234,6 +235,21 @@ func _on_finished(t: Dictionary) -> void:
 	fight = null
 	partner = null
 	finished.emit(bool(t.get("skipped", false)))
+
+
+## The host's PlayerCombat outlives the warm-up (the roam's): its signals let go of it, so a host that keeps the WarmUp
+## does not keep the drill's HP floor (35 % -> 60 %) for the rest of the mission.
+func _unhook() -> void:
+	if combat == null or not is_instance_valid(combat):
+		return
+	if combat.hit_landed.is_connected(_on_hit_landed):
+		combat.hit_landed.disconnect(_on_hit_landed)
+	if combat.countered.is_connected(_on_countered):
+		combat.countered.disconnect(_on_countered)
+	if combat.finisher.is_connected(_on_finisher):
+		combat.finisher.disconnect(_on_finisher)
+	if combat.hp_changed.is_connected(_on_hp_changed):
+		combat.hp_changed.disconnect(_on_hp_changed)
 
 
 func _build_banner(hud: Node) -> void:

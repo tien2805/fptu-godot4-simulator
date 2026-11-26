@@ -9,8 +9,12 @@
 #   4. StoryRadio: Anh Duy's "Dịch:" line with a key shows first, at once (before the jargon types), and lights the radio
 #      panel's border; a line without a key puts the panel back.
 #   5. Day 7: a control card only where the scheme changes (StoryTower.card_scheme), a card for every scheme with its
-#      text, the warehouse card carries the forklift lines; the card (StoryTower.build_card) is a HUD panel in the
-#      centre column that does not pause the game.
+#      text, the warehouse card carries the forklift lines; the card (StoryTower.build_card) fits the centre column
+#      and lets the mouse through (StoryTower's own card, its CARD_S drop and cards_off: tests/test_story_day7.gd).
+#   6. The hosts on the real missions (FreeRoam): a manual MissionForklift with opts "warmup": Alexander waits in HOLD,
+#      a crate thrown at him and a front ram meanwhile are undone at its end, the held [Tab] ends it and he drives; a
+#      retry's fresh boss drives too. A manual MissionStakeout with "warmup": its clock held at 0 while the warm-up runs,
+#      from 0 after it, the roam's combat off again, and the warm-up lets go of the roam's PlayerCombat signals.
 # Run: bash tools/gdtest.sh tests/test_tutorials.gd <log>
 extends SceneTree
 
@@ -55,6 +59,7 @@ func _run() -> void:
 	_part_lines()
 	_part_radio()
 	await _part_cards()
+	await _part_hosts()
 	sd.set("flags", flags_saved)
 	Perks.enabled = true
 	TmpUser.cleanup()
@@ -166,14 +171,103 @@ func _part_partner() -> void:
 	_check(w.current_id() != "punch3", "three real punches on the partner answer it")
 	await _secs(WarmUp.GAP_S + 0.1)
 	_check(w.current_id() == "kick", "then: Đá tạt phá thủ (he raises his guard)")
+	var hooked: Array = []
+	var cb: PlayerCombat = w.combat
+	w.finished.connect(func(_s: bool) -> void: hooked.append(cb.hp_changed.is_connected(w._on_hp_changed)
+		or cb.hit_landed.is_connected(w._on_hit_landed) or cb.countered.is_connected(w._on_countered)
+		or cb.finisher.is_connected(w._on_finisher)), CONNECT_ONE_SHOT)
 	w.tab_override = true
 	await _secs(WarmUp.HOLD_S + 0.2)
 	_check(w.fight == null and not w.running(), "skipped: the partner and his fight are gone")
+	_check(hooked == [false], "at its end the warm-up lets go of the PlayerCombat's signals (no HP floor after it)")
 	w.queue_free()
 	hud.queue_free()
 	pl.queue_free()
 	ground.queue_free()
 	await _frames(3)
+
+
+func _part_hosts() -> void:
+	sd.set("flags", {})
+	var fr: Node3D = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate()
+	fr.set("crowd_enabled", false)
+	root.add_child(fr)
+	await _frames(20)
+	# --- the forklift (Day 3's boss yard) ---
+	var yard := LairYard.new()
+	yard.build_in(fr)
+	var mf := MissionForklift.new()
+	fr.add_child(mf)
+	mf.setup(fr, StoryMissions.beat("d3_boss"), {"manual": true, "warmup": true, "seed": 7, "level": yard,
+		"points": yard.mission_points("forklift")})
+	mf.begin()
+	await _frames(3)
+	var b: ForkliftBoss = mf.fight.boss as ForkliftBoss if mf.fight != null and mf.fight.boss != null else null
+	_check(mf.warm != null and b != null and b.state_name() == "hold" and not b.ai,
+		"the forklift warm-up runs while Alexander waits in his seat (HOLD)")
+	for i: int in 30:
+		mf.advance(1.0 / 60.0)
+		await _frames(1)
+	_check(b != null and b.state_name() == "hold" and mf.warm != null, "half a second in he still waits")
+	if b == null or mf.warm == null:
+		mf.abort()
+		fr.queue_free()
+		await _frames(3)
+		return
+	b.take_crate_hit(b.forklift.global_transform.basis.x)          # a crate on his side while he waits
+	var hp_hit: float = b.hp
+	var c3: PlayerCombat = mf.fight.combat
+	var php0: float = c3.hp
+	mf.fight.hit_player(b.forklift, 10.0)                            # a front ram: the player takes 10
+	var php_hit: float = c3.hp
+	mf.warm.tab_override = true
+	await _secs(WarmUp.HOLD_S + 0.3)
+	_check(mf.warm == null and b.ai and b.state_name() != "hold", "the held [Tab] ends it: he leaves HOLD and drives (%s)" % b.state_name())
+	_check(hp_hit < b.max_hp and is_equal_approx(b.hp, b.max_hp) and b.crate_backs == 0,
+		"the crate thrown at him in his seat is undone (%.0f -> %.0f of %.0f)" % [hp_hit, b.hp, b.max_hp])
+	_check(php_hit < php0 and c3.hp >= php0, "the front ram's damage is undone (%.0f -> %.0f)" % [php_hit, c3.hp])
+	mf.retry()
+	await _frames(3)
+	var b2: ForkliftBoss = mf.fight.boss as ForkliftBoss if mf.fight.boss != null else null
+	_check(b2 != null and b2.ai and b2.state_name() != "hold", "a retry: the fresh boss drives too (%s)" % (b2.state_name() if b2 else "none"))
+	mf.abort()
+	yard.queue_free()
+	await _frames(3)
+	# --- the stake-out (Day 1) ---
+	sd.set("flags", {})
+	var rc: PlayerCombat = fr.get("combat")
+	var so := MissionStakeout.new()
+	fr.add_child(so)
+	so.setup(fr, StoryMissions.beat("d1_stakeout"), {"manual": true, "warmup": true, "seed": 5})
+	so.begin()
+	await _frames(3)
+	_check(so.warm != null and so.phase == "warmup" and rc != null and rc.enabled,
+		"the stake-out opens on the Vovinam warm-up (the roam's combat on for it)")
+	for i: int in 60:
+		so.advance(1.0 / 60.0)
+		await _frames(1)
+	_check(so.clock == 0.0, "the stake-out's clock is held while the warm-up runs")
+	if so.warm == null:
+		so.abort()
+		fr.queue_free()
+		await _frames(3)
+		return
+	var w2: WarmUp = so.warm
+	var hooked: Array = []
+	w2.finished.connect(func(_s: bool) -> void: hooked.append(rc.hp_changed.is_connected(w2._on_hp_changed)
+		or rc.hit_landed.is_connected(w2._on_hit_landed)), CONNECT_ONE_SHOT)
+	w2.tab_override = true
+	await _secs(WarmUp.HOLD_S + 0.3)
+	_check(so.warm == null and so.phase == "act" and so.clock == 0.0 and not rc.enabled,
+		"the held [Tab] ends it: the stake-out from 0, the roam's combat off again")
+	_check(hooked == [false], "the warm-up lets go of the roam's PlayerCombat when it ends")
+	for i: int in 30:
+		so.advance(1.0 / 60.0)
+		await _frames(1)
+	_check(so.clock > 0.4, "then the stake-out's clock runs (%.2f s)" % so.clock)
+	so.abort()
+	fr.queue_free()
+	await _frames(5)
 
 
 func _part_lines() -> void:
@@ -248,11 +342,10 @@ func _part_cards() -> void:
 		"the warehouse card carries the forklift lines")
 	var host := CanvasLayer.new()
 	root.add_child(host)
-	var was: bool = paused
 	var card: PanelContainer = StoryTower.build_card(StoryTower.CONTROL_CARDS["forklift"])
 	host.add_child(card)
 	await process_frame
-	_check(paused == was, "the control card does not pause the game")
+	_check(card.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the control card lets the mouse through (a HUD panel)")
 	var nm: Label = card.find_child("Name", true, false) as Label
 	_check(nm != null and nm.text == "XE NÂNG", "its title: XE NÂNG")
 	var w: float = 0.0

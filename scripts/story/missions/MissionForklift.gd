@@ -15,7 +15,8 @@
 # once per save; a held [Tab] skips it; a manual run, tests, skips it unless opts "warmup"): he waits in his seat ("ai"
 # false: HOLD) while one crate lies WARM_CRATE_M in front of the player's forklift (on his floor_crates: the real lift)
 # and a stack of crates stands past it; FORK_PROMPTS: "Nâng thùng" (a crate on the forks), "Ném vào chồng thùng" (a
-# throw); then the crate ages like his own and he starts (activate()). Day 7 (MissionTowerForklift) has its own start:
+# throw); then the crate ages like his own and he starts (activate()), with his HP and the player's as they were when it
+# began (a crate thrown at him in his seat, a front ram meanwhile: undone). Day 7 (MissionTowerForklift) has its own start:
 # no warm-up there, the same two lines are on StoryTower's warehouse control card.
 # points: start (+ start_yaw), boss_at, boss_yaw, fork_at, fork_yaw, ammo, centre, leash.
 class_name MissionForklift
@@ -39,6 +40,7 @@ var warm_crate: Node3D = null
 var warm_stack: Node3D = null
 var _warm_throws: int = 0
 var _warm_hold: bool = false                 # the boss waits for the warm-up (set before the fight starts)
+var _warm_hp: Array[float] = []              # [his HP, the player's HP] when the warm-up began (N6: undone at its end)
 
 
 func _init() -> void:
@@ -108,6 +110,7 @@ func _begin_warmup() -> void:
 		warm_stack.add_child(bx)
 		bx.position = at
 	_warm_throws = pf.throws
+	_warm_hp = [b.hp, fight.combat.hp if fight.combat else -1.0]
 	warm = WarmUp.new()
 	add_child(warm)
 	warm.setup({"flag": WARM_FLAG, "title": T_WARM_TITLE, "hud": hud, "prompts": FORK_PROMPTS})
@@ -142,7 +145,16 @@ func _end_warmup(_skipped: bool) -> void:
 		for fc: Dictionary in b.floor_crates:
 			if fc["node"] == warm_crate:
 				fc["t"] = 0.0                       # still on the floor: it ages like his own now
+		if not _warm_hp.is_empty() and b.hp < _warm_hp[0]:
+			b.hp = _warm_hp[0]                      # in HOLD only a crate from the side hurts him: the fight starts full
+			b.crate_backs = 0
+			b.hp_changed.emit(b.hp, b.max_hp)
 		b.activate()
+	var c: PlayerCombat = fight.combat if fight else null
+	if c != null and _warm_hp.size() > 1 and c.hp < _warm_hp[1]:
+		c.hp = _warm_hp[1]                         # a front ram on him in his seat (10 HP) does not carry into the fight
+		c.hp_changed.emit(c.hp)
+	_warm_hp.clear()
 	warm_crate = null
 	_warm_hold = false
 	stats["time"] = 0.0                         # the boss fight's rank counts the fight only
