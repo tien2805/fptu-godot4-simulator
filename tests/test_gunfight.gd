@@ -579,7 +579,8 @@ func _ph_hp_lost(t: int) -> void:
 		_check(g.state_name() == "idle" and not g.has_token, "the gunman stands down (%s)" % g.state_name())
 		_check(combat.fight_active and not dir.locked_slots.is_empty(), "lost keeps the fight set up for the retry")
 		_check(fight.fail_wave == 0 and fight.fail_streak == 1, "the loss is counted for wave 1 (wave %d, streak %d)" % [fight.fail_wave, fight.fail_streak])
-		_check(fight.max_shooters == GunData.DIFF_SHOOTERS.x and is_equal_approx(combat.regen_delay, 7.0), "Thường before the switch (cap %d, regen %.0f)" % [fight.max_shooters, combat.regen_delay])
+		# fix round (review S7): the pinned Thường cap (Wave 8: 4 -> 5), as _ph_diff checks it, not the constant against itself
+		_check(fight.max_shooters == 5 and is_equal_approx(combat.regen_delay, 7.0), "Thường before the switch (cap %d, want 5; regen %.0f)" % [fight.max_shooters, combat.regen_delay])
 		Difficulty.set_easy(true)            # the owner switches to Dễ on the fail card
 		fight.retry()
 		_check(fight.state == "running" and not combat.is_down() and is_equal_approx(combat.hp, 100.0), "retry: running again with full HP")
