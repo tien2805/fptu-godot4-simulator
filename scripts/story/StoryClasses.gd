@@ -12,9 +12,13 @@
 # In the story (a child of StoryRoam) the markers show only while a free beat runs (the daytime slot, or a free day after
 # an ending); in KHÁM PHÁ CAMPUS (a child of FreeRoam) always, where they replace the stage hotspots of these five stages
 # (Màn 1 and Màn 2 stay events). [E] runs StoryDirector.launch_class(id): the level played is next_level(id) =
-# min(Progress.level("class.<id>") + 1, 5). The result comes back through StageManager.report_stage_result ->
-# StoryDirector.on_class_result (rewards: reward_of / unlock_reward, the pay: Payouts.class_pay).
-# Cost: the visibility and the label text are refreshed at 4 Hz (TICK_S) with no allocation unless a level changed.
+# min(Progress.level("class.<id>") + 1, 5). In KHÁM PHÁ CAMPUS and on a free day after an ending, [E] at a class with a
+# passed level opens the practice picker instead (spec 7.1): "[Q] / [E] cấp N/5 · [Enter] vào học · [Esc] thôi", any
+# level from 1 to the next one. The result comes back through StageManager.report_stage_result ->
+# StoryDirector.on_class_result (rewards: reward() / unlock_reward, the pay: Payouts.class_pay). reward() is the one
+# reward table (stream class's StageShell card reads it).
+# Cost: the visibility is refreshed at 4 Hz (TICK_S) with the director cached and no node lookup or string built; the
+# levels and the labels are re-read only when Progress changed (its bus "changed").
 # No GameFX / StageManager / StoryDirector identifiers (reached through the tree).
 class_name StoryClasses
 extends Node3D
@@ -52,6 +56,11 @@ const T_SLOT_USED: String = "Hôm nay đã dùng buổi ban ngày rồi"
 const T_WANTED: String = "Đang bị truy nã: cắt đuôi rồi hãy vào lớp"
 const T_GROUP: String = "Lớp học"
 const GROUP_ORDER: int = 40
+const T_PICK: String = "%s  ·  [Q] / [E] cấp %d/%d%s  ·  [Enter] vào học  ·  [Esc] thôi"
+const T_PICK_PRACTICE: String = " (ôn lại)"
+## The Progress level id of each class (no "class." + id built at 4 Hz).
+const LEVEL_KEY: Dictionary = {"vovinam": "class.vovinam", "lop_hoc": "class.lop_hoc", "do_an": "class.do_an",
+	"can_tin": "class.can_tin", "coi_thi": "class.coi_thi"}
 
 var roam: Node3D = null
 ## StoryRoam in the story, null in KHÁM PHÁ CAMPUS.
@@ -65,6 +74,15 @@ var _levels: Dictionary = {}        # class id -> the level the label shows
 var _night: bool = false
 var _t: float = 0.0
 var _interact_ids: Array[int] = []
+## StoryDirector, cached by attach (review S7).
+var _dir: Node = null
+var _levels_dirty: bool = true
+## The practice picker (spec 7.1): its layer, panel and label, the class and level it shows, where it opened.
+var picker: PanelContainer = null
+var picker_label: Label = null
+var pick_id: String = ""
+var pick_level: int = 0
+var _pick_at: Vector2 = Vector2.ZERO
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +108,7 @@ static func count_levels() -> int:
 
 
 static func level_of(id: String) -> int:
-	return clampi(Progress.level("class." + id), 0, MAX_LEVEL)
+	return clampi(Progress.level(LEVEL_KEY[id] if LEVEL_KEY.has(id) else "class." + id), 0, MAX_LEVEL)
 
 
 ## The level a session plays: min(level + 1, 5).
@@ -132,6 +150,14 @@ static func is_perk_level(n: int) -> bool:
 	return n % 2 == 1
 
 
+## Level n's reward (review S2, the one table): {"kind": "perk" | "item", "id": reward_id, "name": reward_name}; {}
+## outside 1..5 or for an unknown class.
+static func reward(id: String, n: int) -> Dictionary:
+	if not REWARDS.has(id) or n < 1 or n > MAX_LEVEL:
+		return {}
+	return {"kind": "perk" if is_perk_level(n) else "item", "id": reward_id(id, n), "name": reward_name(id, n)}
+
+
 ## The next perk a class gives from level `from` on: [level, name] ([] after level 5).
 static func next_perk(id: String, from: int) -> Array:
 	for n: int in range(maxi(from, 1), MAX_LEVEL + 1):
@@ -158,6 +184,9 @@ static func attach(r: Node3D, parent: Node, story_roam: Node = null) -> StoryCla
 	c.roam = r
 	c.story = story_roam
 	parent.add_child(c)
+	c._dir = story_roam.get("director") if story_roam != null else null
+	if c._dir == null and c.is_inside_tree():
+		c._dir = c.get_node_or_null("/root/StoryDirector")
 	c._build()
 	return c
 
@@ -179,11 +208,21 @@ func _build() -> void:
 	if night_door != null:
 		_interact_ids.append(Interact.add(self, func() -> Variant: return night_door.global_position if night_door.visible else null, RADIUS,
 			func() -> String: return _entry_label("do_an"), func() -> bool: return launch("do_an"), {"priority": 2}))
+	var b: Node = Progress.bus()
+	if b != null and not b.is_connected("changed", _on_progress_changed):
+		b.connect("changed", _on_progress_changed)
 	_refresh(true)
 
 
 func _exit_tree() -> void:
 	Interact.clear(self)
+	var b: Node = Progress.bus()
+	if b != null and is_instance_valid(b) and b.is_connected("changed", _on_progress_changed):
+		b.disconnect("changed", _on_progress_changed)
+
+
+func _on_progress_changed() -> void:
+	_levels_dirty = true
 
 
 func _make_marker(id: String, pos: Vector3) -> Node3D:
@@ -253,19 +292,21 @@ static func label_text(id: String) -> String:
 
 
 func _director() -> Node:
-	return get_node_or_null("/root/StoryDirector") if is_inside_tree() else null
+	if _dir == null or not is_instance_valid(_dir):
+		_dir = get_node_or_null("/root/StoryDirector") if is_inside_tree() else null
+	return _dir
 
 
 ## true while the markers are open: in the story during a free beat (no mission, no cinematic); always in KHÁM PHÁ.
 func open_now() -> bool:
-	if roam == null or roam.get("cine_player") != null:
+	if roam == null or roam.get(&"cine_player") != null:
 		return false
 	if story == null:
 		return true
 	var d: Node = _director()
-	if d == null or not bool(d.call("in_free_beat")):
+	if d == null or not bool(d.call(&"in_free_beat")):
 		return false
-	return story.get("mission_node") == null and not bool(story.get("busy"))
+	return story.get(&"mission_node") == null and not bool(story.get(&"busy"))
 
 
 func _entry_pos(id: String) -> Variant:
@@ -287,20 +328,28 @@ func _process(delta: float) -> void:
 		return
 	_t = TICK_S
 	_refresh(false)
+	if picker != null and picker.visible and not _pick_still_valid():
+		close_picker()
 
 
 ## Visibility (open_now), the atrium door's day / night id in KHÁM PHÁ, and the labels when a level changed.
 func _refresh(force: bool) -> void:
 	var on: bool = open_now()
-	var night: bool = story == null and String(roam.get("tod_preset")) == "night"
+	var night: bool = story == null and String(roam.get(&"tod_preset")) == "night"
 	var changed: bool = force or on != shown or night != _night
 	shown = on
 	_night = night
+	if not on and picker_open():
+		close_picker()   # (a cinematic or a mission took the screen)
+	var levels: bool = force or _levels_dirty
+	_levels_dirty = false
 	for id: String in markers.keys():
 		var m: Node3D = markers[id]
 		var vis: bool = on and not (id == "lop_hoc" and night)
 		if m.visible != vis:
 			m.visible = vis
+		if not levels:
+			continue
 		var lv: int = next_level(id) * 10 + (1 if level_of(id) >= MAX_LEVEL else 0)
 		if force or int(_levels.get(id, -1)) != lv:
 			_levels[id] = lv
@@ -385,18 +434,152 @@ func near_home() -> bool:
 	return Vector2(p.x, p.z).distance_to(Vector2(door.x, door.z)) <= HOME_M
 
 
-## [E] at a class marker (or the phone's "[Làm luôn]"): StoryDirector.launch_class. false with a hint when refused.
+## [E] at a class marker (or the phone's "[Làm luôn]"): StoryDirector.launch_class at the next level, or, in KHÁM PHÁ
+## CAMPUS and on a free day for a class with a passed level, the practice picker (spec 7.1). false with a hint when
+## refused.
 func launch(id: String) -> bool:
 	var d: Node = _director()
 	if d == null or roam == null:
 		return false
-	var w: Variant = roam.get("wanted")
-	if w != null and is_instance_valid(w) and (String(w.get("state")) != "free" or int(w.get("stars")) > 0):
+	if _wanted():
 		roam.call("flash_hint", T_WANTED)
 		return false
 	if story != null and bool(d.call("in_free_beat")) and String(d.get("step")) != StoryMissions.FREE_DAY and bool(d.call("slot_used")):
 		roam.call("flash_hint", T_SLOT_USED)
 		return false
+	if practice_here() and level_of(id) >= 1:
+		open_picker(id)
+		return true
+	return _go(id, -1)
+
+
+func _wanted() -> bool:
+	var w: Variant = roam.get("wanted")
+	return w != null and is_instance_valid(w) and (String(w.get("state")) != "free" or int(w.get("stars")) > 0)
+
+
+## KHÁM PHÁ CAMPUS and the free days after an ending let the player pick a passed level (spec 7.1); a story weekday
+## plays the next level.
+func practice_here() -> bool:
+	if story == null:
+		return true
+	var d: Node = _director()
+	return d != null and String(d.get("step")) == StoryMissions.FREE_DAY
+
+
+## Starts class id at level lv (-1: the next level). The mouse shows only once the class really starts (review nit).
+func _go(id: String, lv: int) -> bool:
+	var d: Node = _director()
+	if d == null:
+		return false
+	if not bool(d.call("launch_class", id, lv, return_xf(id))):
+		return false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var xf: Transform3D = return_xf(id)
-	return bool(d.call("launch_class", id, -1, xf))
+	return true
+
+
+## The practice picker for class id: one centred line, the next level first; [Q] / [E] change it within 1..next_level,
+## [Enter] starts it, [Esc] closes. It closes too when the player walks off the marker, the markers close (a cinematic, a
+## mission) or wanted stars come.
+func open_picker(id: String) -> void:
+	if picker == null:
+		var layer := CanvasLayer.new()
+		layer.name = "ClassPicker"
+		layer.layer = 40
+		add_child(layer)
+		picker = PanelContainer.new()
+		picker.name = "Picker"
+		picker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.02, 0.07, 0.1, 0.94)
+		st.border_color = CYAN
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(12)
+		st.content_margin_left = 22
+		st.content_margin_right = 22
+		st.content_margin_top = 12
+		st.content_margin_bottom = 12
+		picker.add_theme_stylebox_override("panel", st)
+		picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		picker.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		picker.grow_vertical = Control.GROW_DIRECTION_BOTH
+		layer.add_child(picker)
+		picker_label = Label.new()
+		picker_label.add_theme_font_size_override("font_size", 20)
+		picker_label.add_theme_color_override("font_color", Color(0.92, 1.0, 1.0))
+		picker_label.add_theme_color_override("font_outline_color", Color(0.02, 0.06, 0.1, 0.95))
+		picker_label.add_theme_constant_override("outline_size", 4)
+		picker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		picker_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picker.add_child(picker_label)
+	pick_id = id
+	pick_level = next_level(id)
+	var p: Vector3 = roam.call("roam_position") if roam.has_method("roam_position") else Vector3.ZERO
+	_pick_at = Vector2(p.x, p.z)
+	_pick_text()
+	picker.visible = true
+
+
+func picker_open() -> bool:
+	return picker != null and picker.visible
+
+
+func close_picker() -> void:
+	if picker != null:
+		picker.visible = false
+	pick_id = ""
+
+
+## Picker: level step d (+1 / -1) within 1..next_level(pick_id).
+func pick_step(d: int) -> void:
+	if not picker_open():
+		return
+	pick_level = clampi(pick_level + d, 1, next_level(pick_id))
+	_pick_text()
+
+
+## Picker [Enter]: the class at the picked level. false when refused (the picker closes either way).
+func pick_confirm() -> bool:
+	if not picker_open():
+		return false
+	var id: String = pick_id
+	var lv: int = pick_level
+	close_picker()
+	if id == "" or not open_now() or _wanted():
+		return false
+	return _go(id, lv)
+
+
+func _pick_text() -> void:
+	var title: String = String((CLASSES.get(pick_id, {}) as Dictionary).get("title", pick_id))
+	picker_label.text = T_PICK % [title, pick_level, MAX_LEVEL, T_PICK_PRACTICE if pick_level < next_level(pick_id) else ""]
+
+
+func _pick_still_valid() -> bool:
+	if pick_id == "" or not open_now() or _wanted():
+		return false
+	var p: Vector3 = roam.call("roam_position") if roam.has_method("roam_position") else Vector3.ZERO
+	return Vector2(p.x, p.z).distance_to(_pick_at) <= RADIUS + 0.5
+
+
+func _input(event: InputEvent) -> void:
+	if not picker_open() or not (event is InputEventKey):
+		return
+	if not _pick_still_valid():
+		close_picker()   # the key goes on to whoever reads it
+		return
+	var k: InputEventKey = event
+	if not k.pressed or k.echo:
+		return
+	match k.physical_keycode:
+		KEY_Q:
+			pick_step(-1)
+		KEY_E:
+			pick_step(1)
+		KEY_ENTER, KEY_KP_ENTER:
+			pick_confirm()
+		KEY_ESCAPE:
+			close_picker()   # before StageManager's pause key
+		_:
+			return
+	get_viewport().set_input_as_handled()
