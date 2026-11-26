@@ -251,6 +251,8 @@ static var _osm_polys: Array = []            # PackedVector2Array outer ring of 
 static var _osm_boxes: Array = []            # Rect2 per _osm_polys entry
 static var _osm_hash: Dictionary = {}        # Vector2i cell -> Array[int] into _osm_polys
 static var _cway_ids: Array = []             # road id per _carriageways entry (palms: own carriageway vs others)
+static var _names_md: MapData = null
+static var _names_by_id: Dictionary = {}   # road id -> name (rumble bars: named junctions)
 static var _cway_bridge: Array = []          # true per _carriageways entry that is a bridge deck (viaduct piers)
 ## The viaduct pier centres of the last _build_roads (map plane; tests: spacing, none in a ground carriageway).
 static var viaduct_piers: PackedVector2Array = PackedVector2Array()
@@ -845,7 +847,7 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 				sides[_east_side_index(pts2)] = aprons["grass"]
 			_emit_apron(aprons[kind], pts3, width, float(r.get("walk", APRON_W)), sides, marks, _tactile_mask(r, pts2))
 			if str(r.get("name", "")) in RUMBLE_ROADS:
-				_emit_rumble_bars(marks, pts3, width)
+				_emit_rumble_bars(marks, pts3, width, md, str(r["name"]))
 		if width >= KERB_MIN_ROAD_W and cls != "service":
 			_emit_overlay(overlay, pts3, width, bool(r.get("oneway", false)))
 	var colliders: bool = bool(o["colliders"])
@@ -2508,8 +2510,9 @@ static func _tactile_mask(r: Dictionary, pts2: PackedVector2Array) -> int:
 
 
 ## RUMBLE_COUNT yellow bars across the carriageway, RUMBLE_W deep and RUMBLE_GAP apart, the nearest RUMBLE_BEFORE_M
-## before each junction disc on the way (both approaches), in the RoadMarks batch.
-static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## before each named junction on the way (a junction disc another named road runs into; both approaches), in the
+## RoadMarks batch.
+static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float, md: MapData = null, own_name: String = "") -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
@@ -2532,7 +2535,7 @@ static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float) -
 			if d < best:
 				best = d
 				at = cum[i] + a.distance_to(q)
-		if best > 0.7:
+		if best > 0.7 or (md != null and not _disc_meets_named(md, dc, dr, own_name)):
 			continue
 		for sgn: float in [-1.0, 1.0]:
 			for k: int in range(RUMBLE_COUNT):
@@ -3145,6 +3148,24 @@ static func _near_carriageway(p: Vector2, margin: float) -> bool:
 		var cw: Array = _carriageways[sv.x]
 		var pts: PackedVector2Array = cw[0]
 		if _dist_point_segment(p, pts[sv.y], pts[sv.y + 1]) <= float(cw[1]) * 0.5 + margin:
+			return true
+	return false
+
+
+## True when a carriageway of a named road other than `own_name` reaches the junction disc (dc, dr).
+static func _disc_meets_named(md: MapData, dc: Vector2, dr: float, own_name: String) -> bool:
+	if _names_md != md:
+		_names_by_id = {}
+		for r: Dictionary in md.roads():
+			_names_by_id[int(r.get("id", 0))] = str(r.get("name", ""))
+		_names_md = md
+	for sv: Vector2i in _segments_near(dc):
+		var nm: String = _names_by_id.get(int(_cway_ids[sv.x]), "")
+		if nm == "" or nm == own_name:
+			continue
+		var cw: Array = _carriageways[sv.x]
+		var pts: PackedVector2Array = cw[0]
+		if _dist_point_segment(dc, pts[sv.y], pts[sv.y + 1]) <= maxf(dr, float(cw[1]) * 0.5 + 0.6):
 			return true
 	return false
 
