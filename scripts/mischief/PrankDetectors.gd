@@ -71,7 +71,8 @@ static func make(kind: String) -> Detector:
 		"BamChuong":
 			return BamChuong.new()
 		_:
-			return StreetDetectors.make(kind)
+			var d: Detector = StreetDetectors.make(kind)
+			return d if d != null else CampusDetectors.make(kind)
 
 
 ## Pedestrians in `state` within r of p (flat).

@@ -129,6 +129,8 @@ func _fresh() -> void:
 	emotes.emote_id = ""
 	wanted.heat = 0.0
 	wanted.stars = 0
+	for id: String in ["loa_phuong", "coi_nua_dem", "siuuu_sanh"]:   # three BE6 lines: the street page is open
+		Progress.mark("prank", id)
 	tpc.teleport(_at(), 0.0)
 	fbike.global_position = _at()
 	book = MischiefBook.attach(roam) as MischiefBook

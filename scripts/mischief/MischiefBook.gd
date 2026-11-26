@@ -2,8 +2,8 @@
 # "Sổ tay nghịch ngợm", the mischief notebook (Wave 8 stream mischief, spec 2026-11-17-waves-8-9-master-design.md
 # section 9; plan docs/superpowers/plans/2026-11-17-w8-mischief.md). A RoamExtras node (RoamExtras.PATHS): attach(roam)
 # builds one per FreeRoam, in every mode.
-#   PRANKS          the lines of the notebook: {id, page, title, line, pay, detector}. Wave 8 ships the BE6 page (8);
-#                   the street and campus pages (Wave 10) show their lock line until their content ships.
+#   PRANKS          the lines of the notebook: {id, page, title, line, pay, detector}: the BE6 page (Wave 8, 8 lines),
+#                   the street and campus pages (Wave 10, StreetDetectors / CampusDetectors, 8 lines each).
 #   detectors       one PrankDetectors.<detector> per line, armed on attach: signal connections on the roam's systems
 #                   (WeaponDirector.mayhem, WantedDirector, EmoteDirector.finished) or a tick() at 2 Hz (TICK_S).
 #   tick_off(id)    done: Progress.mark("prank", id), the pay through Progress.pay_once("prank.<id>", "done", ...) (paid
@@ -62,6 +62,23 @@ const PRANKS: Array[Dictionary] = [
 		"line": "Giật chổi của cô lao công rồi chạy tới bờ kênh"},
 	{"id": "dua_xe_buyt", "page": "street", "title": "Đua với xe buýt", "pay": 100, "detector": "DuaXeBuyt",
 		"line": "Tới trạm kế trước chiếc VèoBus"},
+	# Wave 10 (stream mischief2): the campus page (spec 9.3), CampusDetectors
+	{"id": "xin_via", "page": "campus", "title": "Xin vía Cóc Vàng", "pay": 50, "detector": "XinVia",
+		"line": "Cúi chào tượng Cóc Vàng"},
+	{"id": "tam_ho_sen", "page": "campus", "title": "Tắm hồ sen", "pay": 80, "detector": "TamHoSen",
+		"line": "Lội xuống hồ sen (được 1 sao trong trường)"},
+	{"id": "ngu_gat", "page": "campus", "title": "Ngủ gật ở căn tin", "pay": 100, "detector": "NguGat",
+		"line": "Ngủ gật ở căn tin 20 giây mà cô Tư không thấy"},
+	{"id": "thay_oi", "page": "campus", "title": "Thầy ơi em đây", "pay": 150, "detector": "ThayOi",
+		"line": "Để Mr.T rượt rồi chạy thoát (bị truy nã 2 sao)"},
+	{"id": "trong_truong", "page": "campus", "title": "Trống trường", "pay": 100, "detector": "TrongTruong",
+		"line": "Đánh trống trường giữa giờ học"},
+	{"id": "photobomb", "page": "campus", "title": "Siuuu giữa lớp võ", "pay": 80, "detector": "Photobomb",
+		"line": "Siuuu giữa đội hình lớp Vovinam"},
+	{"id": "khong_dat_xe", "page": "campus", "title": "Không dắt xe", "pay": 120, "detector": "KhongDatXe",
+		"line": "Phóng xe qua sân trường từ cổng này sang cổng kia mà không bị chặn (được 1 sao)"},
+	{"id": "ban_cua_lu", "page": "campus", "title": "Bạn của Lu", "pay": 100, "detector": "BanCuaLu",
+		"line": "Cho Lu ăn cá viên rồi để Lu húc một người đang đuổi bạn"},
 ]
 const PAGES: Array[String] = ["be6", "street", "campus"]
 const PAGE_TITLES: Dictionary = {"be6": "Trang BE6", "street": "Trang đường phố", "campus": "Trang campus"}
@@ -431,10 +448,12 @@ func sound(cue: String, at: Vector3, db: float = 0.0, pitch: float = 1.0) -> voi
 # ---------------------------------------------------------------------------
 # Done
 # ---------------------------------------------------------------------------
-## The line `id` is done (a detector calls it). false when refused (not armed, unknown, already done).
+## The line `id` is done (a detector calls it). false when refused (not armed, unknown, already done, its page closed).
 func tick_off(id: String, ctx: Dictionary = {}) -> bool:
 	var p: Dictionary = prank(id)
 	if p.is_empty() or not armed() or refused() or Progress.done("prank", id):
+		return false
+	if not page_open(String(p["page"])):     # a closed page ticks nothing (its tab reads its lock line)
 		return false
 	if not Progress.mark("prank", id):
 		return false

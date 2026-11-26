@@ -298,6 +298,14 @@ func _core() -> void:
 	var street_txt: String = "\n".join(texts)
 	_check(street_txt.contains("Trượt vỏ chuối") and street_txt.contains("+100 Cóc Vàng") and not street_txt.contains(MischiefBook.PAGE_SOON),
 		"the street page shows its lines (Wave 10)")
+	NotebookPage.sub_page = "campus"
+	phone.refresh()
+	texts.clear()
+	_texts_of(phone.list, texts)
+	var campus_txt: String = "\n".join(texts)
+	_check(campus_txt.contains("Xin vía Cóc Vàng") and campus_txt.contains("+50 Cóc Vàng") and campus_txt.contains("Bạn của Lu")
+		and not campus_txt.contains(MischiefBook.PAGE_SOON), "the campus page shows its lines (Wave 10)")
+	_check(_symbols(street_txt + campus_txt) == "", "no emoji on the street and campus pages: %s" % _symbols(street_txt + campus_txt))
 	NotebookPage.sub_page = "be6"
 	phone.queue_free()
 
@@ -813,7 +821,7 @@ func _shop() -> void:
 	# a pay that was not saved (pay_once 0): the card has no "+0 Cóc Vàng"
 	var left: String = ""
 	for pr: Dictionary in MischiefBook.PRANKS:
-		if not Progress.done("prank", String(pr["id"])):
+		if not Progress.done("prank", String(pr["id"])) and MischiefBook.page_open(String(pr["page"])):   # a closed page ticks nothing
 			left = String(pr["id"])
 	_check(left != "", "card: a line is left for the no-pay check")
 	if left != "":
