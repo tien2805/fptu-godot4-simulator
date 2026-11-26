@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """Textures of the wave "phố thật", stream landmarks (plan docs/superpowers/plans/2026-11-19-rs-landmarks.md).
 Drawn entirely by code (Pillow + numpy): no photo, no Street View image, no AI image. Every word is a real place name
-(Glory Heights, VèoBus is the game's own bus), a generic sign word (NHÀ THUỐC, MẸ VÀ BÉ, GIẢM GIÁ) or a parody name
+(Glory Heights, VèoBus is the game's own bus), a generic sign word (GIẢM GIÁ) or a parody name
 from scripts/roam/StreetNames.gd; no chain name, no copy of a real logo.
 
   landmark_atlas.png     1024 x 1024  the textured pieces of scripts/city/Landmarks.gd, one shared material:
                                       four poster banners of the VinMall ground band (food and sale, parody names),
-                                      the blue corrugated pharmacy box of the Nguyễn Văn Tăng corner, the pink sign
-                                      tower and its shop board, the D1 gantry direction board, the "Glory Heights" rock
-                                      wall with gold letters, plain rock, the depot office sign
+                                      the D1 gantry direction board, the "Glory Heights" rock wall with gold letters,
+                                      plain rock, the depot office sign (the cells the Nguyễn Văn Tăng corner signs used
+                                      stay grey: that corner is the street stream's)
   landmark_atlas_e.png    512 x 512   night emission at half size: letters and lit panels at full value, the posters
                                       at about 45 %, everything else black (Landmarks draws it additively, night only)
 
@@ -32,10 +32,7 @@ CELLS = {
     "poster1": (384, 0, 384, 256),
     "poster2": (0, 256, 384, 256),
     "poster3": (384, 256, 384, 256),
-    "pink_tower": (768, 0, 128, 512),
-    "pharmacy": (0, 512, 512, 256),
     "gantry": (512, 512, 512, 192),
-    "pink_board": (512, 704, 512, 128),
     "depot_sign": (512, 832, 512, 96),
     "glory": (0, 768, 512, 128),
     "rock": (0, 896, 512, 128),
@@ -152,63 +149,6 @@ def poster(atlas, em, cell, kind):
         em.paste(Image.fromarray(bright), ((ox + lx) // 2, (oy + ly) // 2))
 
 
-def corrugated(im, cell, base, rib_px=12, seed=0):
-    x, y, w, h = cell
-    a = np.zeros((h, w, 3), np.float32)
-    col = np.array(base, np.float32)
-    u = np.arange(w, dtype=np.float32)
-    shade = 0.82 + 0.18 * np.abs(np.sin(u * np.pi / rib_px))
-    n = noise(w, h, seed, 8) * 0.08 + 0.96
-    a[:, :, :] = col[None, None, :] * shade[None, :, None] * n[:, :, None]
-    im.paste(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), (x, y))
-
-
-def pharmacy(im, em, cell):
-    x, y, w, h = cell
-    corrugated(im, cell, hexc("#1F5FA8"), 10, 3)
-    d = ImageDraw.Draw(im)
-    e = ImageDraw.Draw(em)
-    # a green cross (the generic pharmacy cross) and the words, white
-    cx, cy = x + 62, y + 92
-    for (bx, by, bw, bh) in ((cx - 16, cy - 46, 32, 92), (cx - 46, cy - 16, 92, 32)):
-        d.rectangle((bx, by, bx + bw, by + bh), fill=hexc("#2FB25A"), outline=hexc("#FFFFFF"), width=4)
-        e.rectangle((bx // 2, by // 2, (bx + bw) // 2, (by + bh) // 2), fill=hexc("#3FD86E"))
-    centred(d, (x + 120, y + 26, w - 136, 112), "NHÀ THUỐC", hexc("#FFFFFF"), 104)
-    centred(e, (x // 2 + 60, y // 2 + 13, (w - 136) // 2, 56), "NHÀ THUỐC", hexc("#FFFFFF"), 52)
-    # the white and green promo banner under the box (SV13.5)
-    d.rectangle((x, y + 168, x + w - 1, y + h - 1), fill=hexc("#F4F6F2"))
-    d.rectangle((x, y + 168, x + w - 1, y + 176), fill=hexc("#2FB25A"))
-    centred(d, (x + 12, y + 182, w - 24, 60), "Nhà Thuốc Uống Là Khỏi", hexc("#1E7A44"), 48)
-    centred(e, (x // 2 + 6, y // 2 + 91, (w - 24) // 2, 30), "Nhà Thuốc Uống Là Khỏi", (110, 200, 140), 24)
-
-
-def pink_tower(im, em, cell):
-    x, y, w, h = cell
-    d = ImageDraw.Draw(im)
-    e = ImageDraw.Draw(em)
-    d.rectangle((x, y, x + w - 1, y + h - 1), fill=hexc("#FF5FA8"))
-    d.rectangle((x + 6, y + 6, x + w - 7, y + h - 7), outline=hexc("#FFFFFF"), width=4)
-    # a baby bottle drawn with shapes (no logo)
-    d.rounded_rectangle((x + 40, y + 40, x + 88, y + 120), 12, fill=hexc("#FFFFFF"))
-    d.rectangle((x + 46, y + 28, x + 82, y + 42), fill=hexc("#7FD3F0"))
-    d.ellipse((x + 54, y + 12, x + 74, y + 32), fill=hexc("#F6C945"))
-    for i, word in enumerate(("MẸ", "VÀ", "BÉ")):
-        centred(d, (x + 8, y + 150 + i * 110, w - 16, 100), word, hexc("#FFFFFF"), 96)
-        centred(e, (x // 2 + 4, y // 2 + 75 + i * 55, (w - 16) // 2, 50), word, hexc("#FFE6F3"), 48)
-    e.rounded_rectangle((x // 2 + 20, y // 2 + 20, x // 2 + 44, y // 2 + 60), 6, fill=(200, 200, 200))
-
-
-def pink_board(im, em, cell):
-    x, y, w, h = cell
-    d = ImageDraw.Draw(im)
-    e = ImageDraw.Draw(em)
-    d.rectangle((x, y, x + w - 1, y + h - 1), fill=hexc("#FF5FA8"))
-    for k in range(0, w, 48):
-        d.ellipse((x + k + 6, y + h - 22, x + k + 22, y + h - 6), fill=hexc("#FFD6EA"))
-    centred(d, (x + 12, y + 8, w - 24, 84), "SHOP MẸ VÀ BÉ", hexc("#FFFFFF"), 80)
-    centred(e, (x // 2 + 6, y // 2 + 4, (w - 24) // 2, 42), "SHOP MẸ VÀ BÉ", hexc("#FFE6F3"), 40)
-
-
 def gantry(im, em, cell):
     x, y, w, h = cell
     d = ImageDraw.Draw(im)
@@ -280,9 +220,6 @@ def main():
     em = Image.new("RGB", (SIZE // 2, SIZE // 2), (0, 0, 0))
     for k in range(4):
         poster(im, em, CELLS["poster%d" % k], k)
-    pharmacy(im, em, CELLS["pharmacy"])
-    pink_tower(im, em, CELLS["pink_tower"])
-    pink_board(im, em, CELLS["pink_board"])
     gantry(im, em, CELLS["gantry"])
     rock(im, CELLS["glory"], 11, "Glory Heights", em)
     rock(im, CELLS["rock"], 12)

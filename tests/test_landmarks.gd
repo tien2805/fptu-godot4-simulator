@@ -65,7 +65,7 @@ func _finish() -> void:
 const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign", "GoldenEagle",
 	"EagleName", "EaglePalms", "Oasis", "OasisPalms", "OasisSign", "Depot", "DepotFence",
 	"Lumiere", "LumierePalm", "Falls0", "Falls1", "RainbowPlaza",
-	"BeverlyIsland", "BeverlyIslandPalms", "NVTCorner", "TelecomMast", "D1Gantry"]
+	"BeverlyIsland", "BeverlyIslandPalms", "TelecomMast", "D1Gantry"]
 
 
 func _landmarks_present(_md: MapData) -> void:
@@ -337,12 +337,6 @@ func _route_pieces(md: MapData) -> void:
 		print("  Beverly island at (%.1f, %.1f), %.1f m from the route start" % [at.x, at.y, at.distance_to(Landmarks.ROUTE_START)])
 		_check(isl.get_node_or_null("Col") == null, "the drop-off island has no collider")
 		_check(at.distance_to(Landmarks.ROUTE_START) <= 40.0, "the island within 40 m of the route start")
-	var nvt: Node3D = lm.get_node_or_null("NVTCorner")
-	if nvt != null:
-		print("  NVT: %d pharmacy faces, pink tower on the %s" % [int(nvt.get_meta("pharmacy_faces", 0)), str(nvt.get_meta("pink_tower", "-"))])
-		_check(int(nvt.get_meta("pharmacy_faces", 0)) >= 1, "the blue pharmacy fascia on a road face of the south-west corner")
-		_check(nvt.has_meta("pink_tower"), "the pink sign tower at the south-east corner")
-		_check(nvt.get_node_or_null("GlowAtlas") != null, "the corner signs light up at night")
 	var mast: Node3D = lm.get_node_or_null("TelecomMast")
 	if mast != null:
 		print("  mast moved %.1f m off the key to clear ground" % float(mast.get_meta("moved_m", 0.0)))

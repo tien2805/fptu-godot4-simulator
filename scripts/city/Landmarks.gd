@@ -31,8 +31,8 @@ const ATLAS_PX: float = 1024.0
 ## Pixel rects (x, y, w, h) on the 1024 atlas: the contract with generate_landmark_textures.py CELLS.
 const ATLAS_CELLS: Dictionary = {
 	"poster0": [0, 0, 384, 256], "poster1": [384, 0, 384, 256], "poster2": [0, 256, 384, 256],
-	"poster3": [384, 256, 384, 256], "pink_tower": [768, 0, 128, 512], "pharmacy": [0, 512, 512, 256],
-	"gantry": [512, 512, 512, 192], "pink_board": [512, 704, 512, 128], "depot_sign": [512, 832, 512, 96],
+	"poster3": [384, 256, 384, 256],
+	"gantry": [512, 512, 512, 192], "depot_sign": [512, 832, 512, 96],
 	"glory": [0, 768, 512, 128], "rock": [0, 896, 512, 128],
 }
 const CINE_CLEAR_M: float = 45.0
@@ -128,7 +128,6 @@ static func build(m: MapData) -> Landmarks:
 	n._build_lumiere()
 	n._build_rainbow()
 	n._build_island()
-	n._build_nvt()
 	n._build_mast()
 	n._build_gantry()
 	n.build_ms = int((Time.get_ticks_usec() - t0) / 1000)
@@ -205,9 +204,6 @@ static func site_points(m: MapData) -> Array[Vector2]:
 		var v: Variant = m.landmark(k)
 		if v is Array and (v as Array).size() >= 2:
 			out.append(Vector2(float(v[0]), float(v[1])))
-	var j: Variant = m.landmark("nvt_junction")
-	if j is Dictionary and (j as Dictionary).get("centre") is Array:
-		out.append(Vector2(float(j["centre"][0]), float(j["centre"][1])))
 	return out
 
 
@@ -2021,14 +2017,11 @@ static func _gym(k: Kit, c: Vector3, kind: int) -> void:
 
 
 # =====================================================================================================================
-# 10. SV13 route pieces: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng corner (blue pharmacy,
-#     pink sign tower and board), the telecom mast, the D1 overhead sign gantry
+# 10. SV13 route pieces: the Beverly drop-off island at the route start, the telecom mast, the D1 overhead sign gantry
+#     (the Nguyễn Văn Tăng corner signs belong to the street stream, StreetLayer._dress_corner)
 # =====================================================================================================================
 const ROUTE_START: Vector2 = Vector2(3959.8, -330.1)
 const ISLAND_R: Vector2 = Vector2(9.0, 4.0)
-const NVT_PHARMACY: String = "sw"
-const NVT_PINK: String = "se"
-const PINK: Color = Color("#E85A9A")
 const MAST_H: float = 35.0
 const STEEL: Color = Color("#8E9499")
 
@@ -2082,124 +2075,6 @@ func _oval_ok(q: Vector2, along: Vector2, side: Vector2) -> bool:
 		if road_gap(r, 3.0) < 0.2 or building_gap(r, 3.0) < 1.0:
 			return false
 	return true
-
-
-## The corner shops of the Nguyễn Xiển x Nguyễn Văn Tăng junction: the blue pharmacy fascia on every road face of the
-## south-west corner building, the pink sign tower (on the ground when there is room, else on the wall) and board on
-## the south-east one.
-func _build_nvt() -> void:
-	var j: Variant = md.landmark("nvt_junction")
-	if not (j is Dictionary and (j as Dictionary).get("corners") is Dictionary):
-		return
-	var jd: Dictionary = j
-	var centre := Vector2(float(jd["centre"][0]), float(jd["centre"][1]))
-	var corners: Dictionary = jd["corners"]
-	var f: Node3D = _frame("NVTCorner", Vector2.ZERO, 0.0)
-	var atlas := Kit.new()
-	var body := Kit.new()
-	var faces: int = 0
-	var ph: Array = _bld_by_id(int(corners.get(NVT_PHARMACY, 0)))
-	if not ph.is_empty():
-		for e: Array in _road_faces(ph[0]):
-			var a: Vector2 = e[0]
-			var b: Vector2 = e[1]
-			var o: Vector2 = e[2]
-			var l: float = a.distance_to(b)
-			var w: float = minf(l - 0.6, 8.0)
-			if w < 2.5:
-				continue
-			var h: float = minf(w * 0.5, 3.6)
-			var m: Vector2 = (a + b) * 0.5 + o * 0.08
-			var d: Vector2 = (b - a).normalized()
-			_wall_quad(atlas, m, d, o, w, 3.0, 3.0 + h, "pharmacy")
-			var t := Transform3D(Basis(Vector3.UP, yaw_of(o)), Vector3(m.x, 0, m.y))
-			body.box(t, Vector3(0, 2.9, -0.35), Vector3(l, 0.12, 0.7), Color("#1E5AA8"))      # the blue awning lip
-			faces += 1
-	f.set_meta("pharmacy_faces", faces)
-	var pk: Array = _bld_by_id(int(corners.get(NVT_PINK, 0)))
-	if not pk.is_empty():
-		var ring: PackedVector2Array = pk[0]
-		var cn: Vector2 = ring[0]
-		for q: Vector2 in ring:
-			if q.distance_to(centre) < cn.distance_to(centre):
-				cn = q
-		var bc: Vector2 = _centroid(ring)
-		var out: Vector2 = (cn - bc).normalized()
-		var g: Vector2 = Vector2(INF, INF)
-		for k: int in range(8):
-			var q: Vector2 = cn + out * (1.2 + float(k) * 0.5)
-			if road_gap(q, 3.0) >= 0.6 and building_gap(q, 3.0) >= 0.7 and anchor_gap(q) >= ANCHOR_CLEAR_M:
-				g = q
-				break
-		if g.x != INF:              # a ground pylon with a sign on both faces
-			var yaw: float = yaw_of((centre - g).normalized())
-			var t := Transform3D(Basis(Vector3.UP, yaw), Vector3(g.x, 0, g.y))
-			body.box(t, Vector3(0, 0.4, 0), Vector3(1.6, 0.8, 0.8), Color("#D9DCDF"))
-			atlas_box(atlas, t, Vector3(0, 3.6, 0), Vector3(1.4, 5.6, 0.5), "pink_tower", "pink_tower")
-			_col_box(f, Vector3(g.x, 3.2, g.y), Vector3(1.6, 6.4, 0.8), yaw)
-			f.set_meta("pink_tower", "ground")
-		else:                       # on the corner of the wall, above the footway, facing the junction
-			var faces2: Array = _road_faces(ring)
-			if not faces2.is_empty():
-				var best: Array = faces2[0]
-				for e: Array in faces2:
-					if ((e[0] as Vector2) + (e[1] as Vector2)).distance_to(cn * 2.0) < ((best[0] as Vector2) + (best[1] as Vector2)).distance_to(cn * 2.0):
-						best = e
-				var a: Vector2 = best[0]
-				var b: Vector2 = best[1]
-				var o: Vector2 = best[2]
-				var d: Vector2 = (b - a).normalized()
-				var near_end: Vector2 = a if a.distance_to(cn) < b.distance_to(cn) else b
-				var m: Vector2 = near_end + (d if near_end == a else -d) * 1.0 + o * 0.12
-				_wall_quad(atlas, m, d, o, 1.2, 2.4, 7.0, "pink_tower")
-				var bw: float = minf(a.distance_to(b) - 3.0, 6.0)
-				if bw >= 2.0:
-					var bm: Vector2 = (a + b) * 0.5 + o * 0.1 + (d if near_end == b else -d) * 1.0
-					_wall_quad(atlas, bm, d, o, bw, 2.9, 2.9 + bw / 4.0, "pink_board")
-				f.set_meta("pink_tower", "wall")
-	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR, false)
-
-
-func _bld_by_id(id: int) -> Array:
-	for b: Array in _blds:
-		if int(b[2]) == id:
-			return b
-	return []
-
-
-## The edges of a footprint that look onto a carriageway within 12 m: [a, b, outward normal], a to b left to right
-## seen from the road.
-func _road_faces(ring: PackedVector2Array) -> Array:
-	var out: Array = []
-	var c: Vector2 = _centroid(ring)
-	for i: int in range(ring.size()):
-		var a: Vector2 = ring[i]
-		var b: Vector2 = ring[(i + 1) % ring.size()]
-		var m: Vector2 = (a + b) * 0.5
-		var o: Vector2 = (b - a).normalized().orthogonal()
-		if o.dot(m - c) < 0.0:
-			o = -o
-		var rd: Dictionary = nearest_road(m + o * 0.5, 16.0)
-		if rd.is_empty():
-			continue
-		if o.dot(((rd["point"] as Vector2) - m).normalized()) < 0.5:
-			continue
-		# seen from the road (looking along -o), screen right is d where d = o rotated so that a..b runs left to right
-		var d: Vector2 = (b - a).normalized()
-		var right := Vector2(o.y, -o.x)
-		if d.dot(right) < 0.0:
-			out.append([b, a, o])
-		else:
-			out.append([a, b, o])
-	return out
-
-
-## An atlas quad on a wall: centred at map point m, along d (screen right seen from outside), facing o, w wide, from
-## height y0 to y1.
-static func _wall_quad(k: Kit, m: Vector2, d: Vector2, o: Vector2, w: float, y0: float, y1: float, cell: String) -> void:
-	var l: Vector2 = m - d * w * 0.5
-	var r: Vector2 = m + d * w * 0.5
-	k.quad_uv(Vector3(l.x, y1, l.y), Vector3(r.x, y1, r.y), Vector3(r.x, y0, r.y), Vector3(l.x, y0, l.y), cell_uv(cell))
 
 
 ## The 35 m lattice mast (telecom_mast, SV13.4) on the nearest clear ground: three legs, rings and braces, the panel

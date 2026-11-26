@@ -92,3 +92,10 @@ the test checks every shape.
   the mall pieces follow the new D2A-side mall_entrance / mall_plaza (40 x 15 m, canopy 8 m); the Rainbow gym plaza is
   16 m (20 m does not fit); the eight buses are kit boxes in the depot mesh, not the traffic model (the traffic model
   cost 8 to 10 surfaces per view and 30 ms cold); the pink tower is wall-mounted (no ground off the apron).
+
+## Fix round (review `.claude/reviews/rs/landmarks.md`, 2026-11-26)
+
+- [x] **B1. The Nguyễn Văn Tăng corner is the street stream's.** Removed `_build_nvt`, `_bld_by_id`, `_road_faces`,
+  `_wall_quad`, `NVT_PHARMACY` / `NVT_PINK` / `PINK`, the `nvt_junction` site point, the `pharmacy`, `pink_tower` and
+  `pink_board` cells and their generator functions (the atlas is regenerated; those rects stay grey), the NVT test lines
+  and `"NVTCorner"` in `EXPECTED`.
