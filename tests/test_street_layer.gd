@@ -166,11 +166,39 @@ func _initialize() -> void:
 	# density sets
 	StreetLayer.set_density("đông")
 	var dense: int = layer.visible_ground_count()
+	var bulbs_dense: int = _visible_bulb_verts(layer)
 	StreetLayer.set_density("thưa")
 	var thin: int = layer.visible_ground_count()
 	var share: float = float(thin) / float(maxi(dense, 1))
 	_check(share >= 0.45 and share <= 0.75, "phố thưa shows %d of %d ground props (%.2f)" % [thin, dense, share])
 	_check(layer.market_extra != null and not layer.market_extra.visible, "phố thưa hides the market extras")
+	# in phố thưa every string light still shown hangs over a stall still shown (within 2.5 m of its geometry)
+	var stall_cells: Dictionary = {}
+	var bulb_pts: Array = []
+	var mk: Array = []
+	_collect(layer.market, mk)
+	for n: Node in mk:
+		if n is MeshInstance3D and _shown(n, layer.market):
+			var v: PackedVector3Array = (n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for w: Vector3 in v:
+				if n.name.contains("Bulbs"):
+					bulb_pts.append(Vector2(w.x, w.z))
+				elif w.y < 2.0:
+					stall_cells[Vector2i(floori(w.x), floori(w.z))] = true
+	var floating: int = 0
+	for q: Vector2 in bulb_pts:
+		var ok: bool = false
+		for dx: int in range(-3, 4):
+			for dz: int in range(-3, 4):
+				if stall_cells.has(Vector2i(floori(q.x) + dx, floori(q.y) + dz)):
+					ok = true
+		if not ok:
+			floating += 1
+	_check(bulb_pts.size() > 0 and floating == 0, "phố thưa: no string light without its stall (%d of %d bulb vertices)" % [floating, bulb_pts.size()])
+	# and the lights thin with the stalls: one string per stall or truck shown
+	var units: int = int(s.get("market_stalls", 0)) + int(s.get("market_trucks", 0))
+	var units_thin: int = int(s.get("market_base", 0)) + int(s.get("market_trucks", 0))
+	_check(bulb_pts.size() * units == bulbs_dense * units_thin, "phố thưa shows the string lights of %d of %d stalls (%d of %d bulb vertices)" % [units_thin, units, bulb_pts.size(), bulbs_dense])
 	StreetLayer.set_density("đông")
 	_check(layer.market_extra.visible, "phố đông shows the market extras")
 	_check(not StreetLayer.set_density("x"), "unknown density set refused")
@@ -224,6 +252,27 @@ func _initialize() -> void:
 	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
 	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
 	_finish(layer)
+
+
+## True when n and every parent below `top` are visible (the market itself is night only, so it is not asked).
+func _shown(n: Node, top: Node) -> bool:
+	var q: Node = n
+	while q != null and q != top:
+		if q is Node3D and not (q as Node3D).visible:
+			return false
+		q = q.get_parent()
+	return true
+
+
+## Vertices of the market's string lights shown now.
+func _visible_bulb_verts(layer: StreetLayer) -> int:
+	var mk: Array = []
+	_collect(layer.market, mk)
+	var n: int = 0
+	for m: Node in mk:
+		if m is MeshInstance3D and m.name.contains("Bulbs") and _shown(m, layer.market):
+			n += ((m as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	return n
 
 
 ## The keep-clear discs of the data: the baked cinematic stages 45 m, bus stops 8 m, the spawn 30 m, the side-activity

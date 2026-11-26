@@ -1979,6 +1979,7 @@ func _build_market() -> void:
 	var base := Geo.new()
 	var extra := Geo.new()
 	var bulbs := Geo.new()
+	var bulbs_x := Geo.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3850
 	var spots: Array = []
@@ -1988,17 +1989,25 @@ func _build_market() -> void:
 		while x < x1 - 2.0:
 			var p := Vector2(x, z)
 			if _ground_ok(p, 1.6) and not MapBuilder._near_carriageway(p, 2.0):
-				spots.append(p)
+				# the apron and the lawn edge first (brief: "on aprons and lawn edges"): rank by distance to the road
+				var m: float = 2.0
+				while m < 40.0 and not MapBuilder._near_carriageway(p, m):
+					m += 2.0
+				spots.append([m, z, x, p])
 			x += 4.2
 		z += 6.0
+	spots.sort_custom(_spot_before)
 	var stalls: int = 0
 	var trucks: int = 0
 	for i: int in range(spots.size()):
 		if stalls >= 60:
 			break
-		var p: Vector2 = spots[i]
-		var g: Geo = base if stalls < 40 else extra
-		if trucks < 3 and i % 9 == 4:
+		var p: Vector2 = spots[i][3]
+		# one stall in three is an extra (phố đông only), so phố thưa thins the market instead of cutting rows off
+		var truck: bool = trucks < 3 and i % 9 == 4
+		var is_extra: bool = stalls % 3 == 2 and not truck
+		var g: Geo = extra if is_extra else base
+		if truck:
 			g.obox(_v3(p), Vector3.BACK, 2.5, 1.1, 0.35, 2.95, _stl(rng.randi_range(0, 13)), _sw([SW_WHITE, SW_YELLOW, SW_LBLUE][trucks]))
 			for s: float in [-1.6, 1.6]:
 				g.obox(_v3(p + Vector2(s, 0.0)), Vector3.BACK, 0.35, 1.0, 0.0, 0.35, _sw(SW_BLACK), _sw(SW_BLACK))
@@ -2014,14 +2023,24 @@ func _build_market() -> void:
 				g.obox(_v3(p - Vector2(0.0, 0.3)), Vector3.BACK, 0.03, 0.03, 0.85, 2.3, _sw(SW_LGREY), _sw(SW_LGREY))
 				g.cone(_v3(p - Vector2(0.0, 0.3), 2.0), 1.3, 0.45, 8, _sw([SW_BLUE, SW_YELLOW, SW_GREEN][rng.randi_range(0, 2)]))
 			stalls += 1
-		# string lights along the row
+		# string lights over the stall, shown with it
+		var bg: Geo = bulbs_x if is_extra else bulbs
 		for k: int in range(5):
 			var bp: Vector2 = p + Vector2(-2.0 + float(k) * 1.0, 1.3)
-			bulbs.obox(_v3(bp), Vector3.BACK, 0.06, 0.06, 2.75 - 0.15 * absf(float(k) - 2.0), 2.87 - 0.15 * absf(float(k) - 2.0), Rect2(), Rect2())
-	_market_geo = [base, extra, bulbs]
+			bg.obox(_v3(bp), Vector3.BACK, 0.06, 0.06, 2.75 - 0.15 * absf(float(k) - 2.0), 2.87 - 0.15 * absf(float(k) - 2.0), Rect2(), Rect2())
+	_market_geo = [base, extra, bulbs, bulbs_x]
 	stats["market_stalls"] = stalls
-	stats["market_base"] = mini(stalls, 40)
+	stats["market_base"] = stalls - stalls / 3
 	stats["market_trucks"] = trucks
+
+
+## Market spots [road distance, z, x, point]: nearest the road first, then by row and column.
+static func _spot_before(u: Array, v: Array) -> bool:
+	if float(u[0]) != float(v[0]):
+		return float(u[0]) < float(v[0])
+	if float(u[1]) != float(v[1]):
+		return float(u[1]) < float(v[1])
+	return float(u[2]) < float(v[2])
 
 
 static func _bulb_material() -> StandardMaterial3D:
@@ -2128,14 +2147,18 @@ func _commit_market() -> void:
 	var mb: MeshInstance3D = _mesh_node(_market_geo[0], atlas_material(), "MarketBase", VIS_M)
 	if mb:
 		market.add_child(mb)
-	var me: MeshInstance3D = _mesh_node(_market_geo[1], atlas_material(), "MarketExtra", VIS_M)
+	# the extra stalls and their string lights under one node the density set hides
+	market_extra = Node3D.new()
+	market_extra.name = "MarketExtra"
+	market.add_child(market_extra)
+	var me: MeshInstance3D = _mesh_node(_market_geo[1], atlas_material(), "MarketExtraStalls", VIS_M)
 	if me:
-		market.add_child(me)
-		market_extra = me
-	var bl: MeshInstance3D = _mesh_node(_market_geo[2], _bulb_material(), "MarketBulbs", VIS_M)
-	if bl:
-		bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		market.add_child(bl)
+		market_extra.add_child(me)
+	for k: int in [2, 3]:
+		var bl: MeshInstance3D = _mesh_node(_market_geo[k], _bulb_material(), "MarketBulbs" if k == 2 else "MarketExtraBulbs", VIS_M)
+		if bl:
+			bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(market if k == 2 else market_extra).add_child(bl)
 	_market_geo = []
 
 
