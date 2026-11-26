@@ -167,15 +167,21 @@ static func load_compressed(file_name: String) -> Texture2D:
 
 ## The same for an Image in hand (it is changed in place).
 static func compress_tex(img: Image) -> Texture2D:
+	compress_image(img)
+	return ImageTexture.create_from_image(img)
+
+
+## In place: mipmaps, then S3TC from sRGB (RGBA8 with mipmaps when the compressor fails); a compressed image is left as
+## it is. Shared with StreetLayer's atlases.
+static func compress_image(img: Image) -> void:
 	if img.is_compressed():
-		return ImageTexture.create_from_image(img)
+		return
 	img.convert(Image.FORMAT_RGB8 if img.detect_alpha() == Image.ALPHA_NONE else Image.FORMAT_RGBA8)
 	img.generate_mipmaps()
 	if img.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB) != OK:
 		img.convert(Image.FORMAT_RGBA8)
 		if not img.has_mipmaps():
 			img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
 
 
 ## The shared trim material of every skinned building's third surface (parapets, crowns, canopies, plant rooms,

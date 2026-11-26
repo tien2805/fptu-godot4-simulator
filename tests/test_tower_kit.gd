@@ -595,7 +595,13 @@ func _check_night() -> void:
 	_check(LookSwitch.pick("toa", "B", false) and TowerSkins.look == "B" and mb.detail_enabled, "LookSwitch tòa B tints the skins")
 	_check(LookSwitch.describe("toa") == "LOOK · tòa B · nắng chiều", "describe tòa (got %s)" % LookSwitch.describe("toa"))
 	_check(not LookSwitch.pick("toa", "Z", false), "an unknown tòa set is refused")
-	_check(LookSwitch.next_drive() == "toa" and LookSwitch.next_drive() == LookSwitch.DRIVE_AUTO, "Shift+F10 cycles auto -> tòa -> auto")
+	# the other streams' rows (phố, ...) follow tòa: walk the cycle back to auto
+	var first_row: String = LookSwitch.next_drive()
+	var steps: int = 1
+	while LookSwitch.drive != LookSwitch.DRIVE_AUTO and steps <= LookSwitch.row_keys().size():
+		LookSwitch.next_drive()
+		steps += 1
+	_check(first_row == "toa" and LookSwitch.drive == LookSwitch.DRIVE_AUTO and steps == LookSwitch.row_keys().size() + 1, "Shift+F10 cycles auto -> tòa -> (the other rows) -> auto")
 	LookSwitch.pick("toa", "A", false)
 	_check(TowerSkins.look == "A" and not mb.detail_enabled, "LookSwitch tòa A restores the table")
 
