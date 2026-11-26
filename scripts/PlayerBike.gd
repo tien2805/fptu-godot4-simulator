@@ -1299,15 +1299,14 @@ func _duck_music(on: bool) -> void:
 	if md == null:
 		_ducked = false
 		return
-	var lin: float = db_to_linear(HORN_DUCK_DB)
+	# w8-sound (spec 15.8): the horn ducks through the one API, so it never fights another duck
 	if on:
-		if not _ducked and float(md.get("duck_target")) >= 0.999:
-			md.set("duck_target", lin)
+		if not _ducked:
+			md.call("duck_request", "bike_horn_%d" % get_instance_id(), HORN_DUCK_DB, 0.05)
 			_ducked = true
 	elif _ducked:
 		_ducked = false
-		if absf(float(md.get("duck_target")) - lin) < 0.001:
-			md.call("duck", false)
+		md.call("duck_release", "bike_horn_%d" % get_instance_id(), 0.3)
 
 # ---------------------------------------------------------------------------
 # VẬT LÝ CHÍNH

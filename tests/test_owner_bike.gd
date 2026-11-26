@@ -63,8 +63,15 @@ func _initialize() -> void:
 	physics_frame.connect(_on_physics)
 
 
+## The horn duck as a linear gain: the lowest goal of the bikes' "bike_horn_<id>" requests (w8-sound duck_request), 1 = none.
 func _duck() -> float:
-	return float(md.get("duck_target")) if md else -1.0
+	if md == null:
+		return -1.0
+	var lo: float = 0.0
+	for k: Variant in (md.get("duck_requests") as Dictionary):
+		if String(k).begins_with("bike_horn"):
+			lo = minf(lo, float(((md.get("duck_requests") as Dictionary)[k] as Array)[0]))
+	return db_to_linear(lo)
 
 
 func _fx() -> Node:

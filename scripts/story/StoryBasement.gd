@@ -144,6 +144,7 @@ func _build_player() -> void:
 		else StoryUtil.builder_opts({})
 	player.capture_on_click = bool(_opts.get("capture_mouse", true))
 	add_child(player)
+	Footsteps.attach_to(player, "tile", true)   # w8-sound: one surface, the stealth +4 dB
 	player.teleport(level.world(LairBasement.START), 0.0)
 	player.camera.make_current()
 	weapon_wheel = WeaponWheel.new()

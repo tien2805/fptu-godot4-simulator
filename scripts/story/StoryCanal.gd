@@ -151,6 +151,7 @@ func _build_player() -> void:
 	player.character_opts = o
 	player.capture_on_click = bool(_opts.get("capture_mouse", true))
 	add_child(player)
+	Footsteps.attach_to(player, "tile", true)   # w8-sound: one surface, the stealth +4 dB
 	player.teleport(level.world(LairCanal.SHOP_STAND), 0.0)
 	player.camera.make_current()
 

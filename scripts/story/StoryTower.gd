@@ -160,6 +160,7 @@ func _build_player() -> void:
 		else StoryUtil.builder_opts({})
 	player.capture_on_click = bool(_opts.get("capture_mouse", true))
 	add_child(player)
+	Footsteps.attach_to(player, "tile", true)   # w8-sound: one surface, the stealth +4 dB
 	var pts: Dictionary = level.mission_points(_task_now())
 	player.teleport(pts.get("start", pts.get("spot", level.world("parking", Vector3(0.0, 0.0, 22.0)))), 0.0)
 	player.camera.make_current()
