@@ -18,9 +18,9 @@
 #
 # Landmarks (key -> builder):
 #   vgp_gate       the diamond gate over Cầu Vồng 5 (SV7.3): two pylons 24 m apart, three golden legs each, a gem cap,
-#                  the beam with 14 rhombi and VINHOMES GRAND PARK on both faces. The key's own spot puts the north pylon
-#                  inside a Microsoft footprint, so the gate slides along the road into VGP until both pylons are clear
-#                  (meta "gate_slide_m").
+#                  the beam with 14 rhombi and VINHOMES GRAND PARK on both faces. It stands at the key (47 m along the
+#                  road from Nguyễn Xiển, where both pylons clear footprint 9000002303); if a data change ever puts a
+#                  pylon in a footprint, it slides along the road into VGP and warns (meta "gate_slide_m").
 # No autoload identifiers here (class_name scripts compile before the autoloads in --script tests).
 class_name Landmarks
 extends Node3D
@@ -722,6 +722,8 @@ func _build_gate() -> void:
 	if slide > GATE_SLIDE_MAX:
 		slide = 0.0
 		push_warning("Landmarks: no clear spot for the gate pylons, built at the key's point")
+	elif slide > 0.0:   # a guard: the key (osm_to_mapdata.py) is the gate's spot; it should never need to slide
+		push_warning("Landmarks: vgp_gate's pylons stand in a footprint, the gate slid %.0f m; move the key" % slide)
 	var f: Node3D = _frame("Gate", p, yaw)
 	f.set_meta("gate_slide_m", slide)
 	var body := Kit.new()

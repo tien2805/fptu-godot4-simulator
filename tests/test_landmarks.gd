@@ -183,7 +183,7 @@ func _gate(md: MapData) -> void:
 	var at := Vector2(f.position.x, f.position.z)
 	var slide: float = float(f.get_meta("gate_slide_m", -1.0))
 	print("  gate at (%.1f, %.1f), slid %.1f m along Cầu Vồng 5 from the key" % [at.x, at.y, slide])
-	_check(at.distance_to(key) <= 40.0, "the gate stands within 40 m of vgp_gate (%.1f m)" % at.distance_to(key))
+	_check(slide == 0.0 and at.distance_to(key) < 0.01, "the gate stands at vgp_gate, no slide (%.1f m off)" % at.distance_to(key))
 	var a: Vector2 = Landmarks.map_point(f, Vector3(-Landmarks.GATE_HALF_SPAN, 0, 0))
 	var b: Vector2 = Landmarks.map_point(f, Vector3(Landmarks.GATE_HALF_SPAN, 0, 0))
 	_check(absf(a.distance_to(b) - 24.0) < 0.01, "pylons 24 m apart")

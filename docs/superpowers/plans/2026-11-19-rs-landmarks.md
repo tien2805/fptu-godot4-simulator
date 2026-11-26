@@ -99,3 +99,7 @@ the test checks every shape.
   `_wall_quad`, `NVT_PHARMACY` / `NVT_PINK` / `PINK`, the `nvt_junction` site point, the `pharmacy`, `pink_tower` and
   `pink_board` cells and their generator functions (the atlas is regenerated; those rects stay grey), the NVT test lines
   and `"NVTCorner"` in `EXPECTED`.
+- [x] **B2.1. The gate's spot is in the data.** `tools/osm_to_mapdata.py` (granted, one named line): `_along(cv5, 47.0)`
+  instead of 25.0, so `vgp_gate` is [2198.48, 246.96, -69.9]; `assets/data/mapdata.json` regenerated, and that key is the
+  only byte that changed (the unchanged generator reproduced the shipped file exactly first). `_build_gate` stands at the
+  key; the slide loop stays only as a guard that warns. The test now asks for no slide.
