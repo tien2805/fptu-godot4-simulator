@@ -364,8 +364,10 @@ const PLAYER_FORK_YAW: float = -90.0
 ## vars so sim_day3 can try values: env SIM_GUARD_ACC / SIM_SNEAK_ACC).
 static var GUARD_ACC: float = 0.35
 const GUARD_ACC_EASY: float = 0.85
-## The sneak's early fight is short (6 guards, no waves).
-static var SNEAK_ACC: float = 0.3
+## The sneak's early fight is short (6 guards, no waves). wave8: 0.3 -> 0.5: Wave 8's headshots made it shorter still
+## (Thường, sloppy bot, 32 seeds: 0.44 fails with 0.3, 1.00 with 0.45, 0.94 with 0.5; every perk on 0.69 with 0.45,
+## 1.00 with 0.5; W3's own table was 1.19).
+static var SNEAK_ACC: float = 0.5
 
 
 static func guard_accuracy(sneak: bool = false) -> float:

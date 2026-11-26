@@ -304,10 +304,11 @@ func _process(_d: float) -> bool:
 		9:
 			if frames < 3:
 				return false
-			_check(sr.yard.stack.visible and sr.yard.stack_open and sr.yard.stack_doors[1].state == "open" and sr.yard.stack_crowds[0].visible, "after the discovery: the stack open, the mannequins staring out")
 			m = _wait_mission("MissionYardGunfight")
 			if m == null:
 				return false
+			# wave8: checked once the gunfight runs (StoryRoam opens the stack as that beat starts, a few frames after the cine)
+			_check(sr.yard.stack.visible and sr.yard.stack_open and sr.yard.stack_doors[1].state == "open" and sr.yard.stack_crowds[0].visible, "after the discovery: the stack open, the mannequins staring out")
 			var mg: MissionGunfight = m
 			var my9: MissionYardGunfight = m
 			_check(mg.fight.waves.size() >= 3 and mg.fight.alive().size() == 3 and mg.fight.pickups.size() == 5 and my9.hide_state == "sweep", "the gunfight opens with the mannequin hide (3 sweepers in wave 0), then the waves; 3 ammo pickups + 2 radio drops")

@@ -39,6 +39,10 @@ const TimeAudit: Script = preload("res://tests/support/time_scale_audit.gd")
 
 const DT: float = 1.0 / 60.0
 const MAX_GAME_S: float = 900.0
+## A side step is at most ~7 m (_detour): 4 s at the walking speed; longer = it cannot get there.
+const DETOUR_GIVE_UP_S: float = 4.0
+## Stuck this close to a walk target = there (_walk).
+const CLOSE_ENOUGH_M: float = 1.0
 const MISSIONS: Array[String] = ["sneak", "gunfight", "crates", "boss"]
 const BEATS: Dictionary = {"sneak": "d3_sneak", "gunfight": "d3_gunfight", "crates": "d3_crates", "boss": "d3_boss"}
 const SCRIPTS: Dictionary = {"sneak": "res://scripts/story/missions/MissionYardSneak.gd",
@@ -100,6 +104,7 @@ var b_fail_t: float = -1.0
 var b_kos: int = 0
 var b_walk_t: float = 0.0
 var b_detour: Variant = null
+var b_detour_t: float = 0.0   # time on the current side step (wave8: given up after DETOUR_GIVE_UP_S)
 var b_walk_chk: float = 0.0
 var b_walk_from: Vector3 = Vector3.ZERO
 var b_walk_n: int = 0
@@ -425,10 +430,21 @@ func _walk(speed: float = 1.8) -> bool:
 		b_walk_chk = 0.4
 		var moved: float = WeaponMath.flat(p.global_position, b_walk_from)
 		b_walk_from = p.global_position
+		if moved < speed * 0.4 * 0.3 and b_walk_n > 0 and WeaponMath.flat(p.global_position, goal) < CLOSE_ENOUGH_M:
+			b_move_to = null   # wave8: a cover slot against a box: the capsule stopped 0.7 m short and pushed into it
+			b_walk_n = 0       # for good (route [slot, goal] again every 12 s); that close counts as there
+			return true
 		if (moved < speed * 0.4 * 0.3 and b_walk_n > 0) or not f.clear_walk(p.global_position, goal):
 			b_detour = _detour(f, p.global_position, goal)
+			b_detour_t = 0.0
 		b_walk_n += 1
 	b_walk_chk -= DT
+	if b_detour is Vector3:
+		b_detour_t += DT
+		if b_detour_t > DETOUR_GIVE_UP_S:   # wave8: a side step it cannot reach (a container wall in the capsule's
+			b_detour = null                   # radius, the ray clear) held the bot there until the 900 s timeout
+			b_walk_chk = 0.0
+			return false
 	var to: Vector3 = b_detour if b_detour is Vector3 else goal
 	var d := Vector3(to.x - p.global_position.x, 0.0, to.z - p.global_position.z)
 	if d.length() <= speed * DT + 0.05:
