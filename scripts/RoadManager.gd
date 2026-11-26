@@ -595,7 +595,7 @@ func _build_world() -> void:
 		return
 	var t0: int = Time.get_ticks_msec()
 	_build_road_grid()
-	var corridor_map: Node3D = MapBuilder.build_region(scenery_root, md, "corridor", {"labels": false, "lod": 1, "palms": GameFX.art_style == "vice", "palm_verge": 7.5})
+	var corridor_map: Node3D = MapBuilder.build_region(scenery_root, md, "corridor", {"labels": false, "lod": 1, "palms": GameFX.art_style == "vice", "palm_verge": 7.5, "palm_verge_rule": false})
 	var vin_map: Node3D = MapBuilder.build_region(scenery_root, md, "vinhomes", {"lod": 2, "trees": false, "labels": false})
 	var campus_map: Node3D = MapBuilder.build_region(scenery_root, md, "campus", {"skip_building_ids": CAMPUS_SKIP_BUILDINGS, "labels": false, "areas": false})
 	_build_campus_areas(campus_map)

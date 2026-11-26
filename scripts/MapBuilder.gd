@@ -209,7 +209,6 @@ const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick", "gra
 const WALK_MATERIAL: Dictionary = {"tiles": "sidewalk", "tiles2": "walk_tiles2", "forecourt": "walk_forecourt", "brick": "walk_brick", "grass": "park"}
 const KERB_PAINT_M: float = 6.0          # red / white kerb paint this far from a junction disc on VGP roads
 const KERB_PAINT_STEP_M: float = 1.0
-const TREE_PIT_M: float = 1.2
 const TACTILE_W: float = 0.4
 const TACTILE_IN: float = 0.8            # the yellow tactile line starts this far behind the kerb
 const MARK_LIFT: float = 0.004
@@ -287,7 +286,8 @@ class Batch:
 ##       palms (false: one PalmField along the carriageways, header "PALMS"; pass it only for the vice art style),
 ##       palm_spacing (14.0 m), palm_verge (2.6 m behind the carriageway edge; Stage 1 moves its palms behind the
 ##       RoadManager route-tree row), palm_colliders (false: one CylinderShape3D per trunk), palm_keepout ([]: extra
-##       [Vector2 centre, float radius] discs kept free of palms).
+##       [Vector2 centre, float radius] discs kept free of palms), palm_verge_rule (true: the rs-roads verge rule, header
+##       "PALMS"; Màn 1 passes false and keeps the palms it had before the wave: every eligible verge, one spacing).
 static func build_region(parent: Node3D, md: MapData, region: String, opts: Dictionary = {}) -> Node3D:
 	var t0: int = Time.get_ticks_msec()
 	var o: Dictionary = _defaults(opts)
@@ -639,7 +639,7 @@ static func materials() -> Dictionary:
 
 static func _defaults(opts: Dictionary) -> Dictionary:
 	var o: Dictionary = {"colliders": true, "roads": true, "buildings": true, "water": true, "areas": true, "trees": true, "labels": true, "skip_building_ids": [], "skip_area_ids": [], "lod": 0, "y": 0.0,
-		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": []}
+		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": [], "palm_verge_rule": true}
 	for k: Variant in opts.keys():
 		o[k] = opts[k]
 	return o
@@ -843,8 +843,6 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 				_emit_rumble_bars(marks, pts3, width)
 		if width >= KERB_MIN_ROAD_W and cls != "service":
 			_emit_overlay(overlay, pts3, width, bool(r.get("oneway", false)))
-	if lod < 2:
-		_emit_tree_pits(aprons["grass"], md, region)
 	var colliders: bool = bool(o["colliders"])
 	for cls: String in by_class.keys():
 		var mi: MeshInstance3D = _commit(by_class[cls], m["asphalt"], "Roads_" + cls)
@@ -1853,7 +1851,7 @@ static func _palm_context(md: MapData, region: String, o: Dictionary) -> Diction
 			trees[cell] = []
 		(trees[cell] as Array).append(t)
 	return {"keep": keep, "no_go": no_go, "shape": shape, "verge": maxf(0.5, float(o["palm_verge"])), "trees": trees,
-		"cine": NightRoads.cine_clear_points()}
+		"cine": NightRoads.cine_clear_points(), "verge_rule": bool(o["palm_verge_rule"])}
 
 
 ## Both sides of every eligible carriageway of the region, every `spacing` m along the polyline (header "PALMS"); a
@@ -1873,11 +1871,11 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 		if pts.size() < 2:
 			continue
 		var verge: String = str(r.get("verge", ""))
-		var cine_only: bool = verge in NO_PALM_VERGES
+		var cine_only: bool = verge in NO_PALM_VERGES and bool(ctx["verge_rule"])
 		if cine_only and not _near_any(pts, ctx["cine"], PALM_CINE_KEEP_M + 20.0):
 			continue
 		var road_spacing: float = spacing
-		if verge == "palm" and r.has("verge_gap"):
+		if verge == "palm" and r.has("verge_gap") and bool(ctx["verge_rule"]):
 			road_spacing = spacing * float(r["verge_gap"]) / PALM_SPACING_M
 		var half: float = float(r.get("width", 6.0)) * 0.5 + float(ctx["verge"])
 		var own: int = int(r.get("id", 0))
@@ -2356,6 +2354,7 @@ static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Ar
 	var n: int = pts.size()
 	var y_bottom: float = GROUND_Y - 0.05
 	var prev_open: bool = false
+	var u_acc: float = 0.0   # the stripes run on along the side (u in 2 m tiles), they do not restart per segment
 	for i: int in range(n - 1):
 		var a: Vector3 = pts[i]
 		var c: Vector3 = pts[i + 1]
@@ -2368,6 +2367,8 @@ static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Ar
 		var runs: Array = _free_runs(Vector2(ia.x, ia.z), Vector2(ic.x, ic.z))
 		var dir: Vector3 = c - a
 		var seg: float = dir.length()
+		var u_base: float = u_acc
+		u_acc += seg * 0.5
 		var last_t1: float = -1.0
 		for run: Array in runs:
 			var t0: float = run[0]
@@ -2380,6 +2381,14 @@ static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Ar
 				var tb: float = lerpf(t0, t1, float(k + 1) / float(steps))
 				var mid: Vector3 = ia.lerp(ic, (ta + tb) * 0.5)
 				var painted: bool = all_painted or _disc_edge_dist(Vector2(mid.x, mid.z)) < KERB_PAINT_M
+				# a piece touching another carriageway stays a plain kerb: RoadManager cuts "Kerbs" there (Màn 1), never
+				# "KerbPaint". Inner edge points sit on the own carriageway's edge (margin < 0), outer ones 0.3 m out.
+				if painted:
+					for e: Array in [[ia, ic, -0.02], [xa, xc, 0.05]]:
+						for t: float in [ta, (ta + tb) * 0.5, tb]:
+							var q: Vector3 = (e[0] as Vector3).lerp(e[1] as Vector3, t)
+							if _near_carriageway(Vector2(q.x, q.z), float(e[2])):
+								painted = false
 				if not pieces.is_empty() and bool((pieces[-1] as Array)[2]) == painted:
 					(pieces[-1] as Array)[1] = tb
 				else:
@@ -2398,8 +2407,8 @@ static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Ar
 				var tx1 := Vector3(x1.x, x1.y + KERB_ABOVE_ROAD, x1.z)
 				var bx0 := Vector3(x0.x, y_bottom, x0.z)
 				var bx1 := Vector3(x1.x, y_bottom, x1.z)
-				var u0: float = pa * seg * 0.5
-				var u1: float = pb * seg * 0.5
+				var u0: float = u_base + pa * seg * 0.5
+				var u1: float = u_base + pb * seg * 0.5
 				_quad(tgt, ti0, ti1, tx1, tx0, Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.3), Vector2(u0, 0.3), Vector3.UP)
 				_quad(tgt, i0, i1, ti1, ti0, Vector2(u0, 0.5), Vector2(u1, 0.5), Vector2(u1, 0.4), Vector2(u0, 0.4), -oa)
 				_quad(tgt, bx0, bx1, tx1, tx0, Vector2(u0, 0.8), Vector2(u1, 0.8), Vector2(u1, 0.6), Vector2(u0, 0.6), oa)
@@ -2542,18 +2551,6 @@ static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float) -
 		var q2: Vector2 = p + f + w
 		var q3: Vector2 = p - f + w
 		_quad(b, Vector3(q0.x, y, q0.y), Vector3(q1.x, y, q1.y), Vector3(q2.x, y, q2.y), Vector3(q3.x, y, q3.y), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP)
-
-
-## The 1.2 m grass squares under the region's street trees (RoadDress.street_trees, the same points RoadDress plants).
-static func _emit_tree_pits(b: Batch, md: MapData, region: String) -> void:
-	var h: float = TREE_PIT_M * 0.5
-	var y: float = APRON_Y + 0.002
-	for t: Array in RoadDress.street_trees(md):
-		if String(t[3]) != region:
-			continue
-		var p: Vector3 = t[0]
-		_quad(b, Vector3(p.x - h, y, p.z - h), Vector3(p.x + h, y, p.z - h), Vector3(p.x + h, y, p.z + h), Vector3(p.x - h, y, p.z + h),
-			Vector2(p.x - h, p.z - h) * 0.5, Vector2(p.x + h, p.z - h) * 0.5, Vector2(p.x + h, p.z + h) * 0.5, Vector2(p.x - h, p.z + h) * 0.5, Vector3.UP)
 
 
 ## Lane overlay strip (city_road_overlay.png: 4 m along u x one carriageway across v) lifted OVERLAY_LIFT above

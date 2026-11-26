@@ -44,15 +44,13 @@ func _run() -> String:
 	var roam := FakeRoam.new()
 	roam.md = md
 	root.add_child(roam)
-	# what FreeRoam has done before RoamExtras attaches: MapBuilder built the regions (materials, road and palm index,
-	# the street-tree list for the tree pits), so the time below is what RoadDress adds to the world build
+	# what FreeRoam has done before RoamExtras attaches: MapBuilder built the regions (materials, road and palm index),
+	# so the time below is what RoadDress adds to the world build (street_trees() included: only RoadDress needs it)
 	var tw: int = Time.get_ticks_msec()
 	MapBuilder.materials()
 	MapBuilder._prepare_road_index(md)
 	MapBuilder._prepare_palm_index(md)
-	var tt: int = Time.get_ticks_msec()
-	RoadDress.street_trees(md)
-	print("warm-up: %d ms, of it street_trees() %d ms (paid in MapBuilder's tree pits)" % [Time.get_ticks_msec() - tw, Time.get_ticks_msec() - tt])
+	print("warm-up: %d ms" % (Time.get_ticks_msec() - tw))
 	var t0: int = Time.get_ticks_msec()
 	var d: RoadDress = RoadDress.attach(roam) as RoadDress
 	var ms: int = Time.get_ticks_msec() - t0
@@ -146,6 +144,24 @@ func _run() -> String:
 			inst += (c as MultiMeshInstance3D).multimesh.instance_count
 			_check((c as MultiMeshInstance3D).visibility_range_end <= RoadDress.TREE_RANGE + 0.1, "%s visibility <= 450 m" % c.name)
 	_check(cells > 0 and inst == n_broad + n_shade, "street trees in %d cell MultiMeshes (%d instances, want %d)" % [cells, inst, n_broad + n_shade])
+	# fix round B1: the grass pits are RoadDress's (free roam only), each wholly on its road's paved apron
+	var bad_pit: int = 0
+	for q: PackedVector2Array in d.tree_pits:
+		var pc: Vector2 = (q[0] + q[2]) * 0.5
+		var near_r: Dictionary = {}
+		var edge: float = INF
+		for t: Array in trees:
+			if (Vector2((t[0] as Vector3).x, (t[0] as Vector3).z)).distance_to(pc) < 0.01:
+				near_r = by_id.get(int(t[2]), {})
+				break
+		if not near_r.is_empty():
+			edge = MapBuilder._dist_polyline2(pc, MapData.poly(near_r["points"])) - float(near_r.get("width", 6.0)) * 0.5
+		var walk: float = float(near_r.get("walk", MapBuilder.APRON_W)) if not near_r.is_empty() else 0.0
+		if near_r.is_empty() or edge - RoadDress.TREE_PIT_M * 0.5 < 0.0 or edge + RoadDress.TREE_PIT_M * 0.5 > MapBuilder.KERB_W + walk + 0.3:
+			bad_pit += 1
+	print("tree pits: %d" % d.tree_pits.size())
+	_check(d.tree_pits.size() > 50 and d.tree_pits.size() <= n_broad, "tree pits under the broadleaf trees (%d)" % d.tree_pits.size())
+	_check(bad_pit == 0, "%d tree pits off their road's apron (bare ground or the carriageway)" % bad_pit)
 
 	# --- medians ----------------------------------------------------------------------------
 	var kinds: Dictionary = {}

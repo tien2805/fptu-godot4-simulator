@@ -181,6 +181,7 @@ func _run() -> String:
 	_check_aprons(md, cor, "corridor")
 	_check_rumble(md, cor, "corridor")
 	_check_viaduct(md, cor)
+	_check_stage1_corridor(md, world)
 	# the corridor ground follows the route buffer, never the 5 x 8 km AABB of the tagged ways
 	var ground: MeshInstance3D = cor.find_child("Ground", true, false) as MeshInstance3D
 	if _check(ground != null, "corridor ground mesh"):
@@ -717,7 +718,7 @@ func _check_aprons(md: MapData, region_root: Node3D, region: String) -> void:
 	var on_road: int = 0
 	var checked: int = 0
 	for v: Vector3 in verts:
-		if v.y < MapBuilder.APRON_Y - 0.0001 or v.y > MapBuilder.APRON_Y + 0.0031:
+		if absf(v.y - MapBuilder.APRON_Y) > 0.0001:
 			off_y += 1
 	for t: int in range(0, verts.size() / 3, 25):
 		var c: Vector3 = (verts[t * 3] + verts[t * 3 + 1] + verts[t * 3 + 2]) / 3.0
@@ -732,7 +733,7 @@ func _check_aprons(md: MapData, region_root: Node3D, region: String) -> void:
 					best = dd
 					best_walk = float(k[2])
 		checked += 1
-		if best > MapBuilder.KERB_W + best_walk + 3.5:
+		if best > MapBuilder.KERB_W + best_walk + 1.5:
 			far += 1
 		if best < 0.0:
 			on_road += 1
@@ -749,8 +750,6 @@ func _check_aprons(md: MapData, region_root: Node3D, region: String) -> void:
 			hi = hi.max(q)
 		boxes.append(Rect2(lo, hi - lo))
 	for v: Vector3 in verts:
-		if v.y > MapBuilder.APRON_Y + 0.001:
-			continue   # a tree pit (RoadDress keeps its trees off water)
 		var p := Vector2(v.x, v.z)
 		for wi: int in range(polys.size()):
 			if (boxes[wi] as Rect2).grow(20.0).has_point(p):
@@ -854,6 +853,68 @@ func _check_viaduct(md: MapData, cor: Node3D) -> void:
 	print("  viaduct parts: %d triangles, %.2f .. %.2f m" % [verts.size() / 3, lo, hi])
 	_check(lo < 0.5, "viaduct piers reach the ground (lowest %.2f m)" % lo)
 	_check(hi > 9.0, "viaduct parapet above the 9 m deck (highest %.2f m)" % hi)
+
+
+## rs-roads fix round B1: Màn 1 builds the corridor as RoadManager does (lod 1, palms behind the 7.5 m verge, the
+## verge rule off). It keeps the palms of the base (rs-base 695bc0c, the same probe: 1015 palms, 109 on Cầu Vồng 5,
+## 22 on Nguyễn Xiển north, by nearest way), has no tree pits (Aprons only at APRON_Y) and no KerbPaint triangle
+## inside a carriageway (RoadManager's kerb cut only reads "Kerbs"; a piece there must stay a plain kerb), so neither
+## a painted triangle nor its collider stands in a lane.
+const M1_CV5: Array = [830891269, 1034992776, 1501789367]
+const M1_NX_NORTH: Array = [1187210564, 1215959106, 292072052, 1215959105, 1427314732]
+
+
+func _check_stage1_corridor(md: MapData, world: Node3D) -> void:
+	var cor: Node3D = MapBuilder.build_region(world, md, "corridor", {"labels": false, "lod": 1, "palms": true, "palm_verge": 7.5, "palm_verge_rule": false})
+	var field: Node = cor.get_node_or_null("PalmField")
+	var trunks: MultiMeshInstance3D = field.get_node_or_null("Trunks") as MultiMeshInstance3D if field else null
+	if not _check(trunks != null, "Màn 1 corridor has palms"):
+		return
+	var xfs: Array = trunks.multimesh.get_meta("cine_xforms", [])
+	var roads: Array = md.roads("corridor")
+	var n_cv5: int = 0
+	var n_nx: int = 0
+	for x: Transform3D in xfs:
+		var p := Vector2(x.origin.x, x.origin.z)
+		var best: float = INF
+		var bid: int = -1
+		for r: Dictionary in roads:
+			var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+			if not MapBuilder._bbox(pts).grow(30.0).has_point(p):
+				continue
+			var d: float = MapBuilder._dist_polyline2(p, pts)
+			if d < best:
+				best = d
+				bid = int(r.get("id", -1))
+		if bid in M1_CV5:
+			n_cv5 += 1
+		elif bid in M1_NX_NORTH:
+			n_nx += 1
+	print("  Màn 1 corridor: %d palms, %d on Cau Vong 5, %d on Nguyen Xien north" % [xfs.size(), n_cv5, n_nx])
+	_check(xfs.size() == 1015 and n_cv5 == 109 and n_nx == 22, "Màn 1 corridor palms as in the base: %d / %d / %d (want 1015 / 109 / 22)" % [xfs.size(), n_cv5, n_nx])
+	var ap: MeshInstance3D = cor.get_node_or_null("Aprons") as MeshInstance3D
+	var raised: int = 0
+	if ap != null and ap.mesh != null:
+		for si: int in range(ap.mesh.get_surface_count()):
+			for v: Vector3 in (ap.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				if v.y > MapBuilder.APRON_Y + 0.001:
+					raised += 1
+	_check(raised == 0 and cor.find_child("TreePits", true, false) == null, "Màn 1 corridor: no tree pit (%d raised apron vertices)" % raised)
+	var kp: MeshInstance3D = cor.get_node_or_null("KerbPaint") as MeshInstance3D
+	var inside: int = 0
+	var n_tri: int = 0
+	if kp != null and kp.mesh != null:
+		var verts: PackedVector3Array = kp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		n_tri = verts.size() / 3
+		for t: int in range(n_tri):
+			var c: Vector3 = (verts[t * 3] + verts[t * 3 + 1] + verts[t * 3 + 2]) / 3.0
+			if MapBuilder._near_carriageway(Vector2(c.x, c.z), -0.05):
+				inside += 1
+		# its collider is the trimesh of these same triangles: none inside = no collider inside
+		_check(kp.get_node_or_null("Col") != null, "Màn 1 corridor: KerbPaint carries its kerb collider")
+	print("  Màn 1 corridor kerb paint: %d triangles, %d inside a carriageway" % [n_tri, inside])
+	_check(inside == 0, "Màn 1 corridor: %d KerbPaint triangles inside a carriageway (RoadManager cannot cut them)" % inside)
+	cor.free()
 
 
 ## W8 city (spec 14.3, MapBuilder header "SHOPHOUSE ATLAS"): every shophouse wall triangle lies on one row of the atlas;

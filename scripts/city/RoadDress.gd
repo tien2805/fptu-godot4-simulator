@@ -12,7 +12,8 @@
 #     every 12 m. The kerbs either side are MapBuilder's (painted red / white there).
 #   - MINI ROUNDABOUTS at `mini_roundabouts`: an island of the landmark radius (about 2.7 m) with a red / white kerb ring and a flower bed,
 #     visual only (traffic lanes cross the junction disc).
-#   - STREET TREES (street_trees(), shared with MapBuilder, which cuts a 1.2 m grass pit into the apron under each):
+#   - STREET TREES (street_trees()): a 1.2 m grass pit under each broadleaf tree that stands on its road's paved apron
+#     (none on bare ground; free roam only, Màn 1 builds no street trees and no pits; the pits share the median lawn mesh):
 #     `broadleaf` verges get rounded broadleaf trees 8-12 m every verge_gap (default 9) m on both sides, the carriageway
 #     edge + 1.5 m out (Cầu Vồng 5: 7.5 m, crowns touching, a run of four left out now and then); `shade` verges get
 #     rain trees 12-15 m every 18 m on the east side, 3 m out. Skips as the palms: a carriageway (1 m own, 1.5 m other),
@@ -48,6 +49,7 @@ const TREE_JUNCTION_CLEAR: float = 12.0
 const TREE_FOOT_CLEAR: float = 0.6
 const TREE_STOP_CLEAR: float = 8.0
 const TREE_MIN_GAP: float = 3.0
+const TREE_PIT_M: float = 1.2
 const CINE_CLEAR: float = 45.0
 const TUNNEL_GAP_MAX: float = 8.0      # verge_gap below this = a tree tunnel: runs of TUNNEL_RUN trees left out now and then
 const TUNNEL_RUN: int = 4
@@ -102,6 +104,9 @@ var speed_signs: PackedVector3Array = PackedVector3Array()
 var ev_posts: PackedVector3Array = PackedVector3Array()
 var roundabouts: PackedVector3Array = PackedVector3Array()   # x, z, island radius
 var barrier_body: StaticBody3D = null
+## Tree pit squares (map plane quads, tests).
+var tree_pits: Array = []
+var _lawn := MapBuilder.Batch.new()   # the median lawns and the tree pits: one park-grass mesh
 
 
 static func attach(roam: Node3D) -> Node:
@@ -248,7 +253,7 @@ static func hash01(p: Vector2, salt: int) -> float:
 # ===========================================================================
 
 ## Every street tree of the map (cached per MapData): [Vector3 base, String kind, int road id, String region,
-## float height, float yaw]. MapBuilder cuts the grass pits from the same list.
+## float height, float yaw, bool wide]. The grass pits under them are RoadDress's own (_build_street_trees).
 static func street_trees(md: MapData) -> Array:
 	if _trees_md == md:
 		return _trees
@@ -348,10 +353,34 @@ func _build_street_trees(md: MapData) -> void:
 		var s: float = h / unit
 		var basis := Basis(Vector3.UP, float(t[5])).scaled(Vector3(s * wide * lerpf(0.9, 1.1, hash01(Vector2(p.x, p.z), 3)), s, s * wide))
 		(by_kind[String(t[1])] as Array).append(Transform3D(basis, p))
+	_build_tree_pits(md)
 	counts["broadleaf"] = (by_kind["broadleaf"] as Array).size()
 	counts["shade"] = (by_kind["shade"] as Array).size()
 	_cells("StreetTrees_broadleaf", broadleaf_mesh(), by_kind["broadleaf"], TREE_RANGE, true)
 	_cells("StreetTrees_shade", rain_tree_mesh(), by_kind["shade"], TREE_RANGE, true)
+
+
+## A 1.2 m grass square under each broadleaf tree whose pit lies wholly on its road's apron (kerb + walk; a tree
+## beyond the apron stands on bare ground and gets none). Shade trees stand on the grass verge already.
+func _build_tree_pits(md: MapData) -> void:
+	var by_id: Dictionary = {}
+	for r: Dictionary in md.roads():
+		by_id[int(r.get("id", 0))] = r
+	var h: float = TREE_PIT_M * 0.5
+	var y: float = MapBuilder.APRON_Y + 0.002
+	_col(_lawn, Color.WHITE)   # the lawn batch carries vertex colours (the median lawns set white too)
+	for t: Array in street_trees(md):
+		var r: Dictionary = by_id.get(int(t[2]), {})
+		if String(t[1]) != "broadleaf" or r.is_empty():
+			continue
+		if TREE_EDGE_OUT + h > MapBuilder.KERB_W + float(r.get("walk", MapBuilder.APRON_W)):
+			continue
+		var p: Vector3 = t[0]
+		var q := PackedVector2Array([Vector2(p.x - h, p.z - h), Vector2(p.x + h, p.z - h), Vector2(p.x + h, p.z + h), Vector2(p.x - h, p.z + h)])
+		MapBuilder._quad(_lawn, Vector3(q[0].x, y, q[0].y), Vector3(q[1].x, y, q[1].y), Vector3(q[2].x, y, q[2].y), Vector3(q[3].x, y, q[3].y),
+			q[0] * 0.5, q[1] * 0.5, q[2] * 0.5, q[3] * 0.5, Vector3.UP)
+		tree_pits.append(q)
+	counts["tree_pits"] = tree_pits.size()
 
 
 ## Small props cast no shadow (a shadow caster is drawn again in every shadow cascade it falls in): the node's own
@@ -395,7 +424,7 @@ func _build_medians(md: MapData) -> void:
 		by_id[int(r.get("id", 0))] = r
 	var soil := MapBuilder.Batch.new()
 	var hedge := MapBuilder.Batch.new()
-	var lawn := MapBuilder.Batch.new()
+	var lawn: MapBuilder.Batch = _lawn   # already holds the tree pits (_build_tree_pits)
 	var barrier := MapBuilder.Batch.new()
 	var palms: Array = []
 	var mounds: Array = []
