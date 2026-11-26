@@ -430,7 +430,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
-		hp = minf(max_hp, hp + CombatData.REGEN_RATE * Perks.mul("regen_rate") * delta)   # w9-allies: Bánh mì
+		hp = minf(max_hp, hp + CombatData.REGEN_RATE * (1.0 if fight_active else Perks.mul("regen_rate")) * delta)   # w9-allies: Bánh mì, out of a fight only (spec 12.1)
 		hp_changed.emit(hp)
 	var blocked: bool = blocked_fn.is_valid() and bool(blocked_fn.call())   # once per frame
 	var can: bool = _can_act(blocked)

@@ -432,10 +432,14 @@ func clear_walk(a: Vector3, b: Vector3) -> bool:
 
 
 ## An enemy hit lands on the player (heavy = a boss hit: knock-down). Returns PlayerCombat's result ("hit", "ignored", ...).
+## wave8 perks-on balance: a gunfight counts in hits, like MissionBossDark.hit_damage: the damage scales with the player's
+## effective HP, so Bụng thép, Cơm tấm or Bún bò never buy an extra bullet (6 of 18 HP on Thường; with every perk on, the
+## reference gunfight fell from 1.19 to 0.69 fails, 1.13 without them). player_hit and the stats keep the tuned damage.
 func hit_player(source: Node3D, damage: float, heavy: bool = false) -> String:
 	if state != "running" or combat == null:
 		return "ignored"
-	var r: String = combat.receive_attack(source, {"damage": damage, "heavy": heavy, "unblockable": true})
+	var k: float = combat.effective_hp() / CombatData.PLAYER_HP
+	var r: String = combat.receive_attack(source, {"damage": damage * k, "heavy": heavy, "unblockable": true})
 	if r == "hit":
 		hits_taken += 1
 		if hud and is_instance_valid(source):

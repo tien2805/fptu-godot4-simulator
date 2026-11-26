@@ -713,8 +713,10 @@ func _strike() -> void:
 		var l: float = d.length()
 		if l <= float(stats["reach"]) + 0.45 and (l < 0.05 or facing_dir().dot(d / l) >= cos(deg_to_rad(75.0))) and _clear_to(p):
 			var heavy: bool = attack_kind == "heavy"
-			r = combat.receive_attack(self, {"damage": float(stats["heavy_dmg"] if heavy else stats["light_dmg"]), "heavy": heavy,
-				"kind": attack_kind})
+			var dmg: float = float(stats["heavy_dmg"] if heavy else stats["light_dmg"])
+			if heavy and bool(stats.get("heavy_in_hits", false)):
+				dmg *= combat.effective_hp() / CombatData.PLAYER_HP   # wave8: counted in hits (MissionFight.HEAVY_IN_HITS)
+			r = combat.receive_attack(self, {"damage": dmg, "heavy": heavy, "kind": attack_kind})
 	results.append(r)
 	if results.size() > 32:
 		results.pop_front()

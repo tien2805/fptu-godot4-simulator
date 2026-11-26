@@ -154,7 +154,7 @@ func _reads() -> void:
 	_own("")
 	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT), "MissionSneak: the patrol sight as tuned with nothing owned")
 	_own("perk.lop_hoc_5")
-	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT * 0.85) and is_equal_approx(MissionSneak.patrol_sight(10.0), 8.5), "MissionSneak: Lớp học 5, guards see 15 %% less far")
+	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT * sqrt(0.85)) and is_equal_approx(MissionSneak.patrol_sight(10.0), 10.0 * sqrt(0.85)), "MissionSneak: Lớp học 5, the guards' cone 15 %% smaller in area (reach x0.92, wave8 balance)")
 	_own("")
 	var hp0: float = MissionTowerTyping.load_hp()
 	_own("perk.do_an_3")
@@ -172,6 +172,7 @@ func _reads() -> void:
 	_own("perk.do_an_1")
 	_check(TypingCore.damage("lag", true, 2) == 41 and TypingCore.damage("bugs", true, 1) == 28, "TypingCore: Đồ án 1, short typed words +15 %% (%d)" % TypingCore.damage("lag", true, 2))
 	_check(TypingCore.damage("deadline", true, 1) == 48 and TypingCore.damage("lag", false, 2) == 12, "TypingCore: long words and words not typed unchanged")
+	_check(TypingCore.damage("lag", true, 2, false) == 36, "TypingCore: no Đồ án 1 for the story terminal (short_perk false, wave8 balance)")
 	_own("")
 	var r0: float = BulletTime.refill_rate()
 	_own("perk.do_an_5")
@@ -192,9 +193,7 @@ func _read_hack() -> void:
 	h.start()
 	h.combo = 5
 	h.type_char("#")
-	_check(h.combo == 5, "StoryHack: Hotfix forgives the first typo of the run")
-	h.type_char("#")
-	_check(h.combo == 0, "StoryHack: only one")
+	_check(h.combo == 0, "StoryHack: Hotfix's typo shield is Màn 6's, a story typo resets the combo (wave8 balance)")
 	h.queue_free()
 
 
@@ -352,6 +351,7 @@ func _read_player_combat() -> void:
 		var hit: float = MissionBossDark.hit_damage(hc, false) * hc.dmg_factor()
 		_check(hit < hc.max_hp and hit * 2.0 >= hc.max_hp - 1e-3, "MissionBossDark: two hits down, not one (%s x%.2f: %.1f a hit of %.0f HP)" % [combo[0], float(combo[1]), hit, hc.max_hp])
 		Perks.release("buff.test_bun_bo")
+	_wolf_heavies(hc, pl)
 	_read_strikes(hc, pl)
 	hc.queue_free()
 	pl.queue_free()
@@ -389,6 +389,34 @@ func _dummy(at: Vector3) -> Node3D:
 
 
 ## Review S8: finisher_dmg, throw_dmg, finisher_21, melee_dmg and regen_rate through PlayerCombat's own paths.
+## wave8: Sói Xám's heavies count in hits (MissionFight.HEAVY_IN_HITS): through MeleeEnemy._strike they take the same
+## share of the bar with every survival combination; a heavy of a d1 courier still shrinks with Bún bò.
+func _wolf_heavies(hc: PlayerCombat, pl: ThirdPersonController) -> void:
+	var wolf := MeleeEnemy.new()
+	wolf.setup("soi_xam", MissionFight.tuned("d2", "soi_xam"))
+	root.add_child(wolf)
+	wolf.set_physics_process(false)
+	wolf.combat = hc
+	wolf.global_position = pl.global_position                # under 5 cm: no facing check
+	var share: float = float(wolf.stats["heavy_dmg"]) / CombatData.PLAYER_HP
+	for combo: Array in [["", 1.0], ["", 0.9], ["perk.can_tin_5", 1.0], ["perk.can_tin_5", 0.85]]:
+		_own(String(combo[0]))
+		if float(combo[1]) < 1.0:
+			Perks.hold("buff.test_bun_bo", {"dmg_taken": float(combo[1])})
+		hc.revive()
+		pl.move_state = "GROUND"
+		wolf.attack_kind = "heavy"
+		wolf._strike()
+		var took: float = (hc.max_hp - hc.hp) / hc.max_hp
+		_check(is_equal_approx(took, share), "MeleeEnemy: Sói Xám's heavy takes %.0f %% of the bar (%s x%.2f: %.1f %%)" % [share * 100.0, combo[0], float(combo[1]), took * 100.0])
+		Perks.release("buff.test_bun_bo")
+	_check(not (MissionFight.tuned("d1", "courier")["stats"] as Dictionary).has("heavy_in_hits"), "MissionFight: only d2's heavies count in hits")
+	_own("")
+	hc.revive()
+	pl.move_state = "GROUND"
+	wolf.queue_free()
+
+
 func _read_strikes(hc: PlayerCombat, _pl: ThirdPersonController) -> void:
 	var front := Vector3(0.0, 0.0, -1.0)   # the player faces -Z
 	for case: Array in [["", 65.0, 86.0, "sweep"], ["perk.vovinam_1", 60.0, 86.0, "sweep"], ["perk.vovinam_5", 65.0, 84.0, "21"]]:

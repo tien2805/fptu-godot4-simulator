@@ -14,6 +14,9 @@
 # numbers.
 # Day 7 (w4-day7, additive, set before start()): `words` (three word pools, default WORDS), `final_command` (default
 # FINAL_COMMAND) and `tool_name` (default TOOL_NAME): the showdown with Lọ Thần 10.0 reuses the terminal.
+# wave8 perks-on balance: the story terminal reads no typing perk of its own. Gõ mười ngón (typing_short_dmg) and Hotfix's
+# typo shield are Màn 6's (Stage6_CapstoneBoss); stacked on the clock perks (MissionHack.clock_s, MissionTowerTyping
+# load_hp) they took the Day 5 hack to 0.31 and the Day 7 showdown to 0.50 fails on Thường with every perk on.
 class_name StoryHack
 extends CanvasLayer
 
@@ -220,10 +223,10 @@ func type_char(ch: String) -> String:
 		var found: Dictionary = TypingCore.find_prefix(pool, cand, _alive)
 		if found.is_empty():
 			typos += 1
-			combo = 0 if typos > int(Perks.add("typo_shield")) else combo   # w9-allies: Hotfix (Anh Duy 3) forgives one typo
+			combo = 0                        # Hotfix's typo shield is Màn 6's only (header)
 			typed = ""
 			locked = {}
-			_log("Lệnh sai! Combo về 0" if combo == 0 else "Lệnh sai! Hotfix giữ combo")
+			_log("Lệnh sai! Combo về 0")
 			_refresh()
 			return "typo"
 		locked = found
@@ -256,7 +259,7 @@ func _kill(b: Dictionary) -> String:
 	combo += 1
 	max_combo = maxi(max_combo, combo)
 	kills += 1
-	var dmg: int = TypingCore.damage(String(b["word"]), true, mult())
+	var dmg: int = TypingCore.damage(String(b["word"]), true, mult(), false)   # no Gõ mười ngón here (header)
 	hp = maxf(0.0, hp - float(dmg))
 	_log("kill %s  (-%d, x%d)" % [String(b["word"]), dmg, mult()])
 	killed.emit(String(b["word"]))
