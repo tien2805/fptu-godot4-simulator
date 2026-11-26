@@ -124,7 +124,70 @@ func _part_a() -> bool:
 			return false
 	if not _check(nr.pool_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and nr.pool_mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED, "pool material not unshaded additive"):
 		return false
+	return _part_a_kinds()
+
+
+## rs-roads R6: the pole kinds. Every kind is present; the typical (median) nearest same-kind neighbour is the kind's
+## spacing (VGP 32 m one verge, median 36 m, classic main 30 m / side 42 m alternating: about 15-21 m between kerbs);
+## pole heights by kind; LED cells use led_mat, the others head_mat; median poles stand between the two carriageways.
+func _part_a_kinds() -> bool:
+	var n: int = nr.lamp_count()
+	if not _check(nr.lamp_kind.size() == n and nr.cell_kinds.size() == nr.posts.size(), "lamp_kind / cell_kinds sizes"):
+		return false
+	var by_kind: Dictionary = {}
+	for i: int in range(n):
+		var k: int = nr.lamp_kind[i]
+		if not by_kind.has(k):
+			by_kind[k] = PackedVector2Array()
+		var arr: PackedVector2Array = by_kind[k]
+		arr.append(Vector2(nr.lamp_base[i].x, nr.lamp_base[i].z))
+		by_kind[k] = arr
+		var want_h: float = {NightRoads.KIND_VGP: NightRoads.VGP_POLE_H, NightRoads.KIND_MEDIAN_LED: NightRoads.MEDIAN_POLE_H, NightRoads.KIND_MEDIAN_SODIUM: NightRoads.MEDIAN_POLE_H}.get(k, NightRoads.POLE_H)
+		if not _check(absf(nr.lamp_head[i].y - (want_h - 0.2)) < 0.01, "lamp %d (kind %d) head at %.2f m" % [i, k, nr.lamp_head[i].y]):
+			return false
+	var want_gap: Dictionary = {NightRoads.KIND_VGP: NightRoads.SPACING_VGP, NightRoads.KIND_MEDIAN_LED: NightRoads.SPACING_MEDIAN, NightRoads.KIND_MEDIAN_SODIUM: NightRoads.SPACING_MEDIAN}
+	for k: int in [NightRoads.KIND_CLASSIC, NightRoads.KIND_VGP, NightRoads.KIND_MEDIAN_LED, NightRoads.KIND_MEDIAN_SODIUM]:
+		var pts: PackedVector2Array = by_kind.get(k, PackedVector2Array())
+		if not _check(pts.size() >= (10 if k != NightRoads.KIND_MEDIAN_SODIUM else 3), "pole kind %d: %d lamps" % [k, pts.size()]):
+			return false
+		var nn: Array = []
+		for i: int in range(pts.size()):
+			var best: float = INF
+			for j: int in range(pts.size()):
+				if i != j:
+					best = minf(best, pts[i].distance_to(pts[j]))
+			nn.append(best)
+		nn.sort()
+		var med: float = float(nn[nn.size() / 2])
+		print("  A: pole kind %d: %d lamps, median nearest same-kind lamp %.1f m" % [k, pts.size(), med])
+		if want_gap.has(k):
+			var g: float = want_gap[k]
+			if not _check(med > g * 0.75 and med < g * 1.25, "pole kind %d: typical spacing %.1f m (want about %.0f)" % [k, med, g]):
+				return false
+	for j: int in range(nr.posts.size()):
+		var k2: int = nr.cell_kinds[j]
+		var led: bool = k2 == NightRoads.KIND_VGP or k2 == NightRoads.KIND_MEDIAN_LED
+		if not _check(nr.heads[j].material_override == (nr.led_mat if led else nr.head_mat), "cell %d (kind %d) head material" % [j, k2]):
+			return false
+	# median poles: a carriageway within 12 m on both sides
+	for i: int in range(n):
+		if nr.lamp_kind[i] != NightRoads.KIND_MEDIAN_LED and nr.lamp_kind[i] != NightRoads.KIND_MEDIAN_SODIUM:
+			continue
+		var c := Vector2(nr.lamp_base[i].x, nr.lamp_base[i].z)
+		var inw := Vector2(nr.lamp_in[i].x, nr.lamp_in[i].z)
+		var lim: float = 25.0 if nr.lamp_kind[i] == NightRoads.KIND_MEDIAN_SODIUM else 8.0
+		if not _check(MapBuilder._near_carriageway(c + inw * lim, 0.0) or _road_between(c, c + inw * lim), "median lamp %d: no carriageway on its + side" % i):
+			return false
+		if not _check(_road_between(c, c - inw * lim), "median lamp %d: no carriageway on its - side" % i):
+			return false
 	return true
+
+
+func _road_between(a: Vector2, b: Vector2) -> bool:
+	for k: int in range(1, 41):
+		if MapBuilder._near_carriageway(a.lerp(b, float(k) / 40.0), 0.0):
+			return true
+	return false
 
 
 func _part_b() -> bool:
@@ -133,14 +196,14 @@ func _part_b() -> bool:
 	for p: MultiMeshInstance3D in nr.pools:
 		if not _check(not p.visible, "pool visible by day"):
 			return false
-	if not _check(not nr.head_mat.emission_enabled and nr.lights_on() == 0, "heads lit / lights on by day"):
+	if not _check(not nr.head_mat.emission_enabled and not nr.led_mat.emission_enabled and nr.lights_on() == 0, "heads lit / lights on by day"):
 		return false
 	nr.set_night(true)
 	for p: MultiMeshInstance3D in nr.pools:
 		if not _check(p.visible, "pool hidden at night"):
 			return false
 	var on: int = nr.lights_on()
-	if not _check(nr.head_mat.emission_enabled and on >= 1 and on <= NightRoads.LIGHTS, "night: heads %s, %d lights" % [str(nr.head_mat.emission_enabled), on]):
+	if not _check(nr.head_mat.emission_enabled and nr.led_mat.emission_enabled and on >= 1 and on <= NightRoads.LIGHTS, "night: heads %s, %d lights" % [str(nr.head_mat.emission_enabled), on]):
 		return false
 	var lights: Array[Node] = nr.find_children("*", "Light3D", true, false)
 	if not _check(lights.size() == NightRoads.LIGHTS, "%d Light3D nodes (want %d)" % [lights.size(), NightRoads.LIGHTS]):
