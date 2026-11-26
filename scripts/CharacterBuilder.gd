@@ -2516,6 +2516,8 @@ class RigAnimator extends Node:
 		# Wave 8 (AnimLibrary, spec 16.5): a fighter's body holds the baked library clips; a game clip of AnimLibrary.SWAP
 		# plays its library clip there ("jab" -> "lib/jab"), anything else (or a body without the library) plays as before
 		var la: String = AnimLibrary.lib_anim(player, name)
+		if la != "" and name in AnimLibrary.NOT_ON_PLAYER and get_parent() != null and get_parent().get_parent() is ThirdPersonController:
+			la = ""
 		if la != "":
 			_play_lib(la, name, duration)
 			return

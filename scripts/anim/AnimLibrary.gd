@@ -67,6 +67,9 @@ const CLIPS: Dictionary = {
 ## "getup" getting up from it. Enemy attacks keep their own clips (their wind-up tells are tuned on them).
 const SWAP: Dictionary = {"jab": "jab", "cross": "cross", "hook": "hook", "flinch": "hit_head", "hit_b": "hit_chest",
 	"knockdown": "knockback", "getup": "lay_to_idle"}
+## Not on the player's own body (CharacterBuilder.RigAnimator.play): the player falls and gets up with the pack Death as
+## before. Hit_Knockback drops the chest too fast for the foot camera's framing guard, which reads the bones a frame late.
+const NOT_ON_PLAYER: Array[String] = ["knockdown", "getup"]
 
 ## Test seams: a replacement clip table ({} = CLIPS), the cache file ("" = the default rule above), off = no library.
 static var clips_override: Dictionary = {}
