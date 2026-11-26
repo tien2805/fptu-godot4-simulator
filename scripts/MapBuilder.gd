@@ -400,6 +400,9 @@ static func as_world_label(l: Label3D) -> Label3D:
 ## plant room, StaticBody3D with a ConcavePolygonShape3D of the whole mesh, Label3D with the display name.
 ## The geometry is _emit_building(), shared with the merged Microsoft chunks.
 static func build_building(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3D:
+	# wave "phố thật" (stream towers): skinned towers are built by TowerKit (its header holds the contract)
+	if TowerKit.handles(b, opts):
+		return TowerKit.build(parent, b, opts)
 	var o: Dictionary = _defaults(opts)
 	var m: Dictionary = materials()
 	var style: String = str(b.get("style", "shophouse"))

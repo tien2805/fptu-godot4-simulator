@@ -93,21 +93,37 @@ func _initialize() -> void:
 				no_range += 1
 	_check(n_geo > 20 and no_range == 0, "every mesh has a visibility range (%d of %d without)" % [no_range, n_geo])
 	# density sets
-	StreetLayer.set_density("dong")
+	StreetLayer.set_density("đông")
 	var dense: int = layer.visible_ground_count()
-	StreetLayer.set_density("thua")
+	StreetLayer.set_density("thưa")
 	var thin: int = layer.visible_ground_count()
 	var share: float = float(thin) / float(maxi(dense, 1))
 	_check(share >= 0.45 and share <= 0.75, "phố thưa shows %d of %d ground props (%.2f)" % [thin, dense, share])
 	_check(layer.market_extra != null and not layer.market_extra.visible, "phố thưa hides the market extras")
-	StreetLayer.set_density("dong")
+	StreetLayer.set_density("đông")
 	_check(layer.market_extra.visible, "phố đông shows the market extras")
 	_check(not StreetLayer.set_density("x"), "unknown density set refused")
 	# the LookSwitch row ([Shift+F10]): pick "street" reaches the live layer, never saved headless
-	_check(LookSwitch.pick("street", "thua", false) and StreetLayer.density_set == "thua" and not layer.market_extra.visible, "LookSwitch picks phố thưa")
-	_check(LookSwitch.describe("street") == "LOOK · phố thưa", "street label: %s" % LookSwitch.describe("street"))
+	_check(LookSwitch.pick("street", "thưa", false) and StreetLayer.density_set == "thưa" and not layer.market_extra.visible, "LookSwitch picks phố thưa")
+	_check(LookSwitch.describe("street") == "LOOK · phố thưa · bớt quán xá", "street label: %s" % LookSwitch.describe("street"))
 	_check(not LookSwitch.pick("street", "x", false), "LookSwitch refuses an unknown street set")
-	_check(LookSwitch.pick("street", "dong", false) and layer.market_extra.visible, "LookSwitch picks phố đông")
+	_check(LookSwitch.pick("street", "đông", false) and layer.market_extra.visible, "LookSwitch picks phố đông")
+	_check(LookSwitch.SET_TABLE.has("street") and String(LookSwitch.SET_TABLE["street"]["default"]) == StreetLayer.DENSITY_DEFAULT, "the street row is one SET_TABLE row, same default")
+	var row_sets: Dictionary = LookSwitch.SET_TABLE["street"]["sets"]
+	_check(row_sets.keys() == StreetLayer.DENSITY_SETS.keys(), "the SET_TABLE row lists the density sets")
+	# [Shift+F10] until [F10] drives the street row, then [F10] cycles the density (the key node's own cycle)
+	LookSwitch.drive = LookSwitch.DRIVE_AUTO
+	var guard: int = 0
+	while LookSwitch.drive != "street" and guard < 10:
+		LookSwitch.next_drive()
+		guard += 1
+	var ls := LookSwitch.new()
+	ls.cycle()
+	_check(StreetLayer.density_set == "thưa" and not layer.market_extra.visible, "[Shift+F10] to the street row, then [F10] thins the street")
+	ls.cycle()
+	_check(StreetLayer.density_set == "đông" and layer.market_extra.visible, "[F10] again: phố đông")
+	ls.free()
+	LookSwitch.drive = LookSwitch.DRIVE_AUTO
 	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
 	# POIs
 	var owned: int = 0

@@ -46,9 +46,10 @@ const ANCHOR_CLEAR: float = 8.0
 const SPAWN_CLEAR: float = 30.0
 const MAX_COLLIDERS: int = 80
 const POI_FRONT_M: float = 25.0
-const DENSITY_SETS: Dictionary = {"thua": "phố thưa", "dong": "phố đông"}
-const DENSITY_ORDER: Array[String] = ["thua", "dong"]
-const DENSITY_DEFAULT: String = "dong"
+## The density sets (LookSwitch's SET_TABLE row "street" shows "phố đông" / "phố thưa"): id -> name.
+const DENSITY_SETS: Dictionary = {"đông": "đủ quán xá", "thưa": "bớt quán xá"}
+const DENSITY_ORDER: Array[String] = ["đông", "thưa"]
+const DENSITY_DEFAULT: String = "đông"
 const BASE_SHARE: float = 0.6
 const SHOP_KINDS: Array[String] = ["cafe", "restaurant", "food_court", "convenience", "supermarket", "pharmacy",
 	"hairdresser", "bank", "post_office", "furniture", "curtain", "interior_decoration", "bed", "rice", "car_repair",
@@ -235,7 +236,7 @@ static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
 	return true
 
 
-## Picks a density set ("thua" | "dong") and applies it to every live layer at once. false for an unknown set.
+## Picks a density set ("đông" | "thưa") and applies it to every live layer at once. false for an unknown set.
 static func set_density(set_id: String) -> bool:
 	if not DENSITY_SETS.has(set_id):
 		return false
@@ -252,7 +253,7 @@ static func set_density(set_id: String) -> bool:
 
 ## This layer's ground MultiMeshes and the night market extras for the current density set.
 func apply_density() -> void:
-	var dense: bool = density_set != "thua"
+	var dense: bool = density_set != "thưa"
 	for e: Array in density_nodes:
 		var mmi: MultiMeshInstance3D = e[0]
 		if is_instance_valid(mmi) and mmi.multimesh:
