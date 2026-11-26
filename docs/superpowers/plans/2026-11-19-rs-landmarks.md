@@ -50,10 +50,12 @@ the test checks every shape.
   14 rhombi and "VINHOMES GRAND PARK" on both faces, a teal rhombus (not the real logo), the beds; night facets. The north
   pylon of the key's spot stands in a Microsoft footprint, so the gate slides along Cầu Vồng 5 into VGP until both pylons
   are clear (reported). `test_landmarks.gd` skeleton.
-- [ ] **L2. VinMall front, D2A arch and hoarding, Glory Heights sign** (brief item 2, SV4, SV13.2): the faceted canopy
+- [x] **L2. VinMall front, D2A arch and hoarding, Glory Heights sign** (brief item 2, SV4, SV13.2): the faceted canopy
   24 x 8 m at 6 m on four columns, "VinMall Grand Park" 2.4 m, the two-tone plaza (clamped to the road's apron), four
   poster banners; the pinwheel arch at `d2a_arch`, the fake-ivy hoarding on the D2A west side; the rock-wall sign at
-  `glory_sign` with gold letters (atlas) in a pink-flower bed.
+  `glory_sign` with gold letters (atlas) in a pink-flower bed. Done: the plaza is clamped per 1 m column (6 m under
+  the canopy, the road runs diagonally past the front), so the canopy is 5 m deep; the hoarding is 40 m in 4 runs
+  behind the west footway; the map queries now use a 32 m grid (build 84 ms warm for L1 + L2, index 37 ms of it).
 - [ ] **L3. Golden Eagle, The Oasis, the VèoBus depot** (items 3 to 5): the column, the eagle, 8 jets, "GOLDEN EAGLE",
   100 date palms with night uplights; the pool deck, fountain tower, two thatched kiosks, 12 palms, the stone sign "The
   Oasis"; eight static VèoBus buses (the traffic model, one MultiMesh) in 60-degree bays, the shelter, the office, hedge

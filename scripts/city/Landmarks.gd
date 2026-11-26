@@ -85,6 +85,9 @@ var _roads: Array = []       # [PackedVector2Array, half carriageway, apron, lan
 var _keep: PackedVector2Array = PackedVector2Array()       # baked cinematic stage points
 var _anchors: PackedVector2Array = PackedVector2Array()    # story anchors and bus stops
 var _energy: float = 1.6
+var _bgrid: Dictionary = {}  # Vector2i cell -> Array of _blds indices
+var _rgrid: Dictionary = {}  # Vector2i cell -> Array of [a, b, edge] road segments
+const GRID_M: float = 32.0
 
 
 ## RoamExtras entry: the landmarks of roam's map (or the shipped map), built once.
@@ -108,6 +111,9 @@ static func build(m: MapData) -> Landmarks:
 	n._energy = ViceStyle.sign_energy
 	n._index()
 	n._build_gate()
+	n._build_mall()
+	n._build_arch()
+	n._build_glory()
 	n.build_ms = int((Time.get_ticks_usec() - t0) / 1000)
 	n.set_meta("build_ms", n.build_ms)
 	n.set_meta("colliders", n.collider_count)
@@ -128,6 +134,7 @@ func _index() -> void:
 		var r := Rect2(ring[0], Vector2.ZERO)
 		for q: Vector2 in ring:
 			r = r.expand(q)
+		_grid_add(_bgrid, r, _blds.size())
 		_blds.append([ring, r, int(b.get("id", 0))])
 	for rd: Dictionary in md.roads():
 		var pts: PackedVector2Array = MapData.poly(rd.get("points", []))
@@ -139,6 +146,9 @@ func _index() -> void:
 		if lanes > 0:
 			apron = float(rd.get("walk", APRON_DEFAULT)) + KERB_W
 		_roads.append([pts, half, apron, lanes, int(rd.get("id", 0))])
+		for i: int in range(pts.size() - 1):
+			var sr := Rect2(pts[i], Vector2.ZERO).expand(pts[i + 1]).grow(half + apron)
+			_grid_add(_rgrid, sr, [pts[i], pts[i + 1], half + apron])
 	_keep = NightRoads.cine_clear_points()
 	_anchors = story_anchor_points(md)
 
@@ -163,15 +173,21 @@ static func story_anchor_points(m: MapData) -> PackedVector2Array:
 ## Distance from p to the nearest building wall (negative inside a footprint), searched within `reach` m.
 func building_gap(p: Vector2, reach: float = 30.0) -> float:
 	var best: float = reach
-	for b: Array in _blds:
-		var r: Rect2 = b[1]
-		if p.x < r.position.x - reach or p.x > r.end.x + reach or p.y < r.position.y - reach or p.y > r.end.y + reach:
-			continue
-		var ring: PackedVector2Array = b[0]
-		var d: float = _ring_dist(p, ring)
-		if Geometry2D.is_point_in_polygon(p, ring):
-			d = -d
-		best = minf(best, d)
+	var seen: Dictionary = {}
+	for cell: Vector2i in _cells(p, reach):
+		for bi: int in _bgrid.get(cell, []):
+			if seen.has(bi):
+				continue
+			seen[bi] = true
+			var b: Array = _blds[bi]
+			var r: Rect2 = b[1]
+			if p.x < r.position.x - reach or p.x > r.end.x + reach or p.y < r.position.y - reach or p.y > r.end.y + reach:
+				continue
+			var ring: PackedVector2Array = b[0]
+			var d: float = _ring_dist(p, ring)
+			if Geometry2D.is_point_in_polygon(p, ring):
+				d = -d
+			best = minf(best, d)
 	return best
 
 
@@ -179,19 +195,28 @@ func building_gap(p: Vector2, reach: float = 30.0) -> float:
 ## (negative = on it), searched within `reach` m.
 func road_gap(p: Vector2, reach: float = 40.0) -> float:
 	var best: float = reach
-	for rd: Array in _roads:
-		var pts: PackedVector2Array = rd[0]
-		var edge: float = float(rd[1]) + float(rd[2])
-		for i: int in range(pts.size() - 1):
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			if p.x < minf(a.x, b.x) - reach - edge or p.x > maxf(a.x, b.x) + reach + edge:
-				continue
-			if p.y < minf(a.y, b.y) - reach - edge or p.y > maxf(a.y, b.y) + reach + edge:
-				continue
-			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
-			best = minf(best, p.distance_to(q) - edge)
+	for cell: Vector2i in _cells(p, reach):
+		for sg: Array in _rgrid.get(cell, []):
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, sg[0], sg[1])
+			best = minf(best, p.distance_to(q) - float(sg[2]))
 	return best
+
+
+static func _grid_add(grid: Dictionary, r: Rect2, item: Variant) -> void:
+	for cx: int in range(floori(r.position.x / GRID_M), floori(r.end.x / GRID_M) + 1):
+		for cz: int in range(floori(r.position.y / GRID_M), floori(r.end.y / GRID_M) + 1):
+			var key := Vector2i(cx, cz)
+			if not grid.has(key):
+				grid[key] = []
+			(grid[key] as Array).append(item)
+
+
+static func _cells(p: Vector2, reach: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for cx: int in range(floori((p.x - reach) / GRID_M), floori((p.x + reach) / GRID_M) + 1):
+		for cz: int in range(floori((p.y - reach) / GRID_M), floori((p.y + reach) / GRID_M) + 1):
+			out.append(Vector2i(cx, cz))
+	return out
 
 
 ## Distance from p to the nearest baked cinematic stage point.
@@ -743,3 +768,317 @@ func _gate_beds(body: Kit, c: Vector3, seed_v: int) -> void:
 				body.tri(p + Vector3(cos(b - 1.4) * 0.08, 0.0, sin(b - 1.4) * 0.08), tip, p + Vector3(cos(b + 1.4) * 0.08, 0.0, sin(b + 1.4) * 0.08), AGAVE)
 		else:
 			body.prism(Transform3D.IDENTITY, p, 0.45, 0.3, 0.55, 6, CROTON[k % CROTON.size()], rng.randf() * PI)
+
+
+## Yaw (radians) that turns a frame's -Z onto the map direction d.
+static func yaw_of(d: Vector2) -> float:
+	return atan2(-d.x, -d.y)
+
+
+## An upward-facing quad on the local xz rectangle from (x0, z0) to (x1, z1) at height y.
+static func up_quad(k: Kit, x0: float, z0: float, x1: float, z1: float, y: float, col: Color) -> void:
+	var a := Vector3(x0, y, z0)
+	var b := Vector3(x1, y, z0)
+	var cc := Vector3(x1, y, z1)
+	var d := Vector3(x0, y, z1)
+	var below := Vector3((x0 + x1) * 0.5, y - 1.0, (z0 + z1) * 0.5)
+	k.tri_out(a, b, cc, col, below)
+	k.tri_out(a, cc, d, col, below)
+
+
+## A box whose -Z face shows the atlas cell `front` and whose other faces show `side` (each face stretched to its cell).
+static func atlas_box(k: Kit, t: Transform3D, centre: Vector3, size: Vector3, front: String, side: String) -> void:
+	var h: Vector3 = size * 0.5
+	var fr: Rect2 = cell_uv(front)
+	var sr: Rect2 = cell_uv(side)
+	var q: Array[Vector3] = []
+	for s: Vector3 in [Vector3(1, 1, -1), Vector3(-1, 1, -1), Vector3(-1, -1, -1), Vector3(1, -1, -1),     # front, seen from -Z
+			Vector3(-1, 1, 1), Vector3(1, 1, 1), Vector3(1, -1, 1), Vector3(-1, -1, 1),                     # back, seen from +Z
+			Vector3(-1, 1, -1), Vector3(-1, 1, 1), Vector3(-1, -1, 1), Vector3(-1, -1, -1),                 # -X side
+			Vector3(1, 1, 1), Vector3(1, 1, -1), Vector3(1, -1, -1), Vector3(1, -1, 1),                     # +X side
+			Vector3(1, 1, 1), Vector3(-1, 1, 1), Vector3(-1, 1, -1), Vector3(1, 1, -1)]:                    # top
+		q.append(t * (centre + h * s))
+	for f: int in range(5):
+		k.quad_uv(q[f * 4], q[f * 4 + 1], q[f * 4 + 2], q[f * 4 + 3], fr if f == 0 else sr)
+
+
+# =====================================================================================================================
+# 2. The VinMall front (mall_entrance, SV4): faceted canopy on four columns, the name, the plaza, the poster banners
+# =====================================================================================================================
+const MALL_CANOPY_W: float = 24.0
+const MALL_CANOPY_Y: float = 6.0
+const MALL_CANOPY_D: float = 8.0
+const MALL_DARK: Color = Color("#3C3F44")
+const MALL_TEXT_H: float = 2.4
+const MALL_PLAZA: Vector2 = Vector2(40.0, 25.0)
+const TILE_A: Color = Color("#D8C9A8")
+const TILE_B: Color = Color("#A9A9A4")
+const POSTER: Vector2 = Vector2(6.0, 4.0)
+const POSTER_X: Array[float] = [-22.0, -15.0, 15.0, 22.0]
+
+
+func _build_mall() -> void:
+	var e: Variant = md.landmark("mall_entrance")
+	if not (e is Array and (e as Array).size() >= 3):
+		return
+	var f: Node3D = _frame("MallFront", Vector2(float(e[0]), float(e[1])), deg_to_rad(float(e[2])))
+	# the plaza runs out from the wall, each 1 m column as far as the road's apron allows (up to 25 m); the canopy stops
+	# a metre short of the shallowest column under it
+	var half: int = int(MALL_PLAZA.x * 0.5)
+	var cols: Array[int] = []
+	for i: int in range(-half, half):
+		var dj: int = 0
+		while dj < int(MALL_PLAZA.y) and _plaza_ok(f, float(i) + 0.5, -float(dj) - 1.0):
+			dj += 1
+		cols.append(dj)
+	var under: int = int(MALL_PLAZA.y)
+	for i: int in range(-int(MALL_CANOPY_W * 0.5), int(MALL_CANOPY_W * 0.5)):
+		under = mini(under, cols[i + half])
+	var dz: float = clampf(float(under) - 1.0, 4.0, MALL_CANOPY_D)
+	f.set_meta("plaza_depth_m", float(under))
+	f.set_meta("canopy_depth_m", dz)
+	var body := Kit.new()
+	var atlas := Kit.new()
+	var glow := Kit.new()
+	var w: float = MALL_CANOPY_W
+	var y0: float = MALL_CANOPY_Y
+	body.box(Transform3D.IDENTITY, Vector3(0.0, y0 + 0.2, -dz * 0.5), Vector3(w, 0.4, dz), MALL_DARK)
+	# the facets: a low pyramid on top of every 2 m cell and a shallower one hanging under it
+	var cell: float = 2.0
+	var nx: int = int(w / cell)
+	var nz: int = int(dz / cell)
+	var cz: float = dz / float(nz)
+	for i: int in range(nx):
+		for j: int in range(nz):
+			var x0: float = -w * 0.5 + float(i) * cell
+			var z0: float = -float(j) * cz
+			var mid := Vector3(x0 + cell * 0.5, 0.0, z0 - cz * 0.5)
+			var tone: Color = MALL_DARK.lightened(0.07 * float((i * 2 + j) % 3))
+			_pyramid(body, x0, z0, x0 + cell, z0 - cz, y0 + 0.4, mid + Vector3(0.0, y0 + 1.1, 0.0), tone)
+			_pyramid(body, x0, z0, x0 + cell, z0 - cz, y0, mid + Vector3(0.0, y0 - 0.5, 0.0), tone.darkened(0.2))
+			if (i + j) % 3 == 0:     # a few lit facets on the street face at night
+				glow.tri_out(Vector3(x0, y0 + 0.42, z0 - cz), mid + Vector3(0.0, y0 + 1.12, 0.0), Vector3(x0 + cell, y0 + 0.42, z0 - cz),
+					Color("#7FE8FF"), mid + Vector3(0.0, y0 + 0.42, 0.0))
+	for k: int in range(4):
+		var x: float = lerpf(-w * 0.5 + 1.5, w * 0.5 - 1.5, float(k) / 3.0)
+		body.prism(Transform3D.IDENTITY, Vector3(x, 0.0, -dz + 0.6), 0.35, 0.35, y0, 10, Color("#D9DCDF"))
+		_col_cyl(f, Vector3(x, 0.0, -dz + 0.6), 0.4, y0)
+	# glass doors under the canopy
+	body.box(Transform3D.IDENTITY, Vector3(0.0, 2.2, -0.12), Vector3(14.0, 4.4, 0.1), Color("#3E6E7E"))
+	for k: int in range(8):
+		body.box(Transform3D.IDENTITY, Vector3(-7.0 + float(k) * 2.0, 2.2, -0.2), Vector3(0.12, 4.4, 0.06), Color("#C9D1D6"))
+	# the name standing on the canopy's street edge
+	_text(f, "Text", "VinMall Grand Park", MALL_TEXT_H, Color("#FFFFFF"),
+		Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, y0 + 1.25 + MALL_TEXT_H * 0.5, -dz + 0.3)), VIS_MID)
+	# four poster banners on the wall, two each side of the canopy
+	for k: int in range(POSTER_X.size()):
+		var x: float = POSTER_X[k]
+		var z: float = -0.16
+		var y1: float = 0.9
+		var y2: float = y1 + POSTER.y
+		atlas.quad_uv(Vector3(x + POSTER.x * 0.5, y2, z), Vector3(x - POSTER.x * 0.5, y2, z),
+			Vector3(x - POSTER.x * 0.5, y1, z), Vector3(x + POSTER.x * 0.5, y1, z), cell_uv("poster%d" % k))
+		body.box(Transform3D.IDENTITY, Vector3(x, (y1 + y2) * 0.5, -0.07), Vector3(POSTER.x + 0.3, POSTER.y + 0.3, 0.1), Color("#E8EAEC"))
+	# the plaza: two-tone 1 m tiles
+	for i: int in range(-half, half):
+		for j: int in range(cols[i + half]):
+			up_quad(body, float(i), -float(j), float(i + 1), -float(j + 1), 0.045, TILE_A if (i + j) % 2 == 0 else TILE_B)
+	_commit(f, {"body": body, "atlas": atlas, "glow": glow}, VIS_MID)
+
+
+## A four-sided pyramid on the local rectangle (x0, z0)-(x1, z1) at height y with its tip at `tip`.
+static func _pyramid(k: Kit, x0: float, z0: float, x1: float, z1: float, y: float, tip: Vector3, col: Color) -> void:
+	var p: Array[Vector3] = [Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1)]
+	var inner := Vector3((x0 + x1) * 0.5, y, (z0 + z1) * 0.5)
+	for s: int in range(4):
+		k.tri_out(p[s], p[(s + 1) % 4], tip, col, inner)
+
+
+func _plaza_ok(f: Node3D, x: float, z: float) -> bool:
+	var p: Vector2 = map_point(f, Vector3(x, 0.0, z))
+	return road_gap(p, 3.0) >= 0.3 and building_gap(p, 3.0) >= 0.3
+
+
+# =====================================================================================================================
+# 3. Đường D2A (SV13.2): the pinwheel-disc arch over the drive (d2a_arch) and the fake-ivy hoarding on the west side
+# =====================================================================================================================
+const ARCH_HALF: float = 5.0
+const ARCH_H: float = 6.0
+const ARCH_POST: Color = Color("#2E2F33")
+const PINWHEEL: Array[Color] = [Color("#D7263D"), Color("#2E9E4F"), Color("#F4F4F0")]
+const ARCH_DISCS: Array = [[-4.0, 6.9, 1.4, 0.14], [-2.0, 7.9, 1.1, -0.14], [0.0, 6.95, 1.45, 0.14], [2.0, 7.9, 1.1, -0.14],
+	[4.0, 6.9, 1.4, 0.14], [0.0, 9.0, 1.0, -0.14]]       # x, centre height, radius, z
+const IVY: Color = Color("#4E7A3E")
+const IVY_H: float = 2.5
+const D2A_WAY: int = 1278461375
+const HOARD_COLLIDERS: int = 3
+const HOARD_SEARCH_M: float = 6.0
+
+
+func _build_arch() -> void:
+	var a: Variant = md.landmark("d2a_arch")
+	if not (a is Array and (a as Array).size() >= 3):
+		return
+	var p := Vector2(float(a[0]), float(a[1]))
+	var yaw: float = deg_to_rad(float(a[2]))
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var slid: float = -1.0
+	for k: int in range(12):        # move away from D2A while a post would stand on a footway or against a wall
+		var q: Vector2 = p + fwd * float(k)
+		if _post_ok(q + right * ARCH_HALF) and _post_ok(q - right * ARCH_HALF):
+			p = q
+			slid = float(k)
+			break
+	var f: Node3D = _frame("D2AArch", p, yaw)
+	f.set_meta("slide_m", slid)
+	var body := Kit.new()
+	for s: float in [-1.0, 1.0]:
+		body.box(Transform3D.IDENTITY, Vector3(s * ARCH_HALF, ARCH_H * 0.5, 0.0), Vector3(0.5, ARCH_H, 0.5), ARCH_POST)
+		if slid >= 0.0:
+			_col_box(f, Vector3(s * ARCH_HALF, ARCH_H * 0.5, 0.0), Vector3(0.6, ARCH_H, 0.6))
+	body.box(Transform3D.IDENTITY, Vector3(0.0, ARCH_H - 0.2, 0.0), Vector3(ARCH_HALF * 2.0 + 0.5, 0.4, 0.4), ARCH_POST)
+	for i: int in range(ARCH_DISCS.size()):
+		var d: Array = ARCH_DISCS[i]
+		var c := Vector3(float(d[0]), float(d[1]), float(d[3]))
+		_pinwheel(body, c, float(d[2]), i)
+		body.box(Transform3D.IDENTITY, Vector3(c.x, (ARCH_H + c.y) * 0.5, c.z * 0.5), Vector3(0.12, c.y - ARCH_H, 0.12), ARCH_POST)
+	_commit(f, {"body": body}, VIS_MID)
+	_build_hoarding()
+
+
+func _hoard_ok(q: Vector2) -> bool:
+	return road_gap(q, 3.0) >= 0.6 and building_gap(q, 3.0) >= 0.8 and anchor_gap(q) >= ANCHOR_CLEAR_M \
+		and cine_gap(q) >= CINE_CLEAR_M
+
+
+func _post_ok(q: Vector2) -> bool:
+	return road_gap(q, 3.0) >= 0.5 and building_gap(q, 3.0) >= 0.6 and anchor_gap(q) >= ANCHOR_CLEAR_M
+
+
+## A flat disc of radius r facing Z: 12 wedges in red, green and white round a dark hub.
+static func _pinwheel(k: Kit, c: Vector3, r: float, seed_v: int) -> void:
+	var n: int = 12
+	for s: int in range(n):
+		var a0: float = TAU * float(s) / float(n) + float(seed_v) * 0.3
+		var a1: float = TAU * float(s + 1) / float(n) + float(seed_v) * 0.3
+		var col: Color = PINWHEEL[(s + seed_v) % PINWHEEL.size()]
+		var p0: Vector3 = c + Vector3(cos(a0) * r, sin(a0) * r, 0.0)
+		var p1: Vector3 = c + Vector3(cos(a1) * r, sin(a1) * r, 0.0)
+		var h0: Vector3 = c + Vector3(cos(a0) * r * 0.18, sin(a0) * r * 0.18, 0.0)
+		var h1: Vector3 = c + Vector3(cos(a1) * r * 0.18, sin(a1) * r * 0.18, 0.0)
+		k.plate(h0, p0, p1, h1, col)
+		k.tri(c, h0, h1, ARCH_POST)
+		k.tri(c, h1, h0, ARCH_POST)
+
+
+## The 2.5 m fake-ivy hoarding behind the west footway of the two-way D2A piece (SV13.2), broken wherever a road,
+## footway, building, story marker or cinematic stage comes close. Colliders on the longest straight pieces only.
+func _build_hoarding() -> void:
+	var way: Dictionary = {}
+	for r: Dictionary in md.roads():
+		if int(r.get("id", 0)) == D2A_WAY:
+			way = r
+	if way.is_empty():
+		return
+	var pts: PackedVector2Array = MapData.poly(way.get("points", []))
+	var mall: Variant = md.landmark("mall_entrance")
+	var mall_p: Vector2 = Vector2(float(mall[0]), float(mall[1])) if mall is Array else pts[0]
+	var off: float = float(way.get("width", 9.0)) * 0.5 + float(way.get("walk", 3.0)) + KERB_W + 0.8
+	var step: float = 2.0
+	var runs: Array = []        # each: Array of map points on one road segment, all clear
+	for i: int in range(pts.size() - 1):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var dir: Vector2 = (b - a).normalized()
+		var nrm := Vector2(-dir.y, dir.x)
+		if nrm.dot(mall_p - a) > 0.0:
+			nrm = -nrm               # away from the mall: the west side
+		var segl: float = a.distance_to(b)
+		var cur: Array = []
+		var last: float = -1.0
+		var t: float = 1.0
+		while t <= segl - 1.0:
+			var got: float = -1.0
+			var o: float = off
+			while o <= off + HOARD_SEARCH_M:     # the first clear line behind the footways and service lanes
+				if _hoard_ok(a + dir * t + nrm * o):
+					got = o
+					break
+				o += 0.5
+			if got >= 0.0 and (last < 0.0 or absf(got - last) <= 1.0):
+				cur.append(a + dir * t + nrm * got)
+			else:
+				if cur.size() >= 3:
+					runs.append(cur)
+				cur = [a + dir * t + nrm * got] if got >= 0.0 else []
+			last = got
+			t += step
+		if cur.size() >= 3:
+			runs.append(cur)
+	if runs.is_empty():
+		return
+	var f: Node3D = _frame("D2AHoarding", Vector2.ZERO, 0.0)
+	var body := Kit.new()
+	runs.sort_custom(func(x: Array, y: Array) -> bool: return x.size() > y.size())
+	var metres: float = 0.0
+	var boxes: int = 0
+	for ri: int in range(runs.size()):
+		var run: Array = runs[ri]
+		for i: int in range(run.size() - 1):
+			var p0: Vector2 = run[i]
+			var p1: Vector2 = run[i + 1]
+			var col: Color = IVY.darkened(0.1 * float(i % 3)).lightened(0.06 * float((i * 7) % 2))
+			body.quad(Vector3(p0.x, 0.0, p0.y), Vector3(p0.x, IVY_H, p0.y), Vector3(p1.x, IVY_H, p1.y), Vector3(p1.x, 0.0, p1.y), col)
+			for leaf: int in range(3):       # a few leaf clumps so the top edge is not ruler-straight
+				var q: Vector2 = p0.lerp(p1, (float(leaf) + 0.5) / 3.0)
+				body.prism(Transform3D.IDENTITY, Vector3(q.x, IVY_H - 0.15, q.y), 0.28, 0.12, 0.35, 5, col.lightened(0.08), float(i + leaf))
+			metres += p0.distance_to(p1)
+		var s0: Vector2 = run[0]
+		var s1: Vector2 = run[run.size() - 1]
+		var dd: Vector2 = s1 - s0
+		var straight: bool = true
+		for q: Vector2 in run:
+			straight = straight and q.distance_to(Geometry2D.get_closest_point_to_segment(q, s0, s1)) <= 0.25
+		if boxes < HOARD_COLLIDERS and straight and dd.length() >= 6.0:
+			boxes += 1
+			var mid: Vector2 = (s0 + s1) * 0.5
+			_col_box(f, Vector3(mid.x, IVY_H * 0.5, mid.y), Vector3(0.3, IVY_H, dd.length()), yaw_of(dd.normalized()))
+	f.set_meta("runs", runs.size())
+	f.set_meta("metres", metres)
+	_commit(f, {"body": body}, VIS_NEAR)
+
+
+# =====================================================================================================================
+# 4. The "Glory Heights" estate sign on Đường N2 (glory_sign, SV13.2): gold letters on a rough rock wall, pink flowers
+# =====================================================================================================================
+const GLORY_WALL: Vector3 = Vector3(8.0, 1.6, 1.0)
+
+
+func _build_glory() -> void:
+	var g: Variant = md.landmark("glory_sign")
+	if not (g is Array and (g as Array).size() >= 3):
+		return
+	var f: Node3D = _frame("GlorySign", Vector2(float(g[0]), float(g[1])), deg_to_rad(float(g[2])))
+	var body := Kit.new()
+	var atlas := Kit.new()
+	var size: Vector3 = GLORY_WALL
+	atlas_box(atlas, Transform3D.IDENTITY, Vector3(0.0, size.y * 0.5, 0.0), size, "glory", "rock")
+	# boulders at the ends and along the top so the wall does not read as a box
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4401
+	for k: int in range(9):
+		var x: float = lerpf(-size.x * 0.5 - 0.2, size.x * 0.5 + 0.2, float(k) / 8.0)
+		var end: bool = k == 0 or k == 8
+		var y: float = 0.0 if end else size.y - 0.12
+		body.prism(Transform3D.IDENTITY, Vector3(x, y, rng.randf_range(0.0, 0.3)), rng.randf_range(0.4, 0.6),
+			rng.randf_range(0.12, 0.3), 1.9 if end else rng.randf_range(0.2, 0.45), 5, Color("#8C8478").darkened(rng.randf() * 0.25), rng.randf() * PI)
+	# the bed in front: soil, leaves and pink flowers
+	body.disc(Transform3D.IDENTITY, Vector3(0.0, 0.05, -1.25), size.x * 0.6, 0.8, 18, Color("#5A4636"))
+	for k: int in range(44):
+		var p := Vector3(rng.randf_range(-4.4, 4.4), 0.05, -1.25 + rng.randf_range(-0.55, 0.55))
+		var pink: bool = k % 3 != 0
+		body.prism(Transform3D.IDENTITY, p, 0.22, 0.12, rng.randf_range(0.25, 0.45), 5,
+			Color("#E85A9A") if pink else Color("#3E7030"), rng.randf() * PI)
+	_col_box(f, Vector3(0.0, size.y * 0.5, 0.0), size)
+	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR)

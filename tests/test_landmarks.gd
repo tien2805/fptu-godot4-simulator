@@ -36,6 +36,9 @@ func _initialize() -> void:
 	_landmarks_present(md)
 	_rules()
 	_gate(md)
+	_mall(md)
+	_arch(md)
+	_glory(md)
 	_atlas()
 	_finish()
 
@@ -53,7 +56,7 @@ func _finish() -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------------- A
-const EXPECTED: Array[String] = ["Gate"]
+const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign"]
 
 
 func _landmarks_present(_md: MapData) -> void:
@@ -187,6 +190,55 @@ func _gate(md: MapData) -> void:
 		var wide: float = bb.size.x * t.transform.basis.x.length()
 		_check(bb.size.y > 0.9 and bb.size.y < 1.6 and wide > 8.0 and wide < 17.0, "letters about 1.1 m tall, the name fits between the caps (%s, %.1f m wide)" % [str(bb.size), wide])
 	_check(f.get_node_or_null("Glow") != null, "the facets glow at night")
+
+
+func _mall(_md: MapData) -> void:
+	var f: Node3D = lm.get_node_or_null("MallFront")
+	if f == null:
+		return
+	var depth: float = float(f.get_meta("plaza_depth_m", 0.0))
+	var dz: float = float(f.get_meta("canopy_depth_m", 0.0))
+	print("  mall plaza %.0f m deep, canopy %.0f m" % [depth, dz])
+	_check(depth >= 6.0, "the mall plaza is at least 6 m deep (%.0f)" % depth)
+	var out_p: Vector2 = Landmarks.map_point(f, Vector3(0, 0, -3.0))
+	var in_p: Vector2 = Landmarks.map_point(f, Vector3(0, 0, 3.0))
+	_check(lm.building_gap(out_p, 6.0) > 0.0 and lm.building_gap(in_p, 6.0) <= 0.0, "the canopy hangs outside the mall, its back on the wall")
+	_check(lm.texts.has("VinMall Grand Park"), "VinMall Grand Park over the canopy")
+	var t: MeshInstance3D = f.get_node_or_null("Text") as MeshInstance3D
+	if t != null:
+		_check(absf(t.mesh.get_aabb().size.y - Landmarks.MALL_TEXT_H) < 1.0, "the mall letters about 2.4 m tall (%.2f)" % t.mesh.get_aabb().size.y)
+	_check(f.get_node_or_null("Atlas") != null, "the poster banners on the wall")
+	var col: StaticBody3D = f.get_node_or_null("Col") as StaticBody3D
+	_check(col != null and col.get_child_count() == 4, "four canopy columns collide")
+
+
+func _arch(md: MapData) -> void:
+	var f: Node3D = lm.get_node_or_null("D2AArch")
+	if f == null:
+		return
+	var a: Array = md.landmark("d2a_arch")
+	var at := Vector2(f.position.x, f.position.z)
+	var slid: float = float(f.get_meta("slide_m", -1.0))
+	print("  arch at (%.1f, %.1f), slid %.0f m" % [at.x, at.y, slid])
+	_check(at.distance_to(Vector2(float(a[0]), float(a[1]))) <= 12.0, "the arch within 12 m of d2a_arch")
+	_check(slid >= 0.0, "both arch posts found clear ground")
+	var h: Node3D = lm.get_node_or_null("D2AHoarding")
+	if h != null:
+		print("  hoarding: %d runs, %.0f m" % [int(h.get_meta("runs", 0)), float(h.get_meta("metres", 0.0))])
+		_check(float(h.get_meta("metres", 0.0)) >= 30.0, "at least 30 m of ivy hoarding on D2A")
+
+
+func _glory(md: MapData) -> void:
+	var f: Node3D = lm.get_node_or_null("GlorySign")
+	if f == null:
+		return
+	var front: Vector2 = Landmarks.map_point(f, Vector3(0, 0, -3.0))
+	var back: Vector2 = Landmarks.map_point(f, Vector3(0, 0, 3.0))
+	var rf: Dictionary = lm.nearest_road(front)
+	var rb: Dictionary = lm.nearest_road(back)
+	_check(not rf.is_empty() and not rb.is_empty() and float(rf["dist"]) < float(rb["dist"]), "the Glory Heights face looks at the road")
+	_check(f.get_node_or_null("Atlas") != null and f.get_node_or_null("GlowAtlas") != null, "the gold letters, lit at night")
+	_check(md.landmark("glory_sign") is Array, "glory_sign key present")
 
 
 # ---------------------------------------------------------------------------------------------------------------- D
