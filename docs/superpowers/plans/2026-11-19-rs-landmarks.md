@@ -205,3 +205,9 @@ the test checks every shape.
       registration hook in ViceStyle, which is not this stream's file.
     - **The depot buses** are kit boxes, not the traffic model: draw calls and 30 ms cold. The owner will see two bus
       looks.
+- [x] **Fix round green**, run one at a time with other Godot runs on the laptop:
+  - passed: --check, smoke_all_stages, test_landmarks, test_mapdata, test_mapdata_real, test_mapbuilder,
+    test_cine_transition, test_no_real_brands, test_story_travel, test_free_roam (exit 139 after SUCCESS);
+  - logs: `.claude/logs/rs-landmarks-fix/`;
+  - Landmarks.build is 120-130 ms with five other Godot runs active; keepout() is 18-24 ms the first time.
+  - Re-shoot after the merge: rs_lumiere, rs_eagle (day and night), rs_gate, rs_gate_ride and rs_mall.
