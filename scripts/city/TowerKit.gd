@@ -48,6 +48,11 @@ const FRONT_MIN_M: float = 4.0
 const CANOPY_Y: float = 4.0
 const CANOPY_DEPTH: float = 1.6
 const CANOPY_T: float = 0.2
+const CANOPY_MIN_M: float = 0.6
+## canopies, entrance slabs and posts keep this far off a carriageway edge (and never over it)
+const CANOPY_CLEAR_M: float = 0.5
+const ENTRANCE_DEPTH_M: float = 6.0
+const ENTRANCE_MIN_M: float = 2.5
 const ENTRANCE_CODES: Array[String] = ["BE1", "BE2", "BE3", "BE5", "BE7"]
 const BE6_ID: int = 1308943355
 const PARAPET_H: Dictionary = {"beverly": 1.5, "glory": 2.0, "mall": 2.0, "ginza": 0.6, "opus": 0.3}
@@ -1075,7 +1080,8 @@ static func _emit_ginza(W: Walls, ctx: Dictionary, rd: Dictionary) -> void:
 # PODIUM CANOPY, ENTRANCE
 # ===========================================================================
 
-## A 1.6 m canopy slab at CANOPY_Y along every front segment of the podium (parapet surface).
+## A canopy slab at CANOPY_Y along every front segment of the podium (parapet surface): CANOPY_DEPTH deep, or less where
+## the carriageway comes nearer (the free depth, CANOPY_CLEAR_M off its edge), none under CANOPY_MIN_M.
 static func _emit_canopies(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> void:
 	if int(ctx["podium"]) <= 0:
 		return
@@ -1087,7 +1093,30 @@ static func _emit_canopies(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary
 		var a: Vector2 = sg["a"]
 		var c: Vector2 = sg["c"]
 		var d: Vector2 = (c - a).normalized()
-		_slab(pb, a + d * 0.3, c - d * 0.3, sg["out"], 0.0, CANOPY_DEPTH, y - CANOPY_T, y)
+		var depth: float = _free_depth_span(a + d * 0.3, c - d * 0.3, sg["out"], CANOPY_DEPTH)
+		if depth >= CANOPY_MIN_M:
+			_slab(pb, a + d * 0.3, c - d * 0.3, sg["out"], 0.0, depth, y - CANOPY_T, y)
+
+
+## How far out from wall point `p` (along `out`) stays CANOPY_CLEAR_M clear of every carriageway, up to `want`.
+static func _free_depth(p: Vector2, out: Vector2, want: float) -> float:
+	var t: float = 0.5
+	while t <= want + 0.6:
+		if MapBuilder._near_carriageway(p + out * t, CANOPY_CLEAR_M + 0.1):
+			return maxf(0.0, t - 0.6)
+		t += 0.5
+	return want
+
+
+## The smallest free depth along a wall run a .. c (probes at both ends and every 4 m between).
+static func _free_depth_span(a: Vector2, c: Vector2, out: Vector2, want: float) -> float:
+	var n: int = maxi(1, ceili(a.distance_to(c) / 4.0))
+	var res: float = want
+	for i: int in range(n + 1):
+		res = minf(res, _free_depth(a.lerp(c, float(i) / float(n)), out, res))
+		if res <= 0.0:
+			break
+	return res
 
 
 ## A box hugging a wall: from `a` to `c` (on the wall line), from `off` to `off + depth` along `out`, y0 .. y1.
@@ -1109,18 +1138,29 @@ static func _slab(pb: MapBuilder.Batch, a: Vector2, c: Vector2, out: Vector2, of
 		MapBuilder._quad(pb, Vector3(a0.x, y0, a0.y), Vector3(c0.x, y0, c0.y), Vector3(c0.x, y1, c0.y), Vector3(a0.x, y1, a0.y), uv, uv, uv, uv, -o3)
 
 
-## The lower-detail entrance of spec 13.1 on BE1, BE2, BE3, BE5, BE7: on the front segment nearest its road, a 6 m
-## canopy 8 m wide on two posts, a glass door, and (labels on) a plaque with the tower code. Returns the canopy frame.
+## The lower-detail entrance of spec 13.1 on BE1, BE2, BE3, BE5, BE7: on a front segment of 10 m or more, a canopy
+## 8 m wide and up to ENTRANCE_DEPTH_M deep (the free depth: never over the carriageway or within CANOPY_CLEAR_M of it),
+## on two posts when 3 m or deeper, a glass door, and (labels on) a plaque with the tower code. The segment is the one
+## nearest its road among those with the full depth free, else the one with the most free depth; no segment with
+## ENTRANCE_MIN_M free = no entrance. Returns the canopy frame ({} for none).
 static func _emit_entrance(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> Dictionary:
 	var best: Dictionary = {}
-	var best_d: float = INF
+	var best_key: float = INF
+	var best_free: float = 0.0
 	for sg: Dictionary in rd["segs"]:
 		if float(sg["len"]) < 10.0 or not _is_front(sg):
 			continue
-		var d: float = _front_distance(sg) - float(sg["len"]) * 0.01
-		if d < best_d:
-			best_d = d
+		var m: Vector2 = (sg["a"] as Vector2).lerp(sg["c"], 0.5)
+		var dr: Vector2 = ((sg["c"] as Vector2) - (sg["a"] as Vector2)).normalized()
+		var free: float = _free_depth_span(m - dr * 4.0, m + dr * 4.0, sg["out"], ENTRANCE_DEPTH_M)
+		if free < ENTRANCE_MIN_M:
+			continue
+		# full depth first (nearest road wins), then the most free depth
+		var key: float = (_front_distance(sg) - float(sg["len"]) * 0.01) if free >= ENTRANCE_DEPTH_M else 1000.0 - free
+		if key < best_key:
+			best_key = key
 			best = sg
+			best_free = free
 	if best.is_empty():
 		return {}
 	var a: Vector2 = best["a"]
@@ -1128,18 +1168,20 @@ static func _emit_entrance(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary
 	var out: Vector2 = best["out"]
 	var mid: Vector2 = a.lerp(c, 0.5)
 	var dir: Vector2 = (c - a).normalized()
+	var depth: float = minf(ENTRANCE_DEPTH_M, best_free)
 	var y: float = 4.6
 	pb.col = TowerSkins.color(ctx["skin"], "accent")
-	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, 0.0, 6.0, y - 0.35, y)
+	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, 0.0, depth, y - 0.35, y)
 	pb.col = TowerSkins.color(ctx["skin"], "band")
-	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, 5.9, 0.12, y - 0.6, y - 0.35)
-	pb.col = TowerSkins.color(ctx["skin"], "canopy")
-	for sd: float in [-3.7, 3.7]:
-		var p: Vector2 = mid + dir * sd
-		_slab(pb, p - dir * 0.15, p + dir * 0.15, out, 5.5, 0.3, 0.0, y - 0.35)
+	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, depth - 0.1, 0.12, y - 0.6, y - 0.35)
+	if depth >= 3.0:
+		pb.col = TowerSkins.color(ctx["skin"], "canopy")
+		for sd: float in [-3.7, 3.7]:
+			var p: Vector2 = mid + dir * sd
+			_slab(pb, p - dir * 0.15, p + dir * 0.15, out, depth - 0.5, 0.3, 0.0, y - 0.35)
 	pb.col = DOOR_GLASS
 	_slab(pb, mid - dir * 1.6, mid + dir * 1.6, out, 0.0, 0.06, 0.0, 3.0)
-	return {"mid": mid, "out": out, "y": y}
+	return {"mid": mid, "out": out, "y": y, "depth": depth}
 
 
 static func _add_plaque(mi: MeshInstance3D, code: String, e: Dictionary) -> void:
@@ -1155,7 +1197,7 @@ static func _add_plaque(mi: MeshInstance3D, code: String, e: Dictionary) -> void
 	l.modulate = Color("#E3C27A")
 	l.outline_modulate = Color(0.1, 0.1, 0.12, 0.9)
 	l.double_sided = false
-	var p: Vector2 = mid + out * 6.08
+	var p: Vector2 = mid + out * (float(e["depth"]) + 0.08)
 	l.position = Vector3(p.x, float(e["y"]) - 0.47, p.y)
 	l.basis = Basis.looking_at(Vector3(-out.x, 0.0, -out.y), Vector3.UP)
 	l.visibility_range_end = 60.0

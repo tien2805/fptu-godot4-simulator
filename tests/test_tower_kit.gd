@@ -85,6 +85,8 @@ func _run() -> String:
 	var fronts: int = 0
 	var canopies: int = 0
 	var tris: int = 0
+	var clear_n: int = 0
+	var route: PackedVector2Array = md.route_points(0.0)
 	for i: int in range(skinned.size()):
 		var b: Dictionary = skinned[i]
 		var mi: MeshInstance3D = built[i] as MeshInstance3D
@@ -99,18 +101,56 @@ func _run() -> String:
 			_check(false, "%s: %s" % [tag, p])
 		_check_collider(mi, tag)
 		_check_label(mi, b, tag)
+		clear_n += _check_clear(mi, b, tag, route)
 		var r: Dictionary = _check_rows(mi, b, tag)
 		fronts += int(r["front"])
 		canopies += int(r["canopy"])
 		tris += int(r["tris"])
 	_check(fronts >= 20, "at least 20 skinned podiums show shop cells on a front edge (got %d)" % fronts)
 	_check(canopies >= 20, "at least 20 podium canopies (got %d)" % canopies)
+	_check(clear_n >= 1000, "the carriageway check saw the low trim of the canopies and entrances (%d vertices)" % clear_n)
 
 	_check_be(world)
 	_check_shapes(skinned, built)
 	_check_site(world, skinned, built)
 	_check_night()
-	return "skinned=%d build=%dms atlases=%dms wall_tris=%d fronts=%d canopies=%d" % [skinned.size(), ms, ms_tex, tris, fronts, canopies]
+	return "skinned=%d build=%dms atlases=%dms wall_tris=%d fronts=%d canopies=%d clear_checked=%d" % [skinned.size(), ms, ms_tex, tris, fronts, canopies, clear_n]
+
+
+## B1: every low trim vertex outside the footprint (canopies, the entrance slab and posts, the hoarding) stays clear of
+## every carriageway by TowerKit.CANOPY_CLEAR_M, and 2 m off the BE6 -> FPTU route line (BE2 stands at its metre 3).
+## Returns the number of vertices checked.
+func _check_clear(mi: MeshInstance3D, b: Dictionary, tag: String, route: PackedVector2Array) -> int:
+	var outer: PackedVector2Array = MapData.poly(b.get("outer", []))
+	var v: PackedVector3Array = (mi.mesh as ArrayMesh).surface_get_arrays(2)[Mesh.ARRAY_VERTEX]
+	var bad: int = 0
+	var near_route: int = 0
+	var n: int = 0
+	var worst := Vector2.ZERO
+	for p3: Vector3 in v:
+		if p3.y > 5.0:
+			continue
+		var p := Vector2(p3.x, p3.z)
+		if Geometry2D.is_point_in_polygon(p, outer) or _dist_ring(p, outer) < 0.05:
+			continue
+		n += 1
+		if MapBuilder._near_carriageway(p, TowerKit.CANOPY_CLEAR_M - 0.01):
+			bad += 1
+			worst = p
+		for i: int in range(route.size() - 1):
+			if Geometry2D.get_closest_point_to_segment(p, route[i], route[i + 1]).distance_to(p) < 2.0:
+				near_route += 1
+				break
+	_check(bad == 0, "%s: no low trim within %.1f m of a carriageway (%d vertices, e.g. %s)" % [tag, TowerKit.CANOPY_CLEAR_M, bad, worst])
+	_check(near_route == 0, "%s: no low trim within 2 m of the BE6 -> FPTU route (%d vertices)" % [tag, near_route])
+	return n
+
+
+func _dist_ring(p: Vector2, ring: PackedVector2Array) -> float:
+	var d: float = INF
+	for i: int in range(ring.size()):
+		d = minf(d, Geometry2D.get_closest_point_to_segment(p, ring[i], ring[(i + 1) % ring.size()]).distance_to(p))
+	return d
 
 
 func _check_collider(mi: MeshInstance3D, tag: String) -> void:
