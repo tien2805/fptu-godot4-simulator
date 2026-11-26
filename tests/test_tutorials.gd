@@ -9,8 +9,8 @@
 #   4. StoryRadio: Anh Duy's "Dịch:" line with a key shows first, at once (before the jargon types), and lights the radio
 #      panel's border; a line without a key puts the panel back.
 #   5. Day 7: a control card only where the scheme changes (StoryTower.card_scheme), a card for every scheme with its
-#      text, the warehouse card carries the forklift lines; the card (StoryVillainCard) pauses the tree for CARD_S and
-#      gives it back.
+#      text, the warehouse card carries the forklift lines; the card (StoryTower.build_card) is a HUD panel in the
+#      centre column that does not pause the game.
 # Run: bash tools/gdtest.sh tests/test_tutorials.gd <log>
 extends SceneTree
 
@@ -246,17 +246,20 @@ func _part_cards() -> void:
 	var fk: Dictionary = StoryTower.CONTROL_CARDS["forklift"]
 	_check(String(fk["nick"]).begins_with("Nâng thùng") and String(fk["joke"]).begins_with("Ném vào chồng thùng"),
 		"the warehouse card carries the forklift lines")
-	var host := Node.new()
+	var host := CanvasLayer.new()
 	root.add_child(host)
 	var was: bool = paused
-	var card: StoryVillainCard = StoryVillainCard.show_for(host, StoryTower.CONTROL_CARDS["forklift"], StoryTower.CARD_S)
-	card.manual = true
+	var card: PanelContainer = StoryTower.build_card(StoryTower.CONTROL_CARDS["forklift"])
+	host.add_child(card)
 	await process_frame
-	_check(paused, "the control card pauses the game")
-	_check(card.name_label.text == "XE NÂNG", "its title: XE NÂNG")
-	var fin: Array = []
-	card.finished.connect(func() -> void: fin.append(true))
-	card.step(StoryTower.CARD_S + 0.05)
-	_check(fin == [true] and paused == was, "after CARD_S: finished, the game runs again")
+	_check(paused == was, "the control card does not pause the game")
+	var nm: Label = card.find_child("Name", true, false) as Label
+	_check(nm != null and nm.text == "XE NÂNG", "its title: XE NÂNG")
+	var w: float = 0.0
+	for sch2: Variant in StoryTower.CONTROL_CARDS.keys():
+		var c2: PanelContainer = StoryTower.build_card(StoryTower.CONTROL_CARDS[sch2])
+		host.add_child(c2)
+		w = maxf(w, c2.get_combined_minimum_size().x)
+	_check(w <= 620.0, "every card fits HudSlots' 620 px centre column (%d px)" % int(w))
 	host.queue_free()
 	await process_frame

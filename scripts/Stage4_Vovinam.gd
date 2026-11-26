@@ -1111,3 +1111,20 @@ func _end_fight() -> void:
 ## StageShell's retry ([R] / THỬ LẠI): the level again in place (the courtyard and the cast stay built).
 func shell_retry() -> void:
 	start_session()
+
+
+## Tools (tools/shots): the session again at level n (StageShell.force_level for the restart only).
+func restart_at(n: int) -> void:
+	var was: int = StageShell.force_level
+	StageShell.force_level = n
+	start_session()
+	StageShell.force_level = was
+
+
+## Tools (tools/shots): one blast on every spar partner still up (a few, some frames apart, end level 5's spar).
+func shot_blast() -> void:
+	if fight == null or phase != "spar":
+		return
+	for e: Variant in fight.alive():
+		if is_instance_valid(e) and e != examiner:
+			(e as MeleeEnemy).take_hit({"kind": "blast"})

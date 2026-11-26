@@ -141,6 +141,8 @@ var end_label: Label
 func _ready() -> void:
 	modal_overlay.visible = false
 	prompt_panel.visible = false
+	HudSlots.claim(stamina_panel, HudSlots.BOTTOM_LEFT, 0, {"fit": true})   # the bottom messages never cover the stamina
+	HudSlots.claim(prompt_panel, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
 	target_spot.visible = false
 	target_spot.monitoring = false
 	run_for = _story_run()
@@ -255,6 +257,21 @@ func press(what: String) -> void:
 			if slide_t < 0.0 and jump_t < 0.0 and stumble_timer <= 0.0:
 				slide_t = 0.0
 				GameFX.play_sfx("slide", -8.0)
+
+
+## Tools (tools/shots): the runner put a little before `where` ("crowd": the strip in front of the class let out), the
+## obstacles near it out of the way.
+func shot_at(where: String) -> void:
+	if where != "crowd" or crowd_at < 0.0:
+		return
+	var front: float = crowd_at - CROWD_HALF
+	for ob: Dictionary in obstacles:
+		if not bool(ob["crowd"]) and absf(float(ob["progress"]) - crowd_at) < 30.0:
+			ob["hit"] = true
+			(ob["node"] as Node3D).visible = false
+	run_progress = front - STRIP_M - 2.0
+	run_speed_cur = RUN_SPEED
+	lane = 0
 
 
 ## The runner is on the painted "NHẢY!" strip in front of the crowd.
@@ -565,10 +582,10 @@ func start_run() -> void:
 	runner_clip = ""
 	if end_panel:
 		end_panel.visible = false
-	mission_label.text = "TRỄ HỌC! CHẠY XUYÊN CAMPUS & LEO 105 BẬC LÊN LAB 402 TRƯỚC 07:30! ĐI THEO HÀNG LY GIẤY, TỚI SẢNH NHẢY TRÊN VẠCH!"
+	mission_label.text = "TRỄ HỌC! LÊN LAB 402 TRƯỚC 07:30 · THEO HÀNG LY GIẤY · NHẢY TRÊN VẠCH NHẢY!"
 	mission_label.add_theme_color_override("font_color", GameFX.ui_accent())
 	stamina_panel.visible = true
-	stamina_label.text = "THỂ LỰC (GIỮ SHIFT ĐỂ SPRINT – HẾT LÀ HỤT HƠI!)"
+	stamina_label.text = "THỂ LỰC · GIỮ [SHIFT] CHẠY NHANH"
 	hud_run_panel.visible = true
 	_refresh_monster_label()
 	_build_route()

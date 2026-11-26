@@ -31,6 +31,9 @@ const HP_BACK: float = 0.6
 const T_SKIP: String = "giữ [Tab] bỏ qua"
 const T_OK: String = "ĐƯỢC!"
 const T_PARTNER: String = "Học viên bảo vệ"
+## The banner's width (design px): inside the 620 px centre column and clear of the radio panel (StoryMission.RADIO_W
+## from the left edge), so the two never push each other off their places; longer lines wrap.
+const BANNER_W: float = 360.0
 const INK := Color("#1B0F33")
 const GOLD := Color("#FFD23F")
 const CYAN := Color("#8FF6FF")
@@ -250,9 +253,10 @@ func _build_banner(hud: Node) -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 4)
 	panel.add_child(vb)
+	panel.custom_minimum_size = Vector2(BANNER_W, 0.0)
 	title_label = _lab(title, 16, CYAN)
-	say_label = _lab("", 30, Color.WHITE)
-	key_label = _lab("", 22, GOLD)
+	say_label = _lab("", 26, Color.WHITE)
+	key_label = _lab("", 18, GOLD)
 	hint_label = _lab(T_SKIP, 14, Color("#BDC3C7"))
 	for l: Label in [title_label, say_label, key_label, hint_label]:
 		vb.add_child(l)
@@ -266,6 +270,8 @@ func _lab(text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(BANNER_W - 44.0, 0.0)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_outline_color", INK)
