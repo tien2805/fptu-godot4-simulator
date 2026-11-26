@@ -37,6 +37,10 @@
 class_name TowerKit
 extends RefCounted
 
+static var _opus_first: int = -1
+static var _section_mesh: ArrayMesh = null
+static var _crane_mat: StandardMaterial3D = null
+
 const FRONT_REACH_M: float = 30.0
 const FRONT_MIN_M: float = 4.0
 const CANOPY_Y: float = 4.0
@@ -66,6 +70,24 @@ const CORNICE_OUT: float = 0.6
 const CORNICE_H: float = 0.7
 const DORMER_R: float = 1.2
 const DORMER_EVERY_M: float = 5.0
+## Opus One (R4, spec 13.3): the top SITE_OPEN_STOREYS storeys an open frame (slabs SLAB_T thick, columns COLUMN_W wide
+## every COLUMN_EVERY_M round the outline, on the swatch row); two tower cranes (mast sections CRANE_SECTION_M tall,
+## CRANE_W wide, jib CRANE_JIB_M over the tower, counter-jib CRANE_COUNTER_M, the mast top CRANE_ABOVE_M over the roof),
+## the lattice one MultiMesh, a BoxShape3D per mast; the blue hoarding HOARDING_H tall on the site edges by a road.
+const SITE_OPEN_STOREYS: int = 8
+const SLAB_T: float = 0.35
+const COLUMN_W: float = 0.6
+const COLUMN_EVERY_M: float = 6.0
+const CRANE_SECTION_M: float = 4.0
+const CRANE_W: float = 2.0
+const CRANE_JIB_M: float = 48.0
+const CRANE_COUNTER_M: float = 14.0
+const CRANE_ABOVE_M: float = 14.0
+const CRANE_COLOR: Color = Color("#E3B51C")
+const COUNTERWEIGHT: Color = Color("#8C8C88")
+const HOARDING: Color = Color("#2E7DBA")
+const HOARDING_H: float = 2.4
+const CINE_CLEAR_M: float = 45.0
 
 ## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
 ## 4 vertices + 6 indices written in one call: the kit's build time is mostly these quads).
@@ -194,8 +216,13 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	var steps: Array = []
 	if str(ctx["crown"]) == "step3" and inners.is_empty() and levels - STEP_STOREYS > podium:
 		steps = _step_rings(outer, levels)
+	# Opus One "site": the top SITE_OPEN_STOREYS storeys are an open concrete frame
+	var site: bool = str(ctx["crown"]) == "site" and levels - SITE_OPEN_STOREYS > podium
 	# walls, storey by storey
 	var k_split: int = levels - STEP_STOREYS if not steps.is_empty() else levels
+	if site:
+		k_split = levels - SITE_OPEN_STOREYS
+		_emit_frame(W, ctx, base, k_split)
 	_emit_ring(W, ctx, base, 0, k_split)
 	for ri: int in range(1, rings.size()):
 		_emit_ring(W, ctx, rings[ri], 0, levels)
@@ -217,12 +244,17 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 		MapBuilder._emit_polygon(rb, piece, height, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
 	if rb.n == n0:
 		MapBuilder._emit_polygon(rb, top_ring, height, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
-	var ph: float = float(PARAPET_H.get(skin, PARAPET_DEFAULT))
+	var ph: float = 0.0 if site else float(PARAPET_H.get(skin, PARAPET_DEFAULT))
 	pb.col = TowerSkins.color(skin, "crown")
-	MapBuilder._emit_parapet(pb, top_ring, height, ph, PARAPET_T, false)
-	for r: PackedVector2Array in inners:
-		MapBuilder._emit_parapet(pb, r, height, ph, PARAPET_T, true)
-	if levels >= 10 and inners.is_empty():
+	if site:
+		# the green safety net round the open top slab
+		pb.col = TowerSkins.color(skin, "accent")
+		MapBuilder._emit_parapet(pb, top_ring, height, 1.1, 0.1, false)
+	if ph > 0.0:
+		MapBuilder._emit_parapet(pb, top_ring, height, ph, PARAPET_T, false)
+		for r: PackedVector2Array in inners:
+			MapBuilder._emit_parapet(pb, r, height, ph, PARAPET_T, true)
+	if levels >= 10 and inners.is_empty() and not site:
 		var c: Vector2 = MapBuilder._centroid(top_ring)
 		if Geometry2D.is_point_in_polygon(c, top_ring):
 			pb.col = PLANT_ROOM
@@ -234,6 +266,13 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	var entrance: Dictionary = {}
 	if name in ENTRANCE_CODES and podium > 0:
 		entrance = _emit_entrance(pb, ctx, base)
+	# the Opus site: the two cranes (their cab and counterweights here, the lattice a MultiMesh) and the hoarding, with the
+	# first Opus tower
+	var cranes: Array = []
+	if skin == "opus" and bid == _first_opus_id():
+		cranes = _crane_plan()
+		_emit_crane_blocks(pb, cranes)
+		_emit_hoarding(pb)
 	# the mesh: walls, roof, parapet (header)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, W.arrays())
@@ -253,6 +292,8 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	parent.add_child(mi)
 	if bool(o["colliders"]):
 		_add_footprint_collider(mi, rings, height + ph)
+	if not cranes.is_empty():
+		_add_cranes(parent, cranes, bool(o["colliders"]))
 	if bool(o["labels"]) and int(o["lod"]) == 0:
 		if not entrance.is_empty():
 			_add_plaque(mi, name, entrance)
@@ -523,6 +564,268 @@ static func _front_distance(sg: Dictionary) -> float:
 # ===========================================================================
 # SHAPES (Beverly corners, Origami steps, Ginza cornice and dormers)
 # ===========================================================================
+
+## Opus One: the open frame of storeys k_from .. levels - 1: a slab under every storey (its edge faces, top and soffit)
+## and columns every COLUMN_EVERY_M round the outline, all on the swatch row (walls surface). The roof slab is the roof.
+static func _emit_frame(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int) -> void:
+	var s: Dictionary = ctx["s"]
+	var row: int = int(s["swatch"])
+	var v0: float = _row_v0(row)
+	var v1: float = _row_v1(row)
+	var vm: float = (v0 + v1) * 0.5
+	var ys: PackedFloat32Array = ctx["ys"]
+	var levels: int = ctx["levels"]
+	var ring: PackedVector2Array = rd["ring"]
+	var idx: PackedInt32Array = MapBuilder._triangulate(ring)
+	var z := Vector2.ZERO
+	for k: int in range(k_from, levels):
+		var y1: float = ys[k]
+		var y0: float = y1 - SLAB_T
+		for sg: Dictionary in rd["segs"]:
+			W.wall(sg["a"], sg["c"], y0, y1, sg["ua"], sg["uc"], v0, v1, 0.0, 0.0, z.y, z.y, sg["out"])
+		for t: int in range(0, idx.size(), 3):
+			var pa: Vector2 = ring[idx[t]]
+			var pb: Vector2 = ring[idx[t + 1]]
+			var pc: Vector2 = ring[idx[t + 2]]
+			var ta := Vector2(pa.x / TowerSkins.TILE_M, vm)
+			var tb := Vector2(pb.x / TowerSkins.TILE_M, vm)
+			var tc := Vector2(pc.x / TowerSkins.TILE_M, vm)
+			if k > k_from:
+				W.tri(Vector3(pa.x, y1, pa.y), Vector3(pb.x, y1, pb.y), Vector3(pc.x, y1, pc.y), ta, tb, tc, z, z, z, Vector3.UP)
+			W.tri(Vector3(pa.x, y0, pa.y), Vector3(pb.x, y0, pb.y), Vector3(pc.x, y0, pc.y), ta, tb, tc, z, z, z, Vector3.DOWN)
+		# columns up to the next slab (the roof slab over the top storey)
+		var top: float = ys[k + 1] - (SLAB_T if k + 1 < levels else 0.0)
+		for sg: Dictionary in rd["segs"]:
+			var a: Vector2 = sg["a"]
+			var c: Vector2 = sg["c"]
+			var len: float = sg["len"]
+			var n: int = maxi(1, roundi(len / COLUMN_EVERY_M))
+			var inward: Vector2 = -(sg["out"] as Vector2)
+			for j: int in range(n):
+				var p: Vector2 = a.lerp(c, float(j) / float(n)) + inward * (COLUMN_W * 0.5 + 0.05)
+				_column(W, p, COLUMN_W * 0.5, y1, top, Vector2(float(j) * 0.1, v0), Vector2(float(j) * 0.1 + 0.03, v1))
+
+
+## A square column (four wall quads, no top or bottom) at `p`, half width `hw`, from y0 to y1, on atlas rect t0 .. t1.
+static func _column(W: Walls, p: Vector2, hw: float, y0: float, y1: float, t0: Vector2, t1: Vector2) -> void:
+	var c0 := Vector2(p.x - hw, p.y - hw)
+	var c1 := Vector2(p.x + hw, p.y - hw)
+	var c2 := Vector2(p.x + hw, p.y + hw)
+	var c3 := Vector2(p.x - hw, p.y + hw)
+	W.wall(c0, c1, y0, y1, t0.x, t1.x, t0.y, t1.y, 0.0, 0.0, 0.0, 0.0, Vector2(0.0, -1.0))
+	W.wall(c1, c2, y0, y1, t0.x, t1.x, t0.y, t1.y, 0.0, 0.0, 0.0, 0.0, Vector2(1.0, 0.0))
+	W.wall(c2, c3, y0, y1, t0.x, t1.x, t0.y, t1.y, 0.0, 0.0, 0.0, 0.0, Vector2(0.0, 1.0))
+	W.wall(c3, c0, y0, y1, t0.x, t1.x, t0.y, t1.y, 0.0, 0.0, 0.0, 0.0, Vector2(-1.0, 0.0))
+
+
+## The Opus towers of the map data, by id (cached id of the first: it carries the cranes and the hoarding).
+static func _opus_buildings() -> Array:
+	var md: MapData = MapData.load_default()
+	var out: Array = []
+	if md == null:
+		return out
+	for b: Dictionary in md.buildings():
+		if str(b.get("skin", "")) == "opus" and not MapBuilder.is_msft(b):
+			out.append(b)
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["id"]) < int(y["id"]))
+	return out
+
+
+static func _first_opus_id() -> int:
+	if _opus_first < 0:
+		var ob: Array = _opus_buildings()
+		_opus_first = int(ob[0]["id"]) if not ob.is_empty() else 0
+	return _opus_first
+
+
+## Two cranes, beside the first two Opus towers on the side of the site's middle: [{mast (Vector2), dir (Vector2: the
+## jib, over its tower), h (mast top)}]. A mast closer than CINE_CLEAR_M to a baked cinematic stage is dropped.
+static func _crane_plan() -> Array:
+	var ob: Array = _opus_buildings()
+	var md: MapData = MapData.load_default()
+	var top: float = 0.0
+	var mid := Vector2.ZERO
+	for b: Dictionary in ob:
+		top = maxf(top, MapBuilder._building_height(b))
+		mid += MapBuilder._centroid(MapBuilder._open(MapData.poly(b["outer"])))
+	if ob.is_empty():
+		return []
+	mid /= float(ob.size())
+	var site: Variant = md.landmark("opus_site") if md != null else null
+	if site is Array:
+		mid = MapBuilder._centroid(MapBuilder._open(MapData.poly(site)))
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	var out: Array = []
+	for i: int in range(mini(2, ob.size())):
+		var ring: PackedVector2Array = MapBuilder._open(MapData.poly(ob[i]["outer"]))
+		var cb: Vector2 = MapBuilder._centroid(ring)
+		var d: Vector2 = (mid - cb).normalized() if mid.distance_to(cb) > 1.0 else Vector2.RIGHT
+		var t: float = 0.0
+		while t < 80.0 and Geometry2D.is_point_in_polygon(cb + d * t, ring):
+			t += 1.0
+		var mast: Vector2 = cb + d * (t + 4.0 + CRANE_W * 0.5)
+		var clear: bool = true
+		for q: Vector2 in cine:
+			if q.distance_to(mast) < CINE_CLEAR_M:
+				clear = false
+		if clear:
+			out.append({"mast": mast, "dir": -d, "h": top + CRANE_ABOVE_M})
+	return out
+
+
+## The cab, the counterweights and the hook block of the cranes (the first Opus tower's trim surface: no extra draw call).
+static func _emit_crane_blocks(pb: MapBuilder.Batch, cranes: Array) -> void:
+	for cr: Dictionary in cranes:
+		var m: Vector2 = cr["mast"]
+		var d: Vector2 = cr["dir"]
+		var h: float = cr["h"]
+		var side := Vector2(-d.y, d.x)
+		pb.col = COUNTERWEIGHT
+		var cw: Vector2 = m - d * (CRANE_COUNTER_M - 2.0)
+		_slab(pb, cw - side * 1.2, cw + side * 1.2, d, -1.5, 3.0, h - 2.6, h)
+		pb.col = CRANE_COLOR
+		_slab(pb, m - side * 1.0, m + side * 1.0, d, CRANE_W * 0.5, 2.2, h - 4.5, h - 1.5)
+		var hook: Vector2 = m + d * (CRANE_JIB_M * 0.6)
+		pb.col = COUNTERWEIGHT
+		_slab(pb, hook - side * 0.4, hook + side * 0.4, d, -0.4, 0.8, h - 14.0, h - 13.0)
+
+
+## The blue hoarding along every edge of the landmark "opus_site" that has a carriageway within 12 m in front of it.
+static func _emit_hoarding(pb: MapBuilder.Batch) -> void:
+	var md: MapData = MapData.load_default()
+	var site: Variant = md.landmark("opus_site") if md != null else null
+	if not (site is Array):
+		return
+	var ring: PackedVector2Array = MapBuilder._open(MapData.poly(site))
+	var rd: Dictionary = _ring_data(ring, false)
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	pb.col = HOARDING
+	for sg: Dictionary in rd["segs"]:
+		var a: Vector2 = sg["a"]
+		var c: Vector2 = sg["c"]
+		var out: Vector2 = sg["out"]
+		var mid: Vector2 = a.lerp(c, 0.5)
+		if float(sg["len"]) < 4.0 or not MapBuilder._near_carriageway(mid + out * 6.0, 6.0):
+			continue
+		var clear: bool = true
+		for q: Vector2 in cine:
+			if Geometry2D.get_closest_point_to_segment(q, a, c).distance_to(q) < CINE_CLEAR_M:
+				clear = false
+		if clear:
+			_slab(pb, a, c, out, -0.12, 0.12, 0.0, HOARDING_H)
+
+
+## The crane lattice (one MultiMeshInstance3D "Cranes" of mast and jib sections under `parent`), the red lights at the
+## jib tips and mast tops (MapBuilder roof-light set when it is being collected) and a BoxShape3D per mast.
+static func _add_cranes(parent: Node3D, cranes: Array, colliders: bool) -> void:
+	var xf: Array = []
+	for cr: Dictionary in cranes:
+		var m: Vector2 = cr["mast"]
+		var d: Vector2 = cr["dir"]
+		var h: float = cr["h"]
+		var n: int = ceili(h / CRANE_SECTION_M)
+		var y0: float = h - float(n) * CRANE_SECTION_M
+		for k: int in range(n + 1):
+			xf.append(Transform3D(Basis.IDENTITY, Vector3(m.x, y0 + float(k) * CRANE_SECTION_M, m.y)))
+		# jib and counter-jib: sections lying along d (local y along the arm, local z up)
+		var d3 := Vector3(d.x, 0.0, d.y)
+		var basis := Basis(d3.cross(Vector3.UP), d3, Vector3.UP)
+		var arm := basis
+		for k: int in range(ceili(CRANE_JIB_M / CRANE_SECTION_M)):
+			var o: Vector2 = m + d * (CRANE_W * 0.5 + float(k) * CRANE_SECTION_M)
+			xf.append(Transform3D(arm, Vector3(o.x, h - CRANE_W * 0.5, o.y)))
+		for k: int in range(1, ceili(CRANE_COUNTER_M / CRANE_SECTION_M) + 1):
+			var o: Vector2 = m - d * (CRANE_W * 0.5 + float(k) * CRANE_SECTION_M)
+			xf.append(Transform3D(arm, Vector3(o.x, h - CRANE_W * 0.5, o.y)))
+		if MapBuilder._roof_lights != null:
+			var tip: Vector2 = m + d * (CRANE_W * 0.5 + CRANE_JIB_M)
+			(MapBuilder._roof_lights as Array).append(Vector3(tip.x, h + 0.6, tip.y))
+			(MapBuilder._roof_lights as Array).append(Vector3(m.x, h + CRANE_SECTION_M + 0.6, m.y))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _crane_section()
+	mm.instance_count = xf.size()
+	for i: int in range(xf.size()):
+		mm.set_instance_transform(i, xf[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Cranes"
+	mmi.multimesh = mm
+	parent.add_child(mmi)
+	if not colliders:
+		return
+	var sb := StaticBody3D.new()
+	sb.name = "CraneMasts"
+	for cr: Dictionary in cranes:
+		var m: Vector2 = cr["mast"]
+		var h: float = cr["h"]
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(CRANE_W, h, CRANE_W)
+		cs.shape = box
+		cs.position = Vector3(m.x, h * 0.5, m.y)
+		sb.add_child(cs)
+	parent.add_child(sb)
+
+
+## One lattice section CRANE_W x CRANE_SECTION_M (local y up the section): four chords, the rungs at its foot and a
+## diagonal on every face, as thin beams (cached).
+static func _crane_section() -> ArrayMesh:
+	if _section_mesh != null:
+		return _section_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w: float = CRANE_W * 0.5
+	var hgt: float = CRANE_SECTION_M
+	var cs: Array = [Vector3(-w, 0, -w), Vector3(w, 0, -w), Vector3(w, 0, w), Vector3(-w, 0, w)]
+	for i: int in range(4):
+		var a: Vector3 = cs[i]
+		var b: Vector3 = cs[(i + 1) % 4]
+		_beam(st, a, a + Vector3(0, hgt, 0), 0.16)
+		_beam(st, a, b, 0.1)
+		_beam(st, a, b + Vector3(0, hgt, 0), 0.08)
+	_crane_mat_get()
+	st.set_material(_crane_mat)
+	_section_mesh = st.commit()
+	return _section_mesh
+
+
+static func _crane_mat_get() -> StandardMaterial3D:
+	if _crane_mat == null:
+		_crane_mat = StandardMaterial3D.new()
+		_crane_mat.albedo_color = CRANE_COLOR
+		_crane_mat.roughness = 0.7
+		_crane_mat.metallic = 0.2
+	return _crane_mat
+
+
+## A square beam of width `w` from a to b (six faces, flat normals).
+static func _beam(st: SurfaceTool, a: Vector3, b: Vector3, w: float) -> void:
+	var ax: Vector3 = (b - a).normalized()
+	var ref: Vector3 = Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT
+	var u: Vector3 = ax.cross(ref).normalized() * (w * 0.5)
+	var v: Vector3 = ax.cross(u).normalized() * (w * 0.5)
+	var c: Array = [-u - v, u - v, u + v, -u + v]
+	for i: int in range(4):
+		var p0: Vector3 = a + c[i]
+		var p1: Vector3 = a + c[(i + 1) % 4]
+		var p2: Vector3 = b + c[(i + 1) % 4]
+		var p3: Vector3 = b + c[i]
+		var nrm: Vector3 = (c[i] + c[(i + 1) % 4]).normalized()
+		_beam_quad(st, p0, p1, p2, p3, nrm)
+	_beam_quad(st, a + c[0], a + c[1], a + c[2], a + c[3], -ax)
+	_beam_quad(st, b + c[0], b + c[1], b + c[2], b + c[3], ax)
+
+
+static func _beam_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, want: Vector3) -> void:
+	for tri: Array in [[p0, p1, p2], [p0, p2, p3]]:
+		var q0: Vector3 = tri[0]
+		var q1: Vector3 = tri[1]
+		var q2: Vector3 = tri[2]
+		var order: Array = [q0, q2, q1] if (q1 - q0).cross(q2 - q0).dot(want) > 0.0 else [q0, q1, q2]
+		for q: Vector3 in order:
+			st.set_normal(want)
+			st.add_vertex(q)
+
 
 ## [ring, sharp flags]: every convex corner of about 90 degrees between two long edges replaced by a CORNER_R arc
 ## (CORNER_SEGS segments, a quadratic curve through the corner's tangent points); arc vertices are not sharp, so the facade

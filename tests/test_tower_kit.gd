@@ -11,7 +11,7 @@
 extends SceneTree
 
 const BE6_ID: int = 1308943355
-const MAX_BUILD_MS: int = 1500        # all 74 skinned buildings at lod 0 (the brief allows +150 ms over the old build)
+const MAX_BUILD_MS: int = 1000        # all 74 skinned buildings at lod 0, materials loaded (150-400 ms; loaded machines vary)
 
 var _done: bool = false
 var _frames: int = 0
@@ -69,6 +69,12 @@ func _run() -> String:
 	_check(not TowerKit.handles({"id": 2, "skin": "rainbow"}, {"lod": 2}), "lod 2 keeps the plain boxes")
 	_check(not TowerKit.handles({"id": 3, "skin": "nope"}, {}), "an unknown skin is not handled")
 
+	# the atlases load once per skin (about 2 MB each): timed apart from the geometry
+	var tl: int = Time.get_ticks_msec()
+	MapBuilder.materials()
+	for skin: String in TowerSkins.SKINS.keys():
+		TowerSkins.material(skin)
+	var ms_tex: int = Time.get_ticks_msec() - tl
 	var t0: int = Time.get_ticks_msec()
 	var built: Array = []
 	for b: Dictionary in skinned:
@@ -102,8 +108,9 @@ func _run() -> String:
 
 	_check_be(world)
 	_check_shapes(skinned, built)
+	_check_site(world, skinned, built)
 	_check_night()
-	return "skinned=%d build=%dms wall_tris=%d fronts=%d canopies=%d" % [skinned.size(), ms, tris, fronts, canopies]
+	return "skinned=%d build=%dms atlases=%dms wall_tris=%d fronts=%d canopies=%d" % [skinned.size(), ms, ms_tex, tris, fronts, canopies]
 
 
 func _check_collider(mi: MeshInstance3D, tag: String) -> void:
@@ -196,7 +203,7 @@ func _check_rows(mi: MeshInstance3D, b: Dictionary, tag: String) -> Dictionary:
 			outside_low += 1
 	if podium > 0 and outside_low > 0:
 		res["canopy"] = 1
-	if podium == 0:
+	if podium == 0 and int(b["id"]) != TowerKit._first_opus_id():   # the first Opus tower carries the site hoarding
 		_check(outside_low == 0, "%s: no podium, so no canopy (%d low trim triangles outside the footprint)" % [tag, outside_low])
 	return res
 
@@ -261,6 +268,61 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 	_check(rounded >= 1, "at least one Beverly tower with rounded corners (got %d)" % rounded)
 	_check(dormers == 1, "the Ginza block has dormers (got %d)" % dormers)
 	print("shapes: step3=%d rounded=%d ginza=%d" % [steps, rounded, dormers])
+
+
+## T6 the Opus One site: no facade over the top SITE_OPEN_STOREYS storeys (slabs and columns only), two cranes (one
+## MultiMesh, one BoxShape3D per mast) clear of the baked cinematic stages, the blue hoarding by the road.
+func _check_site(world: Node3D, skinned: Array, built: Array) -> void:
+	var opus: int = 0
+	for i: int in range(skinned.size()):
+		var b: Dictionary = skinned[i]
+		var mi: MeshInstance3D = built[i] as MeshInstance3D
+		if str(b["skin"]) != "opus" or mi == null:
+			continue
+		opus += 1
+		var levels: int = MapBuilder._building_levels(b)
+		var ys: PackedFloat32Array = TowerKit._storey_ys(TowerSkins.SKINS["opus"], levels, MapBuilder._building_height(b))
+		var y_open: float = ys[levels - TowerKit.SITE_OPEN_STOREYS]
+		var arr: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(0))
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var facade: int = 0
+		var frame: int = 0
+		for t: int in range(0, v.size(), 3):
+			var cy: float = (v[t].y + v[t + 1].y + v[t + 2].y) / 3.0
+			if cy <= y_open + 0.01:
+				continue
+			if int(floor(uv[t].y * TowerSkins.ROWS + 0.001)) == int(TowerSkins.SKINS["opus"]["swatch"]):
+				frame += 1
+			else:
+				facade += 1
+		_check(facade == 0 and frame > 0, "%d: the top %d storeys are an open frame (%d facade, %d frame triangles)" % [int(b["id"]), TowerKit.SITE_OPEN_STOREYS, facade, frame])
+	_check(opus == 4, "four Opus towers (got %d)" % opus)
+	var cranes: MultiMeshInstance3D = world.get_node_or_null("Cranes") as MultiMeshInstance3D
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	if _check(cranes != null, "the Opus cranes are built (one MultiMeshInstance3D)"):
+		_check(cranes.multimesh.instance_count >= 40, "crane sections: %d" % cranes.multimesh.instance_count)
+		_check(world.find_children("Cranes", "MultiMeshInstance3D", false, false).size() == 1, "one crane MultiMesh")
+	var masts: StaticBody3D = world.get_node_or_null("CraneMasts") as StaticBody3D
+	if _check(masts != null and masts.get_child_count() == 2, "two crane mast colliders"):
+		for cs: Node in masts.get_children():
+			var p: Vector3 = (cs as CollisionShape3D).position
+			_check((cs as CollisionShape3D).shape is BoxShape3D, "a mast collider is a box")
+			for q: Vector2 in cine:
+				_check(q.distance_to(Vector2(p.x, p.z)) >= TowerKit.CINE_CLEAR_M, "mast %s clear of the cinematic stage at %s" % [p, q])
+	# hoarding: blue trim triangles near the ground of the first Opus tower
+	var first: MeshInstance3D = null
+	for i: int in range(skinned.size()):
+		if int(skinned[i]["id"]) == TowerKit._first_opus_id():
+			first = built[i]
+	if _check(first != null, "the first Opus tower is built"):
+		var pa: Array = TowerKit.unindexed((first.mesh as ArrayMesh).surface_get_arrays(2))
+		var cols: PackedColorArray = pa[Mesh.ARRAY_COLOR]
+		var blue: int = 0
+		for c: Color in cols:
+			if c.is_equal_approx(TowerKit.HOARDING):
+				blue += 1
+		_check(blue >= 24, "the blue hoarding stands on the site edges by a road (%d vertices)" % blue)
 
 
 ## The skin materials at night: ViceStyle lights the "skin_" emission map on UV2 at sign_energy.
