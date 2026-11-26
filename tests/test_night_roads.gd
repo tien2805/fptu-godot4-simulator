@@ -145,6 +145,13 @@ func _part_a_kinds() -> bool:
 		var want_h: float = {NightRoads.KIND_VGP: NightRoads.VGP_POLE_H, NightRoads.KIND_MEDIAN_LED: NightRoads.MEDIAN_POLE_H, NightRoads.KIND_MEDIAN_SODIUM: NightRoads.MEDIAN_POLE_H}.get(k, NightRoads.POLE_H)
 		if not _check(absf(nr.lamp_head[i].y - (want_h - 0.2)) < 0.01, "lamp %d (kind %d) head at %.2f m" % [i, k, nr.lamp_head[i].y]):
 			return false
+	# fix round S2: no pole in the keep-out box of the diamond gate (the key and the spot rs-landmarks slides it to)
+	var gate: PackedVector2Array = RoadDress.gate_keepout(MapData.load_default())
+	var under_gate: int = 0
+	for i: int in range(n):
+		if gate.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(nr.lamp_base[i].x, nr.lamp_base[i].z), gate):
+			under_gate += 1
+	_check(gate.size() == 4 and under_gate == 0, "%d lamps in the diamond gate box" % under_gate)
 	var want_gap: Dictionary = {NightRoads.KIND_VGP: NightRoads.SPACING_VGP, NightRoads.KIND_MEDIAN_LED: NightRoads.SPACING_MEDIAN, NightRoads.KIND_MEDIAN_SODIUM: NightRoads.SPACING_MEDIAN}
 	for k: int in [NightRoads.KIND_CLASSIC, NightRoads.KIND_VGP, NightRoads.KIND_MEDIAN_LED, NightRoads.KIND_MEDIAN_SODIUM]:
 		var pts: PackedVector2Array = by_kind.get(k, PackedVector2Array())

@@ -138,6 +138,8 @@ var _t: float = 0.0
 var _near_i: PackedInt32Array = PackedInt32Array()
 var _near_d: PackedFloat32Array = PackedFloat32Array()
 var _clear_pts: PackedVector2Array = PackedVector2Array()
+var _gate_poly: PackedVector2Array = PackedVector2Array()   # RoadDress.gate_keepout: no pole under the diamond gate
+var _gate_box: Rect2 = Rect2()
 var _spot_clear: PackedVector3Array = PackedVector3Array()   # x, y = map point, z = radius without spot lamps
 var _spot_bld: Array = []                                    # [polygon, bbox] of the footprints near the rings
 var _spot_ring: PackedInt32Array = PackedInt32Array()        # ring index of each spot lamp
@@ -166,6 +168,8 @@ func build(md: MapData, regions: Array, skip_poly: PackedVector2Array = PackedVe
 	var seen: Dictionary = {}
 	var taken: Dictionary = {}
 	_clear_pts = cine_clear_points()
+	_gate_poly = RoadDress.gate_keepout(md)
+	_gate_box = MapBuilder._bbox(_gate_poly) if _gate_poly.size() >= 3 else Rect2()
 	var by_id: Dictionary = {}
 	var by_name: Dictionary = {}   # `wide` medians: the same-name ways (rs-data: a D1 way need not have a pair)
 	for r: Dictionary in md.roads():
@@ -494,6 +498,8 @@ func _place_median(r: Dictionary, others: Array, water: Array, skip_poly: Packed
 ## spot = a Wave 7 spot lamp: the stage discs and the building footprints instead of the CINE_CLEAR rule.
 func _lamp_ok(c: Vector2, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary, spot: bool = false) -> bool:
 	if skip_poly.size() >= 3 and skip_box.has_point(c) and Geometry2D.is_point_in_polygon(c, skip_poly):
+		return false
+	if _gate_poly.size() >= 3 and _gate_box.has_point(c) and Geometry2D.is_point_in_polygon(c, _gate_poly):
 		return false
 	if spot:
 		for k3: Vector3 in _spot_clear:

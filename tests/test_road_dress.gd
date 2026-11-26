@@ -122,6 +122,28 @@ func _run() -> String:
 		if not seen.has(key):
 			seen[key] = []
 		(seen[key] as Array).append(p)
+	# fix round S2: the diamond gate box (key + the spot rs-landmarks slides the gate to) keeps every tree, belt tree,
+	# plate, sign and EV post out
+	var gate: PackedVector2Array = RoadDress.gate_keepout(md)
+	var gate_hits: int = 0
+	var gate_pts: Array = []
+	for t: Array in trees:
+		gate_pts.append(Vector2((t[0] as Vector3).x, (t[0] as Vector3).z))
+	gate_pts.append_array(Array(d.belt_points))
+	for pl: Array in d.plates:
+		gate_pts.append(Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z))
+	for v3: Vector3 in d.speed_signs:
+		gate_pts.append(Vector2(v3.x, v3.z))
+	for v3: Vector3 in d.ev_posts:
+		gate_pts.append(Vector2(v3.x, v3.z))
+	for gp: Vector2 in gate_pts:
+		if Geometry2D.is_point_in_polygon(gp, gate):
+			gate_hits += 1
+	var moved: Vector2 = (gate[0] + gate[1] + gate[2] + gate[3]) * 0.25 if gate.size() == 4 else Vector2.ZERO
+	print("gate box: centre %s, %d dress points inside" % [str(moved), gate_hits])
+	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(Vector2(2177.82, 254.52), gate), "the gate box covers the vgp_gate key")
+	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(Vector2(2177.82, 254.52) + Vector2(-sin(deg_to_rad(-69.9)), -cos(deg_to_rad(-69.9))) * 22.0, gate), "the gate box covers the gate's moved spot (22 m along Cau Vong 5)")
+	_check(gate_hits == 0, "%d trees / plates / signs / posts in the diamond gate box" % gate_hits)
 	var n_broad: int = 0
 	for reg: String in broad_per_region.keys():
 		n_broad += int(broad_per_region[reg])

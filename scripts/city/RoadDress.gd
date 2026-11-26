@@ -70,6 +70,12 @@ const FENCE_H: float = 1.8
 const MAX_PLATES: int = 80
 const PLATE_RANGE: float = 35.0
 const SPEED_SIGNS: int = 5
+# the diamond gate over Cầu Vồng 5 (vgp_gate [x, z, yaw]): rs-landmarks builds it GATE_SLIDE_SEEN m along its forward
+# axis from the key (its pylons slide clear of a footprint; the slide is decided at run time and not exposed), so the
+# keep-out box runs from the key to the moved spot, GATE_KEEP_ALONG m beyond each, GATE_KEEP_ACROSS m either side
+const GATE_SLIDE_SEEN: float = 22.0
+const GATE_KEEP_ALONG: float = 8.0
+const GATE_KEEP_ACROSS: float = 16.0
 const ENTRANCE_REACH: float = 15.0   # a VGP way end this close to a primary / secondary / tertiary road = an entrance
 const EV_HAIDANG: int = 20
 const EV_D2A: int = 12
@@ -151,9 +157,28 @@ static func _context(md: MapData) -> Dictionary:
 	for p: Dictionary in md.pois():
 		if str(p.get("kind", "")) == "bus_stop":
 			keep.append([Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))), TREE_STOP_CLEAR])
-	_ctx = {"keep": keep, "no_go": pc["no_go"], "cine": NightRoads.cine_clear_points()}
+	var no_go: Array = (pc["no_go"] as Array).duplicate()
+	var gate: PackedVector2Array = gate_keepout(md)
+	if gate.size() >= 3:
+		no_go.append([gate, MapBuilder._bbox(gate)])
+	_ctx = {"keep": keep, "no_go": no_go, "cine": NightRoads.cine_clear_points()}
 	_ctx_md = md
 	return _ctx
+
+
+## The keep-out box round the diamond gate (map plane, 4 corners; empty without the vgp_gate key): from the key's
+## point to GATE_SLIDE_SEEN m along the gate's forward axis, grown GATE_KEEP_ALONG / GATE_KEEP_ACROSS m.
+static func gate_keepout(md: MapData) -> PackedVector2Array:
+	var g: Variant = md.landmark("vgp_gate") if md != null else null
+	if not (g is Array and (g as Array).size() >= 3):
+		return PackedVector2Array()
+	var p0 := Vector2(float(g[0]), float(g[1]))
+	var yaw: float = deg_to_rad(float(g[2]))
+	var fwd := Vector2(-sin(yaw), -cos(yaw))   # Landmarks' gate frame: the slide runs along this
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var a: Vector2 = p0 - fwd * GATE_KEEP_ALONG
+	var b: Vector2 = p0 + fwd * (GATE_SLIDE_SEEN + GATE_KEEP_ALONG)
+	return PackedVector2Array([a - right * GATE_KEEP_ACROSS, b - right * GATE_KEEP_ACROSS, b + right * GATE_KEEP_ACROSS, a + right * GATE_KEEP_ACROSS])
 
 
 ## True when a tree (or a post) may stand at `c`: own = the road id it belongs to (-1 = none).
