@@ -10,6 +10,9 @@
 #   - [Esc] held SKIP_HOLD_S skips to the end (the rank already counts).
 #   - the card: "THÂN HƠN: PHÚC · BẬC 2", "MỞ NĂNG LỰC: Hóng hớt", the ability's line, the gift, and the two buttons of
 #     spec 5.1: "TỚI TỐI LUÔN" ([Enter], director.end_free_beat() when the director has it) and "ĐI CHƠI TIẾP".
+#     Review B2 (night falls only when the player says so): [Enter] never advances a bubble, and the card's buttons and
+#     its [Enter] arm CARD_ARM_S after it shows; an [Enter] counts only after CARD_ARM_S without one, so pressing it
+#     over and over through the chat never presses TỚI TỐI LUÔN.
 # It pauses while the phone is closed or shows another page or thread; freed early (the phone closed under a cinematic,
 # the scene left) it adds what was not shown yet, so the thread is complete. StoryPhone owns it (phone.chat), routes keys
 # to handle_key() and calls decorate(list) at the end of the thread view, so a refresh never loses the chat's widgets.
@@ -25,6 +28,7 @@ const TYPING_PER_CHAR: float = 0.008
 const READ_S: float = 0.8             # the pause after a bubble finished typing
 const READ_PER_CHAR: float = 0.03
 const SKIP_HOLD_S: float = 0.6
+const CARD_ARM_S: float = 0.4        # review B2: the card's buttons and [Enter] wait this long, and [Enter] this long quiet
 const T_TYPING: String = "%s đang nhập..."
 const T_CARD: String = "THÂN HƠN: %s · BẬC %d"
 const T_ABILITY: String = "MỞ NĂNG LỰC: %s"
@@ -52,6 +56,8 @@ var script_lines: Array = []       # [[speaker, text], ...] up to the choice (wi
 var t: float = 0.0
 var wait_s: float = 0.0
 var skip_t: float = -1.0
+var card_t: float = 0.0            # time the card has shown (live)
+var _enter_gap: float = 99.0       # time since the last [Enter] press
 var typer: StoryRadio
 var typing_label: Label = null
 var _last_bubble: Label = null
@@ -104,6 +110,7 @@ func _process(delta: float) -> void:
 func step(dt: float) -> void:
 	if state == "done":
 		return
+	_enter_gap += dt
 	if skip_t >= 0.0:
 		skip_t += dt
 		if skip_t >= SKIP_HOLD_S:
@@ -124,6 +131,8 @@ func step(dt: float) -> void:
 			t += dt
 			if t >= wait_s:
 				_next()
+		"card":
+			card_t += dt
 
 
 ## The speaker id of the bubble at script index i.
@@ -169,6 +178,16 @@ func _to_read() -> void:
 
 func _next() -> void:
 	_begin_bubble()
+
+
+## The card's buttons answer (review B2): CARD_ARM_S after it showed.
+func card_armed() -> bool:
+	return state == "card" and card_t >= CARD_ARM_S
+
+
+func _on_card_button(to_night: bool) -> void:
+	if card_armed():
+		close_card(to_night)
 
 
 ## [E] / [Space] / a click: the typing at once, then the next bubble.
@@ -226,6 +245,7 @@ func _to_card() -> void:
 	if director != null and is_instance_valid(director) and director.has_method("save_game"):
 		director.call("save_game")
 	state = "card"
+	card_t = 0.0
 	_redraw()
 	finished.emit(ally, rank)
 
@@ -347,7 +367,7 @@ func _card() -> PanelContainer:
 		b.custom_minimum_size = Vector2(0.0, 40.0)
 		b.add_theme_font_size_override("font_size", 16)
 		b.add_theme_color_override("font_color", StoryPhone.CYAN if bool(pair[2]) else Color("#E9E1FF"))
-		b.pressed.connect(close_card.bind(bool(pair[2])))
+		b.pressed.connect(_on_card_button.bind(bool(pair[2])))
 		col.add_child(b)
 	return card
 
@@ -365,19 +385,22 @@ func handle_key(k: InputEventKey) -> bool:
 		elif not k.pressed:
 			skip_t = -1.0
 		return true
+	var enter: bool = code == KEY_ENTER or code == KEY_KP_ENTER
 	if not k.pressed or k.echo:
-		return code == KEY_P or (code >= KEY_1 and code <= KEY_8) or code == KEY_E or code == KEY_SPACE or code == KEY_ENTER or code == KEY_KP_ENTER
+		return code == KEY_P or (code >= KEY_1 and code <= KEY_8) or code == KEY_E or code == KEY_SPACE or enter
+	if enter:
+		var quiet: bool = _enter_gap >= CARD_ARM_S
+		_enter_gap = 0.0
+		if card_armed() and quiet:
+			close_card(true)
+		return true                   # [Enter] never advances a bubble (review B2)
 	match state:
 		"choice":
 			if code == KEY_1 or code == KEY_2:
 				choose(int(code - KEY_1))
 				return true
-		"card":
-			if code == KEY_ENTER or code == KEY_KP_ENTER:
-				close_card(true)
-				return true
 		"typing", "show", "read":
-			if code == KEY_E or code == KEY_SPACE or code == KEY_ENTER or code == KEY_KP_ENTER:
+			if code == KEY_E or code == KEY_SPACE:
 				advance()
 				return true
 	return code == KEY_P or (code >= KEY_1 and code <= KEY_8)   # no closing and no tab switch while the chat plays

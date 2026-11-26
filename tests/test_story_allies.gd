@@ -84,6 +84,7 @@ func _run() -> void:
 	_hangouts()
 	_invitation()
 	_chat()
+	_enter_spam()
 	_today_row()
 	_revive()
 	_week_hooks()
@@ -284,7 +285,11 @@ func _chat() -> void:
 	var enter := InputEventKey.new()
 	enter.physical_keycode = KEY_ENTER
 	enter.pressed = true
-	_check(c.handle_key(enter), "[Enter] takes the card")
+	(phone.list.find_child("NightButton", true, false) as Button).pressed.emit()
+	_check(c.handle_key(enter) and int(d.get("ended")) == 0 and c.state == "card", "the card's first 0.4 s: neither a click nor [Enter] counts")
+	for i: int in 15:
+		c.step(1.0 / 30.0)
+	_check(c.handle_key(enter), "[Enter] takes the card after 0.4 s without [Enter]")
 	_check(int(d.get("ended")) == 1 and not phone.is_open() and phone.chat == null, "TỚI TỐI LUÔN ends the free beat and closes the phone")
 	_check(int(d.get("saves")) >= 1, "the conversation is saved")
 	# a second chat, skipped with [Esc] held; ĐI CHƠI TIẾP
@@ -301,6 +306,8 @@ func _chat() -> void:
 	for i: int in 25:
 		c2.step(1.0 / 30.0)
 	_check(c2.state == "card" and (d.get("texts") as Array).size() - n0 == AllyScenes.count(AllyScenes.scene("duy", 1)), "[Esc] held skips to the card with every bubble")
+	for i: int in 15:
+		c2.step(1.0 / 30.0)
 	(phone.list.find_child("StayButton", true, false) as Button).pressed.emit()
 	_check(int(d.get("ended")) == 1 and not phone.is_open() and phone.chat == null, "ĐI CHƠI TIẾP keeps the day and closes the phone")
 	# a chat freed mid-way fills the thread
@@ -322,6 +329,56 @@ func _chat() -> void:
 	var hb: Button = phone.list.find_child("HangoutButton", true, false) as Button
 	_check(hb != null and hb.text == "RỦ PHÚC ĐI CHƠI (dùng buổi ban ngày)", "an ally's thread offers the hangout")
 	phone.close()
+	phone.queue_free()
+	d.queue_free()
+
+
+## Review B2: [Enter] pressed over and over through a whole chat (with [E] for the bubbles and [1] for the reply) never
+## presses TỚI TỐI LUÔN; [Enter] after a pause still does.
+func _enter_spam() -> void:
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("allies_spam.cfg")
+	var d: Node = _stub()
+	(d.get("flags") as Dictionary)["ally_invite_d1_free"] = ""
+	d.call("enter_free", 1)
+	var phone := StoryPhone.new()
+	phone.setup(d, null, null)
+	layer.add_child(phone)
+	phone.start_hangout("phuc", {"manual": true})
+	var c: PhoneChat = phone.chat
+	var keys: Array[InputEventKey] = []
+	for code: Key in [KEY_ENTER, KEY_E, KEY_1]:
+		var down := InputEventKey.new()
+		down.physical_keycode = code
+		down.pressed = true
+		var up := InputEventKey.new()
+		up.physical_keycode = code
+		keys.append(down)
+		keys.append(up)
+	var n: int = 0
+	var shown_before: int = 0
+	var on_card: int = 0
+	while n < 3000 and is_instance_valid(c) and on_card < 90:   # the whole chat, then 3 s more on the card
+		n += 1
+		c.handle_key(keys[0])        # [Enter] every step (30 a second)
+		c.handle_key(keys[1])
+		if n % 2 == 0:
+			c.handle_key(keys[2])    # [E] every other step
+			c.handle_key(keys[3])
+		if c.state == "choice":
+			c.handle_key(keys[4])
+		c.step(1.0 / 30.0)
+		if c.state != "card":
+			shown_before = c.shown
+		else:
+			on_card += 1
+	_check(is_instance_valid(c) and c.state == "card" and int(d.get("ended")) == 0 and phone.is_open(), "[Enter] spam through the chat and on the card: TỚI TỐI LUÔN never pressed")
+	_check(shown_before == AllyScenes.count(AllyScenes.scene("phuc", 1)), "the bubbles still went by with [E] (%d)" % shown_before)
+	if is_instance_valid(c):
+		for i: int in 15:
+			c.step(1.0 / 30.0)
+		c.handle_key(keys[0])
+		_check(int(d.get("ended")) == 1 and not phone.is_open(), "[Enter] after a pause ends the free beat")
 	phone.queue_free()
 	d.queue_free()
 
