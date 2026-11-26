@@ -339,7 +339,7 @@ const SHOTS: Array = [
 	{"id": "stage2_parking", "group": "stage", "scene": "stage", "session": "s2", "path": "res://scenes/Stage2_Parking.tscn", "cam": "game", "hud": true, "settle": 300,
 		"place": "Stage 2: parking and the run to class", "desc": "Man 2 (parking): about 5 s in"},
 	{"id": "stage3_classroom", "group": "stage", "scene": "stage", "session": "s3", "path": "res://scenes/Stage3_ClassroomFAP.tscn", "cam": "game", "hud": true, "settle": 300,
-		"place": "Stage 3: roll call in the classroom", "desc": "Man 3 (roll-call typing in class): about 5 s in"},
+		"place": "Stage 3: the class, request by request", "desc": "Man 3 (the WarioWare class: one request at a time, the roll call last): about 5 s in"},
 	{"id": "stage3_classroom_room", "group": "stage", "scene": "stage", "session": "s3", "path": "res://scenes/Stage3_ClassroomFAP.tscn", "cam": "free",
 		"pos": Vector3(-1.5, 1.7, 2.2), "look": Vector3(7.0, 1.3, -2.5), "fov": 72.0,
 		"place": "Stage 3: the classroom interior", "desc": "The classroom interior of Man 3, HUD off"},
@@ -594,6 +594,9 @@ const SHOTS: Array = [
 	{"id": "s1_win_card", "group": "w9-class", "scene": "stage", "session": "w9_s1", "path": "res://scenes/Main.tscn", "cam": "game", "hud": true, "settle": 200,
 		"steps": [["call", "/root/Main/HUD", "_on_destination_reached"], ["wait", 120]], "closes": true,
 		"place": "Stage 1: the ride", "desc": "Man 1: the result card of a finish"},
+	{"id": "d0_exam_win_card", "group": "w9-class", "scene": "stage", "beat": "d0_exam", "session": "w9_d0ex", "path": "res://scenes/StageExtra_EOSExam.tscn", "cam": "game", "hud": true, "settle": 200,
+		"steps": [["call", "", "_complete_stage"], ["wait", 120]], "closes": true,
+		"place": "Day 0: room 311", "desc": "Day 0 (story): the passive shell card under StoryDirector's own result panel (the tall Extra card)"},
 	# W8 brands fix round: the courtyard plaque and poster (no real person)
 	{"id": "vtn_plaque_court", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 52, 0, 45],
 		"pos": ["campus", 52, 1.8, 36.5], "look": ["campus", 52, 2.6, 32.5], "fov": 62.0,
