@@ -1105,4 +1105,13 @@ const SHOTS: Array = [
 		"place": "BE6 guard booth", "desc": "Chu Tam at the booth and co Sau Hong by the tra da stall, one line in a bubble, morning"},
 	{"id": "home_regulars_night", "group": "w10-home", "tod": "night", "cam": "free", "tp": ["be6_door", 6, 0, 2], "pos": ["be6_door", 19, 2.0, 8], "look": ["be6_door", 11, 1.0, -1.5], "fov": 60.0,
 		"place": "BE6 forecourt, east", "desc": "Co O Bu by the banh mi cart and the lift repairman by the annex, night"},
+	{"id": "home_room_window_day", "group": "w10-home", "tod": "noon", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
+		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["run", 90]], "after": [["perf"]],
+		"place": "Phong 0611", "desc": "Phong 0611 by day: the desk under the window, the city through the tower wall"},
+	{"id": "home_room_window_night", "group": "w10-home", "tod": "night", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
+		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["run", 90]], "after": [["perf"]],
+		"place": "Phong 0611", "desc": "Phong 0611 at night: the lamp, the window onto the lit city"},
+	{"id": "home_room_bed", "group": "w10-home", "tod": "noon", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
+		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["run", 10], ["call", "/root/FreeRoam/BE6Home/HomeRoom", "pose_at", ["shelf"]], ["run", 90]],
+		"place": "Phong 0611", "desc": "Phong 0611: the bed, the shelf with the card board, the mini fridge"},
 ]

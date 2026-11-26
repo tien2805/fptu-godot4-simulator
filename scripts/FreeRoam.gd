@@ -1743,6 +1743,7 @@ func story_mission_active() -> bool:
 ## Weapons and the wheel are off while riding (W-D9: on foot only), during a cinematic / replay (tree paused or
 ## StageManager.cinematic_active), while the map is open or the player is hidden.
 func mayhem_blocked() -> bool:
+	if bool(get_meta(&"mayhem_off", false)): return true   # W10 home: inside Phòng 0611
 	if mounted or cine_player != null or player == null or not player.visible:
 		return true
 	if map_overlay and map_overlay.visible:

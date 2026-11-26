@@ -9,6 +9,9 @@
 #   C. the regulars: five, every day and night post (and the jogger's loop) on the forecourt floor, clear of bodies, out of
 #      every baked stage box near BE6 and every keep-clear circle, 3 m or more from the stalls; the line within SAY_R;
 #      hidden during a cinematic.
+#   D. Phòng 0611: the second car's [E] (LiftPanel's stays on the first), refused while seen, the faded trip up (metas,
+#      in_room_decay, the room shown, mayhem off, [F] eaten), the fixtures' [E], the bed through a stub director (bed beat
+#      -> complete_step, no beat -> "Chưa buồn ngủ"), the fridge once a day, the trip down, leaving by teleport clears.
 # Run:  bash tools/gdtest.sh tests/test_be6_home.gd
 extends SceneTree
 
@@ -55,7 +58,11 @@ func _process(_d: float) -> bool:
 			(home.get("regulars") as BE6Regulars).build_all()
 			_cinematics()
 			_regulars()
-			return _finish()
+			_room_sync()
+			phase = 2
+			frames = 0
+		2:
+			return _room_async()
 	return false
 
 
@@ -231,6 +238,163 @@ func _meshes() -> Array[MeshInstance3D]:
 		if mi.mesh != null:
 			out.append(mi)
 	return out
+
+
+# ---------------------------------------------------------------------------
+# D. Phòng 0611
+# ---------------------------------------------------------------------------
+class StubDirector extends Node:
+	var spawn: Variant = null
+	var kind: String = "bed"
+	var completed: String = ""
+	var day: int = 3
+	func beat() -> Dictionary:
+		return {"id": "d3_bed", "kind": kind}
+	func complete_step(id: String) -> bool:
+		completed = id
+		return true
+	func slot_used() -> bool:
+		return true
+	func end_free_beat() -> bool:
+		completed = "end_free_beat"
+		return true
+
+
+class StubWanted extends WantedDirector:
+	var decay: Array = []
+	var changed: int = 0
+	func in_room_decay(on: bool) -> void:
+		decay.append(on)
+	func change_clothes() -> bool:
+		changed += 1
+		return true
+
+
+var room: HomeRoom
+var stub_w: StubWanted
+var real_w: Variant
+var d_step: int = 0
+
+
+func _room_sync() -> void:
+	print("-- D. room")
+	room = home.get("room")
+	if not _check(room != null, "the room controller exists"):
+		return
+	_check(room.room_root != null and not room.room_root.visible, "the room is built and hidden while nobody is in it")
+	_check(room.post != null and room.post.global_position.distance_to(HomeRoom.car2_point()) < 0.01, "the second car's post at lift() + right * 2.4")
+	_check(absf(_fr(HomeRoom.car2_point()).x - _fr(BE6Site.lift()).x - 2.4) < 0.01, "car 2 is 2.4 m right of the first car")
+	var b: Dictionary = Interact.best(HomeRoom.car2_point(), false, roam)
+	_check(String(b.get("label", "")) == HomeRoom.T_UP, "[E] at car 2 reads Lên phòng 0611 (%s)" % b.get("label", ""))
+	var b1: Dictionary = Interact.best(BE6Site.lift(), false, roam)
+	_check(String(b1.get("label", "")) != HomeRoom.T_UP, "LiftPanel keeps the first car's [E] (%s)" % b1.get("label", ""))
+	var b2: Dictionary = Interact.best(RoomBuilder.fixture_point("bed"), false, roam)
+	_check(String(b2.get("label", "")) != HomeRoom.T_BED, "no room [E] while outside")
+	# a stub wanted (world2's calls) replaces the real one for the room part
+	real_w = roam.get("wanted")
+	stub_w = StubWanted.new()
+	roam.set("wanted", stub_w)
+	stub_w.seen = true
+	var pl: Node3D = roam.get("player")
+	pl.call("teleport", HomeRoom.car2_point(), HomeRoom.yaw())
+	_check(not room.go_up() and not room.in_room and String(roam.get("_hint_flash")) == HomeRoom.T_SEEN, "refused while seen: Đang bị để ý, chưa lên được")
+	stub_w.seen = false
+	_check(room.go_up() and room.busy, "the trip up starts (a fade)")
+
+
+func _room_async() -> bool:
+	if frames > 600:
+		fails.append("room step %d timed out" % d_step)
+		return _finish()
+	if room == null:
+		return _finish()
+	if room.busy:
+		return false
+	match d_step:
+		0:
+			_room_inside()
+			d_step = 1
+			_check(room.go_down() and room.busy, "the trip down starts")
+		1:
+			_room_down()
+			return _finish()
+	return false
+
+
+func _room_inside() -> void:
+	_check(room.in_room and room.trips == 1, "in the room after the fade")
+	_check(bool(roam.get_meta(&"in_room", false)) and bool(roam.get_meta(&"mayhem_off", false)), "in_room and mayhem_off set")
+	_check(stub_w.decay == [true], "wanted.in_room_decay(true) called (%s)" % str(stub_w.decay))
+	_check(room.room_root.visible and room.player_inside(), "the room shows, the player stands in it (%s)" % room.local_player())
+	_check(bool(roam.call("mayhem_blocked")), "mayhem_blocked() inside")
+	var lp: Vector3 = room.local_player()
+	_check(absf(lp.y) < 0.3, "the player stands on the room floor (%.2f)" % lp.y)
+	var want: Dictionary = {"door": HomeRoom.T_DOWN, "bed": HomeRoom.T_BED, "wardrobe": HomeRoom.T_WARDROBE, "laptop": HomeRoom.T_DESK,
+		"folder": HomeRoom.T_PROFILE, "shelf": HomeRoom.T_SHELF, "fridge": HomeRoom.T_FRIDGE}
+	for n: String in want.keys():
+		var b: Dictionary = Interact.best(RoomBuilder.fixture_point(n) + Vector3(0.0, 0.05, 0.0), false, roam)
+		_check(String(b.get("label", "")) == String(want[n]), "[E] at the %s reads %s (%s)" % [n, want[n], b.get("label", "")])
+	# [F] is eaten: the bike stays downstairs
+	var bike: Node3D = roam.get("bike")
+	var bp: Vector3 = bike.global_position if bike else Vector3.ZERO
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_F
+	ev.physical_keycode = KEY_F
+	ev.pressed = true
+	root.push_input(ev)
+	_check(not bool(roam.get("mounted")) and (bike == null or bike.global_position.distance_to(bp) < 0.01), "[F] in the room does nothing to the bike")
+	# the bed: a stub director's bed beat completes, a used free beat ends, no such beat says Chưa buồn ngủ
+	var st := StoryRoam.new()
+	var dir := StubDirector.new()
+	st.roam = roam
+	st.director = dir
+	var old_sr: Variant = roam.get("story_roam")
+	roam.set("story_roam", st)
+	room.use_bed()
+	_check(dir.completed == "d3_bed" and dir.spawn == null, "the bed completes the bed beat (%s)" % dir.completed)
+	dir.kind = "free"
+	dir.completed = ""
+	room.use_bed()
+	_check(dir.completed == "end_free_beat", "the bed ends a used free beat (%s)" % dir.completed)
+	dir.kind = "stage"
+	roam.set("_hint_flash", "")
+	room.use_bed()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_NOT_SLEEPY, "no bed beat: Chưa buồn ngủ")
+	# the fridge: once a story day
+	_check(room.fridge_key() == "day_3", "the fridge counts story days (%s)" % room.fridge_key())
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK, "the first trà đá of the day is free")
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_EMPTY, "the second one is not")
+	dir.day = 4
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK, "a new day, a new trà đá")
+	roam.set("story_roam", old_sr)
+	st.free()
+	dir.free()
+	# the wardrobe calls change_clothes, then the phone's wardrobe page
+	room.use_wardrobe()
+	_check(stub_w.changed == 1, "the wardrobe calls wanted.change_clothes()")
+	var ph: Object = roam.call("active_phone")
+	if ph != null and bool(ph.call("is_open")):
+		_check(String(ph.get("page")) == "wardrobe", "the phone shows the wardrobe page (%s)" % ph.get("page"))
+		ph.call("close")
+
+
+func _room_down() -> void:
+	_check(not room.in_room and not bool(roam.get_meta(&"in_room", true)) and not bool(roam.get_meta(&"mayhem_off", true)), "the metas clear on the way down")
+	_check(stub_w.decay == [true, false], "in_room_decay(false) on the way down (%s)" % str(stub_w.decay))
+	_check(not room.room_root.visible, "the room hides again")
+	var pl: Node3D = roam.get("player")
+	_check(pl.global_position.distance_to(HomeRoom.out_xf().origin) < 0.5, "the player is back in front of car 2")
+	# leaving another way: teleported out, the 4 Hz tick clears the metas
+	room.enter_room()
+	_check(room.in_room, "in again")
+	pl.call("teleport", BE6Site.spawn().origin, HomeRoom.yaw())
+	room.tick()
+	_check(not room.in_room and not bool(roam.get_meta(&"in_room", true)), "teleported out: the tick clears in_room")
+	roam.set("wanted", real_w)
+	stub_w.free()
 
 
 # ---------------------------------------------------------------------------
