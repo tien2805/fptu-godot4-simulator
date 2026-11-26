@@ -419,6 +419,7 @@ func build(m: MapData) -> void:
 	_build_light_park()
 	_build_lawn()
 	_build_beach()
+	_build_vinwonders()
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
@@ -1093,6 +1094,229 @@ static func coconut_mesh() -> ArrayMesh:
 	g.add_to(mesh, material("vc"))
 	_coconut = mesh
 	return mesh
+
+
+# --- VinWonders as a skyline (brief parks item 5, SV5.5, R5.18; no name, no brand) -----------------------------------
+
+const WAVE_POOL_AT: Vector2 = Vector2(4144.0, 90.0)      # the 4 569 m2 pool (R1.5)
+const LEISURE_POOL_AT: Vector2 = Vector2(4057.0, 79.0)   # the 3 408 m2 pool
+const NORTH_ISLAND_AT: Vector2 = Vector2(4057.0, -90.0)  # the small pools of the north island (Dream Garden)
+const SLIDE_COLS: Array[Color] = [Color("#F28C28"), Color("#F6C945"), Color("#2FB7B0"), Color("#F28C28"), Color("#2FB7B0")]
+const RAINBOW: Array[Color] = [Color("#D7263D"), Color("#F28C28"), Color("#F6C945"), Color("#4CB050"), Color("#2F7BFF"), Color("#7B3FBF")]
+const TOWER_GREY: Color = Color("#9DA1A6")
+const RIDE_RED: Color = Color("#D7263D")
+const POST_YELLOW: Color = Color("#F6C945")
+const VW_RANGE_M: float = 900.0
+
+## The water park seen from afar: the dark-blue wave-pool ellipse on the big pool, five tube slides on 14 m towers round
+## the leisure pool, a six-lane rainbow slide, a rainbow fan ride on a 12 m mast and a 120 m red ride line on yellow posts
+## along the east edge of the north island. Nothing moves; one box collider per tower.
+func _build_vinwonders() -> void:
+	var wave: PackedVector2Array = _pool_near(WAVE_POOL_AT)
+	var leisure: PackedVector2Array = _pool_near(LEISURE_POOL_AT)
+	if wave.is_empty() or leisure.is_empty():
+		return
+	var g := Geo.new()
+	# the wave pool: an 80 x 60 m ellipse along the pool's long axis, clipped to the pool
+	var wc: Vector2 = _centroid(wave)
+	var axis: float = _long_axis(wave)
+	var ell := PackedVector2Array()
+	for k: int in range(48):
+		var a: float = TAU * float(k) / 48.0
+		ell.append(wc + Vector2(cos(a) * 40.0, sin(a) * 30.0).rotated(axis))
+	for piece: PackedVector2Array in Geometry2D.intersect_polygons(ell, wave):
+		g.flat(piece, MapBuilder.POOL_Y + 0.012, Color("#1F4E9A"))
+		_place("wave_pool", _centroid(piece))
+	# tube-slide towers round the leisure pool
+	var lc: Vector2 = _centroid(leisure)
+	var spots: Array = []     # [tower point, edge point, direction to the pool]
+	for k: int in range(24):
+		var d: Vector2 = Vector2.from_angle(TAU * float(k) / 24.0 + 0.1)
+		var t: float = 0.0
+		while t < 120.0 and Geometry2D.is_point_in_polygon(lc + d * t, leisure):
+			t += 1.0
+		var edge: Vector2 = lc + d * t
+		var p: Vector2 = edge + d * 7.0
+		var ok: bool = spot_free(p, 3.0)
+		for s: Array in spots:
+			ok = ok and p.distance_to(s[0]) > 18.0
+		if ok:
+			spots.append([p, edge, -d])
+		if spots.size() >= 6:
+			break
+	for i: int in range(mini(5, spots.size())):
+		_slide_tower(g, spots[i][0], spots[i][1], spots[i][2], SLIDE_COLS[i], i)
+	if spots.size() >= 6:
+		_rainbow_slide(g, spots[5][0], spots[5][2])
+	# the north island: the fan and the ride line
+	var isl := Rect2()
+	var have: bool = false
+	for e: Array in _polys:
+		if e[2] != "pool":
+			continue
+		var c: Vector2 = _centroid(e[0])
+		if c.y < 0.0 and c.distance_to(NORTH_ISLAND_AT) < 200.0:
+			isl = (e[1] as Rect2) if not have else isl.merge(e[1])
+			have = true
+	if have:
+		var fan_at: Vector2 = Vector2.INF
+		for k: int in range(40):
+			var p: Vector2 = isl.get_center() + Vector2.from_angle(float(k) * 2.4) * (4.0 + 3.0 * float(k))
+			if spot_free(p, 6.0):
+				fan_at = p
+				break
+		if fan_at != Vector2.INF:
+			_fan_ride(g, fan_at)
+		_ride_line(g, Vector2(isl.end.x + 15.0, isl.position.y), 120.0)
+	_mesh_node("VinWonders", [[g, material("vc")]], VW_RANGE_M, true)
+
+
+func _pool_near(p: Vector2) -> PackedVector2Array:
+	for e: Array in _polys:
+		if e[2] == "pool" and _centroid(e[0]).distance_to(p) < 25.0:
+			return e[0]
+	return PackedVector2Array()
+
+
+static func _centroid(poly: PackedVector2Array) -> Vector2:
+	var s := Vector2.ZERO
+	for p: Vector2 in poly:
+		s += p
+	return s / float(maxi(1, poly.size()))
+
+
+## The angle of the longest vertex-to-vertex span of the polygon.
+static func _long_axis(poly: PackedVector2Array) -> float:
+	var best: float = 0.0
+	var ang: float = 0.0
+	for i: int in range(poly.size()):
+		for j: int in range(i + 1, poly.size()):
+			var d: float = poly[i].distance_squared_to(poly[j])
+			if d > best:
+				best = d
+				ang = (poly[j] - poly[i]).angle()
+	return ang
+
+
+## A 14 m grey lattice tower (four legs, two platforms, a coloured roof) and a tube slide spiralling off its top into
+## the pool.
+func _slide_tower(g: Geo, p: Vector2, edge: Vector2, to_pool: Vector2, col: Color, i: int) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	for k: int in range(4):
+		var o := Vector3(1.6 if k & 1 else -1.6, 0.0, 1.6 if k & 2 else -1.6)
+		g.prism(b + o, 14.0, 0.16, 0.14, 6, TOWER_GREY, true)
+	for y: float in [4.7, 9.4, 14.0]:
+		g.box(b + Vector3(0.0, y, 0.0), Vector3(3.7, 0.3, 3.7), TOWER_GREY)
+	g.prism(b + Vector3(0.0, 15.6, 0.0), 1.8, 2.7, 0.1, 4, col, false, true, 0.0, PI * 0.25)
+	for k: int in range(4):
+		var o := Vector3(1.6 if k & 1 else -1.6, 14.0, 1.6 if k & 2 else -1.6)
+		g.prism(b + o, 1.6, 0.08, 0.08, 4, TOWER_GREY)
+	# stairs: flights up one side
+	var side := Vector3(-to_pool.y, 0.0, to_pool.x)
+	for k: int in range(3):
+		var y0: float = 4.7 * float(k)
+		var a: Vector3 = b + side * 2.4 + Vector3(to_pool.x, 0.0, to_pool.y) * (1.5 if k % 2 == 0 else -1.5) + Vector3(0.0, y0, 0.0)
+		var z: Vector3 = b + side * 2.4 + Vector3(to_pool.x, 0.0, to_pool.y) * (-1.5 if k % 2 == 0 else 1.5) + Vector3(0.0, y0 + 4.7, 0.0)
+		g.box((a + z) * 0.5, Vector3(1.0, 0.2, a.distance_to(z)), TOWER_GREY, Basis.looking_at(z - a, Vector3.UP))
+	# the tube: off the platform, a helix round a point 6 m toward the pool, then a run to the water
+	var d3 := Vector3(to_pool.x, 0.0, to_pool.y)
+	var o: Vector3 = b + d3 * 6.0
+	var turn: float = 1.0 if i % 2 == 0 else -1.0
+	var th0: float = atan2(-d3.z, -d3.x)
+	var path := PackedVector3Array()
+	path.append(b + d3 * 1.9 + Vector3(0.0, 14.3, 0.0))
+	for k: int in range(33):
+		var t: float = float(k) / 32.0
+		var th: float = th0 + turn * t * TAU * 1.25
+		path.append(o + Vector3(cos(th) * 3.0, lerpf(13.6, 4.0, t), sin(th) * 3.0))
+	var last: Vector3 = path[path.size() - 1]
+	var end := Vector3(edge.x, 0.7, edge.y) + d3 * 3.0
+	for k: int in range(1, 11):
+		var t: float = float(k) / 10.0
+		var q: Vector3 = last.lerp(end, t)
+		q.y = lerpf(last.y, 0.7, t * t * (3.0 - 2.0 * t))
+		path.append(q)
+	g.tube(path, 0.6, 8, col)
+	_col_box(Transform3D(Basis.IDENTITY, b + Vector3(0.0, 7.5, 0.0)), Vector3(3.6, 15.0, 3.6))
+	_place("slide_tower", p)
+
+
+## A 12 m platform and a six-lane rainbow slide down to the pool edge (lanes red to purple, white side walls).
+func _rainbow_slide(g: Geo, p: Vector2, to_pool: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	var d := Vector3(to_pool.x, 0.0, to_pool.y)
+	var s := Vector3(-d.z, 0.0, d.x)
+	var basis := Basis(s, Vector3.UP, -d)
+	for k: int in range(4):
+		var o: Vector3 = s * (3.0 if k & 1 else -3.0) + d * (2.0 if k & 2 else -2.0)
+		g.prism(b + o, 12.0, 0.2, 0.18, 6, TOWER_GREY, true)
+	g.box(b + Vector3(0.0, 12.0, 0.0), Vector3(7.6, 0.35, 5.0), TOWER_GREY, basis)
+	var length: float = 34.0
+	var steps: int = 24
+	var lane_w: float = 1.2
+	var y_at := func(t: float) -> float:
+		return maxf(0.5, 12.0 * (1.0 - t) + 1.4 * sin(t * PI * 3.0) * (1.0 - t))
+	for k: int in range(steps):
+		var t0: float = float(k) / steps
+		var t1: float = float(k + 1) / steps
+		var c0: Vector3 = b + d * (2.5 + length * t0) + Vector3(0.0, y_at.call(t0), 0.0)
+		var c1: Vector3 = b + d * (2.5 + length * t1) + Vector3(0.0, y_at.call(t1), 0.0)
+		for l: int in range(6):
+			var o0: float = (float(l) - 3.0) * lane_w
+			var o1: float = o0 + lane_w
+			g.quad(c0 + s * o0, c1 + s * o0, c1 + s * o1, c0 + s * o1, RAINBOW[l], (c0 + c1) * 0.5 + s * (o0 + 0.6) - Vector3(0.0, 1.0, 0.0))
+		for e: float in [-3.6, 3.6]:
+			g.quad(c0 + s * e, c1 + s * e, c1 + s * e + Vector3(0.0, 0.5, 0.0), c0 + s * e + Vector3(0.0, 0.5, 0.0), Color("#F2F2F0"), (c0 + c1) * 0.5)
+		if k % 4 == 2 and y_at.call(t0) > 1.5:
+			g.prism(c0 - Vector3(0.0, y_at.call(t0), 0.0), y_at.call(t0) - 0.2, 0.25, 0.2, 6, TOWER_GREY)
+	_col_box(Transform3D(basis, b + Vector3(0.0, 6.0, 0.0)), Vector3(6.4, 12.0, 4.4))
+	_place("rainbow_slide", p)
+
+
+## The rainbow fan: a 12 m mast and a 120-degree fan of five coloured wedges hanging from its top, tilted.
+func _fan_ride(g: Geo, p: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	g.box(b + Vector3(0.0, 0.3, 0.0), Vector3(5.0, 0.6, 5.0), Color("#B9B6AE"))
+	g.prism(b, 12.0, 0.55, 0.4, 8, TOWER_GREY, true)
+	var pivot: Vector3 = b + Vector3(0.0, 12.0, 0.0)
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(25.0))
+	var cols: Array[Color] = [RAINBOW[0], RAINBOW[1], RAINBOW[2], RAINBOW[3], RAINBOW[4]]
+	for k: int in range(5):
+		for j: int in range(3):
+			var a0: float = deg_to_rad(-60.0 + 24.0 * float(k) + 8.0 * float(j))
+			var a1: float = a0 + deg_to_rad(8.0)
+			var p0: Vector3 = pivot + tilt * Vector3(sin(a0) * 10.0, -cos(a0) * 10.0, 0.0)
+			var p1: Vector3 = pivot + tilt * Vector3(sin(a1) * 10.0, -cos(a1) * 10.0, 0.0)
+			var q0: Vector3 = pivot + tilt * Vector3(sin(a0) * 3.0, -cos(a0) * 3.0, 0.0)
+			var q1: Vector3 = pivot + tilt * Vector3(sin(a1) * 3.0, -cos(a1) * 3.0, 0.0)
+			g.quad(q0, p0, p1, q1, cols[k], pivot + tilt * Vector3(0.0, -6.0, 1.0))
+	for k: int in range(6):
+		var a: float = deg_to_rad(-60.0 + 24.0 * float(k))
+		var tip: Vector3 = pivot + tilt * Vector3(sin(a) * 10.2, -cos(a) * 10.2, 0.0)
+		g.box((pivot + tip) * 0.5, Vector3(0.18, 0.18, pivot.distance_to(tip)), Color("#E6E4DE"), Basis.looking_at(tip - pivot, Vector3.FORWARD))
+	_col_box(Transform3D(Basis.IDENTITY, b + Vector3(0.0, 6.0, 0.0)), Vector3(1.2, 12.0, 1.2))
+	_place("fan", p)
+
+
+## A red ride line `length` m long running south from `start`, 6 to 12 m up, on yellow posts every 8 m (a post that
+## would stand on a path or in a pool is left out; the track spans over it).
+func _ride_line(g: Geo, start: Vector2, length: float) -> void:
+	var prev := Vector3.INF
+	var n: int = int(length / 2.0)
+	for k: int in range(n + 1):
+		var s: float = 2.0 * float(k)
+		var y: float = 9.0 + 3.0 * sin(s / length * TAU * 1.5)
+		var cur := Vector3(start.x + 2.0 * sin(s / length * PI), y, start.y + s)
+		if prev != Vector3.INF:
+			var basis := Basis.looking_at(cur - prev, Vector3.UP)
+			g.box((prev + cur) * 0.5, Vector3(0.9, 0.35, prev.distance_to(cur) + 0.05), RIDE_RED, basis)
+			for e: float in [-0.55, 0.55]:
+				g.box((prev + cur) * 0.5 + basis.x * e + Vector3(0.0, 0.3, 0.0), Vector3(0.12, 0.12, prev.distance_to(cur) + 0.05), RIDE_RED, basis)
+		if k % 4 == 0 and spot_free(Vector2(cur.x, cur.z), 1.0):
+			g.prism(Vector3(cur.x, 0.0, cur.z), y - 0.2, 0.24, 0.2, 6, POST_YELLOW, true)
+			_place("ride_post", Vector2(cur.x, cur.z))
+		prev = cur
+	placed["ride_len"] = [length]
 
 
 ## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,

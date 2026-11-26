@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_part_b()
 	_part_c()
 	_part_d()
+	_part_e()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -150,6 +151,21 @@ func _part_d() -> void:
 	_all_free("beach_palm", 1.0)
 	_all_free("sand", 1.0)
 	_check(pl.get_node_or_null("BeachPalms") is MultiMeshInstance3D, "beach palms as one MultiMesh")
+
+
+func _part_e() -> void:
+	_check(_pts("wave_pool").size() >= 1, "the wave-pool decal")
+	_check(_pts("slide_tower").size() == 5, "5 tube-slide towers (got %d)" % _pts("slide_tower").size())
+	_check(_pts("rainbow_slide").size() == 1, "the rainbow slide")
+	_check(_pts("fan").size() == 1, "the rainbow fan")
+	_check(_pts("ride_post").size() >= 10, "ride line posts (got %d)" % _pts("ride_post").size())
+	_check(_pts("ride_len").size() == 1 and is_equal_approx(float(_pts("ride_len")[0]), 120.0), "a 120 m ride line")
+	_all_free("slide_tower", 2.5)
+	_all_free("rainbow_slide", 2.5)
+	_all_free("fan", 5.0)
+	_all_free("ride_post", 0.8)
+	var vw: Node = pl.get_node_or_null("VinWonders")
+	_check(vw is MeshInstance3D and is_equal_approx((vw as MeshInstance3D).visibility_range_end, 900.0), "VinWonders visible to 900 m")
 
 
 func _part_g() -> void:
