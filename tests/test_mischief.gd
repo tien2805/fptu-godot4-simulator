@@ -306,6 +306,11 @@ func _core() -> void:
 	_check(campus_txt.contains("Xin vía Cóc Vàng") and campus_txt.contains("+50 Cóc Vàng") and campus_txt.contains("Bạn của Lu")
 		and not campus_txt.contains(MischiefBook.PAGE_SOON), "the campus page shows its lines (Wave 10)")
 	_check(_symbols(street_txt + campus_txt) == "", "no emoji on the street and campus pages: %s" % _symbols(street_txt + campus_txt))
+	var gag_total: int = 0
+	for g: Dictionary in Progress.groups():
+		if String(g["id"]) == GagProps.GROUP:
+			gag_total = int(g["total"])
+	_check(GagProps.GAGS.size() == 12 and gag_total == 12, "the 12 gags, the completion group Trò vặt (%d; tests/test_mischief_gags.gd plays them)" % gag_total)
 	NotebookPage.sub_page = "be6"
 	phone.queue_free()
 

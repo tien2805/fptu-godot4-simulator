@@ -11,7 +11,8 @@
 #   NguGat       the emote "Ngủ gật" in the canteen while cô Tư (built here while the player is near) turns every 5 to 7 s
 #                with a 0.6 s head tell; only seconds slept behind her back count, 20 in total; caught: the ladle.
 #   ThayOi       on campus with a Mr.T officer after him (WantedDirector.count_role("mr_t")), then escaped with 2 stars.
-#   TrongTruong  [E] three times at the bronze drum within 8 s: nearby pedestrians pour out cheering, a lecturer herds.
+#   TrongTruong  [E] three times at the bronze drum within 8 s: nearby pedestrians pour out cheering, the hall's speaker
+#                calls them back (no extra actors).
 #   Photobomb    by day, eight Vovinam peers and the master stand in formation by the pitch (built within 120 m);
 #                Siuuu within 6 m of them: all copy it, the master stares, then does it too.
 #   KhongDatXe   riding from within 15 m of one campus gate to within 15 m of the other, never under 40 km/h, no bust.
@@ -459,7 +460,7 @@ class TrongTruong extends PrankDetectors.Detector:
 			hits.clear()
 		return true
 
-	## The pedestrians near the drum pour into the courtyard cheering "Ra chơi!"; a lecturer herds them back in.
+	## The pedestrians near the drum pour into the courtyard cheering "Ra chơi!"; the hall's speaker calls them back in.
 	func react(_ctx: Dictionary) -> void:
 		var d: Vector3 = drum()
 		var cc: Vector2 = FPTUCampusBuilder.ring_courtyard_rect().get_center()
@@ -483,11 +484,10 @@ class TrongTruong extends PrankDetectors.Detector:
 				book.later_for(ped, 1.0, func(x: Node3D) -> void: book.say(x, "Ra chơi!", 2.2))
 			k += 1
 		book.set_meta("drum_pour", k)
-		var lec_at: Vector3 = d + (yard - d).normalized() * 4.0
+		var hall: Vector3 = d + Vector3(0.0, 3.0, 0.0)     # the hall's speaker above the drum (the brief: no extra actors)
 		book.later(4.5, func() -> void:
-			var lec: Node3D = book.spawn_actor("lecturer", lec_at, yard, 10.0)
-			book.play_clip(lec, "wave", 2.5)
-			book.say(lec, "Vô lớp lại hết! Chưa tới giờ ra chơi!", 3.2))
+			book.sound("whistle", hall, -2.0, 1.1)
+			book.say(hall, "Vô lớp lại hết! Chưa tới giờ ra chơi!", 3.2))
 
 	func disarm() -> void:
 		super.disarm()

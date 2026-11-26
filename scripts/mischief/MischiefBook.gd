@@ -15,8 +15,8 @@
 #   say(at, text)   a speech bubble from a pool of BUBBLES Label3D, never more than BUBBLE_MAX on screen.
 #   spawn_actor     one code-built person for a joke (CharacterBuilder.build), freed after at most ACTOR_MAX_S; walk_to /
 #                   chase move it (a handful of actors at most, nothing else runs per frame).
-# The phone page "Sổ tay" (NotebookPage.build) and the completion groups prank / emote / toy (spec 4.2) are registered by
-# register_static(). Everything reads the roam by duck typing (roam.get("weapons") ...), so tests drive it on a stand-in
+# The phone page "Sổ tay" (NotebookPage.build) and the completion groups prank / emote / toy (spec 4.2) and gag (GagProps,
+# spec 11.5, "Trò vặt", 12) are registered by register_static(). GagProps (the gags and the dogs) is a child, in extras. Everything reads the roam by duck typing (roam.get("weapons") ...), so tests drive it on a stand-in
 # roam (tests/support/mischief_roam.gd). No autoload identifiers here (compiled before the autoloads in tests).
 class_name MischiefBook
 extends Node
@@ -107,7 +107,7 @@ const REWARD_NAMES: Dictionary = {
 const TOYS: Array[String] = ["toy.banana", "toy.confetti"]
 const EMOTE_IDS: Array[String] = ["emote.cui_chao", "emote.bo_tay", "emote.tan", "emote.ngu_gat", "emote.vay_goi", "emote.an_va"]
 ## Completion groups (spec 4.2): id, title, Wave 8 total, page order.
-const GROUP_ORDER: Dictionary = {"prank": 40, "emote": 45, "toy": 90}
+const GROUP_ORDER: Dictionary = {"prank": 40, "emote": 45, "gag": 46, "toy": 90}
 
 ## The book of the live roam (NotebookPage, PrankWheel); null when none.
 static var _live: WeakRef = null
@@ -140,6 +140,8 @@ var _vin_polys: Array = []
 var _vin_rects: Array[Rect2] = []
 ## Objects with advance(dt) the book drives every step (DominoRows, GagProps, the race bus); idle ones return at once.
 var extras: Array = []
+## The 12 gag props and the five dogs (GagProps, Wave 10).
+var gag_props: GagProps = null
 
 
 ## RoamExtras entry point: one book per FreeRoam (null without a player: the bare-world perf tests).
@@ -166,11 +168,12 @@ static func register_static() -> void:
 	register_groups()
 
 
-## The three completion groups only (the main-menu profile page calls this name, or register_static).
+## The completion groups only (prank, emote, toy, and Wave 10's gag) (the main-menu profile page calls this name, or register_static).
 static func register_groups() -> void:
 	Progress.register_group("prank", "Sổ tay nghịch ngợm", PRANKS.size(), int(GROUP_ORDER["prank"]))
 	Progress.register_group("emote", "Emote", EMOTE_IDS.size(), int(GROUP_ORDER["emote"]), emotes_owned)
 	Progress.register_group("toy", "Đồ nghịch", TOYS.size(), int(GROUP_ORDER["toy"]), toys_owned)
+	Progress.register_group(GagProps.GROUP, GagProps.GROUP_TITLE, GagProps.GAGS.size(), int(GROUP_ORDER["gag"]))   # Wave 10: 12 gags
 
 
 static func emotes_owned() -> int:
@@ -247,6 +250,10 @@ func _ready() -> void:
 			d.id = String(p["id"])
 			detectors.append(d)
 			d.arm(self)
+	gag_props = GagProps.new()
+	gag_props.book = self
+	add_child(gag_props)
+	extras.append(gag_props)
 	var em: EmoteDirector = emotes()
 	if em:
 		em.started.connect(_on_emote_started)
