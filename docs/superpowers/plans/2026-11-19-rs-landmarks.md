@@ -62,7 +62,10 @@ the test checks every shape.
   and fence on the depot area with the gate at the bus stop. Done: the column stands on the mapped plinth 1503809270
   (7 of 8 jets in the lake), 100 palms, 2 kiosks, 12 Oasis palms, 8 buses, 203 m of hedge; the index now covers only
   260 m round the landmark sites (warm build about 95 ms with six other Godot runs on the machine).
-- [ ] **L4. Lumière entrance and the Rainbow Park waterfalls** (items 6 and 7).
+- [x] **L4. Lumière entrance and the Rainbow Park waterfalls** (items 6 and 7). Done: the entrance stands on the drive
+  off D1 between Tower A and Tower E (monolith, guardhouse, barrier, hedge island with two palms); two waterfall walls
+  face each other across the pond with rainbow strips (shader TIME); the gym plaza is 16 m (the park strip beside the
+  pond is too narrow for 20 m) on the green north of the pond.
 - [ ] **L5. Route pieces of SV13**: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng junction corner
   (the blue pharmacy box on the turn corner, the pink sign tower), the lattice telecom mast, the D1 overhead gantry.
 - [ ] **L6. Shots, numbers, regression**: before/after shots, draw calls and build time against the limits; the named

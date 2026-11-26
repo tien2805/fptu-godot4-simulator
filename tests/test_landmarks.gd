@@ -42,6 +42,8 @@ func _initialize() -> void:
 	_eagle()
 	_oasis()
 	_depot()
+	_lumiere()
+	_rainbow()
 	_atlas()
 	_finish()
 
@@ -60,7 +62,8 @@ func _finish() -> void:
 
 # ---------------------------------------------------------------------------------------------------------------- A
 const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign", "GoldenEagle",
-	"EagleName", "EaglePalms", "Oasis", "OasisPalms", "OasisSign", "Depot", "DepotFence"]
+	"EagleName", "EaglePalms", "Oasis", "OasisPalms", "OasisSign", "Depot", "DepotFence",
+	"Lumiere", "LumierePalm", "Falls0", "Falls1", "RainbowPlaza"]
 
 
 func _landmarks_present(_md: MapData) -> void:
@@ -279,6 +282,41 @@ func _depot() -> void:
 	_check(mm != null and mm.multimesh.instance_count == 8, "the buses are one MultiMesh")
 	_check(f.has_meta("office"), "the depot office stands in the yard")
 	_check(lm.has_node("DepotFence") and float(lm.get_node("DepotFence").get_meta("metres", 0.0)) >= 80.0, "80 m or more of hedge and fence")
+
+
+func _lumiere() -> void:
+	var f: Node3D = lm.get_node_or_null("Lumiere")
+	if f == null:
+		return
+	print("  lumiere at (%.1f, %.1f)" % [f.position.x, f.position.z])
+	_check(Vector2(f.position.x, f.position.z).distance_to(Landmarks.LUMIERE_KEY) <= 25.0, "the Lumière entrance within 25 m of its D1 point")
+	_check(lm.texts.has("LUMIÈRE
+BOULEVARD"), "LUMIÈRE BOULEVARD on the monolith")
+	var col: StaticBody3D = f.get_node_or_null("Col") as StaticBody3D
+	_check(col != null and col.get_child_count() == 2, "the monolith and the guardhouse collide")
+	var front: Vector2 = Landmarks.map_point(f, Vector3(-6.0, 0, 3.0))
+	var back: Vector2 = Landmarks.map_point(f, Vector3(-6.0, 0, -3.0))
+	_check(lm.road_gap(front, 30.0) < lm.road_gap(back, 30.0), "the monolith's lettered face looks at D1")
+
+
+func _rainbow() -> void:
+	for n: String in ["Falls0", "Falls1"]:
+		var f: Node3D = lm.get_node_or_null(n)
+		if f == null:
+			continue
+		var r: MeshInstance3D = f.get_node_or_null("Rainbow") as MeshInstance3D
+		_check(r != null and (r.mesh.surface_get_material(0) as ShaderMaterial).shader.code.contains("TIME"), "%s: the rainbow strips run on the shader clock" % n)
+		_check(f.get_node_or_null("Water") != null, "%s: a water sheet falls into the pond" % n)
+	var a: Node3D = lm.get_node_or_null("Falls0")
+	var b: Node3D = lm.get_node_or_null("Falls1")
+	if a != null and b != null:
+		var fa: Vector3 = -a.transform.basis.z
+		var fb: Vector3 = -b.transform.basis.z
+		_check(fa.dot(fb) < -0.5, "the two waterfalls face each other across the pond")
+	var p: Node3D = lm.get_node_or_null("RainbowPlaza")
+	if p != null:
+		print("  rainbow plaza %.0f m at (%.1f, %.1f)" % [float(p.get_meta("size_m", 0.0)), p.position.x, p.position.z])
+		_check(float(p.get_meta("size_m", 0.0)) >= 12.0, "the gym plaza is at least 12 m square")
 
 
 # ---------------------------------------------------------------------------------------------------------------- D

@@ -125,6 +125,8 @@ static func build(m: MapData) -> Landmarks:
 	n._build_eagle()
 	n._build_oasis()
 	n._build_depot()
+	n._build_lumiere()
+	n._build_rainbow()
 	n.build_ms = int((Time.get_ticks_usec() - t0) / 1000)
 	n.set_meta("build_ms", n.build_ms)
 	n.set_meta("colliders", n.collider_count)
@@ -1718,3 +1720,270 @@ func _depot_fence(ring: PackedVector2Array, stop: Vector2) -> void:
 		metres += d.length()
 	f.set_meta("metres", metres)
 	_commit(f, {"body": body}, VIS_NEAR)
+
+
+# =====================================================================================================================
+# 8. The Lumière Boulevard entrance (SV5): the granite monolith, the barrier arm, the guardhouse and the hedge island
+#    with a palm, on the drive between Tower A and Tower E off Đường D1
+# =====================================================================================================================
+const LUMIERE_KEY: Vector2 = Vector2(3171.0, 126.0)      # the Lumière Boulevard point on D1 (mapdata has no key)
+const LUMIERE_D1: int = 851355571
+const LUMIERE_TOWERS: Array[int] = [1308941543, 1308941544]
+const GRANITE: Color = Color("#2B2B2E")
+
+
+func _build_lumiere() -> void:
+	var rd: Dictionary = nearest_road(LUMIERE_KEY, 20.0)
+	if rd.is_empty():
+		return
+	var dir: Vector2 = rd["dir"]
+	var inward := Vector2(dir.y, -dir.x)
+	var towers := Vector2.ZERO
+	var nt: int = 0
+	for b: Array in _blds:
+		if int(b[2]) in LUMIERE_TOWERS:
+			towers += _centroid(b[0])
+			nt += 1
+	if nt > 0 and inward.dot(towers / float(nt) - LUMIERE_KEY) < 0.0:
+		inward = -inward
+	var edge: float = float(rd["half"]) + float(rd["apron"])
+	var base: Vector2 = (rd["point"] as Vector2) + inward * (edge + 1.5)
+	var yaw: float = yaw_of(inward)
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var p: Vector2 = base
+	for k: int in range(10):           # step in until the monolith and the guardhouse stand clear of the towers
+		var q: Vector2 = base + inward * float(k)
+		if building_gap(q - right * 6.0, 4.0) >= 2.0 and building_gap(q + right * 7.0 + inward * 3.0, 5.0) >= 2.5 \
+				and road_gap(q - right * 6.0, 3.0) >= 0.6 and road_gap(q + right * 7.0 + inward * 3.0, 4.0) >= 2.0:
+			p = q
+			break
+	var f: Node3D = _frame("Lumiere", p, yaw)
+	var body := Kit.new()
+	var glow := Kit.new()
+	# the monolith left of the drive, its face to D1 (+Z)
+	body.box(Transform3D.IDENTITY, Vector3(-6.0, 0.15, 0.0), Vector3(4.0, 0.3, 1.8), Color("#8E8A84"))
+	body.box(Transform3D.IDENTITY, Vector3(-6.0, 2.55, 0.0), Vector3(3.2, 4.5, 0.9), GRANITE)
+	body.box(Transform3D.IDENTITY, Vector3(-6.0, 4.85, 0.0), Vector3(3.4, 0.12, 1.0), Color("#B8962E"))
+	glow.box(Transform3D.IDENTITY, Vector3(-6.0, 0.36, 0.5), Vector3(3.0, 0.08, 0.08), Color("#FFD27A"))
+	_text(f, "Text", "LUMIÈRE\nBOULEVARD", 0.34, Color("#E7C873"), Transform3D(Basis.IDENTITY, Vector3(-6.0, 3.4, 0.46)), VIS_NEAR)
+	_col_box(f, Vector3(-6.0, 2.4, 0.0), Vector3(3.4, 4.8, 1.0))
+	# the guardhouse right of the drive, a little in
+	var g := Vector3(7.0, 0.0, -3.0)
+	body.box(Transform3D.IDENTITY, g + Vector3(0, 1.4, 0), Vector3(2.8, 2.8, 2.8), Color("#E6E1D6"))
+	body.box(Transform3D.IDENTITY, g + Vector3(0, 2.95, 0), Vector3(3.6, 0.3, 3.6), GRANITE)
+	for s: float in [-1.0, 1.0]:
+		body.box(Transform3D.IDENTITY, g + Vector3(s * 1.42, 1.7, 0), Vector3(0.05, 1.2, 2.0), Color("#3E5A66"))
+	body.box(Transform3D.IDENTITY, g + Vector3(0, 1.7, 1.42), Vector3(2.0, 1.2, 0.05), Color("#3E5A66"))
+	glow.box(Transform3D.IDENTITY, g + Vector3(0, 2.78, 0), Vector3(2.6, 0.04, 2.6), Color("#FFE6B0").darkened(0.4))
+	_col_box(f, g + Vector3(0, 1.5, 0), Vector3(3.0, 3.0, 3.0))
+	# the barrier arm across the incoming lane: red and white bands on a post by the guardhouse
+	body.box(Transform3D.IDENTITY, Vector3(4.6, 0.55, -1.0), Vector3(0.4, 1.1, 0.4), Color("#F2C230"))
+	for k: int in range(7):
+		body.box(Transform3D.IDENTITY, Vector3(4.2 - float(k) * 0.6 - 0.3, 1.0, -1.0), Vector3(0.6, 0.1, 0.1),
+			Color("#D7263D") if k % 2 == 0 else Color("#F4F4F0"))
+	# the hedge island between the lanes, with a palm and a little up-light
+	var isl := Vector3(0.0, 0.0, -6.0)
+	body.disc(Transform3D.IDENTITY, isl + Vector3(0, 0.14, 0), 1.5, 5.0, 16, Color("#BDB6AA"))
+	body.disc(Transform3D.IDENTITY, isl + Vector3(0, 0.16, 0), 1.2, 4.7, 16, Color("#5A4636"))
+	for k: int in range(7):
+		body.box(Transform3D.IDENTITY, isl + Vector3(0, 0.45, -3.6 + float(k) * 1.2), Vector3(1.6, 0.6, 1.0), HEDGE.lightened(0.04 * float(k % 2)))
+	_commit(f, {"body": body, "glow": glow}, VIS_NEAR)
+	var palm: Array[Vector2] = [map_point(f, isl + Vector3(0, 0, -4.2)), map_point(f, isl + Vector3(0, 0, 4.2))]
+	_palm_grove("LumierePalm", palm, 5150, VIS_NEAR, true)
+
+
+# =====================================================================================================================
+# 9. Công viên Cầu Vồng (Rainbow Park, SV6): two waterfall walls facing each other across the pond, rainbow light
+#    strips, a 20 x 20 m plaza with eight outdoor gym machines
+# =====================================================================================================================
+const RAINBOW_POND: int = 1125159115
+const RAINBOW_PARK: int = 1331225473
+const FALL_WALL: Vector3 = Vector3(12.0, 2.5, 1.4)
+const FALL_STONE: Color = Color("#7D756B")
+const GYM_BLUE: Color = Color("#2F6FB5")
+const GYM_YELLOW: Color = Color("#F2C230")
+
+const RAINBOW_CODE: String = """shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
+uniform float energy = 1.0;
+vec3 hue(float h) {
+	return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+}
+void fragment() {
+	float h = floor(fract(UV.x * 1.5 - TIME * 0.12) * 7.0) / 7.0;      // seven bands drifting along the strip
+	ALBEDO = hue(h) * energy;
+}
+"""
+
+
+static func _mat_rainbow() -> ShaderMaterial:
+	if not _mats.has("rainbow"):
+		var m := ShaderMaterial.new()
+		m.shader = _shader("rainbow", RAINBOW_CODE)
+		_mats["rainbow"] = m
+	return _mats["rainbow"]
+
+
+func _build_rainbow() -> void:
+	var pond: PackedVector2Array = _ring_of(RAINBOW_POND, true)
+	if pond.size() < 3:
+		return
+	var park: PackedVector2Array = _ring_of(RAINBOW_PARK, false)
+	var c: Vector2 = _centroid(pond)
+	# the two longest edges of the pond whose outward normals face each other: one wall on each bank
+	var edges: Array = []
+	for i: int in range(pond.size()):
+		var a: Vector2 = pond[i]
+		var b: Vector2 = pond[(i + 1) % pond.size()]
+		edges.append([a.distance_to(b), a, b])
+	edges.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) > float(y[0]))
+	var walls: int = 0
+	var first_n := Vector2.ZERO
+	var spots: Array[Vector2] = []
+	for e: Array in edges:
+		if walls >= 2 or float(e[0]) < FALL_WALL.x:
+			break
+		var a: Vector2 = e[1]
+		var b: Vector2 = e[2]
+		var d: Vector2 = (b - a).normalized()
+		var nrm := Vector2(-d.y, d.x)
+		var mid: Vector2 = (a + b) * 0.5
+		if nrm.dot(c - mid) > 0.0:
+			nrm = -nrm                     # outward, onto the bank
+		if walls == 1 and nrm.dot(first_n) > -0.5:
+			continue                       # the second wall on the other bank
+		var placed: bool = false
+		for t: float in [0.5, 0.4, 0.6, 0.3, 0.7]:
+			var q: Vector2 = a.lerp(b, t) + nrm * (FALL_WALL.z * 0.5 + 0.6)
+			var ok: bool = true
+			for s: float in [-0.5, 0.0, 0.5]:
+				var r: Vector2 = q + d * FALL_WALL.x * s
+				ok = ok and road_gap(r, 3.0) >= 0.8 and building_gap(r, 3.0) >= 1.5 and anchor_gap(r) >= ANCHOR_CLEAR_M \
+					and cine_gap(r) >= CINE_CLEAR_M
+			if ok:
+				_fall_wall("Falls%d" % walls, q, yaw_of(-nrm))
+				spots.append(q)
+				first_n = nrm
+				walls += 1
+				placed = true
+				break
+		if not placed:
+			continue
+	_gym_plaza(park, pond, spots[0] if not spots.is_empty() else c)
+
+
+## A 12 x 2.5 m stone wall on the bank, its face (-Z) to the pond, a water sheet falling from its lip into the pond and
+## a rainbow strip under the lip.
+func _fall_wall(node_name: String, q: Vector2, yaw: float) -> void:
+	var f: Node3D = _frame(node_name, q, yaw)
+	var body := Kit.new()
+	var wet := Kit.new()
+	var rain := Kit.new()
+	var w: float = FALL_WALL.x
+	var h: float = FALL_WALL.y
+	var dz: float = FALL_WALL.z
+	body.box(Transform3D.IDENTITY, Vector3(0, (h + 0.3) * 0.5 - 0.3, 0), Vector3(w, h + 0.3, dz), FALL_STONE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(node_name)
+	for k: int in range(14):              # rough stones on the face and top
+		var x: float = lerpf(-w * 0.5 + 0.5, w * 0.5 - 0.5, float(k) / 13.0)
+		body.box(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), Vector3.ZERO), Vector3(x, h + 0.05, rng.randf_range(-0.3, 0.3)),
+			Vector3(rng.randf_range(0.7, 1.1), rng.randf_range(0.25, 0.45), rng.randf_range(0.6, 1.0)), FALL_STONE.darkened(rng.randf() * 0.25))
+	body.box(Transform3D.IDENTITY, Vector3(0, h - 0.05, -dz * 0.5 - 0.2), Vector3(w - 0.4, 0.12, 0.5), FALL_STONE.lightened(0.1))      # the lip
+	# the sheet: from the lip down to the pond, leaning out a little, UV.y 0 at the top so the streaks fall
+	var zt: float = -dz * 0.5 - 0.42
+	var zb: float = -dz * 0.5 - 1.1
+	var segs: int = 6
+	for s: int in range(segs):
+		var x0: float = -w * 0.5 + 0.3 + (w - 0.6) * float(s) / float(segs)
+		var x1: float = -w * 0.5 + 0.3 + (w - 0.6) * float(s + 1) / float(segs)
+		var u0: float = float(s) / float(segs)
+		var u1: float = float(s + 1) / float(segs)
+		var a := Vector3(x0, h - 0.1, zt)
+		var b := Vector3(x1, h - 0.1, zt)
+		var cc := Vector3(x1, WATER_Y, zb)
+		var d := Vector3(x0, WATER_Y, zb)
+		wet.tri(a, b, cc, Color.WHITE, Vector2(u0, 0), Vector2(u1, 0), Vector2(u1, 1))
+		wet.tri(a, cc, d, Color.WHITE, Vector2(u0, 0), Vector2(u1, 1), Vector2(u0, 1))
+	# the rainbow strips: under the lip on the pond face and along the land face at the foot
+	for strip: Array in [[h - 0.22, -dz * 0.5 - 0.46], [0.25, dz * 0.5 + 0.02]]:
+		var y: float = float(strip[0])
+		var z: float = float(strip[1])
+		rain.tri(Vector3(-w * 0.5 + 0.2, y + 0.07, z), Vector3(w * 0.5 - 0.2, y + 0.07, z), Vector3(w * 0.5 - 0.2, y - 0.07, z), Color.WHITE,
+			Vector2(0, 0), Vector2(1, 0), Vector2(1, 1))
+		rain.tri(Vector3(-w * 0.5 + 0.2, y + 0.07, z), Vector3(w * 0.5 - 0.2, y - 0.07, z), Vector3(-w * 0.5 + 0.2, y - 0.07, z), Color.WHITE,
+			Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
+	_col_box(f, Vector3(0, h * 0.5, 0), Vector3(w, h, dz))
+	_commit(f, {"body": body, "water": wet}, VIS_MID)
+	_mesh_node(f, "Rainbow", rain.mesh(_mat_rainbow()), VIS_MID, false)
+
+
+## The 20 x 20 m plaza (two-tone 2 m tiles) nearest the first waterfall on clear park ground, eight gym machines on it.
+func _gym_plaza(park: PackedVector2Array, pond: PackedVector2Array, near: Vector2) -> void:
+	var best := Vector2(INF, INF)
+	var size: float = 20.0
+	for sz: float in [20.0, 16.0, 12.0]:
+		var rad: float = 0.0
+		while rad <= 70.0 and best.x == INF:          # rings out from the first waterfall, nearest first
+			var cnt: int = maxi(1, int(TAU * rad / 4.0))
+			for k: int in range(cnt):
+				var a: float = TAU * float(k) / float(cnt)
+				var q: Vector2 = near + Vector2(cos(a), sin(a)) * rad
+				if _plaza_square_ok(q, sz, park, pond):
+					best = q
+					break
+			rad += 4.0
+		if best.x != INF:
+			size = sz
+			break
+	if best.x == INF:
+		return
+	var f: Node3D = _frame("RainbowPlaza", best, 0.0)
+	f.set_meta("size_m", size)
+	var body := Kit.new()
+	var n: int = int(size / 2.0)
+	for i: int in range(n):
+		for j: int in range(n):
+			up_quad(body, -size * 0.5 + float(i) * 2.0, -size * 0.5 + float(j) * 2.0, -size * 0.5 + float(i + 1) * 2.0,
+				-size * 0.5 + float(j + 1) * 2.0, 0.05, TILE_A if (i + j) % 2 == 0 else Color("#C9B79A"))
+	for k: int in range(8):
+		var gx: float = -size * 0.5 + size * (float(k % 4) + 0.5) / 4.0
+		var gz: float = -size * 0.25 if k < 4 else size * 0.25
+		_gym(body, Vector3(gx, 0.05, gz), k)
+	_commit(f, {"body": body}, VIS_NEAR)
+
+
+func _plaza_square_ok(q: Vector2, size: float, park: PackedVector2Array, pond: PackedVector2Array) -> bool:
+	for i: int in range(3):
+		for j: int in range(3):
+			var r: Vector2 = q + Vector2((float(i) - 1.0) * size * 0.5, (float(j) - 1.0) * size * 0.5)
+			if park.size() >= 3 and i == 1 and j == 1 and _ring_dist(r, park) > 30.0 and not Geometry2D.is_point_in_polygon(r, park):
+				return false        # in the park or on the green just beside it
+			if Geometry2D.is_point_in_polygon(r, pond) or _ring_dist(r, pond) < 2.0:
+				return false
+			if road_gap(r, 3.0) < 0.5 or building_gap(r, 3.0) < 1.5 or anchor_gap(r) < 4.0:
+				return false
+	return true
+
+
+## One outdoor gym machine (blue frame, yellow moving parts); `kind` cycles four shapes.
+static func _gym(k: Kit, c: Vector3, kind: int) -> void:
+	var t := Transform3D(Basis.IDENTITY, c)
+	for s: float in [-0.6, 0.6]:
+		k.prism(t, Vector3(s, 0, 0), 0.06, 0.06, 1.7, 8, GYM_BLUE)
+	k.box(t, Vector3(0, 1.72, 0), Vector3(1.4, 0.12, 0.12), GYM_BLUE)
+	k.box(t, Vector3(0, 0.08, 0), Vector3(1.6, 0.16, 0.5), Color("#6E7378"))
+	match kind % 4:
+		0:      # air walker: two swinging legs
+			for s: float in [-0.25, 0.25]:
+				k.box(t, Vector3(s, 1.0, 0), Vector3(0.06, 1.3, 0.06), GYM_YELLOW)
+				k.box(t, Vector3(s, 0.38, 0.12), Vector3(0.3, 0.05, 0.3), GYM_YELLOW)
+		1:      # waist twister: a disc on a stem
+			k.prism(t, Vector3(0, 0, 0), 0.05, 0.05, 0.3, 8, GYM_YELLOW)
+			k.prism(t, Vector3(0, 0.3, 0), 0.35, 0.35, 0.06, 14, GYM_YELLOW)
+		2:      # pull-down: a bar hanging from the beam
+			k.box(t, Vector3(0, 1.3, 0.3), Vector3(0.9, 0.06, 0.06), GYM_YELLOW)
+			k.box(t, Vector3(0, 1.5, 0.15), Vector3(0.05, 0.45, 0.05), GYM_YELLOW)
+		3:      # rider: a seat and handles
+			k.box(t, Vector3(0, 0.6, 0.1), Vector3(0.4, 0.08, 0.5), GYM_YELLOW)
+			k.box(t, Vector3(0, 0.95, -0.3), Vector3(0.6, 0.05, 0.05), GYM_YELLOW)
