@@ -31,7 +31,8 @@
 #     "parapet" (TowerSkins.trim_material(): vertex colours; parapets, crowns, canopies, the plant room, entrances,
 #     hoarding). Collider: the plain footprint prism (every ring's walls up to the parapet top, the roof) as one
 #     trimesh, as an unskinned building has; every other shape of the kit is visual only. Node name and meta building_id as
-#     MapBuilder (+ meta "skin"); the floating name label as MapBuilder, never on a "skyline" building.
+#     MapBuilder (+ meta "skin"); the floating name label as MapBuilder, never on a "skyline" building or the mall
+#     (landmarks letters its canopy).
 # BE6 is skinned but keeps its footprint: no podium (data podium 0), no canopy, no rounded corners (its podium, lobby
 # and site are Wave 10's; the baked BE6 cinematic stages must not change).
 class_name TowerKit
@@ -311,7 +312,7 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	if bool(o["labels"]) and int(o["lod"]) == 0:
 		if not entrance.is_empty():
 			_add_plaque(mi, name, entrance)
-		if not bool(b.get("skyline", false)):
+		if not bool(b.get("skyline", false)) and skin != "mall":  # the mall's name is landmarks' canopy letters
 			_add_name_label(mi, b, outer, height + ph)
 	return mi
 

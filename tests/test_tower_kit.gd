@@ -173,6 +173,8 @@ func _check_label(mi: MeshInstance3D, b: Dictionary, tag: String) -> void:
 	var named: bool = str(b.get("display", "")) != "" or str(b.get("name", "")) != ""
 	if bool(b.get("skyline", false)):
 		_check(labels == 0, "%s: a skyline building has no floating label" % tag)
+	elif str(b["skin"]) == "mall":
+		_check(labels == 0, "%s: the mall has no floating label (landmarks draws its name on the canopy)" % tag)
 	elif named:
 		_check(labels == 1, "%s: one floating name label (got %d)" % [tag, labels])
 
