@@ -317,6 +317,17 @@ func _landmarks() -> void:
 	_check(mr.size() == 4, "four mini roundabouts")
 	for e: Array in mr:
 		_check(e.size() == 3 and float(e[2]) >= 2.5 and float(e[2]) <= 7.0 and _route_dist(e) < 10.0, "mini roundabout %s on the route" % str(e))
+		# S4: the island stays clear (a kerb width) of every named road's ribbon, drawn with flat ends as MapBuilder does;
+		# the 14 m N2 / Anh Đào ways end on the loop ring, 5.5-5.9 m from the centre
+		var c := Vector2(float(e[0]), float(e[1]))
+		for r: Dictionary in md.roads():
+			if str(r["name"]) == "" or int(r["lanes"]) <= 0:
+				continue
+			var p: PackedVector2Array = MapData.poly(r["points"])
+			if not _rect(p).grow(20.0).has_point(c):
+				continue
+			var gap: float = _ribbon_dist(p, float(r["width"]) * 0.5, c) - float(e[2])
+			_check(gap >= KERB_W, "mini roundabout %s: island %.2f m into %s %d" % [str(e), -gap, str(r["name"]), int(r["id"])])
 	var br: Array = md.landmark("d2b_bridge")
 	_check(br.size() == 4 and _route_dist([br[0], br[1]]) < 5.0 and _route_dist([br[2], br[3]]) < 5.0, "the D2B bridge on the route")
 	for k2: String in ["vinbus_depot", "night_market"]:
@@ -488,6 +499,20 @@ static func _project(p: PackedVector2Array, q: Vector2) -> Vector2:
 
 static func _line_dist(p: PackedVector2Array, q: Vector2) -> float:
 	return _project(p, q).x
+
+
+## Distance from q to the ribbon of half width hw along the polyline, with flat ends (MapBuilder._emit_ribbon).
+static func _ribbon_dist(p: PackedVector2Array, hw: float, q: Vector2) -> float:
+	var best: float = 1e18
+	for i: int in range(p.size() - 1):
+		var l: float = p[i].distance_to(p[i + 1])
+		if l <= 0.0:
+			continue
+		var u: Vector2 = (p[i + 1] - p[i]) / l
+		var along: float = (q - p[i]).dot(u)
+		var side: float = absf((q - p[i]).cross(u))
+		best = minf(best, Vector2(maxf(0.0, maxf(-along, along - l)), maxf(0.0, side - hw)).length())
+	return best
 
 
 ## Smallest distance between a polyline and a polygon outline (0 when a polyline vertex is inside).
