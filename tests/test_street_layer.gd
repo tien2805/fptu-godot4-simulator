@@ -103,6 +103,11 @@ func _initialize() -> void:
 	StreetLayer.set_density("dong")
 	_check(layer.market_extra.visible, "phố đông shows the market extras")
 	_check(not StreetLayer.set_density("x"), "unknown density set refused")
+	# the LookSwitch row ([Shift+F10]): pick "street" reaches the live layer, never saved headless
+	_check(LookSwitch.pick("street", "thua", false) and StreetLayer.density_set == "thua" and not layer.market_extra.visible, "LookSwitch picks phố thưa")
+	_check(LookSwitch.describe("street") == "LOOK · phố thưa", "street label: %s" % LookSwitch.describe("street"))
+	_check(not LookSwitch.pick("street", "x", false), "LookSwitch refuses an unknown street set")
+	_check(LookSwitch.pick("street", "dong", false) and layer.market_extra.visible, "LookSwitch picks phố đông")
 	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
 	# POIs
 	var owned: int = 0

@@ -6,6 +6,8 @@
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
 #   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
+# [Shift+F10] cycles the street density sets of StreetLayer.DENSITY_SETS (phố đông, default; phố thưa), day or night
+# (wave "phố thật", stream street).
 # Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
 # when SaveFile.user_files_ok() (never headless, never in a test). It applies everywhere: ViceStyle._night_layers and
@@ -53,10 +55,12 @@ static func ensure_loaded() -> void:
 			night_set = n if NIGHT_SETS.has(n) else NIGHT_DEFAULT
 			var g: String = String(cfg.get_value("look", "ground", MapBuilder.GROUND_SET_DEFAULT))
 			MapBuilder.ground_set = g if MapBuilder.GROUND_SETS.has(g) else MapBuilder.GROUND_SET_DEFAULT
+			var st: String = String(cfg.get_value("look", "street", StreetLayer.DENSITY_DEFAULT))
+			StreetLayer.density_set = st if StreetLayer.DENSITY_SETS.has(st) else StreetLayer.DENSITY_DEFAULT
 	_apply()
 
 
-## Picks a set: kind "night" (NIGHT_SETS) or "ground" (MapBuilder.GROUND_SETS). Applies it at once; `save` keeps it in
+## Picks a set: kind "night" (NIGHT_SETS), "ground" (MapBuilder.GROUND_SETS) or "street" (StreetLayer.DENSITY_SETS). Applies it at once; `save` keeps it in
 ## user://look.cfg (only when user files may be used). false for an unknown kind or set.
 static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 	ensure_loaded()
@@ -69,6 +73,9 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 			if not MapBuilder.GROUND_SETS.has(set_id):
 				return false
 			MapBuilder.ground_set = set_id
+		"street":
+			if not StreetLayer.set_density(set_id):
+				return false
 		_:
 			return false
 	_apply()
@@ -82,6 +89,8 @@ static func describe(kind: String) -> String:
 	if kind == "night":
 		var s: Dictionary = NIGHT_SETS[night_set]
 		return "LOOK · đêm %s · cửa sổ %s · biển %s" % [night_set, _num(float(s["windows"])), _num(float(s["signs"]))]
+	if kind == "street":
+		return "LOOK · %s" % String(StreetLayer.DENSITY_SETS[StreetLayer.density_set])
 	var g: Dictionary = MapBuilder.GROUND_SETS[MapBuilder.ground_set]
 	return "LOOK · nền %s · %s" % [MapBuilder.ground_set, String(g["name"])]
 
@@ -94,6 +103,7 @@ static func _apply() -> void:
 	var s: Dictionary = NIGHT_SETS[night_set]
 	ViceStyle.set_night_energies(float(s["windows"]), float(s["signs"]))
 	MapBuilder.set_ground_set(MapBuilder.ground_set)
+	StreetLayer.set_density(StreetLayer.density_set)
 
 
 static func _save() -> void:
@@ -102,6 +112,7 @@ static func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "night", night_set)
 	cfg.set_value("look", "ground", MapBuilder.ground_set)
+	cfg.set_value("look", "street", StreetLayer.density_set)
 	SaveFile.write(cfg, cfg_path)
 
 
@@ -142,7 +153,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if roam == null or roam.get("cine_player") != null or _in_cine_preview():
 		return   # a cinematic owns F10 (CinePlayer debug overlay), and so does the CinePreview dev scene
-	cycle()
+	if k.shift_pressed:
+		cycle_street()
+	else:
+		cycle()
 	get_viewport().set_input_as_handled()
 
 
@@ -162,6 +176,16 @@ func cycle() -> void:
 		text = describe("ground")
 	if label:
 		label.text = text
+		label.visible = true
+		_timer.start(LABEL_S)
+
+
+## One press of [Shift+F10]: the next street density set (any time of day, either art style); shows the label.
+func cycle_street() -> void:
+	var i: int = StreetLayer.DENSITY_ORDER.find(StreetLayer.density_set)
+	pick("street", StreetLayer.DENSITY_ORDER[(i + 1) % StreetLayer.DENSITY_ORDER.size()])
+	if label:
+		label.text = describe("street")
 		label.visible = true
 		_timer.start(LABEL_S)
 
