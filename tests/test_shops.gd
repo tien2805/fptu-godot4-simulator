@@ -362,7 +362,9 @@ func _world() -> void:
 	_check(host.map_pins().size() >= ShopData.PLACES.size(), "a map pin per place (%d)" % host.map_pins().size())
 	# Hóng chuyện
 	var line: String = host.hong_chuyen()
-	_check(line == ShopHost.T_HONG_CARD and host.hong_pin is Vector2, "Trà đá's \"Hóng chuyện\" pins a lost card")
+	_check(host.hong_pin is Vector2 and line == (ShopHost.T_HONG_CARD_MAP if host.pin_on_map(host.hong_pin) else ShopHost.T_HONG_CARD),
+		"Trà đá's \"Hóng chuyện\" pins a lost card and says where it really is (%s)" % ("map" if host.pin_on_map(host.hong_pin) else "radar only"))
+	_check(not ShopHost.T_HONG_CARD.contains("bản đồ"), "the radar-only text does not promise the map")
 	# the garage panel
 	pl.global_position = (gg["front"] as Vector3) + Vector3(0.0, 0.1, 0.0)
 	_check(host.open_place("garage_corridor") and ui.rows.size() > 9, "the garage panel lists the lines and the looks")

@@ -54,7 +54,10 @@ const T_HEAL_FULL: String = "Hồi đầy máu."
 const T_BUFF: String = " Bùa \"%s\": %s (%d phút)."
 const T_MISSION: String = "Đang làm nhiệm vụ, quán chưa bán."
 const T_AWAY: String = "Đi xa quán rồi."
-const T_HONG_CARD: String = "Cô Sáu: nghe nói có tấm thẻ sinh viên rớt quanh đây, cô ghim lên bản đồ rồi đó."
+## The pin is on the radar always, on the [M] map only once FreeRoam._sync_map_hotspots appends map_pins() (the
+## integrator's line): hong_chuyen() picks the text that is true now.
+const T_HONG_CARD: String = "Cô Sáu: nghe nói có tấm thẻ sinh viên rớt quanh đây, cô chỉ lên radar rồi đó."
+const T_HONG_CARD_MAP: String = "Cô Sáu: nghe nói có tấm thẻ sinh viên rớt quanh đây, cô ghim lên bản đồ rồi đó."
 const T_HONG_PRANK: String = "Cô Sáu: thẻ thì tụi bây nhặt hết rồi. Mà nghe nói có đứa định %s..."
 const T_HONG_NONE: String = "Cô Sáu: dạo này khu mình yên quá, chẳng có gì để hóng."
 const T_HONG_PIN: String = "Hóng"
@@ -629,7 +632,23 @@ func _eat_done() -> void:
 			CharacterBuilder.stop_clip(model as Node3D)
 
 
-## "Hóng chuyện" (Trà đá): the nearest lost card not found yet is pinned on the map; with every card found, a prank tip.
+## true when the [M] map's list holds a pin at p after FreeRoam's own sync (no redraw when unchanged): only then does a
+## text say "bản đồ".
+func pin_on_map(p: Vector2) -> bool:
+	if roam == null or not is_instance_valid(roam) or not roam.has_method("_sync_map_hotspots"):
+		return false
+	var mo: Variant = roam.get("map_overlay")
+	if not (mo is Object) or not is_instance_valid(mo):
+		return false
+	roam.call("_sync_map_hotspots")
+	for h: Variant in (mo as Object).get("hotspot_pts"):
+		if h is Array and not (h as Array).is_empty() and (h as Array)[0] is Vector2 and ((h as Array)[0] as Vector2).distance_to(p) < 0.01:
+			return true
+	return false
+
+
+## "Hóng chuyện" (Trà đá): the nearest lost card not found yet is pinned (radar, and the map once it is hooked); with
+## every card found, a prank tip.
 func hong_chuyen() -> String:
 	var q: Vector3 = roam.call("roam_position")
 	var best: int = -1
@@ -646,11 +665,12 @@ func hong_chuyen() -> String:
 	if best >= 0:
 		hong_card = best
 		hong_pin = Vector2(pos[best].x, pos[best].z)
-		line = T_HONG_CARD
+		line = T_HONG_CARD_MAP if pin_on_map(hong_pin) else T_HONG_CARD
 	else:
 		for pr: Dictionary in MischiefBook.PRANKS:
 			if not Progress.done("prank", String(pr["id"])):
-				line = T_HONG_PRANK % String(pr["line"]).to_lower()
+				var pl_line: String = String(pr["line"])
+				line = T_HONG_PRANK % (pl_line.left(1).to_lower() + pl_line.substr(1))   # names keep their capitals
 				break
 	if roam.has_method("flash_hint"):
 		roam.call("flash_hint", line)

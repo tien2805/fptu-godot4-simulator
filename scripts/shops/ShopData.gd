@@ -21,7 +21,7 @@ const GARAGE_SLOGAN: String = "vá lốp lấy liền, độ pô lấy tiếng"
 ## The thirteen dishes (spec 12.1). heal -1 = full health. carry: can be bought "mang đi" (three bag slots).
 const DISHES: Dictionary = {
 	"tra_da": {"name": "Trà đá", "price": 5, "heal": 15, "buff": "", "carry": false,
-		"desc": "Ly trà đá vỉa hè. Cô Sáu kể thêm một chuyện: chỗ một tấm thẻ chưa nhặt được ghim lên bản đồ."},
+		"desc": "Ly trà đá vỉa hè. Cô Sáu kể thêm một chuyện: chỉ chỗ một tấm thẻ chưa nhặt được."},
 	"ca_vien": {"name": "Cá viên chiên", "price": 15, "heal": 25, "buff": "", "carry": false,
 		"desc": "Một xiên cá viên chiên, tương ớt tùy thích. Chó trong khu cũng mê món này."},
 	"banh_bao": {"name": "Bánh bao", "price": 15, "heal": 30, "buff": "", "carry": true,
