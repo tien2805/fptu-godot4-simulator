@@ -1,7 +1,8 @@
 # File: res://tests/support/wanted_roam.gd
 # A stand-in FreeRoam for the w10-world2 wanted tests (tests/test_wanted.gd): what WantedDirector, HideSpots and ZoneRules
-# read of the roam (player, bike, mounted, pedestrians, story_roam, cine_player, roam_position, flash_hint,
-# story_mission_active, find_free_spot, dismount_bike) without the real world. `peds` is the PedList child (pedestrians() and the
+# read of the roam (player, bike, mounted, pedestrians, story_roam, cine_player, wanted, side_activities, campus_xf,
+# roam_position, flash_hint, story_mission_active, find_free_spot, dismount_bike) without the real world (tests
+# test_wanted, test_hide_spots). `peds` is the PedList child (pedestrians() and the
 # pedestrian_hit signal of PedestrianSpawner).
 extends Node3D
 
@@ -16,6 +17,9 @@ var cine_player: Variant = null
 var mission: bool = false
 var tod_preset: String = "day"
 var flashes: Array[String] = []
+var wanted: Node = null
+var side_activities: Node = null
+var campus_xf: Transform3D = Transform3D.IDENTITY
 
 
 func _init() -> void:

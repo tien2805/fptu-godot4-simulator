@@ -352,6 +352,8 @@ func tick(delta: float) -> void:
 		_spawn_one()
 	if hidden or room_now():
 		seen = false                         # w10-world2: in a hide spot or the room nobody sees him (no rays)
+		if not _sees.is_empty():
+			_blind()
 	else:
 		_los_step()
 		seen = seen or chase_sees            # w10-world2: the bike chasing him sees him
@@ -420,6 +422,26 @@ func can_see(o: Node3D, ex: Array[RID] = []) -> bool:
 	rq.exclude = ex if not ex.is_empty() else _ray_exclusions()
 	rq.collide_with_areas = false
 	return get_world_3d().direct_space_state.intersect_ray(rq).is_empty()
+
+
+## w10-world2: every observer loses sight of him at once (he hid or went into the room).
+func _blind() -> void:
+	for o: Node3D in observers:
+		if "sees_player" in o:
+			o.set("sees_player", false)
+	_sees.clear()
+
+
+## w10-world2 (HideSpots): somebody has line of sight to him within r m right now (an observer's latest ray, or a
+## pursuing bike while it sees him).
+func seen_within(r: float) -> bool:
+	if not seen:
+		return false
+	var p: Vector3 = target_pos()
+	for o: Node3D in observers:
+		if bool(_sees.get(o.get_instance_id(), false)) and WeaponMath.flat(o.global_position, p) <= r:
+			return true
+	return chase_sees and traffic != null and traffic.pursuer_near(p, r) >= 0
 
 
 func _ray_exclusions() -> Array[RID]:
