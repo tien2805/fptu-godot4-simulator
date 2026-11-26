@@ -128,6 +128,8 @@ static var _prop_meshes: Dictionary = {}
 static var _prop_boxes: Dictionary = {}       # kind -> AABB of its prop mesh (filled on the main thread)
 static var _tex_task: int = -1
 static var _tex_imgs: Array = [null, null]
+## Bytes of the two atlas images as uploaded (S3TC or the RGBA8 fallback, with mipmaps): the texture memory of the layer.
+static var _atlas_bytes: int = 0
 # scope caches (per MapData)
 static var _scope_md: MapData = null
 static var _vin_c: Vector2 = Vector2.ZERO
@@ -308,6 +310,10 @@ static func atlas_material() -> StandardMaterial3D:
 	WorkerThreadPool.wait_for_task_completion(_tex_task)
 	_tex_task = -1
 	var m := StandardMaterial3D.new()
+	_atlas_bytes = 0
+	for img: Variant in _tex_imgs:
+		if img is Image:
+			_atlas_bytes += (img as Image).get_data_size()
 	m.albedo_texture = ImageTexture.create_from_image(_tex_imgs[0]) if _tex_imgs[0] != null else null
 	m.roughness = 0.9
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -2517,10 +2523,23 @@ static func _load_images() -> void:
 	for i: int in range(2):
 		var img: Image = FPTUCampusBuilder._load_image_file(FPTUCampusBuilder.TEX_DIR + [ATLAS, ATLAS_E][i])
 		if img != null:
-			img.convert(Image.FORMAT_RGBA8)
-			img.generate_mipmaps()
+			compress_image(img)
 		out[i] = img
 	_tex_imgs = out
+
+
+## A code-drawn colour texture made ready for the GPU, in place (on the worker): mipmaps, then S3TC from sRGB (DXT1 when
+## opaque, DXT5 with alpha), about a quarter of RGBA8; RGBA8 with mipmaps when the compressor is missing or fails.
+## The same steps as towers' TowerSkins.compress_tex (the integrator folds the two into one).
+static func compress_image(img: Image) -> void:
+	if img.is_compressed():
+		return
+	img.convert(Image.FORMAT_RGB8 if img.detect_alpha() == Image.ALPHA_NONE else Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	if img.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB) != OK:
+		img.convert(Image.FORMAT_RGBA8)
+		if not img.has_mipmaps():
+			img.generate_mipmaps()
 
 
 # --- prop meshes (vertex colour, local +Z = the front / the nose) -----------------------------------------------------

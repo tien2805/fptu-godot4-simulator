@@ -265,6 +265,12 @@ func _initialize() -> void:
 	_check(tab_ok, "sign tables inside the atlas")
 	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
 	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
+	# texture memory: S3TC where the compressor exists (both atlases about 2.8 MB), else the RGBA8 fallback (about 14 MB)
+	var img := Image.load_from_file("res://assets/textures/street_signs.png")
+	StreetLayer.compress_image(img)
+	print("  atlas format %d compressed %s, both atlases %.2f MB" % [img.get_format(), str(img.is_compressed()), float(StreetLayer._atlas_bytes) / 1048576.0])
+	_check(img.has_mipmaps() and img.get_width() == 2048, "compress_image keeps the size and makes mipmaps")
+	_check(not img.is_compressed() or StreetLayer._atlas_bytes < 4 * 1048576, "compressed atlases under 4 MB (%d bytes)" % StreetLayer._atlas_bytes)
 	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
 	layer.free()
 	# the attach path: the data on a worker, the commit sliced over frames from the layer's own _process (then off)
