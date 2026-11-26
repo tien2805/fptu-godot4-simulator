@@ -9,7 +9,7 @@
 # for each call the master shouts it and shows it on the training dummy for one bar (two beats on the drum), then the
 # banner shows the input and the partner feeds the matching attack; the call is answered by the real combat signals
 # (hit_landed, countered, finisher, a roll through a red strike, a throw, a chair picked up and swung); a missed call
-# comes again once, then counts as a miss. Level 5, the belt exam, comes with its own commit.
+# comes again once, then counts as a miss. Level 5 is the belt exam (spar, then the #21 finisher as five tells).
 # Dễ: the bars 30 % longer (Drill "slow"). The class's free miss forgives one missed call; late ("TRỄ 5 PHÚT") needs one
 # call more. The rank: calls answered (first try or on the repeat), how fast, the hits taken (pct(): S 90 %, A 75 %, B 60 %;
 # lower fails). The result goes through StageShell.finish; shell_retry() starts the level again in place.
@@ -53,6 +53,34 @@ const T_OK: String = "ĐẠT!"
 const T_MISS: String = "TRƯỢT"
 const T_PARTNER: String = "Đồng môn"
 const T_TIP: String = "Nhìn tay thầy trước, banner hiện phím thì làm theo ngay."
+const T_SPAR: String = "Đối luyện: còn %d người"
+const T_TELLS: String = "Đòn 21: %d/%d · cần %d"
+const T_EXAMINER: String = "Huynh trưởng"
+const T_TIP_EXAM: String = "Đối luyện: đỡ đòn vàng, lăn đòn đỏ. Đòn 21: nhìn huynh trưởng, bấm đúng phím trong 0,9 giây."
+# Level 5, the belt exam: the spar (three partners, two at once), then the #21 finisher as five tells on the examiner.
+const SPAR_AT: Array[Vector3] = [Vector3(-2.4, 0.12, -0.4), Vector3(0.0, 0.12, -1.0), Vector3(2.4, 0.12, -0.4)]
+## Thường: the spar partners fight like the trained students of the street Vovinam fights (SideVovinam.STUDENT: quicker,
+## more often, harder, a guard); Dễ: the plain clone.
+const SPAR_STUDENT: Dictionary = {"light_dmg": 14.0, "heavy_dmg": 30.0, "windup": 0.24, "think": Vector2(0.35, 0.9),
+	"cooldown": Vector2(0.5, 1.2), "heavy_chance": 0.35, "block_chance": 0.3, "chain": 2, "stagger_max": 75.0}
+const SPAR_PAR_S: float = 9.0             # the spar's time for the full time share of the exam's rank
+const SPAR_HITS_ZERO: float = 6.0         # hits taken in the spar that leave nothing of its hits share
+const EXAM_TELL_W: float = 50.0           # the exam's rank: the tells 50 %, the hits taken in the spar 30 %, its time 20 %
+const EXAM_HITS_W: float = 30.0
+const EXAM_TIME_W: float = 20.0
+const TELL_GAP_S: float = 0.6
+const LEAN_RAD: float = 0.3
+const CINE_S: float = 2.6                 # the kept #21 cinematic (game time, the slow motion stretches it)
+## The five tells of the #21 (spec 8.4): 0.9 s each (x 1.3 on Dễ), one retry each, no demonstration.
+const TELLS: Dictionary = {
+	"tell_a": {"say": "Nghiêng trái!", "key": "[A]", "need": {"key_a": 1}, "secs": 0.9, "pose": "lean_l"},
+	"tell_d": {"say": "Nghiêng phải!", "key": "[D]", "need": {"key_d": 1}, "secs": 0.9, "pose": "lean_r"},
+	"tell_space": {"say": "Nhấc chân!", "key": "[Space]", "need": {"key_space": 1}, "secs": 0.9, "pose": "leg"},
+	"tell_q": {"say": "Nó chụp tới!", "key": "[Q]", "need": {"key_q": 1}, "secs": 0.9, "pose": "grab"},
+	"tell_e": {"say": "Sơ hở!", "key": "[E]", "need": {"key_e": 1}, "secs": 0.9, "pose": "open"},
+}
+const TELL_KEYS: Dictionary = {KEY_A: "key_a", KEY_LEFT: "key_a", KEY_D: "key_d", KEY_RIGHT: "key_d", KEY_SPACE: "key_space",
+	KEY_Q: "key_q", KEY_E: "key_e"}
 const INK := Color("#1B0F33")
 const GOLD := Color("#FFD23F")
 const CYAN := Color("#8FF6FF")
@@ -87,6 +115,8 @@ const LEVELS: Array[Dictionary] = [
 		"calls": ["dodge", "counter", "dodge", "punch3", "counter", "dodge", "counter", "punch3", "dodge", "counter"]},
 	{"name": "Quật và đồ nghề", "bpm": 100.0, "pass": 6,
 		"calls": ["throw", "throw", "chair", "throw", "dodge_throw", "chair", "dodge_throw", "dodge_throw"]},
+	{"name": "Thi lên đai", "bpm": 108.0, "spar": true, "pass": 4,
+		"tells": ["tell_a", "tell_d", "tell_space", "tell_q", "tell_e"]},
 ]
 
 @onready var dummy: Node3D = $Arena/TrainingDummy
@@ -115,9 +145,15 @@ var late: bool = false
 var free_left: int = 0
 var done: bool = false
 var won: bool = false
-var phase: String = ""                    # "drill" | "done"
+var phase: String = ""                    # "drill" | "spar" | "tells" | "cine" | "done"
 var last_result: Dictionary = {}
 var props: Array = []
+# level 5
+var examiner: MeleeEnemy
+var spar_s: float = 0.0
+var spar_hits: int = 0
+var _spar_t0: float = 0.0
+var _cine_t: float = -1.0
 # the partner's feed and the polled counters (no signal for these)
 var _feed_t: float = -1.0
 var _feed_kind: String = ""
@@ -185,7 +221,10 @@ func start_session() -> void:
 	fight.lost.connect(_on_lost)
 	_throws_seen = combat.throws
 	_picks_seen = combat.prop_picks
-	_start_drill()
+	if bool(cfg.get("spar", false)):
+		_start_spar()
+	else:
+		_start_drill()
 	_refresh_hud()
 
 
@@ -200,6 +239,10 @@ func _cleanup() -> void:
 		fight.queue_free()
 	fight = null
 	partner = null
+	examiner = null
+	spar_s = 0.0
+	spar_hits = 0
+	_cine_t = -1.0
 	_feed_t = -1.0
 	phase = ""
 	if master_bubble:
@@ -239,6 +282,8 @@ func _partner_spawn(at: Vector3, i: int, ai_on: bool, label: String = T_PARTNER)
 		"body": {"preset": "vovinam", "seed": 4100 + i * 7, "female": false, "backpack": false, "glasses": false}}
 	if not ai_on:
 		o["stats"] = {"hp": 100000.0, "stagger_max": 100000.0, "finisher_ko": false, "heavy_mix": false}
+	elif not easy:
+		o["stats"] = SPAR_STUDENT.duplicate()
 	return {"archetype": "clone", "at": at, "opts": o}
 
 
@@ -255,6 +300,196 @@ static func home_for(hero: Vector3) -> Vector3:
 ## Drill "hold": the partner is still down or flying after a throw: the demonstration waits for his get-up.
 func _partner_busy() -> bool:
 	return partner != null and is_instance_valid(partner) and partner.is_busy()
+
+
+# ===========================================================================
+# LEVEL 5: THE BELT EXAM
+# ===========================================================================
+## The spar: three partners in blue with the AI of the street fights, two at a time. Then the examiner (AI off) for the
+## #21's tells.
+func _start_spar() -> void:
+	phase = "spar"
+	fight.max_attackers = 2
+	var w: Array = []
+	for i: int in SPAR_AT.size():
+		w.append(_partner_spawn(SPAR_AT[i], 1 + i, true))
+	fight.add_wave(w)
+	fight.add_wave([_partner_spawn(PARTNER_AT, 9, false, T_EXAMINER)])
+	fight.wave_cleared.connect(_on_wave_cleared)
+	fight.wave_started.connect(_on_wave_started)
+	fight.enemy_ko.connect(_on_spar_ko)
+	fight.start()
+	_spar_t0 = _clock
+	master_bubble.text = "THẦY: Thi lên đai! Đối luyện!"
+	_set_banner("ĐỐI LUYỆN!", "hạ cả ba đồng môn", false)
+
+
+func _on_spar_ko(_e: MeleeEnemy) -> void:
+	_refresh_hud()
+
+
+func _on_wave_cleared(i: int) -> void:
+	if i != 0 or phase != "spar":
+		return
+	spar_s = _clock - _spar_t0
+	master_bubble.text = "THẦY: Huynh trưởng lên! Đòn 21!"
+	_set_banner("ĐÒN CHÂN KẸP CỔ SỐ 21", "nhìn huynh trưởng, bấm đúng phím", false)
+
+
+## The examiner is in: the hero squares up in front of him, the controls lock, the five tells start.
+func _on_wave_started(i: int) -> void:
+	if i != 1 or phase != "spar":
+		return
+	examiner = fight.alive()[0] if not fight.alive().is_empty() else null
+	partner = examiner
+	if examiner == null:
+		return
+	player.teleport(PLAYER_START, 0.0)
+	player.controls_enabled = false
+	combat.enabled = false
+	examiner.place(PARTNER_AT)
+	phase = "tells"
+	var calls: Array = []
+	for id: Variant in cfg["tells"]:
+		var c: Dictionary = (TELLS[String(id)] as Dictionary).duplicate(true)
+		c["id"] = String(id)
+		calls.append(c)
+	drill = Drill.new()
+	drill.name = "Tells"
+	add_child(drill)
+	drill.setup({"calls": calls, "bpm": float(cfg["bpm"]), "slow": SLOW_EASY if easy else 1.0, "demo_beats": 0,
+		"gap_s": TELL_GAP_S, "repeat": true})
+	drill.beat.connect(_on_beat)
+	drill.opened.connect(_on_tell_opened)
+	drill.answered.connect(_on_answered)
+	drill.missed.connect(_on_missed)
+	drill.finished.connect(_on_tells_finished)
+	drill.start()
+	_refresh_hud()
+
+
+func _on_tell_opened(c: Dictionary) -> void:
+	master_bubble.text = "THẦY: %s" % String(c.get("say", ""))
+	_set_banner(String(c.get("say", "")).to_upper(), String(c.get("key", "")), true)
+	_tell_pose(String(c.get("pose", "")))
+	_refresh_hud()
+
+
+## The examiner shows the tell: a lean (the body tilted), the lifted leg (the heavy wind-up), the grab (the fist pulled
+## back), the opening (reeling).
+func _tell_pose(p: String) -> void:
+	if examiner == null or not is_instance_valid(examiner) or examiner.body == null:
+		return
+	examiner.body.rotation.z = 0.0
+	match p:
+		"lean_l", "lean_r":
+			examiner.pose.set_pose("dodge_lean")
+			examiner.body.rotation.z = LEAN_RAD if p == "lean_l" else -LEAN_RAD
+		"leg":
+			examiner.pose.set_pose("windup")
+		"grab":
+			examiner.pose.set_pose("jab_windup_r")
+		"open":
+			examiner.pose.set_pose("stunned", 1.2)
+		_:
+			examiner.pose.set_pose("guard")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if phase != "tells":
+		return
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or not TELL_KEYS.has(k.physical_keycode):
+		return
+	tell_key(String(TELL_KEYS[k.physical_keycode]))
+	get_viewport().set_input_as_handled()
+
+
+## A key during a tell ("key_a", "key_d", "key_space", "key_q", "key_e"): the right one answers it, any other loses it
+## (tests and sims call this).
+func tell_key(k: String) -> void:
+	if phase != "tells" or drill == null or not drill.is_open():
+		return
+	if (drill.current().get("need", {}) as Dictionary).has(k):
+		drill.note(k)
+	else:
+		drill.close_miss()
+
+
+## The exam's rank percentage: the tells EXAM_TELL_W (first try 1, on the retry REPEAT_CREDIT, forgiven FREE_CREDIT,
+## less SLOW_PCT % x the mean answer time as in pct()), the hits taken in the spar EXAM_HITS_W (none = all of it,
+## SPAR_HITS_ZERO = nothing), the spar's time against SPAR_PAR_S EXAM_TIME_W.
+static func exam_pct(t: Dictionary, forgiven: int, hits: int, secs: float) -> float:
+	var n: float = maxf(float(t.get("calls", 1)), 1.0)
+	var first: float = float(t.get("first_try", 0))
+	var rep: float = float(t.get("answered", 0)) - first
+	var credit: float = (first + rep * REPEAT_CREDIT + float(forgiven) * FREE_CREDIT) / n \
+		- SLOW_PCT / 100.0 * float(t.get("latency", 0.0)) / n
+	var p: float = EXAM_TELL_W * clampf(credit, 0.0, 1.0) \
+		+ EXAM_HITS_W * clampf(1.0 - float(hits) / SPAR_HITS_ZERO, 0.0, 1.0) \
+		+ EXAM_TIME_W * clampf(SPAR_PAR_S / maxf(secs, 1.0), 0.0, 1.0)
+	return clampf(p, 0.0, 100.0)
+
+
+func _on_tells_finished(t: Dictionary) -> void:
+	_tell_pose("")
+	var forgiven: int = mini(free_left, int(t["missed"]))
+	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
+	var why: String = "Đòn 21: đạt %d/%d thế, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
+	var p: float = exam_pct(t, forgiven, spar_hits, spar_s)
+	if p < RANK_B:
+		ok = false
+	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven, "why": why}
+	if ok:
+		_finisher_success()
+	else:
+		_fail_stage(why)
+
+
+## The kept #21 cinematic: slow motion, the flash, the master's shout, the examiner falls, the stage camera orbits.
+func _finisher_success() -> void:
+	phase = "cine"
+	_cine_t = CINE_S
+	if banner_panel:
+		banner_panel.visible = false
+	GameFX.slow_motion(0.28, 1.5)
+	GameFX.flash(Color.WHITE, 0.7, 0.5)
+	GameFX.shake(0.9)
+	GameFX.play_sfx("explode")
+	GameFX.play_sfx("res://assets/audio/crash_bump.wav", 4.0, 0.7)
+	master_bubble.text = "THẦY: TUYỆT KỸ SỐ 21!!!"
+	var target: Node3D = examiner if examiner != null and is_instance_valid(examiner) else dummy
+	GameFX.float_text(self, target.global_position + Vector3(0, 2.6, 0), "ĐÒN CHÂN KẸP CỔ SỐ 21!!!", GOLD, 64, 2.0)
+	if player.model:
+		CharacterBuilder.play(player.model, "kick", 0.6)
+	var tw := create_tween()
+	if examiner != null and is_instance_valid(examiner) and examiner.body != null:
+		examiner.set_physics_process(false)
+		examiner.body.rotation.z = 0.0
+		tw.tween_property(examiner.body, "rotation:x", deg_to_rad(-84.0), 0.5).set_trans(Tween.TRANS_BOUNCE) \
+			.set_ease(Tween.EASE_OUT)
+	else:
+		tw.tween_property(dummy, "rotation_degrees:x", -88.0, 0.5).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	camera.global_transform = player.camera.global_transform
+	camera.fov = player.camera.fov
+	camera.make_current()
+	var at: Vector3 = target.global_position
+	var cam_tw := create_tween()
+	cam_tw.tween_property(camera, "global_position", at + Vector3(2.2, 1.9, 3.2), 0.9).set_ease(Tween.EASE_OUT)
+	cam_tw.tween_property(camera, "global_position", at + Vector3(-2.6, 1.6, 2.8), 1.5)
+	cam_tw.parallel().tween_property(camera, "fov", 42.0, 1.2)
+
+
+func _process(delta: float) -> void:
+	if _cine_t < 0.0:
+		return
+	_cine_t -= delta
+	var target: Node3D = examiner if examiner != null and is_instance_valid(examiner) else dummy
+	if camera.global_position.distance_squared_to(target.global_position) > 0.01:
+		camera.look_at(target.global_position + Vector3(0, 0.6, 0), Vector3.UP)
+	if _cine_t <= 0.0:
+		_cine_t = -1.0
+		_complete_stage()
 
 
 # ===========================================================================
@@ -303,6 +538,8 @@ func _feed(c: Dictionary, _n: int) -> void:
 
 func _on_answered(c: Dictionary) -> void:
 	_feed_t = -1.0
+	if phase == "tells":
+		_tell_pose("")
 	_float(T_OK, GREEN)
 	GameFX.play_sfx("success", -6.0)
 	master_bubble.text = "THẦY: Tốt!"
@@ -312,6 +549,8 @@ func _on_answered(c: Dictionary) -> void:
 
 func _on_missed(c: Dictionary, final: bool) -> void:
 	_feed_t = -1.0
+	if phase == "tells":
+		_tell_pose("")
 	_float(T_MISS if final else T_AGAIN, RED)
 	GameFX.play_sfx("error", -8.0)
 	master_bubble.text = "THẦY: %s" % (T_AGAIN if not final else "Chưa được.")
@@ -348,12 +587,16 @@ func _on_finisher(e: Node3D) -> void:
 
 
 func _on_hp_changed(hp: float) -> void:
-	if hp < _hp_seen - 0.01 and drill != null:
+	if hp < _hp_seen - 0.01 and phase == "spar":
+		spar_hits += 1
+	elif hp < _hp_seen - 0.01 and drill != null:
 		drill.note("hit_taken")
 	_hp_seen = hp
 
 
 func _on_lost() -> void:
+	if phase == "spar" and last_result.is_empty():
+		last_result = {"won": false, "pct": 0.0, "rank": "C", "tally": {}, "why": "Thua đối luyện."}
 	_fail_stage("Ngã sấp mặt trên thảm võ.")
 
 
@@ -436,7 +679,8 @@ static func rank_of(p: float) -> String:
 
 ## The calls a pass needs: the level's count, one more when late, never more than the calls.
 func need_calls() -> int:
-	return mini(int(cfg.get("pass", 0)) + (1 if late else 0), (cfg.get("calls", []) as Array).size())
+	var n: int = (cfg.get("tells", cfg.get("calls", [])) as Array).size()
+	return mini(int(cfg.get("pass", 0)) + (1 if late else 0), n)
 
 
 func _judge_drill(t: Dictionary) -> void:
@@ -751,7 +995,11 @@ func _refresh_hud() -> void:
 	if level_label == null:
 		return
 	level_label.text = T_LEVEL % [lvl, String(cfg.get("name", ""))]
-	if drill != null:
+	if phase == "spar" and fight != null and is_instance_valid(fight):
+		progress_label.text = T_SPAR % fight.alive().size()
+	elif phase == "tells" and drill != null:
+		progress_label.text = T_TELLS % [drill.n_answered, drill.calls.size(), need_calls()]
+	elif drill != null:
 		progress_label.text = T_PROGRESS % [drill.n_answered, (cfg.get("calls", []) as Array).size(), need_calls()]
 	var notes: PackedStringArray = []
 	if free_left > 0:
@@ -770,6 +1018,11 @@ func _lines() -> Array:
 	var p: float = float(last_result.get("pct", 0.0))
 	var i: int = StageShell.LETTERS.find(String(last_result.get("rank", "C")))
 	var next_need: String = "%d %%" % int([RANK_S, RANK_S, RANK_A, RANK_B][i]) if i > 0 else ""
+	if bool(cfg.get("spar", false)):
+		return [["Đối luyện", "%d giây" % int(spar_s) if spar_s > 0.0 else "chưa xong", ""],
+			["Bị đánh trúng", "%d lần" % spar_hits, ""],
+			["Đòn 21", "%d/%d thế" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 5))], ""],
+			["Điểm thi", "%d %%" % int(p), next_need]]
 	return [["Lượt đạt", "%d/%d" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 0))], ""],
 		["Bị đánh trúng", "%d lần" % int(t.get("hits_taken", 0)), ""],
 		["Điểm buổi tập", "%d %%" % int(p), next_need]]
@@ -811,7 +1064,8 @@ func _fail_stage(reason: String) -> void:
 		return
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
 	StageShell.finish(STAGE_ID, {"won": false, "rank": "C", "score": 0, "host": self,
-		"title": "Võ đường · %s" % String(cfg.get("name", "")), "lines": _lines(), "detail": reason, "tip": T_TIP,
+		"title": "Võ đường · %s" % String(cfg.get("name", "")), "lines": _lines(), "detail": reason,
+		"tip": T_TIP_EXAM if bool(cfg.get("spar", false)) else T_TIP,
 		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_5_CANTEEN)})
 
 
@@ -819,6 +1073,7 @@ func _end_fight() -> void:
 	if drill != null and is_instance_valid(drill):
 		drill.stop()
 	_feed_t = -1.0
+	_cine_t = -1.0
 	if banner_panel:
 		banner_panel.visible = false
 	if player:
