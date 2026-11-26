@@ -69,8 +69,8 @@ static func pay_side(id: String, rank: String) -> int:
 
 ## Wave 9 (spec 3.2, 7.2): a class level passed. The first pass of a level (or a better rank later, the difference)
 ## pays CLASS_BASE + CLASS_PER_LEVEL x level, + CLASS_A on A, + CLASS_S on S, x CLASS_MAIN when it is the day's tiết
-## chính ("class.<id>_<level>"); a pass that pays nothing new pays CLASS_AGAIN. Chuyên cần (Perks "class_bonus_cv") adds
-## its Cóc Vàng to every pass. Returns the amount.
+## chính, x Perks.mul("class_pay") (Linh rank 3) ("class.<id>_<level>"); a pass that pays nothing new pays CLASS_AGAIN.
+## Chuyên cần (Perks "class_bonus_cv") adds its Cóc Vàng to every pass. Returns the amount.
 const CLASS_BASE: int = 50
 const CLASS_PER_LEVEL: int = 25
 const CLASS_A: int = 25
@@ -85,7 +85,7 @@ const R_CLASS_BONUS: String = "Chuyên cần"
 ## The pay table of one class level: rank -> Cóc Vàng (main: the day's tiết chính, x1.5).
 static func class_table(level: int, main: bool = false) -> Dictionary:
 	var base: int = CLASS_BASE + CLASS_PER_LEVEL * level
-	var m: float = CLASS_MAIN if main else 1.0
+	var m: float = (CLASS_MAIN if main else 1.0) * Perks.mul("class_pay")   # review S9: Linh rank 3 (x1.15)
 	return {"C": int(round(base * m)), "B": int(round(base * m)), "A": int(round((base + CLASS_A) * m)),
 		"S": int(round((base + CLASS_S) * m))}
 
@@ -98,8 +98,9 @@ static func class_pay(id: String, level: int, rank: String, main: bool = false, 
 	var source: String = "class.%s_%d" % [id, level]
 	var n: int = Progress.pay_once(source, rank, table, R_CLASS % [who, level])
 	if n <= 0:
-		if Progress.paid(source) == "":
-			return 0   # the [paid] line could not be written: nothing (as pay_side)
+		var had: String = Progress.paid(source)
+		if had == "" or int(table[rank]) > int(table.get(had, 0)):
+			return 0   # the [paid] line could not be written (first pass or a better rank): nothing, not even the repeat
 		n = CLASS_AGAIN
 		Progress.earn(n, R_CLASS_AGAIN % who)
 	var bonus: int = int(round(Perks.add("class_bonus_cv")))
