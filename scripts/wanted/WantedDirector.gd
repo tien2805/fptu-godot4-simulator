@@ -170,6 +170,13 @@ var cine_opts: Dictionary = {}           # extra play_cinematic opts (tests: {"m
 var stamp: BustedStamp = null
 var stamp_manual: bool = false           # tests drive the stamp with stamp.step_real()
 var service: CommunityService = null
+## w10-world2 (spec 10.3 "Punishments"): the busts' punishments alternate, the chore first, then "Bản kiểm điểm"
+## (ApologyNote), per director (a fresh FreeRoam starts with the chore). bust_at: where the catch happened (the chore
+## goes to the nearest verge of it).
+var note: ApologyNote = null
+var punishments: int = 0
+var punishment: String = ""              # "chore" or "note" while state is "service"
+var bust_at: Vector3 = Vector3.ZERO
 var _ray_i: int = 0
 var _sees: Dictionary = {}               # observer instance id -> latest line-of-sight result
 ## Where the officers look for the player this tick (target_pos() once per tick).
@@ -1262,7 +1269,8 @@ func bust_as(role: String) -> void:
 	refresh_hud()                            # stars and search circle off during the stamp, cutscene and chore
 	_update_search()
 	catcher = role
-	bust_on_campus = is_campus(target_pos())
+	bust_at = target_pos()
+	bust_on_campus = is_campus(bust_at)
 	busted.emit(catcher)
 	_set_cine_flag(true)                 # Esc must not open the pause menu during the stamp
 	if is_inside_tree():
@@ -1296,22 +1304,35 @@ func _on_cine_done(_slot: String, _skipped: bool) -> void:
 	_start_service()
 
 
-## Community service (spec section 5): officers leave, the chore starts where the catch happened (campus parking or the
-## Nguyễn Xiển verge); weapons and the bike stay locked (state "service") until it is done.
+## Community service (spec section 5): officers leave, the chore starts where the catch happened (campus parking or,
+## w10-world2, the verge nearest the bust); weapons and the bike stay locked (state "service") until it is done. Every
+## second bust is "Bản kiểm điểm" instead (ApologyNote: three typed lines in 45 s where he stands).
 func _start_service() -> void:
 	_clear_officers()
 	state = "service"
-	service = CommunityService.new()
-	service.name = "CommunityService"
-	add_child(service)
-	service.start(player, roam, md, bust_on_campus)
-	service.completed.connect(_on_service_done, CONNECT_ONE_SHOT)
+	punishments += 1
+	if punishments % 2 == 0:
+		punishment = "note"
+		note = ApologyNote.new()
+		note.name = "ApologyNote"
+		add_child(note)
+		note.start(player, roam, "guard" if bust_on_campus else ("guard" if catcher == "dan_phong" else "police"))
+		note.completed.connect(_on_service_done, CONNECT_ONE_SHOT)
+	else:
+		punishment = "chore"
+		service = CommunityService.new()
+		service.name = "CommunityService"
+		add_child(service)
+		service.start(player, roam, md, bust_on_campus, null, bust_at)
+		service.completed.connect(_on_service_done, CONNECT_ONE_SHOT)
 	service_started.emit(bust_on_campus)
 
 
 ## Chore done: the wanted level is cleared, the weapons are free again, the player stands beside his bike.
 func _on_service_done() -> void:
 	service = null
+	note = null
+	punishment = ""
 	state = "free"
 	clear()                                  # refresh_hud: back to 0 stars shown
 	if roam and roam.has_method("place_beside_bike"):

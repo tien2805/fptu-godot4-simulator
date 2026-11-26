@@ -273,6 +273,7 @@ func _part_w10() -> void:
 	wanted.state = "free"
 	wanted.clear()
 	_part_fine()
+	_part_punish()
 	wanted.roam = null
 	_part_bike_heat(stub, ped)
 	stub.queue_free()
@@ -317,6 +318,31 @@ func _part_fine() -> void:
 	_release_bust()
 	wanted.stamp_manual = false
 	sm.set("wallet", 0)
+
+
+## w10-world2 (spec 10.3 "Punishments"): the busts' punishments alternate: the chore, "Bản kiểm điểm", the chore.
+func _part_punish() -> void:
+	var kinds: Array[String] = []
+	for i: int in 3:
+		wanted.state = "cutscene"
+		wanted.bust_at = Vector3(5.0, 0.0, 5.0)
+		wanted.call("_start_service")
+		kinds.append(wanted.punishment)
+		if wanted.punishment == "chore":
+			_check(wanted.service != null and wanted.note == null and wanted.state == "service", "bust %d: the chore (CommunityService)" % (i + 1))
+			wanted.service.finish()
+		else:
+			var n: ApologyNote = wanted.note
+			_check(n != null and wanted.service == null and wanted.state == "service" and not player.controls_enabled and n.get_parent() == wanted,
+				"bust %d: \"Bản kiểm điểm\" (ApologyNote), the controls off" % (i + 1))
+			wanted.add_heat(5.0)
+			_check(wanted.heat == 0.0, "no heat during the note")
+			for k: int in ApologyNote.LINES_N:
+				n.type_text(ApologyNote.LINES[k])
+		_check(wanted.state == "free" and wanted.punishment == "" and wanted.service == null and wanted.note == null and player.controls_enabled,
+			"bust %d: done, free again" % (i + 1))
+		player.teleport(Vector3.ZERO, 0.0)
+	_check(kinds == ["chore", "note", "chore"] and wanted.punishments == 3, "the punishments alternate %s" % [kinds])
 
 
 func _release_bust() -> void:

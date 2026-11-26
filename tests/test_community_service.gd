@@ -5,6 +5,9 @@
 # fewer than 2 (no softlock); Esc cannot skip it; the street spot is a verge beside Nguyễn Xiển and the campus spot is the
 # parking. Part B (FreeRoam, crowd off): busted on campus -> cutscene skipped -> chore at the campus parking with weapons and
 # the bike locked -> 8 bags -> wanted level cleared, player beside his parked bike, weapons free again.
+# w10-world2: N (arena) "Bản kiểm điểm" (ApologyNote): controls off, a supervising officer, the paper; TypingCore order,
+# a wrong letter clears the word, Backspace, the keys through _input; out of time one line fewer, never fewer than one;
+# done: completed, controls back. V (FreeRoam): the street chore at the nearest verge of the bust, clear of the stages.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_community_service.gd
 extends SceneTree
@@ -23,6 +26,10 @@ var done_n: int = 0
 var restarts: Array[int] = []
 var step_i: int = 0
 var roam: Node3D
+var note: ApologyNote
+var note_done: int = 0
+var note_restarts: Array[int] = []
+var note_words: int = 0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -127,9 +134,56 @@ func _on_physics() -> void:
 			if t == 26:
 				_check(restarts.size() == 4 and restarts[1] == 4 and restarts[2] == 2 and restarts[3] == 2, "... then 4, 2 and never fewer than 2 (%s)" % str(restarts))
 				svc.finish()
-				_start_b()
+				_start_note()
+				_next("note")
+		"note":
+			_part_note(t)
 		"b":
 			_part_b(t)
+
+
+func _start_note() -> void:
+	player.teleport(Vector3(2.0, 0.0, 2.0), 0.0)
+	note = ApologyNote.new()
+	note.name = "Note"
+	arena.add_child(note)
+	note.completed.connect(func() -> void: note_done += 1)
+	note.restarted.connect(func(n: int) -> void: note_restarts.append(n))
+	note.word_done.connect(func(_w: String) -> void: note_words += 1)
+	note.start(player, null, "police")
+	_check(not player.controls_enabled and note.supervisor != null and note.supervisor.state == Officer.State.SUPERVISE, "the note: controls off, a supervising officer")
+	_check(note.paper != null and note.title_label.text == ApologyNote.TITLE and note.lines_total == 3 and is_equal_approx(note.time_left, ApologyNote.TIME_S),
+		"the paper \"%s\", 3 lines, 45 s" % ApologyNote.TITLE)
+	_check(String(note.next_word().get("word", "")) == "em", "the first word first")
+	_check(not note.type_char("x") and note.mistakes == 1 and note.typed == "", "a wrong letter: a mistake, the word starts again")
+	note.type_char("e")
+	note.backspace()
+	_check(note.typed == "", "Backspace")
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_E
+	ev.unicode = 101
+	ev.pressed = true
+	note._input(ev)
+	_check(note.typed == "e", "a letter key through _input")
+	note.type_text("m" + ApologyNote.LINES[0].substr(2))
+	_check(note.line_i == 1 and note_words == ApologyNote.LINES[0].split(" ", false).size(), "line 1 typed word by word (TypingCore order)")
+	_check(note.line_bbcode().begins_with("[u][b]"), "the next word underlined")
+	note.time_left = 0.05
+
+
+func _part_note(t: int) -> void:
+	if t == 6:
+		_check(note_restarts.size() == 1 and note_restarts[0] == 2 and note.line_i == 0 and note.lines_total == 2, "out of time: again with 2 lines (%s)" % str(note_restarts))
+		note.time_left = 0.05
+	if t == 12:
+		note.time_left = 0.05
+	if t == 18:
+		_check(note_restarts.size() == 3 and note_restarts[1] == 1 and note_restarts[2] == 1, "... then 1, never fewer (%s)" % str(note_restarts))
+		note.type_text(ApologyNote.LINES[0])
+		_check(note_done == 1 and note.done and player.controls_enabled, "the last line typed: completed, controls back")
+	if t == 20:
+		_check(not is_instance_valid(note), "the note frees itself")
+		_start_b()
 
 
 func _start_b() -> void:
@@ -211,6 +265,7 @@ func _part_b(t: int) -> void:
 		var wd2: WeaponDirector = roam.get("weapons")
 		_check(wd2.held != null and wd2.held.visible, "the pistol is back in the hand")
 		_street_bags()
+		_verge_bags()
 		_finish()
 	if t == 600 and not has_meta("done_b"):
 		_check(false, "the FreeRoam service flow did not finish (state %s)" % w.state)
@@ -241,6 +296,38 @@ func _street_bags() -> void:
 	_check(s2.bags.size() == CommunityService.BAGS and all_free, "street chore: every bag on dry, free ground")
 	_check(off_road, "street chore: no bag on the Nguyễn Xiển carriageway (closest %.1f m past the edge)" % worst)
 	s2.queue_free()
+
+
+## w10-world2: busted away from Nguyễn Xiển, the chore is on the verge of the nearest rideable road, clear of the stages.
+func _verge_bags() -> void:
+	var md: MapData = roam.get("md")
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	for near: Vector3 in [Vector3(3000.0, 0.0, -60.0), Vector3(2140.0, 0.0, 150.0)]:
+		var s3 := CommunityService.new()
+		s3.name = "VergeService"
+		roam.add_child(s3)
+		s3.start(roam.get("player"), roam, md, false, null, near)
+		var c: Vector3 = s3.center
+		var gap: float = INF
+		for q: Vector2 in cine:
+			gap = minf(gap, q.distance_to(Vector2(c.x, c.z)))
+		var pts: PackedVector2Array = s3.frame.get("points", PackedVector2Array())
+		var half_w: float = float(s3.frame.get("half_w", 4.0))
+		var free_ok: bool = true
+		var off_road: bool = true
+		for b: Node3D in s3.bags:
+			var p: Vector3 = b.global_position
+			gap = minf(gap, CommunityService.cine_gap(p))
+			free_ok = free_ok and roam.call("free_spot_at", p, p.y) != null
+			var d: float = INF
+			for i: int in range(pts.size() - 1):
+				d = minf(d, Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), pts[i], pts[i + 1]).distance_to(Vector2(p.x, p.z)))
+			off_road = off_road and d >= half_w + 0.3
+		var far_ns: bool = WeaponMath.flat(c, CommunityService.street_center(md)) > 100.0
+		_check(far_ns and WeaponMath.flat(c, near) < 160.0, "busted at %s: the chore on the nearest verge (%.0f m away), not Nguyễn Xiển" % [near, WeaponMath.flat(c, near)])
+		_check(gap >= NightRoads.CINE_CLEAR + 1.0, "busted at %s: the chore and its bags %.0f m clear of the stages (%.1f)" % [near, NightRoads.CINE_CLEAR + 1.0, gap])
+		_check(free_ok and off_road and s3.bags.size() == CommunityService.BAGS, "busted at %s: the bags on free ground off that road" % near)
+		s3.finish()
 
 
 func _finish() -> void:
