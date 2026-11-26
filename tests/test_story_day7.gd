@@ -3,7 +3,8 @@
 # morning (CÒN 1 NGÀY, Anh Duy's text) -> the 08:00 clock on the free-roam HUD -> the marker at Anh Duy's corner ->
 # cine_d7_intro -> StoryDirector.launch_lair_beat -> the tower scene (StoryTower: LairTower, the player stack, the bike, the
 # clock) -> the parking deck (BikeChase on the ring: knocked off = TOANG -> retry; the Bầy Sói riding off = TOANG -> retry;
-# Sói Xám's return card on the last wave) -> the warehouse (Alexander's return card, down -> retry, the forklift topples)
+# Sói Xám's return card on the last wave; w9-dojo: the floor's control card, none in the manual run, with "cards" on it
+# shows without pausing and drops after CARD_S of StoryTower._process, none while cards_off) -> the warehouse (Alexander's return card, down -> retry, the forklift topples)
 # -> the server floor (Za Mẫn's return card, the cheaper katana: no sprinklers, down -> retry, the QTE) -> the mannequin
 # showroom (the lift) -> the laser corridor (a beam = BỊ LỘ -> retry at the lift; the blink wall's telegraph buzzes once;
 # the goal -> seg_d7_floors) -> boss phase 1 (Lọ's card, the vase plinths as cover, his guards, then Lọ himself with six
@@ -41,6 +42,8 @@ var tw: StoryTower
 var m: StoryMission
 var mark: Dictionary = {}
 var audit: Node = null
+var card_ref: Control = null              # w9-dojo: the deck's control card while it shows
+var card_t0: int = 0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -242,7 +245,34 @@ func _process(_d: float) -> bool:
 			if hud_ok:
 				tw.clock_hud.refresh()
 			_check(hud_ok and tw.clock_hud.visible and tw.clock_hud.time_label.text == "05:30", "the clock HUD in the tower")
-			ch.combat.damage(999.0, "kick", 1)
+			# w9-dojo (review S3): the control card (the manual mission does not advance while it shows)
+			_check(tw.control_card == null, "the manual run: no control card on the deck")
+			(tw.get("_opts") as Dictionary)["cards"] = true
+			tw.last_scheme = ""
+			_check(tw._control_card("parking") and tw.control_card != null and tw.control_card.get_parent() == tw.ui,
+				"cards on: the deck's control card shows on the tower HUD")
+			_check(not paused, "the control card does not pause the game")
+			card_ref = tw.control_card
+			card_t0 = Time.get_ticks_msec()
+			_next(41)
+		41:
+			if tw.control_card != null and Time.get_ticks_msec() - card_t0 < 6000:
+				return false
+			var held_ms: int = Time.get_ticks_msec() - card_t0
+			_check(tw.control_card == null and held_ms >= int(StoryTower.CARD_S * 1000.0) - 50,
+				"the card drops after CARD_S of StoryTower._process (%d ms)" % held_ms)
+			StoryTower.cards_off = true
+			tw.last_scheme = ""
+			_check(not tw._control_card("parking") and tw.control_card == null, "cards_off: no control card")
+			StoryTower.cards_off = false
+			(tw.get("_opts") as Dictionary).erase("cards")
+			_next(42)
+		42:
+			if frames < 2:
+				return false
+			_check(not is_instance_valid(card_ref), "the dropped card is freed")
+			card_ref = null
+			(m as MissionTowerParking).chase.combat.damage(999.0, "kick", 1)
 			_next(5)
 		5:
 			if not _fail_shown("knocked off the bike"):
