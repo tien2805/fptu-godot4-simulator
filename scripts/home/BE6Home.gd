@@ -5,7 +5,10 @@
 # and Phòng 0611 with its lift trip (HomeRoom).
 # keepout(m): the discs StreetLayer keeps free (the podium front with its canopy, planters and benches, the lift annex
 # with both lift posts, the guard booth with its barrier, the playground with the jogger's loop).
-# Numbers: build_ms (the whole build, wall clock; the regulars build lazily near BE6, see BE6Regulars.build_ms).
+# Numbers: build_ms (the build, wall clock, without the regulars' character builds), people_ms (those builds: in attach
+# when the player starts near BE6, else one per tick later; per regular in BE6Regulars.build_ms).
+# The tick timer runs while the tree is paused (PROCESS_MODE_ALWAYS): a cinematic pauses the tree, and the paused tick
+# only hides (the regulars always, the room while a cinematic plays, cutting a lift trip short) and does nothing else.
 # No autoload identifiers (compiled before the autoloads in tests).
 class_name BE6Home
 extends Node3D
@@ -16,6 +19,7 @@ var glow: MeshInstance3D = null
 var regulars: BE6Regulars = null
 var room: HomeRoom = null
 var build_ms: float = 0.0
+var people_ms: float = 0.0
 var tick_timer: Timer = null
 
 const TICK_HZ: float = 4.0
@@ -72,13 +76,22 @@ func _build() -> void:
 	tick_timer.name = "Tick"
 	tick_timer.wait_time = 1.0 / TICK_HZ
 	tick_timer.autostart = true
+	tick_timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	tick_timer.timeout.connect(_tick)
 	add_child(tick_timer)
-	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	for v: Variant in regulars.build_ms.values():
+		people_ms += float(v)
+	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0 - people_ms
 
 
-## TICK_HZ: the regulars, the room.
+## TICK_HZ: the regulars, the room. Paused (a cinematic, the pause menu): hide only.
 func _tick() -> void:
+	if get_tree().paused:
+		if regulars:
+			regulars.hide_all()
+		if room and roam != null and roam.get("cine_player") != null:
+			room.hide_for_cine()
+		return
 	if regulars:
 		regulars.tick(1.0 / TICK_HZ)
 	if room:

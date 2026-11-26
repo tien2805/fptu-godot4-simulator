@@ -6,14 +6,18 @@
 #     (wanted.seen: T_SEEN). [E] "Xuống sảnh" at the room door brings him back in front of the car.
 #   - Inside: roam metas "in_room" and "mayhem_off" (FreeRoam.mayhem_blocked: no weapons, wheel or emotes; world2,
 #     sound2 and mischief2 read "in_room"), wanted.in_room_decay(true) when world2 has it, [F] (the bike) eaten. The room
-#     shows only while the player is inside (and not during a cinematic).
+#     shows only while the player is inside, and hides while a cinematic plays (BE6Home's paused tick: hide_for_cine,
+#     which also cuts a running trip short; the 4 Hz tick shows it again once the cinematic is over).
 #   - Leaving any other way (a story beat, a class, a cinematic moves the player): the 4 Hz tick sees the player out of
-#     the room box and clears the metas.
-#   - Fixtures ([E], only inside): the bed (StoryRoam.use_room_bed(), else T_NOT_SLEEPY), the wardrobe
+#     the room box and clears the metas. Arriving any other way (a save or a shot spawns him in the room): the tick sees
+#     him inside and sets them.
+#   - Fixtures ([E], only inside): the bed (refused while wanted, like the pink marker: StoryRoam.BLOCKED_HINT; then
+#     StoryRoam.use_room_bed(), else T_NOT_SLEEPY), the wardrobe
 #     (wanted.change_clothes() when world2 has it, then the phone's "wardrobe" page), the laptop "Làm đồ án"
 #     (StoryClasses.launch("do_an") of the story's classes, else free roam's), the folder "Hồ sơ" (the phone's
-#     "profile" page), the shelf (RoomDecor's keepsakes), the mini fridge (one free trà đá a story day, or once in a
-#     KHÁM PHÁ CAMPUS session, through Buffs; not saved), the window and the door.
+#     "profile" page), the shelf (RoomDecor's keepsakes), the mini fridge (one free trà đá through Buffs a story day:
+#     the day goes in the story's flags "fridge_day", so it holds across free-roam reloads and rides the story's next
+#     save; in KHÁM PHÁ CAMPUS once per game launch, a static, not saved), the window and the door.
 # No autoload identifiers (compiled before the autoloads in tests).
 class_name HomeRoom
 extends Node3D
@@ -22,8 +26,8 @@ const T_UP: String = "Lên phòng 0611"
 const T_DOWN: String = "Xuống sảnh"
 const T_SEEN: String = "Đang bị để ý, chưa lên được"
 const T_NOT_SLEEPY: String = "Chưa buồn ngủ"
-const T_BED: String = "Lên giường"
-const T_WARDROBE: String = "Thay đồ"
+const T_BED: String = "Đi ngủ (kết thúc ngày)"
+const T_WARDROBE: String = "Tủ đồ"
 const T_DESK: String = "Làm đồ án"
 const T_PROFILE: String = "Hồ sơ"
 const T_SHELF: String = "Xem kệ kỷ vật"
@@ -48,11 +52,12 @@ var post: Node3D = null
 var in_room: bool = false
 var busy: bool = false
 var trips: int = 0
-var fridge_used: String = ""          # the key of the day the free trà đá was taken ("" = not yet)
+static var fridge_free: bool = false  # KHÁM PHÁ CAMPUS: the free trà đá of this game launch is taken
 var decor: Node = null                # RoomDecor, when built
 var ids: Array[int] = []
 var _layer: CanvasLayer = null
 var _fade: ColorRect = null
+var _trip_tw: Tween = null
 
 
 static func car2_point() -> Vector3:
@@ -86,7 +91,7 @@ func setup(r: Node3D) -> void:
 		{"rim": post, "priority": 3, "when": func() -> bool: return not in_room}))   # 3: over the home class marker (2, 3 m) 2.6 m away
 	var fx: Dictionary = built["fixtures"]
 	_fixture("door", func() -> String: return T_DOWN, go_down, fx)
-	_fixture("bed", func() -> String: return T_BED, use_bed, fx)
+	_fixture("bed", bed_text, use_bed, fx)
 	_fixture("wardrobe", func() -> String: return T_WARDROBE, use_wardrobe, fx)
 	_fixture("laptop", func() -> String: return T_DESK, use_desk, fx)
 	_fixture("folder", func() -> String: return T_PROFILE, use_profile, fx)
@@ -162,6 +167,7 @@ func _trip(up: bool) -> void:
 	busy = true
 	_fade.visible = true
 	var tw: Tween = create_tween()
+	_trip_tw = tw
 	tw.tween_property(_fade, "modulate:a", 1.0, FADE_S)
 	tw.tween_callback(func() -> void:
 		if up:
@@ -171,7 +177,21 @@ func _trip(up: bool) -> void:
 	tw.tween_property(_fade, "modulate:a", 0.0, FADE_S)
 	tw.tween_callback(func() -> void:
 		_fade.visible = false
+		_trip_tw = null
 		busy = false)
+
+
+## A cinematic began (BE6Home's paused tick): a running trip stops where it is (the player stays on whichever side the
+## fade had reached), the fade clears, the room hides.
+func hide_for_cine() -> void:
+	if _trip_tw != null and _trip_tw.is_valid():
+		_trip_tw.kill()
+	_trip_tw = null
+	if busy:
+		busy = false
+		_fade.modulate.a = 0.0
+		_fade.visible = false
+	room_root.visible = false
 
 
 ## Puts the player in the room now (the fade's black frame; tests call it directly).
@@ -246,9 +266,14 @@ func player_inside() -> bool:
 	return bx.has_point(local_player())
 
 
-## BE6Home's 4 Hz tick: the player left the room some other way -> the metas go; the room hides in a cinematic.
+## BE6Home's 4 Hz tick (unpaused): the player left the room some other way -> the metas go; he is in it without the
+## trip (a save, a shot) -> they come; the room shows again after a cinematic.
 func tick() -> void:
-	if not in_room or busy:
+	if busy:
+		return
+	if not in_room:
+		if player_inside():
+			_set_inside(true)
 		return
 	if not player_inside():
 		_set_inside(false)
@@ -260,7 +285,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not in_room:
 		return
 	var k: InputEventKey = event as InputEventKey
-	if k != null and k.pressed and not k.echo and k.keycode == KEY_F:
+	if k != null and k.pressed and not k.echo and k.physical_keycode == KEY_F:
 		get_viewport().set_input_as_handled()   # the bike stays downstairs
 		_hint(T_NO_BIKE)
 
@@ -268,8 +293,30 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+## The bed's label: the story's own words for the beat now (the marker's "Đi ngủ (kết thúc ngày)", the free beat's
+## StoryRoam.bed_label), T_NOT_SLEEPY when no beat goes to bed.
+func bed_text() -> String:
+	var sr: Variant = roam.get("story_roam") if roam != null else null
+	if sr == null or not is_instance_valid(sr):
+		return T_NOT_SLEEPY
+	var d: Variant = (sr as Object).get("director")
+	if d == null or not is_instance_valid(d) or not (d as Object).has_method("beat"):
+		return T_NOT_SLEEPY
+	var b: Dictionary = (d as Object).call("beat")
+	match String(b.get("kind", "")):
+		"bed":
+			return T_BED
+		"free":
+			var nd: bool = (sr as Object).has_method("_bed_next_day") and bool((sr as Object).call("_bed_next_day"))
+			return StoryRoam.bed_label(b, nd)
+	return T_NOT_SLEEPY
+
+
 func use_bed() -> bool:
 	var sr: Variant = roam.get("story_roam")
+	if sr != null and is_instance_valid(sr) and (sr as Object).has_method("wanted_blocked") and bool((sr as Object).call("wanted_blocked")):
+		_hint(StoryRoam.BLOCKED_HINT)   # the pink marker's rule: no bed while wanted
+		return true
 	if sr != null and is_instance_valid(sr) and (sr as Object).has_method("use_room_bed") and bool((sr as Object).call("use_room_bed")):
 		return true
 	_hint(T_NOT_SLEEPY)
@@ -320,22 +367,40 @@ func use_shelf() -> bool:
 	return true
 
 
-## The free trà đá: one a story day (the director's day), once a KHÁM PHÁ CAMPUS session.
+## The story director (an autoload: it outlives the free-roam scene), or null in KHÁM PHÁ CAMPUS.
+func _director() -> Object:
+	var sr: Variant = roam.get("story_roam") if roam != null else null
+	if sr == null or not is_instance_valid(sr):
+		return null
+	var d: Variant = (sr as Object).get("director")
+	return d as Object if d != null and is_instance_valid(d) and (d as Object).get("flags") is Dictionary else null
+
+
+## The free trà đá's day: the story day (and the free day after an ending), "" in KHÁM PHÁ CAMPUS.
 func fridge_key() -> String:
-	var sr: Variant = roam.get("story_roam")
-	if sr != null and is_instance_valid(sr):
-		var d: Variant = (sr as Object).get("director")
-		if d != null and is_instance_valid(d):
-			return "day_%d" % int((d as Object).get("day"))
-	return "free"
+	var d: Object = _director()
+	if d == null:
+		return ""
+	return "day_%d_%d" % [int(d.get("day")), int((d.get("flags") as Dictionary).get("free_days", 0))]
+
+
+## The free trà đá is taken today (story: flags "fridge_day"; KHÁM PHÁ CAMPUS: this launch).
+func fridge_taken() -> bool:
+	var d: Object = _director()
+	if d == null:
+		return fridge_free
+	return String((d.get("flags") as Dictionary).get("fridge_day", "")) == fridge_key()
 
 
 func use_fridge() -> bool:
-	var k: String = fridge_key()
-	if fridge_used == k:
+	if fridge_taken():
 		_hint(T_FRIDGE_EMPTY)
 		return true
-	fridge_used = k
+	var d: Object = _director()
+	if d == null:
+		fridge_free = true
+	else:
+		(d.get("flags") as Dictionary)["fridge_day"] = fridge_key()
 	Buffs.eat("tra_da", roam)
 	_hint(T_FRIDGE_OK)
 	return true
