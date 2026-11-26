@@ -28,6 +28,7 @@ const TICK_S: float = 0.25
 const RING_STEP: int = 2
 const MAX_R: int = 150
 const GAP_M: float = 12.0
+const CARD_GAP_M: float = 8.0             # from every lost student card (Collectibles): the card's label is not the shop's
 const ROAD_CLEAR_M: float = 1.6
 const ROAD_NEAR_M: float = 22.0
 const ROAD_SCAN_M: float = 260.0
@@ -190,13 +191,14 @@ static func place_all(r: Node) -> Dictionary:
 	_placed.clear()
 	var out: Dictionary = {}
 	var taken: Array[Vector3] = []
+	var cards: Array[Vector3] = Collectibles.positions(r)
 	var md: MapData = r.get("md")
 	for p: Dictionary in ShopData.PLACES:
 		var a: Vector3 = anchor(p, r)
 		var counter: bool = String(p.get("style", "")) == "counter"
 		var segs: Array = [] if counter else _segments(md, Vector2(a.x, a.z))
 		var face_out: Vector3 = (_campus_xf(r).basis * Vector3(0.0, 0.0, 1.0)).normalized() if counter else Vector3.ZERO
-		var s: Dictionary = _search(p, a, r, taken, segs, face_out)
+		var s: Dictionary = _search(p, a, r, taken, segs, face_out, cards)
 		if s.is_empty():
 			push_warning("ShopHost: no spot for %s near %s" % [String(p["id"]), str(a)])
 			continue
@@ -241,7 +243,8 @@ static func _road_check(c: Vector2, segs: Array) -> Dictionary:
 	return {"ok": best <= ROAD_NEAR_M, "to": to}
 
 
-static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], segs: Array, face_out: Vector3) -> Dictionary:
+static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], segs: Array, face_out: Vector3,
+		cards: Array[Vector3] = []) -> Dictionary:
 	var garage: bool = String(p.get("kind", "")) == "garage"
 	var half_w: float = 2.0 if garage else 1.1
 	var depth: float = 1.6 if garage else 0.6
@@ -257,14 +260,20 @@ static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], s
 				if Vector2(t.x, t.z).distance_squared_to(Vector2(c.x, c.z)) < GAP_M * GAP_M:
 					close = true
 					break
+			for cp: Vector3 in cards:
+				if Vector2(cp.x, cp.z).distance_squared_to(Vector2(c.x, c.z)) < CARD_GAP_M * CARD_GAP_M:
+					close = true
+					break
 			if close:
 				continue
 			var f: Vector3 = face_out
+			var road_at := Vector2.INF
 			if face_out == Vector3.ZERO:
 				var rc: Dictionary = _road_check(Vector2(c.x, c.z), segs)
 				if not bool(rc["ok"]):
 					continue
 				var to: Vector2 = rc["to"]
+				road_at = to
 				f = Vector3(to.x - c.x, 0.0, to.y - c.z)
 				if f.length_squared() < 0.01:
 					continue
@@ -281,9 +290,31 @@ static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], s
 					fy = (s as Vector3).y
 			if not ok:
 				continue
+			if road_at != Vector2.INF and not _clear_line(r, c + f * FRONT_M, Vector3(road_at.x, 0.0, road_at.y), fy):
+				continue                                 # the road is behind a wall (a shophouse row): no customer comes
 			var pos := Vector3(c.x, fy, c.z)
 			return {"pos": pos, "yaw": atan2(-f.x, -f.z), "front": pos + f * FRONT_M}
 	return {}
+
+
+## Nothing solid between the customer spot and the road at knee and head height.
+static func _clear_line(r: Node, from: Vector3, to: Vector3, fy: float) -> bool:
+	var n3: Node3D = r as Node3D
+	if n3 == null or not n3.is_inside_tree():
+		return true
+	var space: PhysicsDirectSpaceState3D = n3.get_world_3d().direct_space_state
+	var excl: Array[RID] = []
+	for k: String in ["player", "bike"]:
+		var o: Variant = r.get(k)
+		if o is CollisionObject3D:
+			excl.append((o as CollisionObject3D).get_rid())
+	for h: float in [0.6, 1.6]:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(from.x, fy + h, from.z), Vector3(to.x, fy + h, to.z))
+		q.exclude = excl
+		q.collide_with_areas = false
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +394,11 @@ static func _build_cart(body: StaticBody3D, title: String, col: Color) -> void:
 	for k: int in 6:
 		var x: float = -1.0 + 0.4 * float(k) + 0.2
 		CharacterBuilder._box(body, Vector3(x, 2.82, -0.02), Vector3(0.4, 0.05, 1.45), paint if k % 2 == 0 else white).rotation_degrees.x = -6.0
+	for k3: int in 6:                          # the striped valance along the customer side
+		var vx: float = -1.0 + 0.4 * float(k3) + 0.2
+		CharacterBuilder._box(body, Vector3(vx, 2.66, -0.74), Vector3(0.4, 0.26, 0.03), paint if k3 % 2 == 0 else white).name = "Valance%d" % k3
 	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
+	_lamp(body, Vector3(0.0, 2.45, -0.5), Color("#FFD9A0"))
 	for k2: int in 7:
 		var bl: MeshInstance3D = CharacterBuilder._box(body, Vector3(-1.05 + 0.35 * float(k2), 2.7, -0.72), Vector3(0.07, 0.07, 0.07), bulb)
 		bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -371,6 +406,21 @@ static func _build_cart(body: StaticBody3D, title: String, col: Color) -> void:
 	for sx2: float in [-1.0, 1.0]:
 		CharacterBuilder._cyl(body, Vector3(sx2, 0.22, -1.35), 0.17, 0.17, 0.44, _mat(Color("#E04F5F"))).name = "Stool"
 	_collide(body, Vector3(0.0, 0.7, 0.0), Vector3(1.9, 1.4, 0.95))
+
+
+## One small warm light per front (no shadow, faded out with distance, so far shops cost nothing).
+static func _lamp(body: Node3D, pos: Vector3, col: Color) -> void:
+	var l := OmniLight3D.new()
+	l.name = "ShopLamp"
+	l.light_color = col
+	l.omni_range = 5.5
+	l.light_energy = 0.9
+	l.shadow_enabled = false
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 45.0
+	l.distance_fade_length = 15.0
+	l.position = pos
+	body.add_child(l)
 
 
 static func _build_counter(body: StaticBody3D, title: String, col: Color) -> void:
@@ -414,7 +464,8 @@ static func _build_garage(body: StaticBody3D, title: String, col: Color) -> void
 	slogan.rotation_degrees.y = 180.0
 	body.add_child(slogan)
 	var bulb: StandardMaterial3D = _mat(Color("#BFF6FF"), 2.0)
-	CharacterBuilder._box(body, Vector3(0.0, 2.98, 0.4), Vector3(2.4, 0.05, 0.08), bulb).name = "Tube"
+	CharacterBuilder._box(body, Vector3(0.0, 2.92, 1.0), Vector3(2.4, 0.05, 0.08), bulb).name = "Tube"
+	_lamp(body, Vector3(0.0, 2.7, 0.2), Color("#DDF6FF"))
 
 
 # ---------------------------------------------------------------------------

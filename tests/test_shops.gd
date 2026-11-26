@@ -217,6 +217,12 @@ func _world() -> void:
 	var host: ShopHost = fr.get_node_or_null("ShopHost") as ShopHost
 	if not _check(host != null, "ShopHost attached through RoamExtras"):
 		return
+	var kept: Dictionary = ShopHost._placed.duplicate()
+	ShopHost._placed.clear()
+	var tp0: int = Time.get_ticks_usec()
+	ShopHost.place_all(fr)                 # timed again (the fronts now stand there, so the result is thrown away)
+	print("  placement of the twelve places took %.1f ms (under the loading card)" % (float(Time.get_ticks_usec() - tp0) / 1000.0))
+	ShopHost._placed = kept
 	var spots: Dictionary = ShopHost.place_all(fr)
 	_check(spots.size() == ShopData.PLACES.size(), "every place has a spot (%d/%d)" % [spots.size(), ShopData.PLACES.size()])
 	var cine: PackedVector2Array = NightRoads.cine_clear_points()
@@ -244,6 +250,24 @@ func _world() -> void:
 			var o: Vector3 = spots[ids[j]]["pos"]
 			if q.distance_to(Vector2(o.x, o.z)) < ShopHost.GAP_M - 0.01:
 				gap_ok = false
+	var card_ok: bool = true
+	var road_ok: bool = true
+	for id2: Variant in ids:
+		var s2: Dictionary = spots[id2]
+		var p2: Vector3 = s2["pos"]
+		for cp: Vector3 in Collectibles.positions(fr):
+			if Vector2(cp.x, cp.z).distance_to(Vector2(p2.x, p2.z)) < ShopHost.CARD_GAP_M - 0.01:
+				card_ok = false
+				print("    %s is next to a lost card" % id2)
+		if String(id2) != "coc_mart":
+			var segs: Array = ShopHost._segments(fr.get("md"), Vector2(p2.x, p2.z))
+			var rc: Dictionary = ShopHost._road_check(Vector2(p2.x, p2.z), segs)
+			var to: Vector2 = rc.get("to", Vector2.ZERO)
+			if not bool(rc["ok"]) or not ShopHost._clear_line(fr, s2["front"], Vector3(to.x, 0.0, to.y), p2.y):
+				road_ok = false
+				print("    %s: no open way to a road" % id2)
+	_check(card_ok, "no stall stands next to a lost student card")
+	_check(road_ok, "every stall faces a road it can see (no wall between)")
 	print("  moved from the anchors: ", ", ".join(moved))
 	_check(floor_ok, "every customer spot is free floor")
 	_check(cine_ok, "every place is 45 m or more from the baked cinematic points and outside BE6's keep-clear")

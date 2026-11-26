@@ -160,6 +160,15 @@ func discover_at(q: Vector2) -> int:
 	return n
 
 
+## Shots and tests: every stop found at once (no ting, no hint). Returns how many were new.
+func discover_all() -> int:
+	var n: int = 0
+	for s: Dictionary in stops(md()):
+		if Progress.mark("stop", String(s["id"])):
+			n += 1
+	return n
+
+
 # ---------------------------------------------------------------------------
 # The ride
 # ---------------------------------------------------------------------------

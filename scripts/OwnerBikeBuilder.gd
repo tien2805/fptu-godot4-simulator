@@ -101,10 +101,10 @@ static func build_underglow(root: Node3D, col: Color) -> Node3D:
 	var l := OmniLight3D.new()
 	l.name = "UnderglowLight"
 	l.light_color = col
-	l.omni_range = 2.6
-	l.light_energy = 1.2
+	l.omni_range = 3.2
+	l.light_energy = 2.6
 	l.shadow_enabled = false
-	l.position = Vector3(0.0, 0.1, 0.05)
+	l.position = Vector3(0.0, 0.22, 0.05)
 	n.add_child(l)
 	return n
 
