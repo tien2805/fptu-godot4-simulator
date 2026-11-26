@@ -412,6 +412,18 @@ func _contracts() -> void:
 	_check(uncovered.is_empty(), "keepout covers every built gag: %s" % str(uncovered))
 	_check(us < 50000, "keepout is cheap (%d us)" % us)
 	print("  keepout %d us" % us)
+	# the frame cost (reported, not gated): the book's whole advance and Interact.best with everything idle at BE6
+	_stand(GagProps.be6_point(4.0, 0.0))
+	var n: int = 600
+	var a0: int = Time.get_ticks_usec()
+	for k: int in n:
+		book.advance(1.0 / 60.0)
+	var adv: float = float(Time.get_ticks_usec() - a0) / float(n)
+	var b0: int = Time.get_ticks_usec()
+	for k: int in n:
+		Interact.best(tpc.global_position, false, roam)
+	var bst: float = float(Time.get_ticks_usec() - b0) / float(n)
+	print("  frame cost: book.advance %.1f us, Interact.best %.1f us (%d entries)" % [adv, bst, Interact._entries.size()])
 	book.get_parent().remove_child(book)
 	book.free()
 	book = null

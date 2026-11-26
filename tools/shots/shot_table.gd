@@ -1092,4 +1092,18 @@ const SHOTS: Array = [
 	{"id": "d7_control_card", "group": "w9-dojo", "scene": "lair", "beat": "d7_warehouse", "session": "w9d_d7", "cam": "game", "hud": true,
 		"steps": [["run", 20]], "settle": 2, "closes": true,
 		"place": "Day 7: the warehouse floor", "desc": "Day 7: the two-second control card XE NANG (the forklift lines)"},
+	# --- w10-mischief2 ---
+	# The Sổ tay's two new pages (spec 9.3): the street page with two lines stamped, the campus page with two
+	{"id": "notebook_street", "group": "w10-mischief2", "scene": "story", "beat": "d4_canteen", "history": true, "ranks": RANKS, "session": "mischief2_phone",
+		"cam": "player", "hud": true, "tp": ["a:canteen", 1.2, 0, -5.5], "face": ["a:canteen", 0, 0, 0],
+		"steps": [["prank", "mark", "loa_phuong,siuuu_sanh,bam_chuong,domino,dua_xe_buyt"]],
+		"late": [["prank", "page", "street"], ["call", "sr.phone", "open"], ["call", "sr.phone", "show_page", ["notebook"]]],
+		"after": [["call", "sr.phone", "close"], ["prank", "page", "be6"]],
+		"place": "FPTU canteen marker", "desc": "The Sổ tay street page (Wave 10): its lines, Domino xe máy stamped (Đua với xe buýt below the fold)"},
+	{"id": "notebook_campus", "group": "w10-mischief2", "scene": "story", "beat": "d4_canteen", "history": true, "ranks": RANKS, "session": "mischief2_phone",
+		"cam": "player", "hud": true, "tp": ["a:canteen", 1.2, 0, -5.5], "face": ["a:canteen", 0, 0, 0],
+		"steps": [["prank", "mark", "loa_phuong,siuuu_sanh,bam_chuong,domino,dua_xe_buyt,vo_chuoi,xin_via,trong_truong"]],
+		"late": [["prank", "page", "campus"], ["call", "sr.phone", "open"], ["call", "sr.phone", "show_page", ["notebook"]]],
+		"after": [["call", "sr.phone", "close"], ["prank", "page", "be6"]],
+		"place": "FPTU canteen marker", "desc": "The Sổ tay campus page (Wave 10): eight lines, Xin vía Cóc Vàng and Trống trường stamped"},
 ]

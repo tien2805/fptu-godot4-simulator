@@ -1292,7 +1292,8 @@ func op_look(_s: Dictionary, kind: String, set_id: String) -> bool:
 ## prank `id` (PrankReactions.play, nothing ticked off: bam_chuong gets a resident at the first intercom, bam_het_tang
 ## the lift, cat_duoi a guard ahead), "reset" starts a fresh profile file in the sandbox (no line done, nothing paid),
 ## "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly (`id` = a comma
-## list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
+## list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close"; w10-mischief2: "page"
+## picks the Sổ tay tab the phone page shows next (`id` = be6 | street | campus; NotebookPage.sub_page).
 func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
 	var book: MischiefBook = roam.get_node_or_null("MischiefBook") as MischiefBook if roam else null
 	if book == null:
@@ -1344,6 +1345,9 @@ func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
 			for p: String in id.split(",", false):
 				Progress.mark("prank", p)
 			book._rewards()
+			return true
+		"page":
+			NotebookPage.sub_page = id if id in MischiefBook.PAGES else "be6"
 			return true
 		"lift", "lift_close":
 			var d: Variant = book.detector("bam_het_tang")
