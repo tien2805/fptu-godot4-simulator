@@ -1,8 +1,10 @@
 # File: res://scripts/audio/AudioJokes.gd
 # The audio jokes of the open world (Wave 10 stream sound2, spec 2026-11-17-waves-8-9-master-design.md 15.7), a child of
 # RoamAmbience ticked by its 4 Hz timer (no _process of its own). Each is a 3D emitter:
-#   karaoke    at BE6Site.stall_tra_da() at night: a loa kẹo kéo speaker and plastic stools (inside home's 3 m ring of the
-#              stall), the owner's loa_keo_keo file through the Karaoke bus (an echo of 0.18 s, feedback 0.5) and a blip
+#   karaoke    at night beside the real "Trà Đá Cô Sáu Hóng" cart (ShopHost.place_all(roam)["tra_da"], read once ShopHost
+#              placed it: its search keeps 46 m off the baked cine stages, so the cart stands across the road, not at
+#              BE6Site.stall_tra_da()): a loa kẹo kéo speaker and plastic stools on the cart's side (outside its [E] reach,
+#              mirrored when that side is near a cine stage), the owner's loa_keo_keo file through the Karaoke bus (an echo of 0.18 s, feedback 0.5) and a blip
 #              "singer" sliding off pitch over it, a feedback squeal now and then; without the owner's file it is silent
 #              (no loa buzz, no singer). [E] "Đá loa": record_scratch, the crowd's "ồ", sad_trombone, the song stops for
 #              KICK_QUIET_S and the neighbours give chase (one star). Refused under roam.mayhem_blocked().
@@ -25,8 +27,12 @@ const SQUEAL_GAP: Vector2 = Vector2(25.0, 50.0)
 const KICK_R: float = 1.7
 const KICK_QUIET_S: float = 120.0
 const KICK_HEAT_PAD: float = 0.5
-const SPEAKER_SIDE_M: float = 1.6
-const STOOL_R: float = 1.5
+## The speaker beside the cart (cart frame: x the cart's right, -z toward the road where its customer stands).
+const SPEAKER_SIDE_M: float = 4.6
+## The stools: around a spot behind the speaker (away from the road), this far out.
+const STOOL_AT := Vector3(4.2, 0.0, 1.9)
+const STOOL_R: float = 1.0
+const CART_ID: String = "tra_da"
 const STOOLS: int = 4
 const VENDOR_R: float = 45.0
 const VENDOR_DROP_R: float = 70.0
@@ -58,6 +64,11 @@ var amb: Node = null
 var roam: Node = null
 var karaoke: Node3D
 var speaker: MeshInstance3D
+## The karaoke stands beside the cart (false until ShopHost placed it: no karaoke before).
+var placed: bool = false
+var cart_pos: Vector3 = Vector3.INF
+var cart_front: Vector3 = Vector3.INF
+var _stools: Array[MeshInstance3D] = []
 var song: AudioStreamPlayer3D
 var singer: AudioStreamPlayer3D
 var neighbor: AudioStreamPlayer3D
@@ -109,6 +120,8 @@ static func make(a: Node) -> Node:
 func _ready() -> void:
 	_rng.seed = 1507
 	_bank = AmbienceSynth.build(AmbienceSynth.SHOTS)   # five short one-shots (about 50 ms of synthesis, once)
+	StoryAudio.warm(["record_scratch", "sad_trombone"])   # the kick's meme cues on workers (a 45 ms synth on first play)
+	MissionSfx.stream("bark")   # the dog answering the horn (4 ms, built at load, not on the first honk)
 	DialogueVoice.warm(["generic", "hero_f", Megaphone.VOICE])
 	_singer_words = DialogueVoice.new_words(SINGER_LINE, 0, SINGER_LINE.length())
 	var wb: StringName = WeaponAudio.bus()
@@ -208,16 +221,11 @@ func _build_karaoke() -> void:
 	karaoke = Node3D.new()
 	karaoke.name = "Karaoke"
 	add_child(karaoke)
-	var stall: Vector3 = BE6Site.stall_tra_da(roam)
-	karaoke.global_position = stall
-	var right: Vector3 = BE6Site.right()
-	var fwd: Vector3 = BE6Site.fwd()
 	# the loa kẹo kéo: a tall black cabinet on two wheels, a grille, a pink LED strip, a pull handle
 	var cab := StandardMaterial3D.new()
 	cab.albedo_color = Color(0.07, 0.07, 0.08)
 	cab.roughness = 0.6
-	speaker = _box(karaoke, "Speaker", Vector3(0.5, 1.05, 0.42), right * SPEAKER_SIDE_M + Vector3(0.0, 0.6, 0.0), cab)
-	speaker.look_at_from_position(speaker.global_position, speaker.global_position + fwd, Vector3.UP)
+	speaker = _box(karaoke, "Speaker", Vector3(0.5, 1.05, 0.42), Vector3(SPEAKER_SIDE_M, 0.6, 0.0), cab)   # grille on -z: the road
 	var grille := StandardMaterial3D.new()
 	grille.albedo_color = Color(0.18, 0.18, 0.2)
 	grille.metallic = 0.5
@@ -261,7 +269,8 @@ func _build_karaoke() -> void:
 		st.mesh = c
 		st.material_override = m
 		karaoke.add_child(st)
-		st.position = (fwd * cos(a) - right * sin(a)) * STOOL_R + Vector3(0.0, 0.15, 0.0)
+		st.position = STOOL_AT + Vector3(cos(a), 0.0, sin(a)) * STOOL_R + Vector3(0.0, 0.15, 0.0)
+		_stools.append(st)
 	song = AudioStreamPlayer3D.new()
 	song.name = "KaraokeSong"
 	song.bus = AmbienceSynth.karaoke_bus()
@@ -283,6 +292,7 @@ func _build_karaoke() -> void:
 	singer.volume_db = SINGER_DB
 	speaker.add_child(singer)
 	karaoke.visible = false
+	_try_place()
 	_interact_id = Interact.add(self, func() -> Vector3: return speaker.global_position, KICK_R,
 		func() -> String: return "Đá loa" if karaoke_on() else "", kick, {"rim": speaker})
 
@@ -299,13 +309,68 @@ func _box(parent: Node3D, nm: String, size: Vector3, at: Vector3, mat: Material)
 	return mi
 
 
-## The karaoke is on: at night, not kicked recently, outside a cinematic / the room / a mission.
+## The trà đá cart's spot {"pos", "yaw", "front"}: ShopHost's placement once it made it (never computed here first: its
+## cache would miss the cards placed later); a bare roam without free_spot_at (tests, tools) takes the BE6 anchor.
+func cart_spot() -> Dictionary:
+	if roam == null or not is_instance_valid(roam):
+		return {}
+	if not roam.has_method(&"free_spot_at"):
+		var f: Vector3 = BE6Site.fwd()
+		var a: Vector3 = BE6Site.stall_tra_da(roam)
+		return {"pos": a, "yaw": atan2(-f.x, -f.z), "front": a + f * 1.9}
+	if not ResourceLoader.exists("res://scripts/shops/ShopHost.gd") or not ShopHost._placed.has(roam.get_instance_id()):
+		return {}
+	var d: Variant = ShopHost.place_all(roam).get(CART_ID, {})
+	return d if d is Dictionary else {}
+
+
+## Stands the set beside the cart (the speaker side mirrored when it is near a baked cine stage). true once placed.
+func _try_place() -> bool:
+	if placed:
+		return true
+	var sp: Dictionary = cart_spot()
+	if not sp.has("pos"):
+		return false
+	cart_pos = sp["pos"]
+	cart_front = sp.get("front", cart_pos)
+	karaoke.global_transform = Transform3D(Basis(Vector3.UP, float(sp.get("yaw", 0.0))), cart_pos)
+	var side: float = 1.0
+	if Collectibles.near_cine(karaoke.to_global(Vector3(SPEAKER_SIDE_M, 0.0, 0.0))) \
+			or Collectibles.near_cine(karaoke.to_global(STOOL_AT)):
+		side = -1.0
+	speaker.position.x = SPEAKER_SIDE_M * side
+	for st: MeshInstance3D in _stools:
+		st.position.x = absf(st.position.x) * side   # every stool stands at x > 0 (STOOL_AT.x > STOOL_R)
+	placed = true
+	return true
+
+
+## Shot tool: the player on foot a few metres in front of the speaker, facing it (false before the cart is placed).
+func shot_pose() -> bool:
+	if not _try_place() or roam == null or not is_instance_valid(roam):
+		return false
+	var pl: Node3D = roam.get(&"player") as Node3D
+	if pl == null:
+		return false
+	var at: Vector3 = speaker.to_global(Vector3(0.6, -0.6, -3.2))
+	var d: Vector3 = speaker.global_position - at
+	var yaw: float = atan2(-d.x, -d.z)
+	if pl.has_method(&"teleport"):
+		pl.call(&"teleport", at, yaw)
+	else:
+		pl.global_position = at
+		pl.rotation.y = yaw
+	return true
+
+
+## The karaoke is on: placed, at night, not kicked recently, outside a cinematic / the room / a mission.
 func karaoke_on() -> bool:
-	return is_night() and not calm() and _now() >= _kick_until
+	return placed and is_night() and not calm() and _now() >= _kick_until
 
 
 func _karaoke_tick(now: int, pos: Vector3) -> void:
-	karaoke.visible = is_night()
+	_try_place()
+	karaoke.visible = placed and is_night()
 	if _trombone_at >= 0 and now >= _trombone_at:
 		_trombone_at = -1
 		_play_pool("sad_trombone", speaker.global_position, -6.0)

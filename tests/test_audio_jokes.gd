@@ -139,7 +139,7 @@ func _megaphone() -> void:
 # AudioJokes
 # ---------------------------------------------------------------------------
 const FAKE_AMB: String = "extends Node3D\nvar roam: Node = null\nvar quiet_cine := false\nvar in_room := false\nvar ducked := false\nvar night := false\nvar zone := \"road\"\nvar test_pos := Vector3.ZERO\nfunc listener() -> Vector3:\n\treturn test_pos\n"
-const FAKE_ROAM2: String = "extends Node3D\nvar cine_player = null\nvar tod_preset := \"noon\"\nvar wanted: Object = null\nvar bike: Node = null\nvar pedestrians: Node = null\nvar blocked := false\nvar hints: Array = []\nfunc story_mission_active() -> bool:\n\treturn false\nfunc mayhem_blocked() -> bool:\n\treturn blocked\nfunc flash_hint(t: String) -> void:\n\thints.append(t)\n"
+const FAKE_ROAM2: String = "extends Node3D\nvar cine_player = null\nvar tod_preset := \"noon\"\nvar wanted: Object = null\nvar bike: Node = null\nvar pedestrians: Node = null\nvar blocked := false\nvar hints: Array = []\nfunc story_mission_active() -> bool:\n\treturn false\nfunc mayhem_blocked() -> bool:\n\treturn blocked\nfunc flash_hint(t: String) -> void:\n\thints.append(t)\nfunc free_spot_at(p: Vector3, _y: float) -> Variant:\n\treturn p\n"
 const FAKE_WANTED: String = "extends Node\nvar heat := 0.0\nvar state := \"free\"\nvar calls: Array = []\nfunc add_heat(a: float, _at: Vector3 = Vector3.ZERO, c: String = \"\") -> void:\n\tcalls.append([a, c])\n\theat += a\n"
 const FAKE_PEDS: String = "extends Node\nvar list: Array = []\nfunc pedestrians() -> Array:\n\treturn list\n"
 const FAKE_PED: String = "extends Node3D\nvar identity: Dictionary = {}\n"
@@ -149,6 +149,9 @@ var j: AudioJokes
 var amb: Node3D
 var roam2: Node3D
 var now_ms: int = 1000
+var tick_us_max: int = 0
+var tick_us_sum: int = 0
+var tick_n: int = 0
 
 
 func _loop_wav(secs: float, hz: float) -> AudioStreamWAV:
@@ -164,7 +167,12 @@ func _run(secs: float) -> void:
 	for i: int in n:
 		now_ms += int(RoamAmbience.POLL_S * 1000.0)
 		j.test_now_ms = now_ms
+		var t0: int = Time.get_ticks_usec()
 		j.tick()
+		var dt: int = Time.get_ticks_usec() - t0
+		tick_us_max = maxi(tick_us_max, dt)
+		tick_us_sum += dt
+		tick_n += 1
 
 
 func _jokes() -> void:
@@ -206,20 +214,41 @@ func _jokes() -> void:
 	amb.queue_free()
 	await process_frame
 	_check(not Interact._entries.has(iid), "the [E] entry goes with the jokes")
+	ShopHost._placed.erase(roam2.get_instance_id())
 	roam2.queue_free()
 	await process_frame
 
 
 func _karaoke(wd: Node) -> void:
-	var stall: Vector3 = BE6Site.stall_tra_da(roam2)
-	_check(j.karaoke.global_position.distance_to(stall) < 0.01, "the karaoke sits at the trà đá stall")
-	var inside: bool = j.speaker.global_position.distance_to(stall) < 3.0
+	# ShopHost has not placed its carts yet: no karaoke (and no spot computed here)
+	amb.set("night", true)
+	amb.set("test_pos", BE6Site.stall_tra_da() + Vector3(4.0, 0.0, 0.0))
+	_run(1.0)
+	_check(not j.placed and not j.karaoke.visible and not ShopHost._placed.has(roam2.get_instance_id()),
+		"no karaoke before ShopHost placed the trà đá cart (its placement is not computed early)")
+	amb.set("night", false)
+	# the real cart (ShopHost's cache): across the road, far from the BE6 anchor
+	var cart := Vector3(5200.0, 0.0, 5300.0)
+	var face := Vector3(0.6, 0.0, -0.8)
+	ShopHost._placed[roam2.get_instance_id()] = {"tra_da": {"pos": cart, "yaw": atan2(-face.x, -face.z), "front": cart + face * ShopHost.FRONT_M}}
+	_run(0.5)
+	var stall: Vector3 = cart
+	_check(j.placed and j.karaoke.global_position.distance_to(cart) < 0.01, "the karaoke stands at the real trà đá cart (ShopHost.place_all)")
+	var sd: float = j.speaker.global_position.distance_to(cart)
+	var reach: float = Vector2(j.speaker.global_position.x, j.speaker.global_position.z).distance_to(Vector2(j.cart_front.x, j.cart_front.z))
 	var stools: int = 0
+	var by_cart: bool = true
+	var cine_ok: bool = not Collectibles.near_cine(j.speaker.global_position)
 	for c: Node in j.karaoke.get_children():
 		if c.name.begins_with("Stool"):
 			stools += 1
-			inside = inside and (c as Node3D).global_position.distance_to(stall) < 3.0
-	_check(stools == AudioJokes.STOOLS and inside, "a speaker and %d stools inside the stall's 3 m ring" % AudioJokes.STOOLS)
+			var sp: Vector3 = (c as Node3D).global_position
+			by_cart = by_cart and sp.distance_to(cart) < 7.0 and Vector2(sp.x, sp.z).distance_to(Vector2(j.cart_front.x, j.cart_front.z)) > ShopHost.USE_M
+			cine_ok = cine_ok and not Collectibles.near_cine(sp)
+	_check(sd > 3.0 and sd < 6.0 and reach > ShopHost.USE_M + AudioJokes.KICK_R, "the speaker beside the cart (%.1f m), its [E] outside the cart's (%.1f m from the customer spot)" % [sd, reach])
+	_check(stools == AudioJokes.STOOLS and by_cart and cine_ok, "%d stools by the cart, off its customer spot, none near a cine stage" % AudioJokes.STOOLS)
+	var fwd_ok: bool = (j.speaker.global_transform.basis * Vector3(0.0, 0.0, -1.0)).dot(face) > 0.95
+	_check(fwd_ok, "the speaker faces the road like the cart")
 	amb.set("test_pos", stall + Vector3(8.0, 0.0, 0.0))
 	_run(1.0)
 	_check(not j.karaoke.visible and not j.song.playing, "by day: no karaoke")
@@ -435,6 +464,7 @@ func _voices() -> void:
 	# the pool, the song, the singer, the neighbour's radio (+ one megaphone when a vendor is near)
 	_check(n == AudioJokes.POOL + 3, "the jokes own %d 3D players (the pool, the song, the singer, the radio)" % n)
 	print("  jokes voices: %d (+1 megaphone near a vendor)" % n)
+	print("  jokes tick cost: mean %d us, max %d us over %d ticks" % [tick_us_sum / maxi(tick_n, 1), tick_us_max, tick_n])
 
 
 # ---------------------------------------------------------------------------
