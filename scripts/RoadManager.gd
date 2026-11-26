@@ -112,7 +112,7 @@ func _build_real_world_curve() -> void:
 		push_error("RoadManager: mapdata.json missing, falling back to a straight test road")
 		pts = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, -2000.0)])
 	pts = _fillet_corners(pts, CORNER_R)
-	_bridge_profiles = _collect_bridge_profiles()
+	_bridge_profiles = _collect_bridge_profiles(pts)
 	pts = _insert_bridge_vertices(pts)
 	pts = _resample(pts, SAMPLE_M)
 	_polyline = pts
@@ -307,7 +307,7 @@ static func _resample(pts: PackedVector2Array, step: float) -> PackedVector2Arra
 
 ## Profile cầu của MapBuilder (bridge == true, lanes > 0): polyline lấy mẫu 8 m + độ cao từng đỉnh
 ## (BRIDGE_H x dốc tuyến tính BRIDGE_RAMP_M hai đầu). Mặt cầu MapBuilder nội suy tuyến tính giữa các đỉnh này.
-func _collect_bridge_profiles() -> Array:
+func _collect_bridge_profiles(route: PackedVector2Array = PackedVector2Array()) -> Array:
 	var out: Array = []
 	if md == null:
 		return out
@@ -315,8 +315,8 @@ func _collect_bridge_profiles() -> Array:
 		if not bool(r.get("bridge", false)) or int(r.get("lanes", 0)) <= 0:
 			continue
 		var rs: PackedVector2Array = _resample(MapData.poly(r.get("points", [])), MapBuilder.RIBBON_STEP_M)
-		if rs.size() < 2:
-			continue
+		if rs.size() < 2 or (not route.is_empty() and not _route_runs_along(route, rs)):
+			continue   # rs-roads: a bridge the route only passes under (the Ring Road 3 viaduct) lifts nothing
 		var total: float = 0.0
 		for i: int in range(1, rs.size()):
 			total += rs[i - 1].distance_to(rs[i])
@@ -326,9 +326,19 @@ func _collect_bridge_profiles() -> Array:
 		for i: int in range(rs.size()):
 			if i > 0:
 				s += rs[i - 1].distance_to(rs[i])
-			h[i] = MapBuilder.BRIDGE_H * clampf(minf(s, total - s) / MapBuilder.BRIDGE_RAMP_M, 0.0, 1.0)
+			h[i] = float(r.get("deck_h", MapBuilder.BRIDGE_H)) * clampf(minf(s, total - s) / MapBuilder.BRIDGE_RAMP_M, 0.0, 1.0)
 		out.append([rs, h])
 	return out
+
+
+## rs-roads: true when some bridge vertex lies within 4.5 m of the route and runs within 30 degrees of it.
+static func _route_runs_along(route: PackedVector2Array, rs: PackedVector2Array) -> bool:
+	for i: int in range(rs.size() - 1):
+		var c: Dictionary = _closest_on_polyline(route, rs[i])
+		var seg: int = int(c["seg"])
+		if float(c["dist"]) <= 4.5 and absf((rs[i + 1] - rs[i]).normalized().dot((route[seg + 1] - route[seg]).normalized())) > 0.866:
+			return true
+	return false
 
 
 ## Chèn hình chiếu các đỉnh profile cầu vào polyline tuyến (để curve có đỉnh đúng chỗ mặt cầu gãy khúc).
