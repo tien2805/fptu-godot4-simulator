@@ -424,6 +424,8 @@ func _duel(host: Node, beat_id: String, sprinklers: bool) -> void:
 		_check(is_equal_approx(duel.mark_frac, mark), "%s: the mark %.0f %% reached (%.2f)" % [beat_id, mark * 100.0, duel.mark_frac])
 		var r0: int = duel.resumes
 		m.fail("thử")
+		var cuts0: int = duel.cuts
+		var hud_n0: int = duel.combat.hud.popups if duel.combat.hud else 0
 		await _retry(host, m)
 		var b: KatanaBoss = duel.boss
 		_check(m.state == "running" and duel.resumes == r0 + 1 and b != b0 and is_equal_approx(b.hp, b.max_hp * mark),
@@ -433,6 +435,9 @@ func _duel(host: Node, beat_id: String, sprinklers: bool) -> void:
 		_check(is_equal_approx(duel.combat.hp, 100.0), "%s: the player back with full HP" % beat_id)
 		var wet: bool = duel.rain_mode or (sprinklers and mark <= SwordDuel.SPRINKLE_AT)
 		_check(duel.sprinklers_on == wet, "%s: at %.0f %% the floor is %s" % [beat_id, mark * 100.0, "wet" if wet else "dry"])
+		var hud_n: int = duel.combat.hud.popups if duel.combat.hud else 0
+		_check(duel.cuts == cuts0 and (duel.combat.hud == null or hud_n == hud_n0 or duel.combat.hud.popup_text != SwordDuel.T_SPRINKLERS),
+			"%s: the resume turns the sprinklers on quietly (no popup, no preview cut)" % beat_id)
 		_check(m.popup_label.visible and m.popup_label.text == StoryMission.T_CHECKPOINT, "%s: the resume says so" % beat_id)
 		await _run(m, 0.2)
 	_check(m.fails == 2, "%s: both fails count" % beat_id)

@@ -128,6 +128,9 @@ var qte_prompts: Array = SwordQTE.PROMPTS
 var phase_marks: bool = false
 var mark_frac: float = 1.0
 var resumes: int = 0
+## Fix round (review nit): true while a resume under the sprinkler mark turns them back on: no popup, no preview cut
+## (the retry already says "Tiếp tục từ điểm lưu").
+var _quiet_sprinklers: bool = false
 var sprinklers_enabled: bool = true
 
 
@@ -252,7 +255,9 @@ func _on_wave(_i: int) -> void:
 			resumes += 1                         # Wave 8: a retry from the last phase mark
 			boss.resume_at(mark_frac)
 			phase = boss.phase
+			_quiet_sprinklers = true
 			_on_hp(mark_frac)
+			_quiet_sprinklers = false
 
 
 func _on_phase(ph: int) -> void:
@@ -470,9 +475,9 @@ func _sprinklers(on: bool) -> void:
 		if _rain and is_inside_tree():
 			_rain.stream = SwordAudio.stream("rain")
 			_rain.play()
-		if combat and combat.hud and not rain_mode:
+		if combat and combat.hud and not rain_mode and not _quiet_sprinklers:
 			combat.hud.popup(T_SPRINKLERS, CombatHUD.WARN)
-		if heads and heads.is_inside_tree() and not rain_mode:
+		if heads and heads.is_inside_tree() and not rain_mode and not _quiet_sprinklers:
 			cuts += 1
 			var cd: CameraDirector = CameraDirector.live()
 			if cd:
