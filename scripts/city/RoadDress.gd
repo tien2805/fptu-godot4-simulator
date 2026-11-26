@@ -178,7 +178,23 @@ static func _context(md: MapData) -> Dictionary:
 	var gate: PackedVector2Array = gate_keepout(md)
 	if gate.size() >= 3:
 		no_go.append([gate, MapBuilder._bbox(gate)])
-	_ctx = {"keep": keep, "no_go": no_go, "cine": NightRoads.cine_clear_points()}
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	var cine_cells: Dictionary = {}   # 64 m cells (> TREE_CINE_CLEAR): a candidate reads its own cell and the 8 around
+	for k: Vector2 in cine:
+		var ck := Vector2i(int(floor(k.x / 64.0)), int(floor(k.y / 64.0)))
+		if not cine_cells.has(ck):
+			cine_cells[ck] = PackedVector2Array()
+		var arr: PackedVector2Array = cine_cells[ck]
+		arr.append(k)
+		cine_cells[ck] = arr
+	var keep_cells: Dictionary = {}   # the keep-out discs by 64 m cell of their centre (every radius < 64 m)
+	for k: Array in keep:
+		var kc: Vector2 = k[0]
+		var ck := Vector2i(int(floor(kc.x / 64.0)), int(floor(kc.y / 64.0)))
+		if not keep_cells.has(ck):
+			keep_cells[ck] = []
+		(keep_cells[ck] as Array).append(k)
+	_ctx = {"keep": keep, "no_go": no_go, "cine": cine, "cine_cells": cine_cells, "keep_cells": keep_cells}
 	_ctx_md = md
 	return _ctx
 
@@ -217,9 +233,8 @@ func furniture_ok(c: Vector2) -> bool:
 
 ## True when a tree (or a post) may stand at `c`: own = the road id it belongs to (-1 = none).
 static func spot_ok(c: Vector2, own: int, ctx: Dictionary, junction_clear: float = TREE_JUNCTION_CLEAR) -> bool:
-	for k: Vector2 in ctx["cine"]:
-		if c.distance_squared_to(k) < CINE_CLEAR * CINE_CLEAR:
-			return false
+	if near_cine(c, CINE_CLEAR, ctx):
+		return false
 	# the road hashes hold every segment in each cell its box touches: only the cells within the clearance are read
 	for key: Vector2i in _cells_near(c, MapBuilder._max_road_w * 0.5 + TREE_ROAD_CLEAR):
 		for sv: Vector2i in MapBuilder._seg_hash.get(key, []):
@@ -247,13 +262,40 @@ static func spot_ok(c: Vector2, own: int, ctx: Dictionary, junction_clear: float
 		var w: Array = MapBuilder._palm_water[wi]
 		if (w[1] as Rect2).has_point(c) and Geometry2D.is_point_in_polygon(c, w[0]):
 			return false
-	for k: Array in ctx["keep"]:
-		if c.distance_squared_to(k[0]) < float(k[1]) * float(k[1]):
-			return false
+	var kcells: Variant = ctx.get("keep_cells")
+	if kcells is Dictionary:
+		var ck := Vector2i(int(floor(c.x / 64.0)), int(floor(c.y / 64.0)))
+		for dx: int in [-1, 0, 1]:
+			for dz: int in [-1, 0, 1]:
+				for k: Array in (kcells as Dictionary).get(Vector2i(ck.x + dx, ck.y + dz), []):
+					if c.distance_squared_to(k[0]) < float(k[1]) * float(k[1]):
+						return false
+	else:
+		for k: Array in ctx["keep"]:
+			if c.distance_squared_to(k[0]) < float(k[1]) * float(k[1]):
+				return false
 	for p: Array in ctx["no_go"]:
 		if (p[1] as Rect2).has_point(c) and Geometry2D.is_point_in_polygon(c, p[0]):
 			return false
 	return true
+
+
+## True when a cinematic stage point lies within `r` (<= 64 m) of `c`: the 64 m cells of ctx.cine_cells when the
+## context has them, else every point of ctx.cine.
+static func near_cine(c: Vector2, r: float, ctx: Dictionary) -> bool:
+	var cells: Variant = ctx.get("cine_cells")
+	if cells is Dictionary and r <= 64.0:
+		var ck := Vector2i(int(floor(c.x / 64.0)), int(floor(c.y / 64.0)))
+		for dx: int in [-1, 0, 1]:
+			for dz: int in [-1, 0, 1]:
+				for k: Vector2 in (cells as Dictionary).get(Vector2i(ck.x + dx, ck.y + dz), PackedVector2Array()):
+					if c.distance_squared_to(k) < r * r:
+						return true
+		return false
+	for k: Vector2 in ctx["cine"]:
+		if c.distance_squared_to(k) < r * r:
+			return true
+	return false
 
 
 ## The MapBuilder hash cells within `r` of `c` (usually one).
@@ -382,7 +424,7 @@ static func _region_trees(roads: Array, region: String, factor: float, ctx: Dict
 				var run_skip: bool = tunnel and hash01(Vector2(float(own % 100000), float(k / TUNNEL_RUN)), 5) < 0.12
 				for sgn: float in sides:
 					var c: Vector2 = q + nrm * (out_d * sgn)
-					if run_skip or _taken(c, taken, TREE_MIN_GAP) or MapBuilder._near_point(c, ctx["cine"], TREE_CINE_CLEAR) or not spot_ok(c, own, ctx):
+					if run_skip or _taken(c, taken, TREE_MIN_GAP) or near_cine(c, TREE_CINE_CLEAR, ctx) or not spot_ok(c, own, ctx):
 						continue
 					_take(c, taken)
 					var hmin: float = 12.0 if shade else 8.0
@@ -505,6 +547,7 @@ func _build_medians(md: MapData) -> void:
 	var mounds: Array = []
 	var shapes: Array = []
 	var done: Dictionary = {}
+	var name_lines: Dictionary = {}   # name -> [lines, widths, ids, segment hash] (`wide`)
 	var ids: Array = by_id.keys()
 	ids.sort()
 	var by_name: Dictionary = {}
@@ -523,15 +566,24 @@ func _build_medians(md: MapData) -> void:
 		var other_ids: Array = []
 		if kind == "wide":
 			# every `wide` way (Đường D1, paired or not, rs-data contract) fills its own inner side up to half the
-			# distance to the nearest antiparallel way of the same name; the two halves meet on the centre line
-			var others: Array = []
-			var widths: Array = []
-			for o2: Dictionary in by_name.get(r.get("name", ""), []):
-				if int(o2.get("id", 0)) != id:
-					others.append(MapData.poly(o2.get("points", [])))
+			# distance to the nearest antiparallel way of the same name; the two halves meet on the centre line. The
+			# lines of one name and their segment hash are built once (build time), the way's own line skipped.
+			var nm: String = str(r.get("name", ""))
+			if not name_lines.has(nm):
+				var lines: Array = []
+				var widths: Array = []
+				var ids_n: Array = []
+				var max_w: float = 0.0
+				for o2: Dictionary in by_name.get(nm, []):
+					lines.append(MapData.poly(o2.get("points", [])))
 					widths.append(float(o2.get("width", 6.0)))
-					other_ids.append(int(o2.get("id", 0)))
-			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), others, widths, kind, ctx, true)
+					ids_n.append(int(o2.get("id", 0)))
+					max_w = maxf(max_w, float(o2.get("width", 6.0)))
+				var reach: float = 40.0 + max_w + MapBuilder.KERB_W * 2.0 + 2.0
+				name_lines[nm] = [lines, widths, ids_n, _segment_hash_multi(lines, reach)]
+			var nl: Array = name_lines[nm]
+			other_ids = nl[2]
+			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), nl[0], nl[1], kind, ctx, true, nl[3], (nl[2] as Array).find(id))
 		elif r.has("pair") and by_id.has(int(r["pair"])):
 			var pid: int = int(r["pair"])
 			var key := Vector2i(mini(id, pid), maxi(id, pid))
@@ -609,8 +661,10 @@ func _build_medians(md: MapData) -> void:
 ## The strip between the inner kerbs of carriageway A and the nearest of the ways `others` (their widths in `widths`):
 ## map-plane quads [a_i, a_i+1, b_i+1, b_i] with the kind, sampled every MEDIAN_STEP_M along A where an other way runs
 ## beside it within the kind's width range, outside every junction disc, the campus plot and 45 m of a cinematic stage.
-## half: one-sided (an unpaired `wide` way): only antiparallel ways count, and the strip stops half way across.
-static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, widths: Array, kind: String, ctx: Dictionary, half: bool = false) -> Array:
+## half: one-sided (a `wide` way): only antiparallel ways count, and the strip stops half way across. pre_hash: a
+## _segment_hash_multi of `others` built by the caller (its cell at least the reach), skip: an index of `others` to
+## ignore (the way itself). A piece is [quad, kind, index of the other way hit].
+static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, widths: Array, kind: String, ctx: Dictionary, half: bool = false, pre_hash: Dictionary = {}, skip: int = -1) -> Array:
 	var out: Array = []
 	if a_pts.size() < 2 or others.is_empty():
 		return out
@@ -621,13 +675,13 @@ static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, w
 	for w: float in widths:
 		max_hb = maxf(max_hb, w * 0.5 + MapBuilder.KERB_W)
 	var reach: float = max_gap + ha + max_hb + 2.0
-	var seg_hash: Dictionary = _segment_hash_multi(others, reach)
+	var seg_hash: Dictionary = pre_hash if not pre_hash.is_empty() and float(pre_hash["cell"]) >= reach else _segment_hash_multi(others, reach)
 	var prev: Variant = null
 	for i: int in range(rs.size()):
 		var p: Vector2 = rs[i]
 		var d: Vector2 = (rs[mini(i + 1, rs.size() - 1)] - rs[maxi(i - 1, 0)]).normalized()
 		var nrm := Vector2(-d.y, d.x)
-		var hit: Array = _closest_multi(p, others, seg_hash, reach, d if half else Vector2.ZERO)
+		var hit: Array = _closest_multi(p, others, seg_hash, reach, d if half else Vector2.ZERO, skip)
 		var ok: bool = not hit.is_empty()
 		if ok:
 			var q: Vector2 = hit[0]
@@ -675,7 +729,7 @@ static func _segment_hash_multi(lines: Array, cell: float) -> Dictionary:
 
 ## [closest point, polyline index] among the hashed segments near `p` (within about `reach`), [] when none. A non-zero
 ## `against` keeps only segments running the other way (dot < -0.3).
-static func _closest_multi(p: Vector2, lines: Array, h: Dictionary, reach: float, against: Vector2) -> Array:
+static func _closest_multi(p: Vector2, lines: Array, h: Dictionary, reach: float, against: Vector2, skip: int = -1) -> Array:
 	var cell: float = h["cell"]
 	var c := Vector2i(int(floor(p.x / cell)), int(floor(p.y / cell)))
 	var best: float = reach * reach * 4.0
@@ -683,6 +737,8 @@ static func _closest_multi(p: Vector2, lines: Array, h: Dictionary, reach: float
 	for dx: int in [-1, 0, 1]:
 		for dz: int in [-1, 0, 1]:
 			for sv: Vector2i in h.get(Vector2i(c.x + dx, c.y + dz), []):
+				if sv.x == skip:
+					continue
 				var pts: PackedVector2Array = lines[sv.x]
 				var a: Vector2 = pts[sv.y]
 				var b: Vector2 = pts[sv.y + 1]
@@ -749,9 +805,8 @@ static func _closest_on(p: Vector2, pts: PackedVector2Array) -> Vector2:
 
 ## Outside the campus plot / BE6 ring and 45 m of every cinematic stage.
 static func _clear_of(c: Vector2, ctx: Dictionary) -> bool:
-	for k: Vector2 in ctx["cine"]:
-		if c.distance_squared_to(k) < CINE_CLEAR * CINE_CLEAR:
-			return false
+	if near_cine(c, CINE_CLEAR, ctx):
+		return false
 	for p: Array in ctx["no_go"]:
 		if (p[1] as Rect2).has_point(c) and Geometry2D.is_point_in_polygon(c, p[0]):
 			return false
@@ -855,7 +910,7 @@ func _build_belt(md: MapData) -> void:
 				var s: float = h / 10.0
 				trees.append(Transform3D(Basis(Vector3.UP, hash01(c, 5) * TAU).scaled(Vector3(s, s, s)), Vector3(c.x, 0.0, c.y)))
 			var fp: Vector2 = mid + nrm * FENCE_AT * sgn
-			var f_ok: bool = not MapBuilder._near_carriageway(fp, 1.0) and spot_ok(fp, -1, {"keep": [], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0)
+			var f_ok: bool = not MapBuilder._near_carriageway(fp, 1.0) and spot_ok(fp, -1, {"keep": [], "no_go": ctx["no_go"], "cine": ctx["cine"], "cine_cells": ctx["cine_cells"]}, 0.0)
 			if f_ok and prev_f[si] != null:
 				var a: Vector2 = prev_f[si]
 				fence_quads.append(PackedVector2Array([a, fp]))
@@ -914,7 +969,7 @@ func _build_signs(md: MapData) -> void:
 			if (c - dc).length() < (a - dc).length():
 				d = -d
 			var base: Vector2 = dc + d * (dr + 2.0) + Vector2(d.y, -d.x) * (half + 1.0)
-			if not spot_ok(base, int(r.get("id", 0)), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0) or not furniture_ok(base):
+			if not spot_ok(base, int(r.get("id", 0)), {"keep": ctx["keep"], "keep_cells": ctx["keep_cells"], "no_go": ctx["no_go"], "cine": ctx["cine"], "cine_cells": ctx["cine_cells"]}, 0.0) or not furniture_ok(base):
 				continue
 			var rd: float = _nearest_point_dist(base, route)
 			cands.append([rd, base, d, name.to_upper()])
@@ -983,7 +1038,7 @@ func _build_signs(md: MapData) -> void:
 		for q: Vector3 in speed_signs:
 			if Vector2(q.x, q.z).distance_to(p) < 120.0:
 				dup = true
-		if dup or not spot_ok(p, int(en[3]), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0) or not furniture_ok(p):
+		if dup or not spot_ok(p, int(en[3]), {"keep": ctx["keep"], "keep_cells": ctx["keep_cells"], "no_go": ctx["no_go"], "cine": ctx["cine"], "cine_cells": ctx["cine_cells"]}, 0.0) or not furniture_ok(p):
 			continue
 		var inward: Vector2 = en[2]
 		var yaw: float = atan2(-inward.x, -inward.y)   # the face looks back at the driver coming in

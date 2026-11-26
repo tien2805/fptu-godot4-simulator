@@ -208,7 +208,7 @@ const PALM_CINE_KEEP_M: float = 60.0
 const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick", "grass"]
 const WALK_MATERIAL: Dictionary = {"tiles": "sidewalk", "tiles2": "walk_tiles2", "forecourt": "walk_forecourt", "brick": "walk_brick", "grass": "park"}
 const KERB_PAINT_M: float = 6.0          # red / white kerb paint this far from a junction disc on VGP roads
-const KERB_PAINT_STEP_M: float = 1.0
+const KERB_PAINT_STEP_M: float = 2.0
 const TACTILE_W: float = 0.4
 const TACTILE_IN: float = 0.8            # the yellow tactile line starts this far behind the kerb
 const MARK_LIFT: float = 0.004
@@ -840,7 +840,7 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 				_emit_bridge_parts(bridge_parts, pts3, width)
 		elif width >= KERB_MIN_ROAD_W:
 			var pair_pts: PackedVector2Array = pairs.get(int(r.get("pair", -1)), PackedVector2Array()) if r.has("median") else PackedVector2Array()
-			_emit_kerbs(kerbs, pts3, width, paint if (is_vgp_road(r) or pair_pts.size() >= 2) else null, is_vgp_road(r), pair_pts)
+			_emit_kerbs(kerbs, pts3, width, paint if (is_vgp_road(r) or pair_pts.size() >= 2) else null, is_vgp_road(r), pair_pts, int(r.get("id", 0)))
 			var kind: String = walk_kind(r)
 			var sides: Array = [aprons[kind], aprons[kind]]
 			if str(r.get("verge", "")) == "shade":
@@ -2298,7 +2298,7 @@ static func _apply_ground_style(m: Dictionary) -> void:
 ## Phố thật roads (header "ROAD PROFILES"): with a `paint` batch, the kerb pieces within KERB_PAINT_M of a junction disc
 ## (when `near_discs`) and the whole kerb on the median side of a pair (the side facing `pair_pts`) go to `paint` (the
 ## red / white striped material, u = 1 per 2 m) instead of `b`.
-static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: Batch = null, near_discs: bool = false, pair_pts: PackedVector2Array = PackedVector2Array()) -> void:
+static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: Batch = null, near_discs: bool = false, pair_pts: PackedVector2Array = PackedVector2Array(), own_id: int = -1) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
@@ -2310,7 +2310,7 @@ static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: 
 		median_side = _side_towards(pts, offs, pair_pts)
 	for side: float in [-1.0, 1.0]:
 		if paint != null and (near_discs or side == median_side):
-			_emit_kerb_side_painted(b, paint, pts, offs, half, side, side == median_side)
+			_emit_kerb_side_painted(b, paint, pts, offs, half, side, side == median_side, own_id)
 			continue
 		var prev_open: bool = false
 		for i: int in range(n - 1):
@@ -2357,7 +2357,7 @@ static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: 
 ## One side of _emit_kerbs with the paint split: each free run is cut into KERB_PAINT_STEP_M pieces classified painted
 ## (all of it on the median side, else within KERB_PAINT_M of a junction disc edge), consecutive pieces of one class
 ## merged; the end caps go to the plain batch.
-static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Array, offs: PackedVector2Array, half: float, side: float, all_painted: bool) -> void:
+static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Array, offs: PackedVector2Array, half: float, side: float, all_painted: bool, own_id: int = -1) -> void:
 	var n: int = pts.size()
 	var y_bottom: float = GROUND_Y - 0.05
 	var prev_open: bool = false
@@ -2376,21 +2376,28 @@ static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Ar
 		var seg: float = dir.length()
 		var u_base: float = u_acc
 		u_acc += seg * 0.5
+		# build time: a segment far from every junction disc is one plain piece; the 1 m samples against another
+		# carriageway only run where one comes near this kerb strip
+		var a2 := Vector2(ia.x, ia.z)
+		var c2 := Vector2(ic.x, ic.z)
+		var may_paint: bool = all_painted or _seg_disc_gap(a2, c2) < KERB_PAINT_M + KERB_PAINT_STEP_M
+		var near_other: bool = may_paint and _other_cway_near(a2, c2, own_id, KERB_W + 0.6)
 		var last_t1: float = -1.0
 		for run: Array in runs:
 			var t0: float = run[0]
 			var t1: float = run[1]
 			# split into classified pieces
 			var pieces: Array = []
-			var steps: int = maxi(1, ceili((t1 - t0) * seg / KERB_PAINT_STEP_M))
+			# one piece when the class cannot change along the run (plain far from discs, a median side clear of others)
+			var steps: int = maxi(1, ceili((t1 - t0) * seg / KERB_PAINT_STEP_M)) if may_paint and not (all_painted and not near_other) else 1
 			for k: int in range(steps):
 				var ta: float = lerpf(t0, t1, float(k) / float(steps))
 				var tb: float = lerpf(t0, t1, float(k + 1) / float(steps))
 				var mid: Vector3 = ia.lerp(ic, (ta + tb) * 0.5)
-				var painted: bool = all_painted or _disc_edge_dist(Vector2(mid.x, mid.z)) < KERB_PAINT_M
+				var painted: bool = may_paint and (all_painted or _disc_edge_dist(Vector2(mid.x, mid.z)) < KERB_PAINT_M)
 				# a piece touching another carriageway stays a plain kerb: RoadManager cuts "Kerbs" there (Màn 1), never
 				# "KerbPaint". Inner edge points sit on the own carriageway's edge (margin < 0), outer ones 0.3 m out.
-				if painted:
+				if painted and near_other:
 					for e: Array in [[ia, ic, -0.02], [xa, xc, 0.05]]:
 						for t: float in [ta, (ta + tb) * 0.5, tb]:
 							var q: Vector3 = (e[0] as Vector3).lerp(e[1] as Vector3, t)
@@ -2440,6 +2447,33 @@ static func _disc_edge_dist(p: Vector2) -> float:
 			for di: int in _disc_hash.get(Vector2i(cell.x + dx, cell.y + dy), []):
 				best = minf(best, p.distance_to(_discs[di][0]) - float(_discs[di][1]))
 	return best
+
+
+## The smallest gap between segment a->b and the edge of a junction disc near it (INF when none is hashed nearby).
+static func _seg_disc_gap(a: Vector2, b: Vector2) -> float:
+	var best: float = INF
+	var seen: Dictionary = {}
+	for cell: Vector2i in _cells_of_box(_seg_box(a, b), KERB_PAINT_M + _max_disc_r):
+		for di: int in _disc_hash.get(cell, []):
+			if seen.has(di):
+				continue
+			seen[di] = true
+			best = minf(best, _dist_point_segment(_discs[di][0], a, b) - float(_discs[di][1]))
+	return best
+
+
+## True when the ribbon of a carriageway of another road than `own_id` comes within `margin` + KERB_W of segment a->b.
+static func _other_cway_near(a: Vector2, b: Vector2, own_id: int, margin: float) -> bool:
+	for cell: Vector2i in _cells_of_box(_seg_box(a, b), _max_road_w * 0.5 + margin + KERB_W):
+		for sv: Vector2i in _seg_hash.get(cell, []):
+			if int(_cway_ids[sv.x]) == own_id:
+				continue
+			var cw: Array = _carriageways[sv.x]
+			var pts: PackedVector2Array = cw[0]
+			var cp: PackedVector2Array = Geometry2D.get_closest_points_between_segments(a, b, pts[sv.y], pts[sv.y + 1])
+			if cp[0].distance_to(cp[1]) <= float(cw[1]) * 0.5 + margin + KERB_W:
+				return true
+	return false
 
 
 ## The side (-1 / +1, as _emit_kerbs offsets) of the polyline that faces `other` (majority over the segment midpoints).
