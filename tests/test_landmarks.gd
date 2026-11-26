@@ -39,6 +39,9 @@ func _initialize() -> void:
 	_mall(md)
 	_arch(md)
 	_glory(md)
+	_eagle()
+	_oasis()
+	_depot()
 	_atlas()
 	_finish()
 
@@ -56,7 +59,8 @@ func _finish() -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------------- A
-const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign"]
+const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign", "GoldenEagle",
+	"EagleName", "EaglePalms", "Oasis", "OasisPalms", "OasisSign", "Depot", "DepotFence"]
 
 
 func _landmarks_present(_md: MapData) -> void:
@@ -239,6 +243,42 @@ func _glory(md: MapData) -> void:
 	_check(not rf.is_empty() and not rb.is_empty() and float(rf["dist"]) < float(rb["dist"]), "the Glory Heights face looks at the road")
 	_check(f.get_node_or_null("Atlas") != null and f.get_node_or_null("GlowAtlas") != null, "the gold letters, lit at night")
 	_check(md.landmark("glory_sign") is Array, "glory_sign key present")
+
+
+func _eagle() -> void:
+	var f: Node3D = lm.get_node_or_null("GoldenEagle")
+	if f == null:
+		return
+	print("  eagle: %d jets, %d palms" % [int(f.get_meta("jets", 0)), int(lm.get_node("EaglePalms").get_meta("count", 0)) if lm.has_node("EaglePalms") else 0])
+	_check(int(f.get_meta("jets", 0)) >= 6, "at least 6 of the 8 jets stand in the lake")
+	var w: MeshInstance3D = f.get_node_or_null("Water") as MeshInstance3D
+	_check(w != null and w.mesh.surface_get_material(0) is ShaderMaterial and ((w.mesh.surface_get_material(0) as ShaderMaterial).shader.code.contains("TIME")), "the jets move on the shader clock")
+	_check(lm.has_node("EaglePalms") and int(lm.get_node("EaglePalms").get_meta("count", 0)) >= 80, "80 or more date palms round the lake")
+	_check(lm.has_node("EaglePalms/Glow"), "the palms have night uplights")
+	_check(lm.texts.has("GOLDEN EAGLE"), "GOLDEN EAGLE at the water's edge")
+
+
+func _oasis() -> void:
+	var f: Node3D = lm.get_node_or_null("Oasis")
+	if f == null:
+		return
+	print("  oasis: %d kiosks, %d palms" % [int(f.get_meta("kiosks", 0)), int(lm.get_node("OasisPalms").get_meta("count", 0)) if lm.has_node("OasisPalms") else 0])
+	_check(int(f.get_meta("kiosks", 0)) == 2, "two thatched kiosks")
+	_check(lm.has_node("OasisPalms") and int(lm.get_node("OasisPalms").get_meta("count", 0)) >= 10, "10 or more palms round the deck")
+	_check(f.get_node_or_null("Water") != null, "the fountain tower pours water")
+	_check(lm.texts.has("The Oasis"), "The Oasis on the stone sign")
+
+
+func _depot() -> void:
+	var f: Node3D = lm.get_node_or_null("Depot")
+	if f == null:
+		return
+	print("  depot: %d buses, office %s, fence %.0f m" % [int(f.get_meta("buses", 0)), str(f.get_meta("office", null)), float(lm.get_node("DepotFence").get_meta("metres", 0.0)) if lm.has_node("DepotFence") else 0.0])
+	_check(int(f.get_meta("buses", 0)) == 8, "eight buses in the bays")
+	var mm: MultiMeshInstance3D = lm.get_node_or_null("Buses") as MultiMeshInstance3D
+	_check(mm != null and mm.multimesh.instance_count == 8, "the buses are one MultiMesh")
+	_check(f.has_meta("office"), "the depot office stands in the yard")
+	_check(lm.has_node("DepotFence") and float(lm.get_node("DepotFence").get_meta("metres", 0.0)) >= 80.0, "80 m or more of hedge and fence")
 
 
 # ---------------------------------------------------------------------------------------------------------------- D

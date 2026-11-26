@@ -88,6 +88,14 @@ var _energy: float = 1.6
 var _bgrid: Dictionary = {}  # Vector2i cell -> Array of _blds indices
 var _rgrid: Dictionary = {}  # Vector2i cell -> Array of [a, b, edge] road segments
 const GRID_M: float = 32.0
+const SITE_MARGIN_M: float = 260.0   # map data further than this from every site is not indexed
+const SITE_KEYS: Array[String] = ["vgp_gate", "mall_entrance", "d2a_arch", "glory_sign", "golden_eagle", "oasis_pool",
+	"oasis_sign", "telecom_mast", "d1_gantry"]
+const SITE_POINTS: Array[Vector2] = [Vector2(3616.0, -470.0), Vector2(3171.0, 126.0), Vector2(3015.0, -35.0),
+	Vector2(3959.8, -330.1)]   # the depot, Lumière, the Rainbow Park pond, the route start
+var _site_cells: Dictionary = {}
+const GROUND_Y: float = -0.03      # MapBuilder.GROUND_Y
+const WATER_Y: float = -0.3        # MapBuilder.WATER_Y
 
 
 ## RoamExtras entry: the landmarks of roam's map (or the shipped map), built once.
@@ -114,6 +122,9 @@ static func build(m: MapData) -> Landmarks:
 	n._build_mall()
 	n._build_arch()
 	n._build_glory()
+	n._build_eagle()
+	n._build_oasis()
+	n._build_depot()
 	n.build_ms = int((Time.get_ticks_usec() - t0) / 1000)
 	n.set_meta("build_ms", n.build_ms)
 	n.set_meta("colliders", n.collider_count)
@@ -125,8 +136,18 @@ static func build(m: MapData) -> Landmarks:
 # The map queries (map plane: Vector2(x, z))
 # =====================================================================================================================
 func _index() -> void:
+	_site_cells = {}
+	for q: Vector2 in site_points(md):
+		var k: int = ceili(SITE_MARGIN_M / GRID_M)
+		var c := Vector2i(floori(q.x / GRID_M), floori(q.y / GRID_M))
+		for dx: int in range(-k, k + 1):
+			for dz: int in range(-k, k + 1):
+				_site_cells[c + Vector2i(dx, dz)] = true
 	for b: Dictionary in md.buildings():
-		var ring: PackedVector2Array = MapData.poly(b.get("outer", []))
+		var raw: Array = b.get("outer", [])
+		if raw.is_empty() or not _near_site(Vector2(float(raw[0][0]), float(raw[0][1]))):
+			continue
+		var ring: PackedVector2Array = MapData.poly(raw)
 		if ring.size() >= 2 and ring[0].is_equal_approx(ring[ring.size() - 1]):
 			ring.remove_at(ring.size() - 1)
 		if ring.size() < 3:
@@ -145,10 +166,11 @@ func _index() -> void:
 		var apron: float = 0.0
 		if lanes > 0:
 			apron = float(rd.get("walk", APRON_DEFAULT)) + KERB_W
+		var ri: int = _roads.size()
 		_roads.append([pts, half, apron, lanes, int(rd.get("id", 0))])
 		for i: int in range(pts.size() - 1):
 			var sr := Rect2(pts[i], Vector2.ZERO).expand(pts[i + 1]).grow(half + apron)
-			_grid_add(_rgrid, sr, [pts[i], pts[i + 1], half + apron])
+			_grid_add(_rgrid, sr, [pts[i], pts[i + 1], half + apron, ri], _site_cells)
 	_keep = NightRoads.cine_clear_points()
 	_anchors = story_anchor_points(md)
 
@@ -168,6 +190,23 @@ static func story_anchor_points(m: MapData) -> PackedVector2Array:
 		if String(p.get("kind", "")) == "bus_stop":
 			out.append(Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))))
 	return out
+
+
+## The points the landmarks stand at (the index covers SITE_MARGIN_M round them).
+static func site_points(m: MapData) -> Array[Vector2]:
+	var out: Array[Vector2] = SITE_POINTS.duplicate()
+	for k: String in SITE_KEYS:
+		var v: Variant = m.landmark(k)
+		if v is Array and (v as Array).size() >= 2:
+			out.append(Vector2(float(v[0]), float(v[1])))
+	var j: Variant = m.landmark("nvt_junction")
+	if j is Dictionary and (j as Dictionary).get("centre") is Array:
+		out.append(Vector2(float(j["centre"][0]), float(j["centre"][1])))
+	return out
+
+
+func _near_site(q: Vector2) -> bool:
+	return _site_cells.has(Vector2i(floori(q.x / GRID_M), floori(q.y / GRID_M)))
 
 
 ## Distance from p to the nearest building wall (negative inside a footprint), searched within `reach` m.
@@ -202,10 +241,12 @@ func road_gap(p: Vector2, reach: float = 40.0) -> float:
 	return best
 
 
-static func _grid_add(grid: Dictionary, r: Rect2, item: Variant) -> void:
+static func _grid_add(grid: Dictionary, r: Rect2, item: Variant, only: Dictionary = {}) -> void:
 	for cx: int in range(floori(r.position.x / GRID_M), floori(r.end.x / GRID_M) + 1):
 		for cz: int in range(floori(r.position.y / GRID_M), floori(r.end.y / GRID_M) + 1):
 			var key := Vector2i(cx, cz)
+			if not only.is_empty() and not only.has(key):
+				continue
 			if not grid.has(key):
 				grid[key] = []
 			(grid[key] as Array).append(item)
@@ -238,16 +279,16 @@ func anchor_gap(p: Vector2) -> float:
 func nearest_road(p: Vector2, reach: float = 80.0) -> Dictionary:
 	var out: Dictionary = {}
 	var best: float = reach
-	for rd: Array in _roads:
-		if int(rd[3]) <= 0:
-			continue
-		var pts: PackedVector2Array = rd[0]
-		for i: int in range(pts.size() - 1):
-			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+	for cell: Vector2i in _cells(p, reach):
+		for sg: Array in _rgrid.get(cell, []):
+			var rd: Array = _roads[int(sg[3])]
+			if int(rd[3]) <= 0:
+				continue
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, sg[0], sg[1])
 			var d: float = p.distance_to(q)
 			if d < best:
 				best = d
-				out = {"id": rd[4], "point": q, "dir": (pts[i + 1] - pts[i]).normalized(), "half": rd[1],
+				out = {"id": rd[4], "point": q, "dir": ((sg[1] as Vector2) - (sg[0] as Vector2)).normalized(), "half": rd[1],
 					"apron": rd[2], "dist": d}
 	return out
 
@@ -326,6 +367,9 @@ func _commit(parent: Node3D, kits: Dictionary, range_m: float) -> void:
 	var glow: Kit = kits.get("glow")
 	if glow != null and not glow.empty():
 		_night(_mesh_node(parent, "Glow", glow.mesh(_mat_glow(_energy)), range_m, false))
+	var water: Kit = kits.get("water")
+	if water != null and not water.empty():
+		_mesh_node(parent, "Water", water.mesh(_mat_water()), range_m, false)
 
 
 static func _night(n: Node) -> void:
@@ -507,6 +551,17 @@ class Kit:
 		n.append_array([nn, nn, nn])
 		c.append_array([col, col, col])
 		uv.append_array([ua, ub, uc])
+
+	## As tri with a colour per corner (light falling off up a trunk); the normal by winding.
+	func tri_c(a: Vector3, b: Vector3, cc: Vector3, ca: Color, cb: Color, ccol: Color) -> void:
+		var nn: Vector3 = (cc - a).cross(b - a)
+		if nn.length_squared() < 1e-12:
+			return
+		nn = nn.normalized()
+		v.append_array([a, b, cc])
+		n.append_array([nn, nn, nn])
+		c.append_array([ca, cb, ccol])
+		uv.append_array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 	## As tri, turned so that the normal points away from `centre`.
 	func tri_out(a: Vector3, b: Vector3, cc: Vector3, col: Color, centre: Vector3) -> void:
@@ -1082,3 +1137,584 @@ func _build_glory() -> void:
 			Color("#E85A9A") if pink else Color("#3E7030"), rng.randf() * PI)
 	_col_box(f, Vector3(0.0, size.y * 0.5, 0.0), size)
 	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR)
+
+
+## The open outer ring of the water body or area with OSM id `id` (empty when absent).
+func _ring_of(id: int, water: bool) -> PackedVector2Array:
+	for d: Dictionary in (md.water() if water else md.areas()):
+		if int(d.get("id", 0)) == id:
+			var ring: PackedVector2Array = MapData.poly(d.get("outer", []))
+			if ring.size() >= 2 and ring[0].is_equal_approx(ring[ring.size() - 1]):
+				ring.remove_at(ring.size() - 1)
+			return ring
+	return PackedVector2Array()
+
+
+static func _centroid(ring: PackedVector2Array) -> Vector2:
+	var a: float = 0.0
+	var c := Vector2.ZERO
+	for i: int in range(ring.size()):
+		var p: Vector2 = ring[i]
+		var q: Vector2 = ring[(i + 1) % ring.size()]
+		var w: float = p.x * q.y - q.x * p.y
+		a += w
+		c += (p + q) * w
+	if absf(a) < 1e-6:
+		return ring[0] if ring.size() > 0 else Vector2.ZERO
+	return c / (3.0 * a)
+
+
+## The ring offset outward by `d` m (vertex normals, mitre clamped to 2 d); the ring may wind either way.
+static func _offset_ring(ring: PackedVector2Array, d: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n: int = ring.size()
+	var sgn: float = 1.0 if Geometry2D.is_polygon_clockwise(ring) else -1.0
+	for i: int in range(n):
+		var a: Vector2 = ring[(i - 1 + n) % n]
+		var b: Vector2 = ring[i]
+		var c: Vector2 = ring[(i + 1) % n]
+		var n0: Vector2 = (b - a).normalized().orthogonal() * sgn
+		var n1: Vector2 = (c - b).normalized().orthogonal() * sgn
+		var m: Vector2 = (n0 + n1).normalized()
+		var k: float = clampf(1.0 / maxf(m.dot(n1), 0.01), 1.0, 2.0)
+		out.append(b - m * d * k)
+	# the sign above is checked once: the offset ring must enclose the centroid farther than the ring does
+	return out
+
+
+## A point of the ring offset `d` m outward, walking the perimeter at arc length s.
+static func _along_ring(ring: PackedVector2Array, s: float) -> Array:
+	var total: float = 0.0
+	var n: int = ring.size()
+	for i: int in range(n):
+		total += ring[i].distance_to(ring[(i + 1) % n])
+	var t: float = fposmod(s, total)
+	for i: int in range(n):
+		var a: Vector2 = ring[i]
+		var b: Vector2 = ring[(i + 1) % n]
+		var l: float = a.distance_to(b)
+		if t <= l:
+			return [a.lerp(b, t / maxf(l, 0.001)), (b - a).normalized()]
+		t -= l
+	return [ring[0], Vector2.RIGHT]
+
+
+static func _perimeter(ring: PackedVector2Array) -> float:
+	var total: float = 0.0
+	for i: int in range(ring.size()):
+		total += ring[i].distance_to(ring[(i + 1) % ring.size()])
+	return total
+
+
+## A cone of water from radius r0 at `base` to r1 at base + h, UV.y 0 at the base and 1 at the top (`down` flips it).
+static func _water_cone(k: Kit, base: Vector3, r0: float, r1: float, h: float, sides: int, down: bool = false) -> void:
+	for s: int in range(sides):
+		var a0: float = TAU * float(s) / float(sides)
+		var a1: float = TAU * float(s + 1) / float(sides)
+		var u0: float = float(s) / float(sides)
+		var u1: float = float(s + 1) / float(sides)
+		var p00: Vector3 = base + Vector3(cos(a0) * r0, 0.0, sin(a0) * r0)
+		var p10: Vector3 = base + Vector3(cos(a1) * r0, 0.0, sin(a1) * r0)
+		var p01: Vector3 = base + Vector3(cos(a0) * r1, h, sin(a0) * r1)
+		var p11: Vector3 = base + Vector3(cos(a1) * r1, h, sin(a1) * r1)
+		var v0: float = 1.0 if down else 0.0
+		var v1: float = 0.0 if down else 1.0
+		k.tri(p00, p01, p11, Color.WHITE, Vector2(u0, v0), Vector2(u0, v1), Vector2(u1, v1))
+		k.tri(p00, p11, p10, Color.WHITE, Vector2(u0, v0), Vector2(u1, v1), Vector2(u1, v0))
+
+
+const WATER_CODE: String = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+uniform vec4 tint : source_color = vec4(0.86, 0.94, 1.0, 0.6);
+void vertex() {
+	VERTEX.x += sin(TIME * 3.1 + VERTEX.y * 1.7) * 0.04 * UV.y;
+	VERTEX.z += cos(TIME * 2.7 + VERTEX.y * 1.3) * 0.04 * UV.y;
+}
+void fragment() {
+	float streak = fract(UV.y * 5.0 - TIME * 1.4 + sin(UV.x * 37.0) * 0.3);
+	float a = tint.a * (0.45 + 0.55 * smoothstep(0.15, 0.6, streak)) * (1.0 - 0.55 * UV.y);
+	ALBEDO = tint.rgb;
+	ALPHA = clamp(a, 0.0, 1.0);
+}
+"""
+
+
+static func _mat_water() -> ShaderMaterial:
+	if not _mats.has("water"):
+		var m := ShaderMaterial.new()
+		m.shader = _shader("water", WATER_CODE)
+		_mats["water"] = m
+	return _mats["water"]
+
+
+# =====================================================================================================================
+# 5. Golden Eagle (golden_eagle, SV2): the white column on its plinth in the lake, the gold eagle, eight jets, the name
+#    at the south edge, 100 date palms on the banks with night uplights
+# =====================================================================================================================
+const EAGLE_WATER: int = 1503809268
+const EAGLE_PLINTH_ID: int = 1503809270      # the tiny mapped "building" in the lake: the statue's plinth
+const EAGLE_PLINTH_H: float = 7.6
+const EAGLE_COLUMN_H: float = 13.0
+const EAGLE_GOLD: Color = Color("#D4AF37")
+const EAGLE_JETS: int = 8
+const EAGLE_JET_R: float = 6.5
+const EAGLE_PALMS: int = 100
+const EAGLE_TEXT_H: float = 1.0
+const STONE: Color = Color("#C9C2B5")
+
+
+func _build_eagle() -> void:
+	var g: Variant = md.landmark("golden_eagle")
+	if not (g is Array and (g as Array).size() >= 2):
+		return
+	var water: PackedVector2Array = _ring_of(EAGLE_WATER, true)
+	var p := Vector2(float(g[0]), float(g[1]))
+	for b: Array in _blds:          # stand on the mapped plinth when it is there (it hides inside ours)
+		if int(b[2]) == EAGLE_PLINTH_ID:
+			p = _centroid(b[0])
+	var f: Node3D = _frame("GoldenEagle", p, 0.0)
+	var body := Kit.new()
+	var glow := Kit.new()
+	var wet := Kit.new()
+	var y0: float = WATER_Y
+	body.prism(Transform3D.IDENTITY, Vector3(0, y0, 0), 3.2, 3.2, 0.6 - y0, 8, STONE.darkened(0.1), PI / 8.0)
+	body.prism(Transform3D.IDENTITY, Vector3(0, 0.6, 0), 2.3, 2.05, EAGLE_PLINTH_H - 0.6, 8, STONE, PI / 8.0)
+	body.prism(Transform3D.IDENTITY, Vector3(0, EAGLE_PLINTH_H, 0), 2.5, 2.5, 0.35, 8, STONE.lightened(0.1), PI / 8.0)
+	var cy: float = EAGLE_PLINTH_H + 0.35
+	body.prism(Transform3D.IDENTITY, Vector3(0, cy, 0), 1.0, 0.8, EAGLE_COLUMN_H, 16, Color("#F2F1EC"))
+	for k: int in range(6):             # flutes as thin raised ribs
+		var a: float = TAU * float(k) / 6.0
+		body.box(Transform3D(Basis(Vector3.UP, -a), Vector3.ZERO), Vector3(0.88, cy + EAGLE_COLUMN_H * 0.5, 0.0), Vector3(0.12, EAGLE_COLUMN_H - 0.6, 0.16), Color("#E4E2DA"))
+	var top: float = cy + EAGLE_COLUMN_H
+	body.prism(Transform3D.IDENTITY, Vector3(0, top, 0), 1.0, 1.35, 0.6, 16, EAGLE_GOLD.darkened(0.15))
+	body.prism(Transform3D.IDENTITY, Vector3(0, top + 0.6, 0), 1.35, 1.35, 0.25, 16, EAGLE_GOLD)
+	_eagle(body, glow, Vector3(0, top + 0.85, 0))
+	# the jets round the column: shader water by day, gold light cones by night
+	var jets: int = 0
+	for k: int in range(EAGLE_JETS):
+		var a: float = TAU * float(k) / float(EAGLE_JETS) + PI / 8.0
+		var c := Vector3(cos(a) * EAGLE_JET_R, y0, sin(a) * EAGLE_JET_R)
+		if water.size() >= 3 and not Geometry2D.is_point_in_polygon(p + Vector2(c.x, c.z), water):
+			continue
+		var h: float = 4.5 if k % 2 == 0 else 6.5
+		_water_cone(wet, c, 0.35, 0.08, h, 8)
+		_water_cone(wet, c + Vector3(0, h * 0.6, 0), 0.15, 0.9, h * 0.4, 8, true)
+		glow.prism(Transform3D.IDENTITY, c, 0.5, 0.12, h, 8, EAGLE_GOLD.darkened(0.55), 0.0, false)
+		jets += 1
+	f.set_meta("jets", jets)
+	_col_cyl(f, Vector3(0, y0, 0), 3.2, EAGLE_PLINTH_H + 0.35 - y0)
+	_commit(f, {"body": body, "glow": glow, "water": wet}, VIS_FAR)
+	_eagle_text(p, water)
+	_eagle_palms(p, water)
+
+
+## The eagle: a gold body, head and beak, two raised wings (about 7 m span) and a tail, facing -Z.
+static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
+	var gold: Color = EAGLE_GOLD
+	var t := Transform3D(Basis(Vector3.RIGHT, -0.35), c)       # leaning forward
+	for k2: Kit in [body, glow]:
+		var col: Color = gold if k2 == body else gold.darkened(0.6)
+		k2.prism(t, Vector3(0, 0, 0), 0.55, 0.75, 1.3, 8, col)
+		k2.prism(t, Vector3(0, 1.3, 0), 0.75, 0.42, 0.9, 8, col)
+		k2.prism(t, Vector3(0, 2.2, -0.15), 0.42, 0.3, 0.55, 8, col)
+		for s: float in [-1.0, 1.0]:
+			var root := Vector3(s * 0.6, 1.6, 0.1)
+			var tip := Vector3(s * 3.6, 3.4, 0.6)
+			var mid := Vector3(s * 2.2, 2.0, 0.9)
+			var low := Vector3(s * 3.0, 1.7, 0.7)
+			k2.plate(t * root, t * tip, t * low, t * (root + Vector3(0, -0.6, 0.2)), col)
+			k2.plate(t * root, t * mid, t * tip, t * (root + Vector3(0, 0.2, 0.3)), col.lightened(0.08) if k2 == body else col)
+		k2.plate(t * Vector3(-0.4, 0.2, 0.5), t * Vector3(0.4, 0.2, 0.5), t * Vector3(0.7, -0.4, 1.6), t * Vector3(-0.7, -0.4, 1.6), col)
+	# the beak
+	body.prism(Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), c + Vector3(0, 2.6, -0.9)), Vector3.ZERO, 0.14, 0.0, 0.45, 4, Color("#B8862A"))
+
+
+func _eagle_text(p: Vector2, water: PackedVector2Array) -> void:
+	if water.size() < 3:
+		return
+	for deg: float in [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0]:
+		var d := Vector2(sin(deg_to_rad(deg)), cos(deg_to_rad(deg)))      # +z is south
+		var t: float = 2.0
+		while t < 70.0 and Geometry2D.is_point_in_polygon(p + d * t, water):
+			t += 0.5
+		if t >= 70.0:
+			continue
+		var q: Vector2 = p + d * (t + 2.0)
+		var side := Vector2(d.y, -d.x)
+		if road_gap(q, 3.0) < 0.5 or building_gap(q, 3.0) < 1.0 or road_gap(q + side * 4.0, 3.0) < 0.5 or road_gap(q - side * 4.0, 3.0) < 0.5:
+			continue
+		var f: Node3D = _frame("EagleName", q, yaw_of(-d))         # the frame's -Z looks back at the column
+		f.set_meta("bearing_deg", deg)
+		var body := Kit.new()
+		body.box(Transform3D.IDENTITY, Vector3(0, 0.3, 0), Vector3(8.4, 0.6, 0.7), STONE)
+		_text(f, "Text", "GOLDEN EAGLE", EAGLE_TEXT_H, EAGLE_GOLD, Transform3D(Basis.IDENTITY, Vector3(0, 0.6 + EAGLE_TEXT_H * 0.55, 0.0)), VIS_NEAR)
+		_commit(f, {"body": body}, VIS_NEAR)
+		return
+
+
+func _eagle_palms(p: Vector2, water: PackedVector2Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2207
+	var placed: Array[Vector2] = []
+	var tries: int = 0
+	while placed.size() < EAGLE_PALMS and tries < EAGLE_PALMS * 12:
+		tries += 1
+		var a: float = rng.randf() * TAU
+		var r: float = sqrt(rng.randf_range(64.0, 1600.0))      # 8 to 40 m, even over the area
+		var q: Vector2 = p + Vector2(cos(a), sin(a)) * r
+		if water.size() >= 3 and Geometry2D.is_point_in_polygon(q, water):
+			continue
+		if road_gap(q, 3.0) < 1.0 or building_gap(q, 3.0) < 2.0 or cine_gap(q) < CINE_CLEAR_M or anchor_gap(q) < 3.0:
+			continue
+		var near: bool = false
+		for o: Vector2 in placed:
+			if o.distance_squared_to(q) < 9.0:
+				near = true
+				break
+		if not near:
+			placed.append(q)
+	_palm_grove("EaglePalms", placed, 2207, VIS_MID, true)
+
+
+## Date palms at map points (three heights, one MultiMesh each) with, when `lights`, a gold uplight up each trunk.
+func _palm_grove(node_name: String, pts: Array[Vector2], seed_v: int, range_m: float, lights: bool) -> void:
+	if pts.is_empty():
+		return
+	var f: Node3D = _frame(node_name, Vector2.ZERO, 0.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var by_h: Dictionary = {6.0: [], 7.0: [], 8.0: []}
+	var glow := Kit.new()
+	for q: Vector2 in pts:
+		var h: float = [6.0, 7.0, 8.0][rng.randi() % 3]
+		(by_h[h] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(q.x, GROUND_Y, q.y)))
+		if lights:
+			var base := Vector3(q.x, 0.02, q.y)
+			for a: float in [0.0, PI * 0.5]:
+				var s := Vector3(cos(a), 0.0, sin(a)) * 0.7
+				glow.tri_c(base - s, base + Vector3(0, 4.5, 0) - s * 0.2, base + Vector3(0, 4.5, 0) + s * 0.2,
+					Color("#FFC860").darkened(0.35), Color.BLACK, Color.BLACK)
+				glow.tri_c(base - s, base + Vector3(0, 4.5, 0) + s * 0.2, base + s, Color("#FFC860").darkened(0.35), Color.BLACK,
+					Color("#FFC860").darkened(0.35))
+	for h: float in by_h:
+		if (by_h[h] as Array).is_empty():
+			continue
+		var mmi: MultiMeshInstance3D = CityProps.multimesh(f, CityProps.date_palm_mesh(h), by_h[h], range_m)
+		mmi.name = "Palms%d" % int(h)
+	f.set_meta("count", pts.size())
+	_commit(f, {"glow": glow}, range_m)
+
+
+# =====================================================================================================================
+# 6. The Oasis (oasis_pool, oasis_sign, SV3.2): the pool deck, the fountain tower, two thatched kiosks, 12 palms, the
+#    stone sign at the N2 corner
+# =====================================================================================================================
+const OASIS_POOL: int = 1237946034
+const OASIS_DECK_W: float = 3.0
+const OASIS_DECK: Color = Color("#DCCFB4")
+const OASIS_TOWER_H: float = 10.0
+const OASIS_PALMS: int = 12
+const THATCH: Color = Color("#A07A42")
+const WOOD: Color = Color("#6B4A2E")
+const SAND: Color = Color("#B9AE98")
+
+
+func _build_oasis() -> void:
+	var ring: PackedVector2Array = _ring_of(OASIS_POOL, false)
+	if ring.size() < 3:
+		return
+	var c: Vector2 = _centroid(ring)
+	if not Geometry2D.is_point_in_polygon(c, ring):
+		var lp: Variant = md.landmark("oasis_pool")
+		c = Vector2(float(lp[0]), float(lp[1])) if lp is Array else ring[0]
+	var f: Node3D = _frame("Oasis", Vector2.ZERO, 0.0)
+	var body := Kit.new()
+	var wet := Kit.new()
+	var glow := Kit.new()
+	# the deck: a 3 m strip round the water (outward offset; flipped when the winding said otherwise)
+	var outer: PackedVector2Array = _offset_ring(ring, OASIS_DECK_W)
+	if Geometry2D.is_point_in_polygon(outer[0], ring):
+		outer = _offset_ring(ring, -OASIS_DECK_W)
+	for i: int in range(ring.size()):
+		var j: int = (i + 1) % ring.size()
+		var a := Vector3(ring[i].x, 0.07, ring[i].y)
+		var b := Vector3(ring[j].x, 0.07, ring[j].y)
+		var bo := Vector3(outer[j].x, 0.07, outer[j].y)
+		var ao := Vector3(outer[i].x, 0.07, outer[i].y)
+		var below := (a + b + ao + bo) * 0.25 - Vector3(0, 1, 0)
+		body.tri_out(a, b, bo, OASIS_DECK, below)
+		body.tri_out(a, bo, ao, OASIS_DECK, below)
+		body.tri_out(a, b, b + Vector3(0, 0.18, 0), OASIS_DECK.lightened(0.15), Vector3(c.x, 0.0, c.y))      # the coping
+		body.tri_out(a, b + Vector3(0, 0.18, 0), a + Vector3(0, 0.18, 0), OASIS_DECK.lightened(0.15), Vector3(c.x, 0.0, c.y))
+	# the fountain tower: three basins up a 10 m stem, water falling from each lip
+	var t := Transform3D(Basis.IDENTITY, Vector3(c.x, 0.0, c.y))
+	body.prism(t, Vector3(0, 0.0, 0), 2.6, 2.6, 0.7, 16, SAND)
+	body.prism(t, Vector3(0, 0.0, 0), 0.45, 0.35, OASIS_TOWER_H - 0.8, 10, SAND.lightened(0.1))
+	for lvl: Array in [[3.8, 1.9], [6.6, 1.3], [8.8, 0.8]]:
+		var y: float = float(lvl[0])
+		var r: float = float(lvl[1])
+		body.prism(t, Vector3(0, y - 0.4, 0), r * 0.35, r, 0.4, 16, SAND)
+		_water_cone(wet, Vector3(c.x, y - 0.05, c.y), r + 0.05, r + 0.35, -(y - 0.75), 16, false)
+		glow.prism(t, Vector3(0, y - 0.38, 0), r * 0.4, r * 0.98, 0.02, 16, Color("#2C7FA8"), 0.0, false)
+	body.prism(t, Vector3(0, OASIS_TOWER_H - 0.8, 0), 0.5, 0.0, 0.8, 10, Color("#E0B43C"))
+	_water_cone(wet, Vector3(c.x, OASIS_TOWER_H - 0.4, c.y), 0.08, 0.5, 1.2, 8)
+	_commit(f, {"body": body, "water": wet, "glow": glow}, VIS_MID)
+	# kiosks and palms outside the deck
+	var per: float = _perimeter(outer)
+	var kiosks: int = 0
+	var first := Vector2(INF, INF)
+	for k: int in range(24):         # two kiosks apart from each other, wherever the paths leave room
+		if kiosks >= 2:
+			break
+		var at: Array = _along_ring(outer, per * (0.1 + float(k) / 24.0))
+		var away: Vector2 = ((at[0] as Vector2) - c).normalized()
+		for d: float in [3.5, 5.5, 7.5, 9.5]:
+			var q: Vector2 = (at[0] as Vector2) + away * d
+			if building_gap(q, 4.0) >= 3.0 and road_gap(q, 4.0) >= 1.6 and cine_gap(q) >= CINE_CLEAR_M and anchor_gap(q) >= 4.0 \
+					and not Geometry2D.is_point_in_polygon(q, outer) and q.distance_to(first) >= 20.0:
+				_kiosk(f, q, yaw_of(-away), kiosks)
+				first = q
+				kiosks += 1
+				break
+	f.set_meta("kiosks", kiosks)
+	var palms: Array[Vector2] = []
+	for k: int in range(OASIS_PALMS * 4):
+		if palms.size() >= OASIS_PALMS:
+			break
+		var at2: Array = _along_ring(outer, per * float(k) / float(OASIS_PALMS * 4) + 1.0)
+		for d2: float in [1.2, 2.5]:
+			var q2: Vector2 = (at2[0] as Vector2) + ((at2[0] as Vector2) - c).normalized() * d2
+			if building_gap(q2, 3.0) >= 1.2 and road_gap(q2, 3.0) >= 0.3 and not Geometry2D.is_point_in_polygon(q2, outer):
+				var far: bool = true
+				for o: Vector2 in palms:
+					far = far and o.distance_to(q2) >= per / float(OASIS_PALMS) * 0.6
+				if far:
+					palms.append(q2)
+				break
+	_palm_grove("OasisPalms", palms, 3301, VIS_MID, false)
+	_oasis_sign()
+
+
+## A thatched kiosk: four posts, a counter and a steep straw cone, its counter facing -Z of the frame.
+func _kiosk(parent: Node3D, q: Vector2, yaw: float, idx: int) -> void:
+	var b := Kit.new()
+	var t := Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, 0.0, q.y))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			b.box(t, Vector3(sx * 1.3, 1.25, sz * 1.3), Vector3(0.16, 2.5, 0.16), WOOD)
+	b.box(t, Vector3(0, 0.55, -1.2), Vector3(2.8, 1.1, 0.5), WOOD.lightened(0.2))
+	b.box(t, Vector3(0, 1.12, -1.25), Vector3(3.0, 0.06, 0.7), Color("#D9C29A"))
+	b.prism(t, Vector3(0, 2.45, 0), 2.4, 0.05, 1.9, 10, THATCH, 0.3)
+	b.prism(t, Vector3(0, 2.3, 0), 2.45, 2.4, 0.18, 10, THATCH.darkened(0.2), 0.3)
+	var n := Node3D.new()
+	n.name = "Kiosk%d" % idx
+	parent.add_child(n)
+	_commit(n, {"body": b}, VIS_NEAR)
+
+
+func _oasis_sign() -> void:
+	var s: Variant = md.landmark("oasis_sign")
+	if not (s is Array and (s as Array).size() >= 2):
+		return
+	var p := Vector2(float(s[0]), float(s[1]))
+	var rd: Dictionary = nearest_road(p)
+	var yaw: float = yaw_of(((rd["point"] as Vector2) - p).normalized()) if not rd.is_empty() else 0.0
+	var f: Node3D = _frame("OasisSign", p, yaw)
+	var body := Kit.new()
+	body.box(Transform3D.IDENTITY, Vector3(0, 0.75, 0), Vector3(7.0, 1.5, 0.8), SAND)
+	body.box(Transform3D.IDENTITY, Vector3(0, 1.56, 0), Vector3(7.3, 0.12, 0.95), SAND.lightened(0.15))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6604
+	for k: int in range(16):
+		var q := Vector3(rng.randf_range(-3.3, 3.3), 0.03, rng.randf_range(-1.6, -0.6))
+		body.prism(Transform3D.IDENTITY, q, 0.3, 0.12, rng.randf_range(0.35, 0.6), 5, CROTON[k % CROTON.size()], rng.randf() * PI)
+	_text(f, "Text", "The Oasis", 0.75, Color("#FFFFFF"), Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.78, -0.42)), VIS_NEAR)
+	_col_box(f, Vector3(0, 0.8, 0), Vector3(7.3, 1.6, 0.95))
+	_commit(f, {"body": body}, VIS_NEAR)
+
+
+# =====================================================================================================================
+# 7. The VèoBus depot (vinbus_depot area, SV3.1): eight buses in 60-degree bays under a green shelter, the office,
+#    the hedge and fence round the yard with the gate at the bus stop
+# =====================================================================================================================
+const DEPOT_AREA: int = 1223412806
+const DEPOT_BUSES: int = 8
+const BUS_HALF: Vector2 = Vector2(1.35, 4.4)       # half width, half length
+const BUS_PITCH: float = 4.4
+const DEPOT_GREEN: Color = Color("#2E9E4F")
+const HEDGE: Color = Color("#3F6B35")
+
+
+func _build_depot() -> void:
+	var ring: PackedVector2Array = _ring_of(DEPOT_AREA, false)
+	if ring.size() < 3:
+		return
+	var stop := Vector2(INF, INF)
+	var cen: Vector2 = _centroid(ring)
+	for p: Dictionary in md.pois():
+		var q := Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0)))
+		if String(p.get("kind", "")) == "bus_stop" and q.distance_to(cen) < stop.distance_to(cen) and q.distance_to(cen) < 60.0:
+			stop = q
+	# the frame: +X along the longest edge, origin at the middle of the clear part of the yard
+	var best: int = 0
+	for i: int in range(ring.size()):
+		if ring[i].distance_to(ring[(i + 1) % ring.size()]) > ring[best].distance_to(ring[(best + 1) % ring.size()]):
+			best = i
+	var ex: Vector2 = (ring[(best + 1) % ring.size()] - ring[best]).normalized()
+	var yaw: float = atan2(-ex.y, ex.x)
+	var r := Rect2(ring[0], Vector2.ZERO)
+	for q: Vector2 in ring:
+		r = r.expand(q)
+	var acc := Vector2.ZERO
+	var cnt: int = 0
+	var x: float = r.position.x
+	while x <= r.end.x:
+		var z: float = r.position.y
+		while z <= r.end.y:
+			var q := Vector2(x, z)
+			if Geometry2D.is_point_in_polygon(q, ring) and road_gap(q, 4.0) >= 3.0 and building_gap(q, 4.0) >= 3.0:
+				acc += q
+				cnt += 1
+			z += 3.0
+		x += 3.0
+	if cnt == 0:
+		return
+	if cine_gap(acc / float(cnt)) < CINE_CLEAR_M + 60.0:
+		return
+	var f: Node3D = _frame("Depot", acc / float(cnt), yaw)
+	# the bus row: the row line (local z) with the most clear bays, eight bays nearest its middle
+	var row_z: float = 0.0
+	var slots: Array[float] = []
+	for zi: int in range(-8, 9):
+		var z: float = float(zi) * 1.5
+		var ok: Array[float] = []
+		for xi: int in range(-9, 10):
+			if _bay_ok(f, ring, float(xi) * BUS_PITCH, z, stop):
+				ok.append(float(xi) * BUS_PITCH)
+		if ok.size() > slots.size() or (ok.size() == slots.size() and absf(z) < absf(row_z)):
+			slots = ok
+			row_z = z
+	slots.sort_custom(func(a: float, b: float) -> bool: return absf(a) < absf(b))
+	slots = slots.slice(0, DEPOT_BUSES)
+	slots.sort()
+	f.set_meta("buses", slots.size())
+	var body := Kit.new()
+	var atlas := Kit.new()
+	var xforms: Array = []
+	for sx: float in slots:
+		var bt := Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), Vector3(sx, 0.0, row_z))
+		xforms.append(f.transform * bt)
+		_col_box(f, Vector3(sx, 1.6, row_z), Vector3(BUS_HALF.x * 2.0, 3.2, BUS_HALF.y * 2.0), deg_to_rad(-30.0))
+		var lc := Vector2(sx + BUS_PITCH * 0.5, row_z)          # the bay line beside the bus
+		var la := Vector2(0.5, -0.866) * 4.6
+		body.flat(Transform3D.IDENTITY, PackedVector2Array([lc - la, lc - la + Vector2(0.14, 0), lc + la + Vector2(0.14, 0), lc + la]),
+			0.06, Color("#F2F2EE"))
+	if not slots.is_empty():
+		var bus_mesh: Mesh = _bus_mesh()
+		if bus_mesh != null:
+			var mmi: MultiMeshInstance3D = CityProps.multimesh(null, bus_mesh, xforms, VIS_NEAR)
+			mmi.name = "Buses"
+			add_child(mmi)
+		# the shelter over the bays: green roof on posts in front of and behind the buses
+		var x0: float = slots[0] - 3.0
+		var x1: float = slots[slots.size() - 1] + 3.0
+		var mid: float = (x0 + x1) * 0.5
+		body.box(Transform3D.IDENTITY, Vector3(mid, 4.6, row_z), Vector3(x1 - x0, 0.25, 9.8), DEPOT_GREEN)
+		body.box(Transform3D.IDENTITY, Vector3(mid, 4.85, row_z), Vector3(x1 - x0, 0.25, 4.0), DEPOT_GREEN.darkened(0.15))
+		var px: float = x0 + 0.3
+		while px <= x1 - 0.2:
+			for sz: float in [-4.8, 4.8]:
+				body.box(Transform3D.IDENTITY, Vector3(px, 2.3, row_z + sz), Vector3(0.22, 4.6, 0.22), Color("#D9DCDF"))
+			px += (x1 - x0 - 0.6) / 3.0
+	_depot_office(f, ring, row_z, body, atlas)
+	_depot_fence(ring, stop)
+	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR)
+
+
+func _bay_ok(f: Node3D, ring: PackedVector2Array, x: float, z: float, stop: Vector2) -> bool:
+	var b := Basis(Vector3.UP, deg_to_rad(-30.0))
+	for c: Vector3 in [Vector3.ZERO, Vector3(-BUS_HALF.x, 0, -BUS_HALF.y), Vector3(BUS_HALF.x, 0, -BUS_HALF.y),
+			Vector3(-BUS_HALF.x, 0, BUS_HALF.y), Vector3(BUS_HALF.x, 0, BUS_HALF.y)]:
+		var q: Vector2 = map_point(f, Vector3(x, 0, z) + b * c)
+		if not Geometry2D.is_point_in_polygon(q, ring) or road_gap(q, 3.0) < 0.8 or building_gap(q, 3.0) < 1.0 \
+				or q.distance_to(stop) < ANCHOR_CLEAR_M + 2.0:
+			return false
+	return true
+
+
+static var _bus: Mesh = null
+
+
+static func _bus_mesh() -> Mesh:
+	if _bus == null:
+		var tmp := Node3D.new()
+		var mi: MeshInstance3D = PropBuilder.build_bus(tmp, false, true) as MeshInstance3D
+		if mi != null:
+			_bus = mi.mesh
+		tmp.free()
+	return _bus
+
+
+## The 12 x 8 x 4 m office on the far side of the shelter from the row (or the near side), its sign facing the yard.
+func _depot_office(f: Node3D, ring: PackedVector2Array, row_z: float, body: Kit, atlas: Kit) -> void:
+	for cand: Vector2 in [Vector2(0, row_z + 13.0), Vector2(0, row_z - 13.0), Vector2(-12, row_z + 13.0), Vector2(12, row_z + 13.0),
+			Vector2(-12, row_z - 13.0), Vector2(12, row_z - 13.0), Vector2(-22, row_z), Vector2(22, row_z)]:
+		var ok: bool = true
+		for c: Vector2 in [Vector2(-6.5, -4.5), Vector2(6.5, -4.5), Vector2(-6.5, 4.5), Vector2(6.5, 4.5), Vector2.ZERO]:
+			var q: Vector2 = map_point(f, Vector3(cand.x + c.x, 0, cand.y + c.y))
+			ok = ok and Geometry2D.is_point_in_polygon(q, ring) and road_gap(q, 3.0) >= 1.0 and building_gap(q, 3.0) >= 1.0
+		if not ok:
+			continue
+		var face: float = -1.0 if cand.y > row_z else 1.0       # the sign looks toward the buses
+		var t := Transform3D(Basis(Vector3.UP, 0.0 if face < 0.0 else PI), Vector3(cand.x, 0.0, cand.y))
+		body.box(t, Vector3(0, 2.0, 0), Vector3(12.0, 4.0, 8.0), Color("#E9E4D8"))
+		body.box(t, Vector3(0, 4.1, 0), Vector3(12.6, 0.25, 8.6), Color("#8E9499"))
+		for wx: float in [-4.0, -1.5, 3.5]:
+			body.box(t, Vector3(wx, 1.9, -4.02), Vector3(1.8, 1.3, 0.06), Color("#3E5A66"))
+		body.box(t, Vector3(1.2, 1.1, -4.02), Vector3(1.2, 2.2, 0.06), Color("#4A3B30"))
+		var y1: float = 2.85
+		var y2: float = 3.85
+		atlas.quad_uv(t * Vector3(2.75, y2, -4.06), t * Vector3(-2.75, y2, -4.06), t * Vector3(-2.75, y1, -4.06), t * Vector3(2.75, y1, -4.06),
+			cell_uv("depot_sign"))
+		_col_box(f, Vector3(cand.x, 2.0, cand.y), Vector3(12.0, 4.0, 8.0))
+		f.set_meta("office", cand)
+		return
+
+
+## The hedge (1.1 m) with a fence behind it round the yard, held off the road aprons, open at the bus stop.
+func _depot_fence(ring: PackedVector2Array, stop: Vector2) -> void:
+	var cen: Vector2 = _centroid(ring)
+	var pts: Array = []
+	var per: float = _perimeter(ring)
+	var s: float = 0.0
+	while s < per:
+		var at: Array = _along_ring(ring, s)
+		var q: Vector2 = at[0]
+		var inward: Vector2 = (cen - q).normalized()
+		var got: Variant = null
+		for k: int in range(0, 24):
+			var c: Vector2 = q + inward * (1.0 + float(k) * 0.5)
+			if road_gap(c, 3.0) >= 0.5 and building_gap(c, 3.0) >= 0.5:
+				got = c
+				break
+		pts.append(got if got != null and (got as Vector2).distance_to(stop) > 7.0 else null)
+		s += 2.0
+	var f: Node3D = _frame("DepotFence", Vector2.ZERO, 0.0)
+	var body := Kit.new()
+	var metres: float = 0.0
+	for i: int in range(pts.size()):
+		var a: Variant = pts[i]
+		var b: Variant = pts[(i + 1) % pts.size()]
+		if a == null or b == null or (a as Vector2).distance_to(b) > 3.2:
+			continue
+		var pa: Vector2 = a
+		var pb: Vector2 = b
+		var d: Vector2 = pb - pa
+		var mid: Vector2 = (pa + pb) * 0.5
+		var t := Transform3D(Basis(Vector3.UP, yaw_of(d.normalized())), Vector3(mid.x, 0.0, mid.y))
+		body.box(t, Vector3(0, 0.55, 0), Vector3(0.8, 1.1, d.length() + 0.1), HEDGE.darkened(0.08 * float(i % 3)))
+		body.box(t, Vector3(0.6, 1.0, 0), Vector3(0.05, 2.0, 0.05), Color("#5C6166"))
+		body.box(t, Vector3(0.6, 1.85, 0), Vector3(0.04, 0.05, d.length()), Color("#5C6166"))
+		metres += d.length()
+	f.set_meta("metres", metres)
+	_commit(f, {"body": body}, VIS_NEAR)

@@ -56,10 +56,12 @@ the test checks every shape.
   `glory_sign` with gold letters (atlas) in a pink-flower bed. Done: the plaza is clamped per 1 m column (6 m under
   the canopy, the road runs diagonally past the front), so the canopy is 5 m deep; the hoarding is 40 m in 4 runs
   behind the west footway; the map queries now use a 32 m grid (build 84 ms warm for L1 + L2, index 37 ms of it).
-- [ ] **L3. Golden Eagle, The Oasis, the VèoBus depot** (items 3 to 5): the column, the eagle, 8 jets, "GOLDEN EAGLE",
+- [x] **L3. Golden Eagle, The Oasis, the VèoBus depot** (items 3 to 5): the column, the eagle, 8 jets, "GOLDEN EAGLE",
   100 date palms with night uplights; the pool deck, fountain tower, two thatched kiosks, 12 palms, the stone sign "The
   Oasis"; eight static VèoBus buses (the traffic model, one MultiMesh) in 60-degree bays, the shelter, the office, hedge
-  and fence on the depot area with the gate at the bus stop.
+  and fence on the depot area with the gate at the bus stop. Done: the column stands on the mapped plinth 1503809270
+  (7 of 8 jets in the lake), 100 palms, 2 kiosks, 12 Oasis palms, 8 buses, 203 m of hedge; the index now covers only
+  260 m round the landmark sites (warm build about 95 ms with six other Godot runs on the machine).
 - [ ] **L4. Lumière entrance and the Rainbow Park waterfalls** (items 6 and 7).
 - [ ] **L5. Route pieces of SV13**: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng junction corner
   (the blue pharmacy box on the turn corner, the pink sign tower), the lattice telecom mast, the D1 overhead gantry.
