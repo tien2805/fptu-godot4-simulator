@@ -851,6 +851,24 @@ func _check_viaduct(md: MapData, cor: Node3D) -> void:
 		lo = minf(lo, v.y)
 		hi = maxf(hi, v.y)
 	print("  viaduct parts: %d triangles, %.2f .. %.2f m" % [verts.size() / 3, lo, hi])
+	# fix round S4: the piers stand every VIADUCT_PIER_EVERY_M along each deck (a pier that slid out of a ground
+	# carriageway moves at most VIADUCT_PIER_SLIDE_M), none in a ground carriageway (Đường 15A at 3356, -1043)
+	var piers: PackedVector2Array = MapBuilder.viaduct_piers
+	var in_road: int = 0
+	var gaps_ok: int = 0
+	var gaps: int = 0
+	for i: int in range(piers.size()):
+		if MapBuilder._near_ground_carriageway(piers[i], 0.0):
+			in_road += 1
+		if i > 0:
+			var g: float = piers[i].distance_to(piers[i - 1])
+			if g < 80.0:   # a larger jump is the start of the other deck
+				gaps += 1
+				if absf(g - MapBuilder.VIADUCT_PIER_EVERY_M) <= MapBuilder.VIADUCT_PIER_SLIDE_M * 2.0 + 0.5:
+					gaps_ok += 1
+	print("  viaduct piers: %d, %d of %d gaps within %.0f +- %.0f m, %d in a ground carriageway" % [piers.size(), gaps_ok, gaps, MapBuilder.VIADUCT_PIER_EVERY_M, MapBuilder.VIADUCT_PIER_SLIDE_M * 2.0, in_road])
+	_check(piers.size() >= 10 and gaps > 0 and gaps_ok == gaps, "viaduct pier spacing (%d of %d gaps)" % [gaps_ok, gaps])
+	_check(in_road == 0, "%d viaduct piers in a ground carriageway" % in_road)
 	_check(lo < 0.5, "viaduct piers reach the ground (lowest %.2f m)" % lo)
 	_check(hi > 9.0, "viaduct parapet above the 9 m deck (highest %.2f m)" % hi)
 

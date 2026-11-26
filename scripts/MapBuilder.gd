@@ -220,6 +220,7 @@ const RUMBLE_COUNT: int = 6
 const RUMBLE_BEFORE_M: float = 15.0      # the last bar this far before the junction disc
 const VIADUCT_PIER_EVERY_M: float = 38.0
 const VIADUCT_PIER_SIZE: Vector2 = Vector2(2.4, 1.6)   # across the deck, along it
+const VIADUCT_PIER_SLIDE_M: float = 12.0   # a pier in a ground carriageway slides this far along the deck at most
 const VIADUCT_PARAPET_H: float = 1.1
 
 static var _mats: Dictionary = {}
@@ -250,6 +251,9 @@ static var _osm_polys: Array = []            # PackedVector2Array outer ring of 
 static var _osm_boxes: Array = []            # Rect2 per _osm_polys entry
 static var _osm_hash: Dictionary = {}        # Vector2i cell -> Array[int] into _osm_polys
 static var _cway_ids: Array = []             # road id per _carriageways entry (palms: own carriageway vs others)
+static var _cway_bridge: Array = []          # true per _carriageways entry that is a bridge deck (viaduct piers)
+## The viaduct pier centres of the last _build_roads (map plane; tests: spacing, none in a ground carriageway).
+static var viaduct_piers: PackedVector2Array = PackedVector2Array()
 static var _palm_md: MapData = null
 static var _palm_bld: Array = []             # [PackedVector2Array outline, Rect2 bbox] of every building (OSM + raw msft)
 static var _palm_bld_hash: Dictionary = {}   # Vector2i cell -> Array[int] into _palm_bld
@@ -798,6 +802,7 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 	var foot := Batch.new()
 	var bridge_parts := Batch.new()
 	var viaduct := Batch.new()
+	viaduct_piers = PackedVector2Array()
 	var aprons: Dictionary = {}
 	for k: String in WALK_KINDS:
 		aprons[k] = Batch.new()
@@ -2632,7 +2637,24 @@ static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float, 
 				var top: float = p.y - DECK_T + 0.05
 				var bottom: float = GROUND_Y - 0.5
 				if oval:
-					_emit_oval_pier(b, Vector2(p.x, p.z), Vector2(c.x - a.x, c.z - a.z).normalized(), bottom, top)
+					# a viaduct pier never stands in a ground carriageway (Đường 15A at about 3356, -1043): it slides
+					# along the deck, 2 m at a time, up to VIADUCT_PIER_SLIDE_M either way
+					var along: Vector2 = Vector2(c.x - a.x, c.z - a.z).normalized()
+					var pc := Vector2(p.x, p.z)
+					var clear: float = VIADUCT_PIER_SIZE.x * 0.5 + 0.3
+					if _near_ground_carriageway(pc, clear):
+						for k: int in range(1, int(VIADUCT_PIER_SLIDE_M / 2.0) + 1):
+							var hit: bool = false
+							for sg: float in [1.0, -1.0]:
+								var q: Vector2 = pc + along * (2.0 * float(k) * sg)
+								if not _near_ground_carriageway(q, clear):
+									pc = q
+									hit = true
+									break
+							if hit:
+								break
+					viaduct_piers.append(pc)
+					_emit_oval_pier(b, pc, along, bottom, top)
 				else:
 					_emit_box(b, Vector3(p.x, (top + bottom) * 0.5, p.z), Vector3(1.4, top - bottom, 1.4))
 			next_pillar += pier_every
@@ -3000,6 +3022,7 @@ static func _prepare_road_index(md: MapData) -> void:
 	_seg_hash = {}
 	_carriageways = []
 	_cway_ids = []
+	_cway_bridge = []
 	_discs = []
 	_disc_hash = {}
 	_max_disc_r = 0.0
@@ -3028,6 +3051,7 @@ static func _prepare_road_index(md: MapData) -> void:
 		var ci: int = _carriageways.size()
 		_carriageways.append([pts, float(r.get("width", 6.0))])
 		_cway_ids.append(int(r.get("id", 0)))
+		_cway_bridge.append(bool(r.get("bridge", false)))
 		_max_road_w = maxf(_max_road_w, float(r.get("width", 6.0)))
 		for si: int in range(pts.size() - 1):
 			for cell: Vector2i in _cells_of_box(_seg_box(pts[si], pts[si + 1]), 0.0):
@@ -3118,6 +3142,18 @@ static func _segments_near(p: Vector2) -> Array:
 ## True when `p` lies on a carriageway ribbon (distance to the centreline <= width / 2 + margin).
 static func _near_carriageway(p: Vector2, margin: float) -> bool:
 	for sv: Vector2i in _segments_near(p):
+		var cw: Array = _carriageways[sv.x]
+		var pts: PackedVector2Array = cw[0]
+		if _dist_point_segment(p, pts[sv.y], pts[sv.y + 1]) <= float(cw[1]) * 0.5 + margin:
+			return true
+	return false
+
+
+## True when `p` lies within `margin` of the edge of a carriageway that is not a bridge deck (or inside one).
+static func _near_ground_carriageway(p: Vector2, margin: float) -> bool:
+	for sv: Vector2i in _segments_near(p):
+		if bool(_cway_bridge[sv.x]):
+			continue
 		var cw: Array = _carriageways[sv.x]
 		var pts: PackedVector2Array = cw[0]
 		if _dist_point_segment(p, pts[sv.y], pts[sv.y + 1]) <= float(cw[1]) * 0.5 + margin:
