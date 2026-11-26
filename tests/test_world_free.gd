@@ -268,11 +268,15 @@ func _map_and_page_part() -> void:
 	_check(dims == nights, "by day the night-only pins are dimmed (%d of %d)" % [dims, nights])
 	fr.call("toggle_map")
 	var map: Control = fr.get("map_overlay")
+	var squares: int = pins.size()   # the side starts, plus W9 shops' street food, garages and VèoBus stops (squares too)
+	var sh: Node = fr.get_node_or_null(^"ShopHost")
+	if sh:
+		squares += (sh.call("map_pins") as Array).size()
 	var shown: int = 0
 	for h: Array in map.get("hotspot_pts"):
 		if h.size() >= 4 and String(h[3]) == "square":
 			shown += 1
-	_check(shown == pins.size(), "the open map holds the pins (%d)" % shown)
+	_check(shown == squares, "the open map holds the pins (%d of %d, %d side starts)" % [shown, squares, pins.size()])
 	map.call("_ensure_static")
 	var lr: Array = map.get("pin_label_rects")
 	var overlap: int = 0
@@ -280,7 +284,7 @@ func _map_and_page_part() -> void:
 		for j: int in i:
 			if (lr[i] as Rect2).intersects(lr[j] as Rect2):
 				overlap += 1
-	_check(lr.size() + int(map.get("pin_labels_skipped")) == pins.size() and overlap == 0 and lr.size() >= pins.size() / 2,
+	_check(lr.size() + int(map.get("pin_labels_skipped")) == squares and overlap == 0 and lr.size() >= squares / 2,
 		"no two pin labels overlap (%d drawn, %d left out)" % [lr.size(), int(map.get("pin_labels_skipped"))])
 	fr.call("toggle_map")
 	var ph: StoryPhone = fr.get("phone")

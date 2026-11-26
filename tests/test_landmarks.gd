@@ -381,8 +381,7 @@ func _lumiere() -> void:
 		return
 	print("  lumiere at (%.1f, %.1f)" % [f.position.x, f.position.z])
 	_check(Vector2(f.position.x, f.position.z).distance_to(Landmarks.LUMIERE_KEY) <= 25.0, "the Lumière entrance within 25 m of its D1 point")
-	_check(lm.texts.has("LUMIÈRE
-BOULEVARD"), "LUMIÈRE BOULEVARD on the monolith")
+	_check(lm.texts.has("LUMIÈRE\nBOULEVARD"), "LUMIÈRE BOULEVARD on the monolith")   # an escape: a CRLF checkout turns a raw line break into \r\n
 	var col: StaticBody3D = f.get_node_or_null("Col") as StaticBody3D
 	_check(col != null and col.get_child_count() == 2, "the monolith and the guardhouse collide")
 	var front: Vector2 = Landmarks.map_point(f, Vector3(-6.0, 0, 3.0))

@@ -2027,8 +2027,8 @@ func _cine_clutter_items(centre: Vector3, radius: float) -> Array:
 	var stack: Array[Node] = [self]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if skip.has(n):
-			continue
+		if skip.has(n) or n is StoryClasses:
+			continue   # Wave 9 class markers hide while a cinematic plays (StoryClasses.open_now), and they dodge the baked stages
 		for ch: Node in n.get_children():
 			stack.append(ch)
 		if not (n is MeshInstance3D or n is MultiMeshInstance3D):
