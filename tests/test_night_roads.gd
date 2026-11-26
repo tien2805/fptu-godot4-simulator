@@ -119,8 +119,10 @@ func _part_a() -> bool:
 		tot[2] += nr.pools[j].multimesh.instance_count
 	if not _check(tot[0] == n and tot[1] == n and tot[2] == n and nr.heads.size() == nr.posts.size() and nr.pools.size() == nr.posts.size(), "multimesh instances %s for %d lamps" % [str(tot), n]):
 		return false
-	for p: MultiMeshInstance3D in nr.pools:
-		if not _check(p.material_override == nr.pool_mat and p.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and p.visibility_range_end > 0.0, "pool cell setup"):
+	for pj: int in range(nr.pools.size()):
+		var p: MultiMeshInstance3D = nr.pools[pj]
+		var led_k: bool = nr.cell_kinds[pj] == NightRoads.KIND_VGP or nr.cell_kinds[pj] == NightRoads.KIND_MEDIAN_LED
+		if not _check(p.material_override == (nr.led_pool_mat if led_k else nr.pool_mat) and p.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and p.visibility_range_end > 0.0, "pool cell setup"):
 			return false
 	if not _check(nr.pool_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and nr.pool_mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED, "pool material not unshaded additive"):
 		return false

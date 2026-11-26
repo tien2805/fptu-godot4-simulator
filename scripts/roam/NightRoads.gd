@@ -46,6 +46,7 @@ const POOL_IN: float = 3.2
 const POOL_Y: float = MapBuilder.ROAD_Y + 0.035      # above the lane overlay (+0.01) like the traffic LampPool
 const SODIUM := Color(1.0, 0.76, 0.45)
 const POOL_COLOR := Color(1.0, 0.78, 0.5, 0.36)
+const LED_POOL_COLOR := Color(1.0, 0.94, 0.84, 0.34)   # the LED kinds' warm-white pools (rs-roads fix round)
 const HEAD_ENERGY: float = 2.4                       # > the night glow threshold (1.4): lamp heads glow
 const POST_RANGE: float = 420.0
 const HEAD_RANGE: float = 650.0
@@ -133,6 +134,7 @@ var build_ms: float = 0.0
 var viewer_override: Variant = null
 var head_mat: StandardMaterial3D
 var pool_mat: StandardMaterial3D
+var led_pool_mat: StandardMaterial3D   # KIND_VGP / KIND_MEDIAN_LED pools: warm white, not sodium
 var _hash: Dictionary = {}                  # Vector2i -> PackedInt32Array of lamp indices
 var _t: float = 0.0
 var _near_i: PackedInt32Array = PackedInt32Array()
@@ -567,17 +569,19 @@ func _build_cells() -> void:
 	led_mat.emission_enabled = false
 	led_mat.set_meta("vice_done", true)
 	pool_mat = _pool_material()
+	led_pool_mat = _pool_material()
+	led_pool_mat.albedo_color = LED_POOL_COLOR
 	_post_mesh_c = post_mesh
 	_head_mesh_c = head_mesh
 	_pool_mesh_c = pool_mesh
-	# per kind: [post mesh, head mesh, pool mesh, head material, pool offset toward the road]
+	# per kind: [post mesh, head mesh, pool mesh, head material, pool offset toward the road, pool material]
 	var flat_head := BoxMesh.new()
 	flat_head.size = Vector3(0.8, 0.07, 0.34)
 	var kinds: Dictionary = {
-		KIND_CLASSIC: [post_mesh, head_mesh, pool_mesh, head_mat, POOL_IN],
-		KIND_VGP: [_post_mesh(VGP_POLE_H, VGP_ARM, false), flat_head, pool_mesh, led_mat, POOL_IN + 0.6],
-		KIND_MEDIAN_LED: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), led_mat, 0.0],
-		KIND_MEDIAN_SODIUM: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), head_mat, 0.0],
+		KIND_CLASSIC: [post_mesh, head_mesh, pool_mesh, head_mat, POOL_IN, pool_mat],
+		KIND_VGP: [_post_mesh(VGP_POLE_H, VGP_ARM, false), flat_head, pool_mesh, led_mat, POOL_IN + 0.6, led_pool_mat],
+		KIND_MEDIAN_LED: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), led_mat, 0.0, led_pool_mat],
+		KIND_MEDIAN_SODIUM: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), head_mat, 0.0, pool_mat],
 	}
 	var pole_mat: Material = MapBuilder.materials().get("pole")
 	var keys: Array = cells.keys()
@@ -601,7 +605,7 @@ func _build_cells() -> void:
 		var tag: String = "%d_%d" % [key.x, key.y] + ("" if key.z == KIND_CLASSIC else "_k%d" % key.z)
 		posts.append(_mm(kd[0], post_xf, pole_mat, POST_RANGE, 0.0, "Posts_" + tag))
 		heads.append(_mm(kd[1], head_xf, kd[3], HEAD_RANGE, 0.0, "Heads_" + tag))
-		pools.append(_mm(kd[2], pool_xf, pool_mat, POOL_RANGE, POOL_FADE, "Pools_" + tag))
+		pools.append(_mm(kd[2], pool_xf, kd[5], POOL_RANGE, POOL_FADE, "Pools_" + tag))
 	_build_spot_cells(pole_mat)
 
 
@@ -902,6 +906,8 @@ func _update_lights() -> void:
 		l.visible = i >= 0
 		if i >= 0:
 			l.global_position = light_pts[i] + Vector3(0.0, -0.35, 0.0)
+			var lk: int = lamp_kind[i] if i < lamp_kind.size() else KIND_CLASSIC
+			l.light_color = LED if lk == KIND_VGP or lk == KIND_MEDIAN_LED else SODIUM
 
 
 func lights_on() -> int:
