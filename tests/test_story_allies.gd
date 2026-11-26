@@ -282,6 +282,9 @@ func _chat() -> void:
 	_check(ab != null and ab.text == "MỞ NĂNG LỰC: Người nhà", "the card names the ability")
 	_check(phone.list.find_child("CardGift", true, false) != null and phone.list.find_child("NightButton", true, false) != null and phone.list.find_child("StayButton", true, false) != null, "the gift and the two buttons")
 	_check(phone.list.find_child("MeBubble", true, false) != null, "the hero's bubble stands on the right")
+	var nb: Button = phone.list.find_child("NightButton", true, false) as Button
+	_check(nb != null and nb.text == "[Enter] TỚI TỐI LUÔN", "a weekday's card: TỚI TỐI LUÔN (%s)" % (nb.text if nb else "none"))
+	_check(_night_labels(), "Day 4's card says TỚI TRƯA LUÔN, a free day's night ĐI NGỦ")
 	var enter := InputEventKey.new()
 	enter.physical_keycode = KEY_ENTER
 	enter.pressed = true
@@ -331,6 +334,32 @@ func _chat() -> void:
 	phone.close()
 	phone.queue_free()
 	d.queue_free()
+
+
+## Review S4: PhoneChat.night_label follows the beat's after_tod and the free days' night.
+func _night_labels() -> bool:
+	var gs := GDScript.new()
+	gs.source_code = "extends Node
+var active: bool = true
+var day: int = 4
+var tod: String = \"morning\"
+var flags: Dictionary = {}
+var after: String = \"noon\"
+func beat() -> Dictionary:
+	return {\"kind\": \"free\", \"after_tod\": after}
+"
+	gs.reload()
+	var d := Node.new()
+	d.set_script(gs)
+	var ok: bool = PhoneChat.night_label(d) == "TỚI TRƯA LUÔN"
+	d.set("after", "sunset")
+	ok = ok and PhoneChat.night_label(d) == "TỚI TỐI LUÔN"
+	(d.get("flags") as Dictionary)["free_days"] = 1
+	ok = ok and PhoneChat.night_label(d) == "TỚI TỐI LUÔN"
+	d.set("tod", "night")
+	ok = ok and PhoneChat.night_label(d) == "ĐI NGỦ" and PhoneChat.night_label(null) == "TỚI TỐI LUÔN"
+	d.free()
+	return ok
 
 
 ## Review B2: [Enter] pressed over and over through a whole chat (with [E] for the bubbles and [1] for the reply) never

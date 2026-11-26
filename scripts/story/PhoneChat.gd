@@ -33,7 +33,12 @@ const T_TYPING: String = "%s đang nhập..."
 const T_CARD: String = "THÂN HƠN: %s · BẬC %d"
 const T_ABILITY: String = "MỞ NĂNG LỰC: %s"
 const T_GIFT: String = "+%d Cóc Vàng · lì xì"
-const T_NIGHT: String = "[Enter] TỚI TỐI LUÔN"
+const T_NIGHT: String = "[Enter] %s"
+## Review S4: the button names where the free time ends (stream week's beat "after_tod"; Day 4 ends at noon) and, on a
+## free day after an ending that is already night, the bed.
+const T_TO_NIGHT: String = "TỚI TỐI LUÔN"
+const T_TO_NOON: String = "TỚI TRƯA LUÔN"
+const T_TO_BED: String = "ĐI NGỦ"
 const T_STAY: String = "ĐI CHƠI TIẾP"
 const T_HINT: String = "[E] tiếp · giữ [Esc] bỏ qua"
 const T_PICK: String = "[%d] %s"
@@ -178,6 +183,19 @@ func _to_read() -> void:
 
 func _next() -> void:
 	_begin_bubble()
+
+
+## The card's first button without its key: TỚI TRƯA LUÔN when the beat's free time ends at noon (Day 4), ĐI NGỦ on a
+## free day after an ending at night, else TỚI TỐI LUÔN.
+static func night_label(d: Object) -> String:
+	if d == null or not is_instance_valid(d):
+		return T_TO_NIGHT
+	var b: Variant = d.call("beat") if d.has_method("beat") else {}
+	if b is Dictionary and String((b as Dictionary).get("after_tod", "")) == "noon":
+		return T_TO_NOON
+	if StoryAllies.free_days(d) and String(d.get("tod")) == "night":
+		return T_TO_BED
+	return T_TO_NIGHT
 
 
 ## The card's buttons answer (review B2): CARD_ARM_S after it showed.
@@ -359,7 +377,7 @@ func _card() -> PanelContainer:
 		var gl: Label = phone._label(T_GIFT % int(data["gift"]), 15, GOLD, false)
 		gl.name = "CardGift"
 		col.add_child(gl)
-	for pair: Array in [["NightButton", T_NIGHT, true], ["StayButton", T_STAY, false]]:
+	for pair: Array in [["NightButton", T_NIGHT % night_label(director), true], ["StayButton", T_STAY, false]]:
 		var b := Button.new()
 		b.name = String(pair[0])
 		b.text = String(pair[1])
