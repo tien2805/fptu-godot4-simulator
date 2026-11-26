@@ -877,6 +877,8 @@ static func _build_pois(root: Node3D, md: MapData, region: String, m: Dictionary
 	# 5 m, and a sign fades out beyond POI_FAR_M. WorldLabels hides the group in cinematics, missions and under the map.
 	var plot: PackedVector2Array = MapData.poly(md.landmark("campus_plot")) if md.landmark("campus_plot") is Array else PackedVector2Array()
 	for p: Dictionary in md.pois(region):
+		if StreetLayer.owns_poi(p, md):
+			continue   # stream street (rs-street): a shop in its scope gets its name on the shop's own board
 		var text: String = str(p.get("display", ""))
 		if text == "":
 			text = str(p.get("name", ""))
