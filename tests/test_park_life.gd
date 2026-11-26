@@ -36,6 +36,7 @@ func _initialize() -> void:
 	pl.build(md)
 	print("  build %.1f ms, %d shapes, kinds %s" % [pl.build_ms, pl.shapes, str(pl.placed.keys())])
 	_part_a()
+	_part_b()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -91,6 +92,27 @@ func _part_a() -> void:
 	var lpk: Array = md.landmark("light_park")
 	_check(ParkLife.near(Vector2(float(lpk[0]), float(lpk[1])) + Vector2(100, 0)), "near the Light Park")
 	_check(not ParkLife.near(Vector2(0, 0)), "not near at the campus")
+
+
+## Every piece of `kind` is at least `margin` clear of roads, footways, buildings, water, the night market.
+func _all_free(kind: String, margin: float, allow: Array = []) -> void:
+	for p: Variant in _pts(kind):
+		_check(pl.spot_free(_xz(p), margin, allow), "%s at %s is clear" % [kind, str(_xz(p))])
+
+
+func _part_b() -> void:
+	_check(_pts("bollard").size() == 30, "30 bollards (got %d)" % _pts("bollard").size())
+	_check(_pts("lamp").size() == 12, "12 post-top lamps (got %d)" % _pts("lamp").size())
+	_check(_pts("statue").size() == 6, "6 statues (got %d)" % _pts("statue").size())
+	_check(_pts("lantern").size() == 8, "8 lantern trees (got %d)" % _pts("lantern").size())
+	_check(_pts("flowerbed").size() >= 5, "curved red beds (got %d)" % _pts("flowerbed").size())
+	_check(_pts("plaza").size() == 1, "the paved plaza")
+	for k: String in ["bollard", "lamp", "statue", "lantern"]:
+		_all_free(k, 0.2)
+	var beds: Array = md.landmark("light_trees")
+	for p: Variant in _pts("statue") + _pts("lamp"):
+		for b: Array in beds:
+			_check(_xz(p).distance_to(Vector2(float(b[0]), float(b[1]))) > float(b[2]) + 0.5, "lamp / statue off a bed")
 
 
 func _part_g() -> void:

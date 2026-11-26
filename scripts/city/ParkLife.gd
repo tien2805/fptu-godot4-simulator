@@ -205,7 +205,9 @@ class Geo:
 			quad(p[f[0]], p[f[1]], p[f[2]], p[f[3]], col, center)
 
 	## A low-poly sphere.
-	func sphere(center: Vector3, r: float, col: Color, rings: int = 4, segs: int = 8, squash: float = 1.0) -> void:
+	func sphere(center: Vector3, r: float, col: Color, rings: int = 4, segs: int = 8, squash: float = 1.0, uv_m: float = 0.0) -> void:
+		var tiles: float = maxf(1.0, roundf(TAU * r / uv_m)) if uv_m > 0.0 else 0.0
+		var vt: float = PI * r / uv_m if uv_m > 0.0 else 0.0
 		for i: int in range(rings):
 			var t0: float = PI * float(i) / rings - PI * 0.5
 			var t1: float = PI * float(i + 1) / rings - PI * 0.5
@@ -216,8 +218,10 @@ class Geo:
 				var p01: Vector3 = center + _sp(t0, a1, r, squash)
 				var p10: Vector3 = center + _sp(t1, a0, r, squash)
 				var p11: Vector3 = center + _sp(t1, a1, r, squash)
-				tri(p00, p01, p11, col, center)
-				tri(p00, p11, p10, col, center)
+				var u00 := Vector2(tiles * float(s) / segs, vt * float(i) / rings)
+				var u11 := Vector2(tiles * float(s + 1) / segs, vt * float(i + 1) / rings)
+				tri(p00, p01, p11, col, center, u00, Vector2(u11.x, u00.y), u11)
+				tri(p00, p11, p10, col, center, u00, u11, Vector2(u00.x, u11.y))
 
 	func _sp(t: float, a: float, r: float, squash: float) -> Vector3:
 		return Vector3(cos(t) * cos(a) * r, sin(t) * r * squash, cos(t) * sin(a) * r)
@@ -572,9 +576,163 @@ func _build_light_park() -> void:
 		var r: float = float(b[2])
 		var h: float = float(b[3])
 		_super_tree(trees, lattice, c, r, h, i)
-	var lp_node: MeshInstance3D = _mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")]], 700.0, true)
-	if lp_node == null:
+	var paving := Geo.new()
+	_light_park_props(trees, paving, beds)
+	_mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")], [paving, material("paving")]], 700.0, true)
+
+
+## Around the trees (brief parks item 2, SV5.2): the paved plaza (the beds' hull + 6 m), 30 warm globe bollards in pairs,
+## 12 black post-top lamps with white globes, 6 white classical statues on 1.2 m plinths along the edge, red bedding in
+## curved beds, and the lantern zone (8 ordinary trees at the west edge, fairy lights at night).
+func _light_park_props(g: Geo, paving: Geo, beds: Array) -> void:
+	var centres := PackedVector2Array()
+	var r_max: float = 0.0
+	for b: Array in beds:
+		centres.append(Vector2(float(b[0]), float(b[1])))
+		r_max = maxf(r_max, float(b[2]))
+	var hull: PackedVector2Array = Geometry2D.convex_hull(centres)
+	var grown: Array = Geometry2D.offset_polygon(hull, r_max + 6.0, Geometry2D.JOIN_ROUND)
+	if grown.is_empty():
 		return
+	var plaza: PackedVector2Array = grown[0]
+	paving.flat(plaza, 0.028, Color.WHITE, PAVING_TILE_M)
+	_place("plaza", plaza)
+	var mid := Vector2.ZERO
+	for p: Vector2 in centres:
+		mid += p
+	mid /= float(centres.size())
+	# bollards: one pair per bed, across the bed
+	for i: int in range(beds.size()):
+		var c: Vector2 = centres[i]
+		var r: float = float(beds[i][2]) + 1.0
+		var a: float = (c - mid).angle() + PI * 0.5
+		for k: int in range(2):
+			var p: Vector2 = c + Vector2.from_angle(a + PI * float(k)) * r
+			if spot_free(p, 0.3):
+				_bollard(g, p)
+	# lamps (12) and statues (6) along the plaza edge, inset
+	var edge_l: Array = Geometry2D.offset_polygon(plaza, -1.5, Geometry2D.JOIN_ROUND)
+	var edge_s: Array = Geometry2D.offset_polygon(plaza, -2.8, Geometry2D.JOIN_ROUND)
+	if not edge_l.is_empty():
+		for p: Vector2 in _along(edge_l[0], 12, 0.0):
+			if spot_free(p, 0.4):
+				_lamp(g, p)
+	if not edge_s.is_empty():
+		for p: Vector2 in _along(edge_s[0], 6, 1.0 / 24.0):
+			if spot_free(p, 0.8):
+				_statue(g, p, (mid - p).angle())
+	# red bedding in curved beds on the outer side of every other bed
+	for i: int in range(0, beds.size(), 2):
+		var c: Vector2 = centres[i]
+		var r: float = float(beds[i][2])
+		var a: float = (c - mid).angle() if c.distance_to(mid) > 1.0 else 0.0
+		if spot_free(c + Vector2.from_angle(a) * (r + 2.2), 1.0):
+			_flower_arc(g, Vector3(c.x, 0.0, c.y), r + 1.6, r + 2.8, a, deg_to_rad(140.0))
+	# the lantern zone: 8 trees west of the plaza, every 12 m, fairy lights at night
+	var bb := Rect2(plaza[0], Vector2.ZERO)
+	for p: Vector2 in plaza:
+		bb = bb.expand(p)
+	var n: int = 0
+	for col: int in range(4):
+		var x: float = bb.position.x - 9.0 - 9.0 * float(col)
+		var z: float = bb.position.y + 6.0 + 4.5 * float(col % 2)
+		while z < bb.end.y - 4.0 and n < 8:
+			var p := Vector2(x, z)
+			if spot_free(p, 3.5):
+				_lantern_tree(g, p, n)
+				n += 1
+			z += 12.0
+		if n >= 8:
+			break
+
+
+## `count` points evenly spaced along the closed polygon, starting at fraction `start` of its length.
+static func _along(poly: PackedVector2Array, count: int, start: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var total: float = 0.0
+	for i: int in range(poly.size()):
+		total += poly[i].distance_to(poly[(i + 1) % poly.size()])
+	if total <= 0.0:
+		return out
+	var want: float = start * total
+	var step: float = total / float(count)
+	var acc: float = 0.0
+	for i: int in range(poly.size()):
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % poly.size()]
+		var l: float = a.distance_to(b)
+		while want <= acc + l and out.size() < count:
+			out.append(a.lerp(b, (want - acc) / maxf(l, 0.001)))
+			want += step
+		acc += l
+	return out
+
+
+func _bollard(g: Geo, p: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	g.prism(b, 0.62, 0.12, 0.1, 8, LAMP_BLACK, true)
+	g.sphere(b + Vector3(0.0, 0.72, 0.0), 0.16, Color("#FFF1D6"), 3, 8)
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	_glow_geo.sphere(b + Vector3(0.0, 0.72, 0.0), 0.18, GLOBE_WARM, 3, 8)
+	_place("bollard", p)
+
+
+func _lamp(g: Geo, p: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	g.prism(b, 0.35, 0.16, 0.12, 8, LAMP_BLACK, true)
+	g.prism(b, 3.7, 0.07, 0.06, 6, LAMP_BLACK, true)
+	g.sphere(b + Vector3(0.0, 3.95, 0.0), 0.28, Color("#F7F5EE"), 4, 8)
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	_glow_geo.sphere(b + Vector3(0.0, 3.95, 0.0), 0.3, Color("#FFF3DC"), 4, 8)
+	_place("lamp", p)
+
+
+## A white classical statue on its plinth: a robed figure (no face, no likeness), one arm raised.
+func _statue(g: Geo, p: Vector2, face: float) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	var basis := Basis(Vector3.UP, -face)
+	g.box(b + Vector3(0.0, 0.6, 0.0), Vector3(1.0, 1.2, 1.0), Color("#E2DFD8"), basis)
+	g.box(b + Vector3(0.0, 1.25, 0.0), Vector3(1.15, 0.1, 1.15), Color("#E2DFD8"), basis)
+	g.prism(b + Vector3(0.0, 1.3, 0.0), 1.35, 0.36, 0.2, 8, STATUE_WHITE, true)
+	g.sphere(b + Vector3(0.0, 2.72, 0.0), 0.2, STATUE_WHITE, 3, 8, 0.8)
+	g.sphere(b + Vector3(0.0, 2.95, 0.0), 0.14, STATUE_WHITE, 4, 8)
+	var side: Vector3 = basis.x
+	var arm0: Vector3 = b + Vector3(0.0, 2.6, 0.0) + side * 0.22
+	var arm1: Vector3 = arm0 + side * 0.25 + Vector3(0.0, 0.55, 0.0)
+	g.box((arm0 + arm1) * 0.5, Vector3(0.11, 0.11, arm0.distance_to(arm1)), STATUE_WHITE, Basis.looking_at(arm1 - arm0, Vector3.FORWARD))
+	_place("statue", p)
+
+
+## A curved bed of red bedding plants: an annular sector, a low green edge and red tufts on top.
+func _flower_arc(g: Geo, c: Vector3, r0: float, r1: float, mid_a: float, span: float) -> void:
+	var segs: int = 10
+	for s: int in range(segs):
+		var a0: float = mid_a - span * 0.5 + span * float(s) / segs
+		var a1: float = a0 + span / segs
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var y := Vector3(0.0, 0.18, 0.0)
+		var inside: Vector3 = c + (d0 + d1).normalized() * (r0 + r1) * 0.5
+		g.quad(c + d0 * r0 + y, c + d1 * r0 + y, c + d1 * r1 + y, c + d0 * r1 + y, Color("#4A3828"), inside)
+		g.quad(c + d0 * r1, c + d1 * r1, c + d1 * r1 + y, c + d0 * r1 + y, LEAF, inside)
+		g.quad(c + d0 * r0, c + d1 * r0, c + d1 * r0 + y, c + d0 * r0 + y, LEAF, inside)
+		for k: int in range(2):
+			var rr: float = lerpf(r0, r1, 0.3 + 0.4 * float(k))
+			g.sphere(c + d0.lerp(d1, 0.5 * float(k) + 0.25).normalized() * rr + y, 0.32, BED_RED, 2, 5, 0.55)
+	_place("flowerbed", Vector2(c.x, c.z))
+
+
+## An ordinary tree of the lantern zone; at night its crown is dotted with multicoloured fairy lights (glow mode 2).
+func _lantern_tree(g: Geo, p: Vector2, i: int) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	var h: float = 5.0 + 0.6 * float(i % 3)
+	g.prism(b, h - 1.5, 0.26, 0.16, 6, Color("#5A4632"), true)
+	g.sphere(b + Vector3(0.0, h, 0.0), 2.8, Color("#3F7A35"), 4, 9, 0.8)
+	g.sphere(b + Vector3(0.8, h + 1.1, 0.4), 1.8, Color("#4C8A3E"), 3, 8, 0.85)
+	_glow_geo.glow2 = Vector2(0.0, 2.0)
+	_glow_geo.sphere(b + Vector3(0.0, h, 0.0), 2.86, Color.WHITE, 4, 9, 0.8, 0.55)
+	_glow_geo.prism(b + Vector3(0.0, 0.4, 0.0), h - 2.0, 0.3, 0.2, 6, Color.WHITE, false, false, 0.45)
+	_place("lantern", p)
 
 
 ## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,
