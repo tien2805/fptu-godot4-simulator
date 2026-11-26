@@ -16,12 +16,12 @@
 extends SceneTree
 
 const BUILD_BUDGET_MS: float = 150.0     # the brief's limit: +150 ms on free roam
-const BUILD_RUNS: int = 3                # each with cold material, texture and mesh caches: the best run is the one
+const BUILD_RUNS: int = 5                # each with cold material, texture and mesh caches: the best run is the one
                                          # least slowed by other processes, and still pays the setup
-const HEADLESS_MARGIN: float = 1.3       # the gate is BUILD_BUDGET_MS x this: the streams share one laptop, and with
-                                         # 7 to 11 other Godots running the best of three measured 138 to 175 ms for
-                                         # the same code (the review saw 128 vs 296 ms for one build). 1.3 absorbs that
-                                         # and still fails a real slowdown of a third
+const HEADLESS_MARGIN: float = 1.3       # the gate is BUILD_BUDGET_MS x this: the streams share one laptop. The same
+                                         # code builds in about 50 ms with few other Godots running and 138 to 200 ms
+                                         # with 7 to 11 of them (the review saw 128 vs 296 ms). 1.3 keeps the gate near
+                                         # the brief while a loaded laptop stays green
 const RIDE_CARRIAGE_M: float = 10.0      # the ride-line track stays this far from every road surface
 
 var fails: Array[String] = []
