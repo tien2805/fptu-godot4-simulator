@@ -66,9 +66,9 @@ const BUFFS: Dictionary = {
 ## The garage (spec 12.2): three lines of three tiers, then the looks. "zin" rows (price 0) are the bike as it came;
 ## "earned" rows are not sold (the completion milestones give them) and show only once owned.
 const GARAGE: Array[Dictionary] = [
-	{"id": "bike.po_1", "name": "Pô độ cấp 1", "price": 250, "kind": "tier", "line": "po", "tier": 1, "desc": "Tốc độ tối đa +2,5 %."},
-	{"id": "bike.po_2", "name": "Pô độ cấp 2", "price": 600, "kind": "tier", "line": "po", "tier": 2, "desc": "Tốc độ tối đa +5 %."},
-	{"id": "bike.po_3", "name": "Pô độ cấp 3", "price": 1200, "kind": "tier", "line": "po", "tier": 3, "desc": "Tốc độ tối đa +7,5 % (khoảng 129 km/h)."},
+	{"id": "bike.po_1", "name": "Pô độ cấp 1", "price": 250, "kind": "tier", "line": "po", "tier": 1, "desc": "Tốc độ tối đa +2 %."},
+	{"id": "bike.po_2", "name": "Pô độ cấp 2", "price": 600, "kind": "tier", "line": "po", "tier": 2, "desc": "Tốc độ tối đa +4 %."},
+	{"id": "bike.po_3", "name": "Pô độ cấp 3", "price": 1200, "kind": "tier", "line": "po", "tier": 3, "desc": "Tốc độ tối đa +6 % (khoảng 127 km/h)."},
 	{"id": "bike.nitro_1", "name": "Bình nitro cấp 1", "price": 250, "kind": "tier", "line": "nitro", "tier": 1, "desc": "Nitro cháy lâu hơn 15 %."},
 	{"id": "bike.nitro_2", "name": "Bình nitro cấp 2", "price": 600, "kind": "tier", "line": "nitro", "tier": 2, "desc": "Nitro cháy lâu hơn 30 %."},
 	{"id": "bike.nitro_3", "name": "Bình nitro cấp 3", "price": 1200, "kind": "tier", "line": "nitro", "tier": 3, "desc": "Nitro cháy lâu hơn 45 % (4,35 giây một bình đầy)."},

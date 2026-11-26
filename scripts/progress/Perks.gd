@@ -33,12 +33,12 @@ const TABLE: Dictionary = {
 	# additive, +0.15 a tier (+45 % stacked), on the free-roam bike only (spec 12.2; the races swap the profile out).
 	# Keys for allies' test_perks: MUL_KEYS bike_top_speed, nitro_charge, stamina_regen, regen_rate, melee_dmg, dmg_taken
 	# (focus_refill, sprint_time already there); EXEMPT_ADD nitro_time, drift_charge; ADD_KEYS max_hp (10 of 100).
-	"bike.po_1": {"bike_top_speed": 1.025,
-		"name": "Pô độ cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +2,5 %"},
-	"bike.po_2": {"bike_top_speed": 1.05 / 1.025,
-		"name": "Pô độ cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +5 % (cả hai cấp)"},
-	"bike.po_3": {"bike_top_speed": 1.075 / 1.05,
-		"name": "Pô độ cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +7,5 % (cả ba cấp)"},
+	"bike.po_1": {"bike_top_speed": 1.02,
+		"name": "Pô độ cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +2 %"},
+	"bike.po_2": {"bike_top_speed": 1.04 / 1.02,
+		"name": "Pô độ cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +4 % (cả hai cấp)"},
+	"bike.po_3": {"bike_top_speed": 1.06 / 1.04,
+		"name": "Pô độ cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +6 % (cả ba cấp)"},
 	"bike.nitro_1": {"nitro_time": 0.15,
 		"name": "Bình nitro cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 15 %"},
 	"bike.nitro_2": {"nitro_time": 0.15,

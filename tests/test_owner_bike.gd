@@ -350,7 +350,7 @@ func _part_garage() -> void:
 	fr.set_script(load("res://scripts/FreeRoam.gd"))
 	fr.call("_build_bike")
 	var ub: PlayerBike = fr.get("bike") as PlayerBike
-	_check(ub != null and absf(ub.max_speed_ms - 33.3 * 1.075) < 0.01 and absf(ub.slipstream_max_ms - 36.1 * 1.075) < 0.01,
+	_check(ub != null and absf(ub.max_speed_ms - 33.3 * 1.06) < 0.01 and absf(ub.slipstream_max_ms - 36.1 * 1.06) < 0.01,
 		"Pô độ cấp 3: the free-roam bike's top speed +7.5 %% (%.2f m/s)" % (ub.max_speed_ms if ub else 0.0))
 	_check(ub != null and absf(ub.nitro_time_mult - 1.45) < 0.001 and absf(ub.grip_mult - 1.45) < 0.001,
 		"Bình nitro cấp 3 and Lốp bám cấp 3: x1.45 on the burn and on drift charge")
@@ -361,7 +361,7 @@ func _part_garage() -> void:
 	ub.apply_speed_profile(PlayerBike.STAGE_PROFILE)
 	var swapped: bool = is_equal_approx(ub.max_speed_ms, 22.5) and ub.nitro_time_mult == 1.0 and ub.grip_mult == 1.0
 	ub.apply_speed_profile(prof)
-	_check(swapped and absf(ub.nitro_time_mult - 1.45) < 0.001 and absf(ub.max_speed_ms - 33.3 * 1.075) < 0.01,
+	_check(swapped and absf(ub.nitro_time_mult - 1.45) < 0.001 and absf(ub.max_speed_ms - 33.3 * 1.06) < 0.01,
 		"a mission profile drops the upgrades, the saved profile gives them back")
 	ub.parked = false
 	ub.is_controls_locked = false
