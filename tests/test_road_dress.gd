@@ -16,6 +16,7 @@ extends SceneTree
 class FakeRoam:
 	extends Node3D
 	var md: MapData = null
+	var night_roads: NightRoads = null
 
 var _problems: int = 0
 
@@ -50,7 +51,10 @@ func _run() -> String:
 	MapBuilder.materials()
 	MapBuilder._prepare_road_index(md)
 	MapBuilder._prepare_palm_index(md)
-	print("warm-up: %d ms" % (Time.get_ticks_msec() - tw))
+	roam.night_roads = NightRoads.new()   # FreeRoam builds its lamps before RoamExtras attaches RoadDress
+	roam.add_child(roam.night_roads)
+	roam.night_roads.build(md, ["vinhomes", "corridor", "campus"], MapData.poly(md.landmark("campus_plot")))
+	print("warm-up: %d ms (NightRoads %d lamps)" % [Time.get_ticks_msec() - tw, roam.night_roads.lamp_count()])
 	var t0: int = Time.get_ticks_msec()
 	var d: RoadDress = RoadDress.attach(roam) as RoadDress
 	var ms: int = Time.get_ticks_msec() - t0
@@ -284,6 +288,23 @@ func _run() -> String:
 		if not lab.is_in_group(&"world_name_labels") or lab.visibility_range_end > RoadDress.PLATE_RANGE + 0.1 or not names.has(lab.text):
 			bad_lab += 1
 	_check(labels == d.plates.size() * 2 and bad_lab == 0, "plate labels: %d (want %d), %d off the rules" % [labels, d.plates.size() * 2, bad_lab])
+	# fix round S3: every plate, sign and EV post keeps 1.2 m from a street tree and from a lamp base
+	var furn: Array = []
+	for pl: Array in d.plates:
+		furn.append(Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z))
+	for v3: Vector3 in d.speed_signs:
+		furn.append(Vector2(v3.x, v3.z))
+	for v3: Vector3 in d.ev_posts:
+		furn.append(Vector2(v3.x, v3.z))
+	var bad_furn: int = 0
+	for fp: Vector2 in furn:
+		for t: Array in trees:
+			if Vector2((t[0] as Vector3).x, (t[0] as Vector3).z).distance_to(fp) < RoadDress.FURNITURE_CLEAR - 0.01:
+				bad_furn += 1
+		for lb: Vector3 in roam.night_roads.lamp_base:
+			if Vector2(lb.x, lb.z).distance_to(fp) < RoadDress.FURNITURE_CLEAR - 0.01:
+				bad_furn += 1
+	_check(furn.size() > 40 and bad_furn == 0, "%d of %d plates / signs / EV posts within 1.2 m of a tree or a lamp base" % [bad_furn, furn.size()])
 	_check(d.speed_signs.size() >= 1 and d.speed_signs.size() <= RoadDress.SPEED_SIGNS, "30 signs %d (1..%d)" % [d.speed_signs.size(), RoadDress.SPEED_SIGNS])
 	_check(int(d.counts.get("ev_haidang", 0)) == RoadDress.EV_HAIDANG, "EV posts on Hai Dang %d (want %d)" % [int(d.counts.get("ev_haidang", 0)), RoadDress.EV_HAIDANG])
 	_check(int(d.counts.get("ev_d2a", 0)) == RoadDress.EV_D2A, "EV posts on D2A %d (want %d)" % [int(d.counts.get("ev_d2a", 0)), RoadDress.EV_D2A])

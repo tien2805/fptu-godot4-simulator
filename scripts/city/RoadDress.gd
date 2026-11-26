@@ -27,6 +27,8 @@
 #   - SIGNS: yellow street-name plates (#F2C200, black letters, the real street name as a Label3D seen up to 35 m, group
 #     world_name_labels) on 3 m grey poles at the VGP junctions of named roads, one per road per junction, at most 80
 #     (the ones nearest the BE6 -> FPTU route first); round "30" signs at five VGP entrances.
+#   - Every plate, sign and EV post keeps FURNITURE_CLEAR (1.2 m) from a street tree and from a NightRoads lamp base
+#     (attach() reads the roam's night_roads, built before RoamExtras).
 #   - EV POSTS: white 1.4 m posts with a blue screen (the screens glow at night: group vice_neon) in yellow-marked bays,
 #     20 on the park side of Hải Đăng between x 3900 and 4100, 12 on D2A by the Light Park; one MultiMesh.
 #   - THE NGUYỄN VĂN TĂNG LIGHTS at nvt_junction.lights: a pole, an arm over the road, two signal heads (lenses glow at
@@ -76,7 +78,8 @@ const SPEED_SIGNS: int = 5
 const GATE_SLIDE_SEEN: float = 22.0
 const GATE_KEEP_ALONG: float = 8.0
 const GATE_KEEP_ACROSS: float = 16.0
-const ENTRANCE_REACH: float = 15.0   # a VGP way end this close to a primary / secondary / tertiary road = an entrance
+const ENTRANCE_REACH: float = 15.0
+const FURNITURE_CLEAR: float = 1.2   # a plate / sign / EV post this far from a street tree and from a lamp base at least   # a VGP way end this close to a primary / secondary / tertiary road = an entrance
 const EV_HAIDANG: int = 20
 const EV_D2A: int = 12
 const EV_BAY_M: float = 2.6
@@ -96,6 +99,10 @@ static var _ctx_md: MapData = null
 static var _ctx: Dictionary = {}
 static var _wh_src: Array = []
 static var _wh: Dictionary = {}
+static var _tree_cells_md: MapData = null
+static var _tree_cells: Dictionary = {}
+var _lamp_cells: Dictionary = {}
+var _md: MapData = null
 
 var build_ms: float = 0.0
 ## What was built (tests and the report): counts per part.
@@ -126,11 +133,15 @@ static func attach(roam: Node3D) -> Node:
 	var d := RoadDress.new()
 	d.name = "RoadDress"
 	roam.add_child(d)
+	var nr: Variant = roam.get("night_roads")   # FreeRoam builds its lamps before RoamExtras attaches
+	if nr is NightRoads:
+		d.set_lamps((nr as NightRoads).lamp_base)
 	d.build(md)
 	return d
 
 
 func build(md: MapData) -> void:
+	_md = md
 	var t0: int = Time.get_ticks_usec()
 	var steps: Array = [["index", func() -> void: MapBuilder._prepare_road_index(md); MapBuilder._prepare_palm_index(md)],
 		["trees", _build_street_trees.bind(md)], ["medians", _build_medians.bind(md)], ["roundabouts", _build_roundabouts.bind(md)],
@@ -179,6 +190,23 @@ static func gate_keepout(md: MapData) -> PackedVector2Array:
 	var a: Vector2 = p0 - fwd * GATE_KEEP_ALONG
 	var b: Vector2 = p0 + fwd * (GATE_SLIDE_SEEN + GATE_KEEP_ALONG)
 	return PackedVector2Array([a - right * GATE_KEEP_ACROSS, b - right * GATE_KEEP_ACROSS, b + right * GATE_KEEP_ACROSS, a + right * GATE_KEEP_ACROSS])
+
+
+## The lamp bases the furniture keeps FURNITURE_CLEAR from (NightRoads.lamp_base), by 8 m cell.
+func set_lamps(bases: PackedVector3Array) -> void:
+	_lamp_cells = {}
+	for b: Vector3 in bases:
+		_take(Vector2(b.x, b.z), _lamp_cells)
+
+
+## True when a plate, a sign or an EV post at `c` keeps FURNITURE_CLEAR from every street tree and lamp base.
+func furniture_ok(c: Vector2) -> bool:
+	if _tree_cells_md != _md:
+		_tree_cells = {}
+		for t: Array in street_trees(_md):
+			_take(Vector2((t[0] as Vector3).x, (t[0] as Vector3).z), _tree_cells)
+		_tree_cells_md = _md
+	return not _taken(c, _tree_cells, FURNITURE_CLEAR) and not _taken(c, _lamp_cells, FURNITURE_CLEAR)
 
 
 ## True when a tree (or a post) may stand at `c`: own = the road id it belongs to (-1 = none).
@@ -865,7 +893,7 @@ func _build_signs(md: MapData) -> void:
 			if (c - dc).length() < (a - dc).length():
 				d = -d
 			var base: Vector2 = dc + d * (dr + 2.0) + Vector2(d.y, -d.x) * (half + 1.0)
-			if not spot_ok(base, int(r.get("id", 0)), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0):
+			if not spot_ok(base, int(r.get("id", 0)), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0) or not furniture_ok(base):
 				continue
 			var rd: float = _nearest_point_dist(base, route)
 			cands.append([rd, base, d, name.to_upper()])
@@ -934,7 +962,7 @@ func _build_signs(md: MapData) -> void:
 		for q: Vector3 in speed_signs:
 			if Vector2(q.x, q.z).distance_to(p) < 120.0:
 				dup = true
-		if dup or not spot_ok(p, int(en[3]), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0):
+		if dup or not spot_ok(p, int(en[3]), {"keep": ctx["keep"], "no_go": ctx["no_go"], "cine": ctx["cine"]}, 0.0) or not furniture_ok(p):
 			continue
 		var inward: Vector2 = en[2]
 		var yaw: float = atan2(-inward.x, -inward.y)   # the face looks back at the driver coming in
@@ -1036,7 +1064,7 @@ func _ev_row(roads: Array, inside: Callable, side_rule: float, want: int, centre
 		if placed >= want:
 			break
 		var base: Vector2 = cd[1]
-		if _taken(base, taken, EV_BAY_M * 0.8) or not spot_ok(base, int(cd[6]), ctx, 6.0):
+		if _taken(base, taken, EV_BAY_M * 0.8) or not spot_ok(base, int(cd[6]), ctx, 6.0) or not furniture_ok(base):
 			continue
 		_take(base, taken)
 		var d: Vector2 = cd[2]
