@@ -26,7 +26,7 @@ static func attach(r: Node3D) -> Node:
 
 func _build() -> void:
 	var t0: int = Time.get_ticks_usec()
-	var pd: Dictionary = BE6Builder.build_podium(self)
+	var pd: Dictionary = BE6Builder.build(self, roam)
 	podium = pd["mesh"]
 	glow = pd["glow"]
 	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0

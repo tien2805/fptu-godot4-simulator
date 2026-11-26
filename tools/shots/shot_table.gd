@@ -1092,4 +1092,13 @@ const SHOTS: Array = [
 	{"id": "d7_control_card", "group": "w9-dojo", "scene": "lair", "beat": "d7_warehouse", "session": "w9d_d7", "cam": "game", "hud": true,
 		"steps": [["run", 20]], "settle": 2, "closes": true,
 		"place": "Day 7: the warehouse floor", "desc": "Day 7: the two-second control card XE NANG (the forklift lines)"},
+	# --- w10-home --- (BE6 home: the podium, the lobby, the playground; "be6_door" points are spawn = door + 6 fwd)
+	{"id": "home_forecourt_day", "group": "w10-home", "tod": "morning", "cam": "free", "tp": ["be6_door", 0, 0, 8], "pos": ["be6_door", -16, 2.4, 16], "look": ["be6_door", 4, 2.6, -5], "fov": 70.0,
+		"place": "BE6 forecourt", "desc": "The BE6 podium, canopy, booth and lift annex from the street, morning"},
+	{"id": "home_forecourt_night", "group": "w10-home", "tod": "night", "cam": "free", "tp": ["be6_door", 0, 0, 8], "pos": ["be6_door", -16, 2.4, 16], "look": ["be6_door", 4, 2.6, -5], "fov": 70.0,
+		"place": "BE6 forecourt", "desc": "The BE6 podium at night: the lobby glow, the canopy light, the booth window"},
+	{"id": "home_lobby_night", "group": "w10-home", "tod": "night", "cam": "player", "hud": true, "tp": ["be6_door", 1, 0, 1], "face": ["be6_door", 1, 0, -10], "pitch": 0.15,
+		"place": "BE6 lobby door", "desc": "Under the canopy: the BE6 plaque, the notice board and the lift sign, night"},
+	{"id": "home_playground_day", "group": "w10-home", "tod": "morning", "cam": "free", "tp": ["be6_door", -24, 0, 4], "pos": ["be6_door", -19, 3.2, 9], "look": ["be6_door", -30, 0.6, 0], "fov": 65.0,
+		"place": "BE6 playground", "desc": "The BE6 playground: swings, slide, seesaw and the bench, morning"},
 ]
