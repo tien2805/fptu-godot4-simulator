@@ -472,6 +472,11 @@ func _go(id: String, lv: int) -> bool:
 	var d: Node = _director()
 	if d == null:
 		return false
+	# w9-dojo: the day's first classroom class in the story starts with Màn 2's run (by path: it uses autoloads)
+	var run: Script = load("res://scripts/Stage2_Parking.gd")
+	if run != null and bool(run.call("run_first", id, lv, return_xf(id))):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return true
 	if not bool(d.call("launch_class", id, lv, return_xf(id))):
 		return false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

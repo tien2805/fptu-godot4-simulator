@@ -15,7 +15,14 @@
 #     (LairTower.cine_xf) with drop_set, LairTower.hide_for_cine hiding the real pieces a timeline brings itself (the two
 #     plinths under seg_d7_phase2's, the helicopter and the rain under seg_d7_finisher's) until it ends; any other beat
 #     hands back (StoryDirector.leave_lair).
-# test_opts (static, tests): "missions" (mission opts), "cine" (CinePlayer opts), "capture_mouse" (false), "go_roam" (false).
+# Wave 9 (stream dojo, spec 17.2): a floor whose control scheme (SCHEME_OF) differs from the last floor played shows a
+# CARD_S control card (CONTROL_CARDS; build_card: a HUD panel in StoryVillainCard's style, its colour, the name, the keys,
+# the tip, a HudSlots claim in the centre column). The game runs under it and the mission begins at once (a pausing
+# overlay would push the floor's own villain card later). The warehouse card carries the forklift warm-up's two lines
+# ("Nâng thùng", "Ném vào chồng thùng"). No card when the missions run manual (tests) unless test_opts "cards" is true,
+# nor while cards_off.
+# test_opts (static, tests): "missions" (mission opts), "cine" (CinePlayer opts), "capture_mouse" (false), "go_roam" (false),
+# "cards" (the control cards in a test).
 class_name StoryTower
 extends Node3D
 
@@ -37,11 +44,34 @@ const LAIR_MUSIC: Dictionary = {"parking": FLOOR_MUSIC, "warehouse": FLOOR_MUSIC
 	"mannequins": FLOOR_MUSIC, "lasers": FLOOR_MUSIC, "boss_guns": BOSS_MUSIC, "boss_dark": "", "boss_saber": BOSS_MUSIC,
 	"typing": FLOOR_MUSIC}
 const HINT_S: float = 2.6
+## w9-dojo: the control scheme of each task (one card per change of scheme) and its card (StoryVillainCard data).
+const CARD_S: float = 2.0
+const CARD_W: float = 520.0                # inside HudSlots' 620 px centre column
+const SCHEME_OF: Dictionary = {"parking": "bike", "warehouse": "forklift", "servers": "sword", "mannequins": "foot",
+	"lasers": "foot", "boss_guns": "guns", "boss_dark": "dark", "boss_saber": "sword", "typing": "typing"}
+const CONTROL_CARDS: Dictionary = {
+	"bike": {"name": "Xe máy", "nick": "WASD lái · [Q]/[E] đạp trái / phải",
+		"joke": "Đạp văng hết Bầy Sói trước khi tụi nó lên dốc.", "color": Color("#E67E22")},
+	"forklift": {"name": "Xe nâng", "nick": "Nâng thùng: [Q] hạ càng sát thùng, [E] nâng lên",
+		"joke": "Ném vào chồng thùng: [Chuột trái] · [F] lên / xuống xe", "color": Color("#F1C40F")},
+	"sword": {"name": "Kiếm", "nick": "chuột trái chém · chuột phải đâm", "joke": "giữ [Q] hoặc [F] gạt · [Space] lăn né",
+		"color": Color("#8FF6FF")},
+	"foot": {"name": "Đi bộ", "nick": "[Ctrl] rón rén · [Shift] chạy (bảo vệ nghe thấy)",
+		"joke": "Nấp sau vách, canh nhịp đèn và tia laser rồi mới đi.", "color": Color("#9BEA7A")},
+	"guns": {"name": "Súng", "nick": "giữ chuột phải ngắm · chuột trái bắn · [R] thay đạn",
+		"joke": "[Ctrl] nấp sau bệ bình · [Space] lăn né", "color": Color("#E74C3C")},
+	"dark": {"name": "Mất điện", "nick": "[F] đèn pin: rọi trúng là hắn khựng lại",
+		"joke": "Giữ [E] bật cầu dao, đủ cả hai cái.", "color": Color("#5B6CFF")},
+	"typing": {"name": "Gõ phím", "nick": "gõ tên tiến trình để diệt · [Backspace] xoá",
+		"joke": "Hết máu thì gõ lệnh cuối để xoá Lọ Thần 10.0.", "color": Color("#2ECC71")},
+}
 const T_GRACE_LINE: String = "A lag server bên nó thêm chút r, lần này speedrun nha e!"
 const T_GRACE_DICH: String = "Anh câu thêm giờ rồi, nhanh lên!"
 const T_NO_DISMOUNT: String = "Đang đua, không xuống xe được!"
 
 static var test_opts: Dictionary = {}
+## w9-dojo: no control cards at all (tools).
+static var cards_off: bool = false
 
 var level: LairTower
 var player: ThirdPersonController
@@ -86,6 +116,10 @@ var _run_t: float = -1.0
 var _hint_t: float = 0.0
 var _cine_saved: Dictionary = {}
 var _clock_seen: float = -1.0
+## w9-dojo: the scheme of the last floor started, the control card on screen (null = none) and its time left.
+var last_scheme: String = ""
+var control_card: PanelContainer = null
+var _card_t: float = -1.0
 
 
 func _ready() -> void:
@@ -375,6 +409,10 @@ func _process(delta: float) -> void:
 		_run_t -= delta
 		if _run_t < 0.0:
 			run_step()
+	if _card_t >= 0.0:
+		_card_t -= delta
+		if _card_t < 0.0:
+			_drop_card()
 
 
 ## The 08:00 clock follows the running mission's own clock (every frame; tests call it after stepping a mission).
@@ -443,9 +481,82 @@ func start_mission(b: Dictionary) -> bool:
 	m.won.connect(_on_mission_won.bind(b), CONNECT_ONE_SHOT)
 	m.failed.connect(_on_mission_failed)
 	_won_id = ""
-	m.begin()
 	_music(String(LAIR_MUSIC.get(task, "")))
+	_control_card(task)
+	m.begin()
 	return true
+
+
+## w9-dojo: the scheme a floor's control card shows after a floor of scheme `last` ("" = no card: the same scheme).
+static func card_scheme(task: String, last: String) -> String:
+	var sch: String = String(SCHEME_OF.get(task, ""))
+	return sch if sch != "" and sch != last and CONTROL_CARDS.has(sch) else ""
+
+
+func _cards_on() -> bool:
+	if cards_off:
+		return false
+	var manual: bool = bool((_opts.get("missions", {}) as Dictionary).get("manual", false))
+	return bool(_opts.get("cards", not manual))
+
+
+## The card for `task` when its scheme changed: shown for CARD_S (true).
+func _control_card(task: String) -> bool:
+	var sch: String = card_scheme(task, last_scheme)
+	last_scheme = String(SCHEME_OF.get(task, last_scheme))
+	if sch == "" or not _cards_on() or ui == null:
+		return false
+	_drop_card()
+	control_card = build_card(CONTROL_CARDS[sch])
+	ui.add_child(control_card)
+	HudSlots.claim(control_card, HudSlots.TOP_CENTER, 4, {"fit": true})
+	_card_t = CARD_S
+	return true
+
+
+func _drop_card() -> void:
+	if control_card != null and is_instance_valid(control_card):
+		control_card.queue_free()
+	control_card = null
+	_card_t = -1.0
+
+
+## A control card (CONTROL_CARDS data): the name upper case in the scheme's colour ("Name"), the keys ("Nick"), the tip
+## ("Joke"), CARD_W wide, the colour as a thick left border like StoryVillainCard's band.
+static func build_card(d: Dictionary) -> PanelContainer:
+	var col: Color = d.get("color", Color.WHITE)
+	var pc := PanelContainer.new()
+	pc.name = "ControlCard"
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.custom_minimum_size = Vector2(CARD_W, 0.0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.03, 0.1, 0.92)
+	sb.border_color = col
+	sb.set_border_width_all(2)
+	sb.border_width_left = 12
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 24.0
+	sb.content_margin_right = 18.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 10.0
+	pc.add_theme_stylebox_override("panel", sb)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	pc.add_child(vb)
+	var rows: Array = [["Name", String(d.get("name", "")).to_upper(), 30, col],
+		["Nick", String(d.get("nick", "")), 18, Color("#FFF1D6")], ["Joke", String(d.get("joke", "")), 15, Color("#BDC3C7")]]
+	for row: Array in rows:
+		var l := Label.new()
+		l.name = String(row[0])
+		l.text = String(row[1])
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(CARD_W - 42.0, 0.0)
+		l.add_theme_font_size_override("font_size", int(row[2]))
+		l.add_theme_color_override("font_color", row[3])
+		l.add_theme_color_override("font_outline_color", Color(0.06, 0.03, 0.02, 0.95))
+		l.add_theme_constant_override("outline_size", 5)
+		vb.add_child(l)
+	return pc
 
 
 func _on_mission_done(_info: Dictionary, b: Dictionary) -> void:
@@ -544,6 +655,7 @@ func _free_mission() -> void:
 			mission_node.queue_free()
 	mission_node = null
 	mission_beat = {}
+	_drop_card()
 	extra_targets = []
 	clock_failed = false
 	_clock_seen = -1.0

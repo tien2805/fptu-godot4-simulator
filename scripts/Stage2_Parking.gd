@@ -1,16 +1,29 @@
 # File: res://scripts/Stage2_Parking.gd
-# MÀN 2: BÃI XE D1 & CHINH PHỤC CẦU THANG NGOÀI TRỜI LÊN LAB 402 – DIỄN RA TRONG CHÍNH KHUÔN VIÊN THẬT CỦA MÀN 1.
-#   FPTUCampusBuilder dựng cùng một campus (vòng nhà chữ nhật, sân trong, bãi xe có mái, HUTECH đối diện qua D1)
-#   tại gốc toạ độ. Màn 1 về đích ngay trước CỔNG TÂY / CỔNG BÃI XE D1 (u = 181, cổng thật thứ hai trên D1 sát góc Tây
-#   lô đất – FPTUCampusBuilder v8) -> Màn 2 bắt đầu đúng chỗ đó trên đường D1.
-#
-#   Pha 1 (55s): rẽ phải từ D1 vào cổng bãi xe, dừng trước barie quét thẻ [E] với bác bảo vệ, barie mở, chạy dọc
-#                làn xe mép Tây lô (~100 m) tới dải bãi xe máy có mái dọc mép sau, tranh ô đỗ với xe NPC,
-#                đỗ thẳng & dừng hẳn, có thể lùi [S], còi [H] doạ xe NPC. Máy bán nước sau lưng toà nhà có Quái Thú:
-#                rẽ vào lấy tốn vài giây (risk/reward cho pha 2).
-#   Pha 2 (48s): AUTO-RUNNER 3D theo Path3D xuyên campus: bãi xe -> lối đi bộ qua dãy A -> lối vào sau (tầng trệt
-#                cánh sau) -> sân trong (vòng qua hồ sen) -> sảnh chính -> sân trước -> CẦU THANG NGOÀI TRỜI 3 đợt
-#                -> cửa Lab 402 (lầu 4, cánh phải). [A/D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú.
+# MÀN 2: "TRỄ HỌC!" (Wave 9 stream dojo, spec 2026-11-17-waves-8-9-master-design.md 8.2). The parking duel is retired
+# (the card swipe, the rival, the bay check); the scene opens straight into the run, in the same campus as Màn 1
+# (FPTUCampusBuilder at the origin): the three-lane auto-runner along a Path3D from the parked bike's bay, along the
+# parking lane, through the back gap and the courtyard, into the glass atrium, up the indoor stairs to Lab 402.
+# A designed RUN_TIME s (Dễ: RUN_TIME_EASY):
+#   - the first stretch: the obstacle rhythm (students, a lecturer, carts, banners, wet floors), with a line of paper cups
+#     marking the safe lane (each one +CUP_S s);
+#   - the set piece at the atrium: a class just let out crosses all three lanes; a painted "NHẢY!" strip in front of it:
+#     a jump on the strip is a long jump that clears the crowd, any other way through is a stumble;
+#   - the stairs: students coming down faster, one janitor's "SÀN ƯỚT" sign hung across to slide under.
+#   The runner: RUN_SPEED / SPRINT_SPEED (stamina: the sprint drain over Perks "sprint_time", the regen times
+#   "stamina_regen"), on the stairs STAIR_SPEED_K of it (a climb: the stairs are 22-40 s);
+#   a student stands until the runner is NPC_WAKE_M away, then walks at him; a jump or a slide must hold from an
+#   obstacle's front edge to its middle; a stumble stops him STUMBLE_S (a wet floor SLIP_S) and costs STUMBLE_STAMINA.
+#   Tuned with tests/sim_run.gd (sloppy bot, mean fails before the first in-time run, 16 seeds): Thường perks off 1.19,
+#   PERKS_ALL=1 0.88 (RUN_TIME 39: at 40 the sprint perks left 0.31); Dễ 0.06; the clean bot 38.5 s, no stumble, rank S.
+#   [A/D] lanes, [SPACE] jump, [S] slide, [SHIFT] sprint (stamina), [Q] a carried Quái Thú; the vending machine of Cóc
+#   Mart 24h by the bay is a stall: [E] while passing buys a Quái Thú (ShopData "quai_thu" at the stall price, through
+#   ShopHost.purchase_dish: stamina full, 3 s of free sprint, the "Hăng máu" buff).
+# Where it plays: the free mode (the hub, the KHÁM PHÁ CAMPUS hotspot "CHẠY LÊN LỚP · kỷ lục ...") ends on StageShell's
+# card (in time = a pass); in the story, run_first() plays it before the first campus classroom class of a day
+# (RUN_CLASSES: Lớp học, the class that reads StageShell.late() / free_misses()): at the door in time "ĐÚNG GIỜ" (+20 CV,
+# the class gets one free miss), late "TRỄ 5 PHÚT" (the class starts one life down), [Tab] held WarmUp.HOLD_S skips it
+# (no bonus, no penalty); then StoryDirector.launch_class starts the class. The best time is
+# Progress stat RECORD_STAT (min).
 class_name Stage2_Parking
 extends Node3D
 
@@ -23,76 +36,72 @@ signal stage_completed()
 @onready var stamina_label: Label = $HUD/StaminaPanel/VBox/StaminaLabel
 @onready var prompt_panel: PanelContainer = $HUD/PromptPanel
 @onready var prompt_label: Label = $HUD/PromptPanel/PromptLabel
-
 @onready var modal_overlay: ColorRect = $HUD/ModalOverlay
-@onready var modal_title: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/TitleLabel
-@onready var modal_sub: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/SubLabel
-@onready var next_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/NextButton
-@onready var menu_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/MenuButton
-@onready var retry_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/RetryButton
-
 @onready var env_root: Node3D = $Environment
-@onready var barie_arm: MeshInstance3D = $Environment/BarieArm
 @onready var target_spot: Area3D = $Environment/TargetParkingSpot
-@onready var marker_pad: CSGBox3D = $Environment/TargetParkingSpot/MarkerPad
 @onready var player_bike: CharacterBody3D = $PlayerBike
 @onready var campus_root: Node3D = $Environment/CampusBuildingRoot
 @onready var staircase_root: Node3D = $Environment/StaircaseRoot
 @onready var hud: CanvasLayer = $HUD
 
-# ----- Thiết kế -----
-const PHASE1_TIME: float = 55.0
-const PHASE2_TIME: float = 38.0   # v8: tuyến ~169 m (bãi xe sau -> sân trong -> thang trong nhà); bot ~29,5 s -> dư ~8,5 s, vấp ~1 lần
+const STAGE_ID: int = 2
 const GATE_U: float = FPTUCampusBuilder.WEST_GATE_U       # cổng tây thật (u = 181) = cổng bãi xe máy
-const LANE_U: float = FPTUCampusBuilder.WEST_LANE_U       # tim làn xe 7 m dọc mép Tây lô tới bãi xe sau
-const GUARD_POS: Vector3 = Vector3(GATE_U - 6.6, 0.0, 2.3)      # Bác bảo vệ đứng cạnh trụ barie, trước bốt (bốt phía -u)
-const BIKE_START: Vector3 = Vector3(GATE_U - 28.0, 0.4, -9.7)   # Làn phải đường D1, 28 m trước cổng bãi xe (đích Màn 1)
-const RIVAL_START: Vector3 = Vector3(LANE_U, 0.0, 13.0)         # Xe NPC đã quét thẻ trước, đang đứng sau barie
-const MONSTER_POS: Vector3 = Vector3(FPTUCampusBuilder.PLOT_U - 1.6, 0.0, 60.0) # Máy bán nước sát hàng rào Tây, cạnh làn xe (phải rẽ vào lấy)
+const RUN_TIME: float = 39.0
+const RUN_TIME_EASY: float = 48.0
 const LANE_OFFSET: float = 1.5
-const RUN_SPEED: float = 6.0
-const SPRINT_SPEED: float = 9.0
+const RUN_SPEED: float = 5.0
+const SPRINT_SPEED: float = 7.5
+const STAIR_NPC_SPEED: float = 4.6       # the stairs: students coming down faster than the 3.2 m/s of the flat
+const NPC_SPEED: float = 3.2
+const NPC_WAKE_M: float = 10.0           # a student stands chatting until the runner is this close, then walks at him
+                                         #   (he meets the runner a few metres before his mark, in the gap its cups show)
 const JUMP_DURATION: float = 0.62
+const LONG_JUMP_S: float = 1.45          # a jump on the "NHẢY!" strip: long and high enough to clear the crowd
 const SLIDE_DURATION: float = 0.68
-const RIVAL_SPEED: float = 4.6
+const STAIR_SPEED_K: float = 0.42        # the stairs: a climb, the path speed is this share of the flat's (run and sprint)
+const STUMBLE_S: float = 2.4             # a stumble stops the runner this long (a wet floor: SLIP_S)
+const SLIP_S: float = 1.6
+const STUMBLE_STAMINA: float = 25.0      # ...and costs this much stamina
+const CUPS_PER_GAP: int = 2
+const CUP_S: float = 0.3                 # each paper cup gives back this many seconds
+const CROWD_HALF: float = 1.8            # the crowd's depth along the route (half), all three lanes
+const STRIP_M: float = 5.2               # the strip: 0.8 s at RUN_SPEED in front of the crowd
+const CROWD_AFTER_LOBBY_M: float = 8.0   # the crowd crosses this far past the lobby checkpoint (inside the atrium)
+const MACHINE_AT := Vector3(167.5, 0.0, 100.9)   # Cóc Mart's vending machine at the canopy edge of row A, facing the lane
+const BUY_NEAR_M: float = 6.0            # [E] buys while the runner is this close to the machine
+const ON_TIME_CV: int = 20
+const END_HOLD_S: float = 1.6            # the story run's "ĐÚNG GIỜ" / "TRỄ 5 PHÚT" banner before the class starts
+const RECORD_STAT: String = "run_lab402_best"
+const RUN_CLASSES: Array[String] = ["lop_hoc"]   # the classes that read StageShell.late() / free_misses()
+const T_TITLE: String = "TRỄ HỌC! CHẠY LÊN LAB 402"
+const T_ON_TIME: String = "ĐÚNG GIỜ!"
+const T_LATE: String = "TRỄ 5 PHÚT"
+const T_SKIP: String = "giữ [Tab] bỏ qua"   # held WarmUp.HOLD_S, as in the warm-ups
+const T_TIP: String = "Đi theo hàng ly giấy là làn an toàn; tới sảnh nhảy đúng trên vạch NHẢY!"
 
-# ----- Trạng thái chung -----
 var spot_candidates: Array[Vector3] = FPTUCampusBuilder.parking_spot_candidates()
 var campus_mats: Dictionary = {}
-var time_left: float = PHASE1_TIME
+var run_time: float = RUN_TIME
+var time_left: float = RUN_TIME
 var elapsed_total: float = 0.0
-var is_phase_2: bool = false
+var is_phase_2: bool = true              # (kept for old readers: the run is the whole stage now)
 var is_stage_ended: bool = false
+var has_won: bool = false
+var on_time: bool = false
 var prompt_timer: float = 0.0
-
-# ----- Pha 1 -----
-var has_scanned_card: bool = false
-var has_parked: bool = false
-var is_near_guard: bool = false
 var spot_idx: int = 0
-var inside_spot: bool = false
-var park_hold: float = 0.0
-var park_retries: int = 0
-var spot_stolen: bool = false
-var park_time_left: float = 0.0
-var floating_marker: MeshInstance3D
-var guard_bubble: Label3D
-var guard_nag_timer: float = 5.0
-var guard_nag_idx: int = 0
-var barie_arm2: Node3D
-var rival_root: Node3D
-var rival_bubble: Label3D
-var rival_waypoints: Array[Vector3] = []
-var rival_wp_idx: int = 0
-var rival_delay: float = 2.5
-var rival_pause: float = 0.0
-var rival_horn_cd: float = 0.0
-var rival_done: bool = false
 var monster_can: Node3D
-var monster_area: Area3D
-var monster_taken: bool = false
+var machine_offset: float = -1.0         # the route offset beside the vending machine
+var bought: bool = false
+## Story: the class that follows the run ({} in the free mode): {"class", "level", "xf"}.
+var run_for: Dictionary = {}
+var _end_t: float = -1.0
+## Tests and sims: no card, no class launch, no music.
+var sim: bool = false
+## Tests and sims: true = the sim holds sprint (Input is not read).
+var sprint_override: Variant = null
 
-# ----- Pha 2 -----
+# --- the run (Path3D through the campus) ---
 var run_curve: Curve3D
 var run_length: float = 1.0
 var run_progress: float = 0.0
@@ -107,61 +116,100 @@ var runner_left_arm: Node3D
 var runner_right_arm: Node3D
 var runner_clip: String = ""
 var jump_t: float = -1.0
+var long_jump: bool = false
 var slide_t: float = -1.0
 var stumble_timer: float = 0.0
 var exhausted_timer: float = 0.0
 var free_sprint_timer: float = 0.0
+var tab_override: Variant = null          # tests: true / false holds or releases [Tab] (the story run's skip)
+var _tab_t: float = 0.0
 var heart_sfx_timer: float = 0.0
 var stamina: float = 100.0
 var stumbles: int = 0
 var dodges: int = 0
+var cups: int = 0
 var obstacles: Array[Dictionary] = []
+var cup_list: Array[Dictionary] = []
 var checkpoints: Array[Dictionary] = []
+var crowd_at: float = -1.0               # the crowd's route offset (its centre)
+var stairs_at: float = -1.0              # the stairs start (route offset)
 var run_cam: Camera3D
 var route_points: Array[Vector3] = []
 var hud_run_panel: PanelContainer
 var run_progress_bar: ProgressBar
 var monster_label: Label
-var has_won: bool = false
+var end_panel: PanelContainer
+var end_label: Label
+
 
 func _ready() -> void:
 	modal_overlay.visible = false
 	prompt_panel.visible = false
-	stamina_panel.visible = false
-
-	# Xe máy trong campus: chậm, lái gắt, có lùi, không kẹp làn (không có Path3D)
-	if player_bike:
-		player_bike.set("max_speed_ms", 11.0)
-		player_bike.set("steer_speed", 3.2)
-		player_bike.set("lane_clamp_enabled", false)
-		player_bike.set("reverse_speed_ms", 3.0)
-		player_bike.global_position = BIKE_START
-		player_bike.rotation.y = -PI * 0.5 # chạy theo +X dọc D1 (cùng chiều Màn 1)
-
-	next_btn.pressed.connect(_on_next_pressed)
-	menu_btn.pressed.connect(_on_menu_pressed)
-	retry_btn.pressed.connect(_on_retry_pressed)
-	target_spot.body_entered.connect(_on_target_spot_entered)
-	target_spot.body_exited.connect(_on_target_spot_exited)
-
+	HudSlots.claim(stamina_panel, HudSlots.BOTTOM_LEFT, 0, {"fit": true})   # the bottom messages never cover the stamina
+	HudSlots.claim(prompt_panel, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
+	target_spot.visible = false
+	target_spot.monitoring = false
+	run_for = _story_run()
+	run_time = float(Difficulty.pick(RUN_TIME, RUN_TIME_EASY))
 	_build_world()
-	_build_gate_props()
-	_create_floating_marker()
-	_build_rival()
+	_park_bike()
 	_build_monster_machine()
-	_build_phase2_hud()
-	_apply_spot(0)
-	if marker_pad and not (marker_pad.material_override is StandardMaterial3D):
-		# Tạo vật liệu nhấp nháy trước upgrade_scene_visuals để nó được chuyển kiểu cùng cảnh (_process chỉ đổi màu).
-		var pad_mat := StandardMaterial3D.new()
-		pad_mat.emission_enabled = true
-		marker_pad.material_override = pad_mat
-	GameFX.disable_button_focus(hud)
+	_build_run_hud()
 	GameFX.upgrade_scene_visuals(self, "morning")
 	GameFX.music_play("stage2_parking", 0.35)
+	start_run()
 
-	mission_label.text = "RẼ PHẢI VÀO CỔNG BÃI XE D1 (BÊN PHẢI) → DỪNG TRƯỚC BARIE, BẤM [E] QUÉT THẺ DÂY CAM!"
-	_say("07:26 AM! VỀ TỚI ĐƯỜNG D1 – FPTU BÊN PHẢI, HUTECH BÊN TRÁI. CỔNG BÃI XE NGAY PHÍA TRƯỚC. [H] CÒI · [S] LÙI", GameFX.FPT_YELLOW, 4.5)
+
+## The story's run context (run_first set it) or {}.
+func _story_run() -> Dictionary:
+	var sm: Node = get_node_or_null("/root/StageManager")
+	if sm == null:
+		return {}
+	var ctx: Variant = sm.get("story_context")
+	if ctx is Dictionary and (ctx as Dictionary).has("run"):
+		return ((ctx as Dictionary)["run"] as Dictionary).duplicate()
+	return {}
+
+
+## The parked bike stays in its bay under the canopy (the hero just rode in from Màn 1).
+func _park_bike() -> void:
+	if player_bike == null:
+		return
+	var sp: Vector3 = spot_candidates[spot_idx]
+	player_bike.set("is_controls_locked", true)
+	player_bike.global_position = Vector3(sp.x, 0.4, sp.z)
+	player_bike.rotation.y = 0.0
+	if player_bike.has_method("park"):
+		player_bike.call("park")
+
+
+# ===========================================================================
+# STORY: THE RUN BEFORE THE FIRST CLASSROOM CLASS OF A DAY
+# ===========================================================================
+## Called by StoryClasses._go before it launches class `id` (by path: this script uses autoloads). true = the run starts
+## now and launches the class when it ends; false = no run (not a classroom class, no story, not a free beat, or today's
+## run is done): the caller launches the class itself.
+static func run_first(id: String, lv: int, xf: Variant) -> bool:
+	if not (id in RUN_CLASSES):
+		return false
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return false
+	var sd: Node = tree.root.get_node_or_null("StoryDirector")
+	var sm: Node = tree.root.get_node_or_null("StageManager")
+	if sd == null or sm == null or not bool(sd.get("active")) or not bool(sd.call("in_free_beat")):
+		return false
+	if String(sd.get("step")) != StoryMissions.FREE_DAY and bool(sd.call("slot_used")):
+		return false                         # launch_class would refuse the class: no run either
+	var day: int = int(sd.get("day"))
+	var flags: Dictionary = sd.get("flags")
+	if int(flags.get("run_day", -1)) == day:
+		return false
+	flags["run_day"] = day
+	sm.set("story_context", {"run": {"class": id, "level": lv, "xf": xf}})
+	sm.call("start_stage_from_roam", STAGE_ID, xf)
+	return true
+
 
 # ===========================================================================
 # INPUT
@@ -171,33 +219,72 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventKey and event.is_pressed() and not event.is_echo()):
 		return
-	var key: int = event.physical_keycode
-	if is_phase_2:
-		match key:
-			KEY_A, KEY_LEFT:
-				if lane > -1:
-					lane -= 1
-					GameFX.play_sfx("tick", -8.0)
-			KEY_D, KEY_RIGHT:
-				if lane < 1:
-					lane += 1
-					GameFX.play_sfx("tick", -8.0)
-			KEY_SPACE, KEY_W, KEY_UP:
-				if jump_t < 0.0 and slide_t < 0.0 and stumble_timer <= 0.0 and exhausted_timer <= 0.0:
-					jump_t = 0.0
-					GameFX.play_sfx("jump", -6.0)
-			KEY_S, KEY_DOWN:
-				if slide_t < 0.0 and jump_t < 0.0 and stumble_timer <= 0.0:
-					slide_t = 0.0
-					GameFX.play_sfx("slide", -8.0)
-			KEY_Q:
-				_try_drink_monster()
-	else:
-		if key == KEY_E and is_near_guard and not has_scanned_card:
-			_scan_student_card()
+	match (event as InputEventKey).physical_keycode:
+		KEY_A, KEY_LEFT:
+			press("left")
+		KEY_D, KEY_RIGHT:
+			press("right")
+		KEY_SPACE, KEY_W, KEY_UP:
+			press("jump")
+		KEY_S, KEY_DOWN:
+			press("slide")
+		KEY_Q:
+			_try_drink_monster()
+		KEY_E:
+			try_buy()
+
+
+## One input of the runner ("left", "right", "jump", "slide"): the keys and the sims call it.
+func press(what: String) -> void:
+	if is_stage_ended or runner_body == null:
+		return
+	match what:
+		"left":
+			if lane > -1:
+				lane -= 1
+				GameFX.play_sfx("tick", -8.0)
+		"right":
+			if lane < 1:
+				lane += 1
+				GameFX.play_sfx("tick", -8.0)
+		"jump":
+			if jump_t < 0.0 and slide_t < 0.0 and stumble_timer <= 0.0 and exhausted_timer <= 0.0:
+				jump_t = 0.0
+				long_jump = on_strip()
+				GameFX.play_sfx("jump", -6.0, 0.85 if long_jump else 1.0)
+				if long_jump:
+					GameFX.popup("NHẢY XA!", GameFX.FPT_YELLOW, 30, 0.6)
+		"slide":
+			if slide_t < 0.0 and jump_t < 0.0 and stumble_timer <= 0.0:
+				slide_t = 0.0
+				GameFX.play_sfx("slide", -8.0)
+
+
+## Tools (tools/shots): the runner put a little before `where` ("crowd": the strip in front of the class let out), the
+## obstacles near it out of the way.
+func shot_at(where: String) -> void:
+	if where != "crowd" or crowd_at < 0.0:
+		return
+	var front: float = crowd_at - CROWD_HALF
+	for ob: Dictionary in obstacles:
+		if not bool(ob["crowd"]) and absf(float(ob["progress"]) - crowd_at) < 30.0:
+			ob["hit"] = true
+			(ob["node"] as Node3D).visible = false
+	run_progress = front - STRIP_M - 2.0
+	run_speed_cur = RUN_SPEED
+	lane = 0
+
+
+## The runner is on the painted "NHẢY!" strip in front of the crowd.
+func on_strip() -> bool:
+	if crowd_at < 0.0:
+		return false
+	var front: float = crowd_at - CROWD_HALF
+	return run_progress >= front - STRIP_M and run_progress <= front - 0.3
+
 
 # ===========================================================================
-# HUD HELPERS
+# HUD
 # ===========================================================================
 func _say(text: String, color: Color = GameFX.FPT_YELLOW, duration: float = 2.5) -> void:
 	prompt_panel.visible = true
@@ -205,27 +292,39 @@ func _say(text: String, color: Color = GameFX.FPT_YELLOW, duration: float = 2.5)
 	prompt_label.modulate = color
 	prompt_timer = duration
 
-func _build_phase2_hud() -> void:
+
+func _build_run_hud() -> void:
 	hud_run_panel = GameFX.anchored_panel(hud, Control.PRESET_CENTER_TOP, Vector2(620, 0), 92)
-	hud_run_panel.visible = false
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	hud_run_panel.add_child(vb)
-	vb.add_child(GameFX.make_label("BÃI XE → LỐI SAU → SÂN TRONG → SẢNH → CẦU THANG NGOÀI TRỜI → LAB 402", 13, GameFX.FPT_YELLOW))
+	vb.add_child(GameFX.make_label("BÃI XE → LỐI SAU → SÂN TRONG → SẢNH → CẦU THANG → LAB 402", 13, GameFX.FPT_YELLOW))
 	run_progress_bar = GameFX.make_bar(0.0, GameFX.ui_accent(), 16)
 	vb.add_child(run_progress_bar)
 	monster_label = GameFX.make_label("", 13, Color("#BDC3C7"))
 	vb.add_child(monster_label)
 	_refresh_monster_label()
+	end_panel = PanelContainer.new()
+	end_panel.add_theme_stylebox_override("panel", GameFX.make_panel_style(GameFX.FPT_YELLOW, Color(0.07, 0.03, 0.13, 0.94)))
+	end_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	end_label = GameFX.make_label("", 44, GameFX.FPT_YELLOW, HORIZONTAL_ALIGNMENT_CENTER)
+	end_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	end_panel.add_child(end_label)
+	end_panel.visible = false
+	hud.add_child(end_panel)
+	HudSlots.claim(end_panel, HudSlots.BOTTOM_CENTER, 0, {"fit": true})
+
 
 func _refresh_monster_label() -> void:
 	if not monster_label:
 		return
 	var n: int = StageManager.item_count("monster")
-	monster_label.text = "[A/D] LÀN · [SPACE] NHẢY · [S] TRƯỢT · [SHIFT] SPRINT · [Q] QUÁI THÚ x%d" % n
+	var keys: String = "[A/D] LÀN · [SPACE] NHẢY · [S] TRƯỢT · [SHIFT] SPRINT · [Q] QUÁI THÚ x%d" % n
+	monster_label.text = keys + ("   ·   " + T_SKIP if not run_for.is_empty() else "")
+
 
 # ===========================================================================
-# DỰNG THẾ GIỚI: CAMPUS THẬT (CÙNG BUILDER MÀN 1) + ĐƯỜNG D1 + HUTECH
+# THE WORLD: THE REAL CAMPUS (THE SAME BUILDER AS MÀN 1) + ĐƯỜNG D1 + HUTECH
 # ===========================================================================
 func _build_world() -> void:
 	campus_mats = FPTUCampusBuilder.make_materials()
@@ -274,7 +373,7 @@ func _build_world() -> void:
 		cone.position = Vector3(sx * 4.0, 0.35, -0.6)
 		closure.add_child(cone)
 	var lbl := Label3D.new()
-	lbl.text = "CỔNG CHÍNH: Ô TÔ & KHÁCH\nXE MÁY SINH VIÊN → CỔNG BÃI XE D1 (CUỐI ĐƯỜNG, BÊN PHẢI) ➔"
+	lbl.text = "CỔNG CHÍNH: Ô TÔ & KHÁCH\nXE MÁY SINH VIÊN → CỔNG BÃI XE D1 (CUỐI ĐƯỜNG, BÊN PHẢI)"
 	lbl.font_size = 22
 	lbl.outline_size = 8
 	lbl.modulate = Color("#F1C40F")
@@ -282,166 +381,13 @@ func _build_world() -> void:
 	lbl.rotation_degrees.y = 180.0
 	closure.add_child(lbl)
 
-func _build_gate_props() -> void:
-	# Thanh barie thứ hai (trụ trái) – hai thanh 5.5 m chắn kín lối vào 12 m; sọc đỏ trắng
-	var m: Dictionary = campus_mats
-	var pole2 := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 0.12
-	pm.bottom_radius = 0.14
-	pm.height = 1.2
-	pole2.mesh = pm
-	pole2.material_override = m["steel"]
-	# trụ thứ hai dưới BarieArm (scene, phía +u); thanh barie 2 gắn vào trụ của builder ở phía -u (bốt bảo vệ)
-	pole2.position = Vector3(GATE_U + 5.2, 0.6, 3.2)
-	env_root.add_child(pole2)
-	barie_arm2 = Node3D.new()
-	barie_arm2.position = Vector3(GATE_U - 5.2, 1.2, 3.2)
-	env_root.add_child(barie_arm2)
-	var arm2 := MeshInstance3D.new()
-	var abm := BoxMesh.new()
-	abm.size = Vector3(5.5, 0.14, 0.14)
-	arm2.mesh = abm
-	arm2.material_override = m["line"]
-	arm2.position = Vector3(2.75, 0.0, 0.0)
-	barie_arm2.add_child(arm2)
-	var arm1_mesh: Node3D = barie_arm.get_node_or_null("ArmMesh")
-	if arm1_mesh is CSGBox3D:
-		(arm1_mesh as CSGBox3D).material = m["line"]
-	var mat_red := StandardMaterial3D.new()
-	mat_red.albedo_color = Color("#E74C3C")
-	for i: int in range(4):
-		for holder: Array in [[barie_arm, -1.0], [barie_arm2, 1.0]]:
-			var stripe := MeshInstance3D.new()
-			var sbm := BoxMesh.new()
-			sbm.size = Vector3(0.55, 0.16, 0.16)
-			stripe.mesh = sbm
-			stripe.material_override = mat_red
-			var sgn: float = float(holder[1])
-			stripe.position = Vector3(sgn * (0.8 + i * 1.3), 0.0, 0.0)
-			(holder[0] as Node3D).add_child(stripe)
-
-	# Trụ đầu đọc thẻ bên phải lối vào
-	var reader := Node3D.new()
-	reader.position = Vector3(GATE_U - 4.2, 0.0, 0.4)
-	env_root.add_child(reader)
-	var post := MeshInstance3D.new()
-	var postm := CylinderMesh.new()
-	postm.top_radius = 0.06
-	postm.bottom_radius = 0.08
-	postm.height = 1.1
-	post.mesh = postm
-	post.material_override = m["steel"]
-	post.position = Vector3(0.0, 0.55, 0.0)
-	reader.add_child(post)
-	var head := MeshInstance3D.new()
-	var hbm := BoxMesh.new()
-	hbm.size = Vector3(0.28, 0.36, 0.14)
-	head.mesh = hbm
-	head.material_override = m["dark"]
-	head.position = Vector3(0.0, 1.25, 0.0)
-	head.rotation_degrees.x = -20.0
-	reader.add_child(head)
-	var led := MeshInstance3D.new()
-	var lbm := BoxMesh.new()
-	lbm.size = Vector3(0.18, 0.05, 0.02)
-	led.mesh = lbm
-	led.material_override = campus_mats["orange"]
-	led.position = Vector3(0.0, 1.33, -0.08)
-	reader.add_child(led)
-	var rl := Label3D.new()
-	rl.text = "QUÉT THẺ SV\n[E]"
-	rl.font_size = 18
-	rl.outline_size = 6
-	rl.modulate = Color("#F1C40F")
-	rl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	rl.position = Vector3(0.0, 1.75, 0.0)
-	reader.add_child(rl)
-
-	# Bác bảo vệ đứng gác (CharacterBuilder: đồng phục xanh, mũ kê-pi, cầu vai, hai tay chắp sau lưng) + bong bóng thoại
-	var guard: Node3D = CharacterBuilder.build({"preset": "guard", "seed": 71, "name": "Guard", "clip": "guard"})
-	guard.position = GUARD_POS
-	env_root.add_child(guard)
-	guard_bubble = Label3D.new()
-	guard_bubble.text = "Thẻ sinh viên đâu em?!"
-	guard_bubble.font_size = 30
-	guard_bubble.outline_size = 10
-	guard_bubble.modulate = Color("#FFFFFF")
-	guard_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	guard_bubble.no_depth_test = true
-	guard_bubble.position = Vector3(0.0, 2.15, 0.0)
-	guard.add_child(guard_bubble)
-
-func _create_floating_marker() -> void:
-	floating_marker = MeshInstance3D.new()
-	var prism := PrismMesh.new()
-	prism.size = Vector3(1.0, 1.4, 0.4)
-	floating_marker.mesh = prism
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#F1C40F")
-	mat.emission_enabled = true
-	mat.emission = Color("#F1C40F") * 0.8
-	floating_marker.material_override = mat
-	floating_marker.rotation_degrees = Vector3(180, 0, 0)
-	env_root.add_child(floating_marker)
-
-func _apply_spot(idx: int) -> void:
-	spot_idx = clampi(idx, 0, spot_candidates.size() - 1)
-	var sp: Vector3 = spot_candidates[spot_idx]
-	target_spot.position = sp + Vector3(0.0, 1.0, 0.0)
-	if floating_marker:
-		floating_marker.position = sp + Vector3(0.0, 2.8, 0.0)
-	inside_spot = false
-	park_hold = 0.0
-
-func _build_rival() -> void:
-	rival_root = Node3D.new()
-	rival_root.name = "RivalBike"
-	rival_root.position = RIVAL_START
-	env_root.add_child(rival_root)
-
-	var body := StaticBody3D.new()
-	body.add_to_group("traffic_obstacle")
-	rival_root.add_child(body)
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(0.7, 1.2, 1.7)
-	col.shape = box
-	col.position = Vector3(0.0, 0.6, 0.0)
-	body.add_child(col)
-
-	PropBuilder.build_scooter(rival_root, Vector3.ZERO, 0.0, Color("#C0392B"), {"baked": true, "name": "RivalScooter"})
-	CharacterBuilder.build_baked_rider(rival_root, Vector3(0.0, 0.32, 0.12), {"seed": 99, "shirt_color": Color("#3498DB"), "helmet_color": Color("#F39C12"), "backpack": true})
-
-	rival_bubble = Label3D.new()
-	rival_bubble.text = "Ô gần nhất là của tui!"
-	rival_bubble.font_size = 28
-	rival_bubble.outline_size = 10
-	rival_bubble.modulate = Color("#FFEAA7")
-	rival_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	rival_bubble.no_depth_test = true
-	rival_bubble.position = Vector3(0.0, 2.3, 0.0)
-	rival_root.add_child(rival_bubble)
-
-	_rival_plan_route(spot_candidates[0])
-
-func _rival_plan_route(spot: Vector3) -> void:
-	var lane_v: float = FPTUCampusBuilder.PARK_LANE_V
-	rival_waypoints = [
-		rival_root.position,
-		Vector3(LANE_U, 0.0, 60.0),
-		Vector3(LANE_U, 0.0, lane_v - 1.0),
-		Vector3(spot.x + 6.0, 0.0, lane_v),
-		Vector3(spot.x, 0.0, lane_v),
-		spot
-	]
-	rival_wp_idx = 1
-
+## Cóc Mart 24h's vending machine at the canopy edge by the bay: a stall of ShopData's "quai_thu" ([E] while passing).
 func _build_monster_machine() -> void:
 	var m: Dictionary = campus_mats
 	var kiosk := Node3D.new()
-	kiosk.position = MONSTER_POS
-	kiosk.rotation_degrees.y = -90.0 # mặt máy (local +Z) quay về -u: nhìn ra làn xe mép Tây, lưng tựa hàng rào
+	kiosk.name = "CocMartMachine"
+	kiosk.position = MACHINE_AT
+	kiosk.rotation_degrees.y = 180.0 # mặt máy (local +Z) quay về +v: nhìn ra làn xe, lưng tựa mái dãy A
 	env_root.add_child(kiosk)
 	var body := StaticBody3D.new()
 	kiosk.add_child(body)
@@ -489,7 +435,6 @@ func _build_monster_machine() -> void:
 		sign.material_override = mat_s
 		sign.position = Vector3(0.0, 0.45, -0.03)
 		kiosk.add_child(sign)
-
 	monster_can = Node3D.new()
 	monster_can.position = Vector3(0.0, 1.4, 0.9)
 	kiosk.add_child(monster_can)
@@ -506,9 +451,8 @@ func _build_monster_machine() -> void:
 	mat_can.metallic = 0.6
 	can.material_override = mat_can
 	monster_can.add_child(can)
-
 	var lbl := Label3D.new()
-	lbl.text = "MÁY BÁN NƯỚC SAU TOÀ NHÀ: QUÁI THÚ MIỄN PHÍ CHO SV ĐI SỚM\nRẼ XE VÀO LẤY (MẤT VÀI GIÂY) · DÙNG [Q] KHI CHẠY BỘ"
+	lbl.text = "CÓC MART 24H · QUÁI THÚ %d CV\n[E] MUA KHI CHẠY NGANG" % _quai_thu_price()
 	lbl.font_size = 22
 	lbl.outline_size = 8
 	lbl.modulate = Color("#2ECC71")
@@ -516,33 +460,35 @@ func _build_monster_machine() -> void:
 	lbl.position = Vector3(0.0, 3.2, 0.6)
 	kiosk.add_child(lbl)
 
-	monster_area = Area3D.new()
-	var ac := CollisionShape3D.new()
-	var sph := SphereShape3D.new()
-	sph.radius = 2.4
-	ac.shape = sph
-	monster_area.add_child(ac)
-	monster_area.position = Vector3(0.0, 1.0, 1.2)
-	kiosk.add_child(monster_area)
-	monster_area.body_entered.connect(_on_monster_area_entered)
 
-func _on_monster_area_entered(body: Node3D) -> void:
-	if monster_taken or is_phase_2 or body != player_bike:
-		return
-	monster_taken = true
-	StageManager.add_item("monster", 1)
-	_refresh_monster_label()
-	GameFX.play_sfx("cash")
-	GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
-	GameFX.popup("ĐÃ LẤY QUÁI THÚ! (Bấm [Q] khi chạy bộ lên Lab 402)", GameFX.FPT_GREEN, 28, 1.4)
-	if monster_can:
+func _quai_thu_price() -> int:
+	return ShopUI.price(int(ShopData.dish("quai_thu").get("price", 35)), "stall")
+
+
+## [E] beside the vending machine: one Quái Thú at the stall price (ShopHost.purchase_dish: the wallet, the wanted check,
+## the "Hăng máu" buff), drunk at once: stamina full and 3 s of free sprint. "" = bought, else the refusal shown.
+func try_buy() -> String:
+	if bought or is_stage_ended or machine_offset < 0.0 or absf(run_progress - machine_offset) > BUY_NEAR_M:
+		return "far"
+	if monster_can == null or not is_instance_valid(monster_can):
+		return "sold_out"                     # bought in an earlier try of this stage: the machine stays empty
+	var why: String = ShopHost.purchase_dish("quai_thu", false, null)
+	if why != "":
+		GameFX.play_sfx("error", -6.0)
+		GameFX.popup(why, Color("#BDC3C7"), 22, 1.2)
+		return why
+	bought = true
+	_drink(true)
+	if monster_can and is_instance_valid(monster_can):
 		var tw := create_tween()
 		tw.tween_property(monster_can, "scale", Vector3(0.01, 0.01, 0.01), 0.3)
 		tw.tween_callback(monster_can.queue_free)
 		monster_can = null
+	return ""
+
 
 # ===========================================================================
-# TUYẾN CHẠY BỘ PHA 2 (Path3D xuyên campus thật)
+# THE RUN (Path3D through the real campus)
 # ===========================================================================
 func _build_route() -> void:
 	var sp: Vector3 = spot_candidates[spot_idx]
@@ -556,7 +502,6 @@ func _build_route() -> void:
 	var court: Rect2 = FPTUCampusBuilder.ring_courtyard_rect()
 	var door_v: float = FPTUCampusBuilder.ATRIUM_DOOR_V
 	if sp.z > FPTUCampusBuilder.PARK_ROW_B:
-		# Ô góc xa ở mặt ngoài dãy B: phải vòng qua đầu dãy mái che (lối đi sau dãy B, sát hàng rào)
 		var far_end: float = FPTUCampusBuilder.PARK_CX - FPTUCampusBuilder.PARK_HALF_LEN - 3.0
 		var back_walk: float = FPTUCampusBuilder.PARK_ROW_B + 3.6
 		pts.append(Vector3(sp.x, g, back_walk))
@@ -564,12 +509,11 @@ func _build_route() -> void:
 		pts.append(Vector3(far_end, g, lane_v))
 	else:
 		pts.append(Vector3(sp.x, g, lane_v))
-	pts.append(Vector3(bu, g, lane_v))                       # chạy dọc làn xe tới lối đi bộ
-	pts.append(Vector3(bu, g, FPTUCampusBuilder.RING_V1 + 3.0)) # qua khe dãy A -> sau lưng toà nhà
+	pts.append(Vector3(bu, g, lane_v))
+	pts.append(Vector3(bu, g, FPTUCampusBuilder.RING_V1 + 3.0))
 	cp_back = pts.size() - 1
-	pts.append(Vector3(bu, g, FPTUCampusBuilder.RING_V1 - FPTUCampusBuilder.LONG_D)) # xuyên lối vào sau ra sân trong
+	pts.append(Vector3(bu, g, FPTUCampusBuilder.RING_V1 - FPTUCampusBuilder.LONG_D))
 	pts.append(Vector3(bu, g, court.end.y - 8.0))
-	# v7: băng qua sân trong về cánh phải, vào SẢNH THÔNG TẦNG (cửa kính mặt sân trong, module 2) rồi lên cầu thang TRONG NHÀ
 	var sf: Vector3 = FPTUCampusBuilder.stair_foot()
 	var hall_x: float = FPTUCampusBuilder.RING_U1 - FPTUCampusBuilder.SIDE_D - 2.5
 	pts.append(Vector3(bu + 16.0, g, door_v))
@@ -585,7 +529,6 @@ func _build_route() -> void:
 	var door: Vector3 = FPTUCampusBuilder.lab402_door()
 	var top_y: float = prof[prof.size() - 1].y + 0.05
 	pts.append(Vector3(door.x, top_y, door.z + 0.7))
-
 	route_points = pts
 	run_curve = Curve3D.new()
 	run_curve.bake_interval = 0.25
@@ -593,281 +536,71 @@ func _build_route() -> void:
 	for p: Vector3 in pts:
 		run_curve.add_point(p)
 	run_length = run_curve.get_baked_length()
-
+	var lobby_at: float = run_curve.get_closest_offset(pts[cp_lobby])
+	stairs_at = run_curve.get_closest_offset(pts[cp_stair])
+	crowd_at = minf(lobby_at + CROWD_AFTER_LOBBY_M, stairs_at - CROWD_HALF - 2.0)
+	machine_offset = run_curve.get_closest_offset(Vector3(MACHINE_AT.x, g, lane_v))
 	checkpoints = [
 		{"progress": run_curve.get_closest_offset(pts[cp_back]), "text": "LỐI VÀO SAU – CĂN TIN E2A & CÓC MART. XUYÊN QUA SÂN TRONG!", "done": false},
-		{"progress": run_curve.get_closest_offset(pts[cp_lobby]), "text": "SẢNH THÔNG TẦNG CÁNH PHẢI – VÀO CỬA KÍNH, CẦU THANG NGAY TRƯỚC MẶT!", "done": false},
-		{"progress": run_curve.get_closest_offset(pts[cp_stair]), "text": "CẦU THANG TRONG NHÀ – 105 BẬC LÊN LAB 402! BỨT TỐC!", "done": false}
+		{"progress": lobby_at, "text": "SẢNH: CẢ LỚP VỪA TAN RA · NHẢY TRÊN VẠCH NHẢY!", "done": false},
+		{"progress": stairs_at, "text": "CẦU THANG TRONG NHÀ · 105 BẬC LÊN LAB 402! BỨT TỐC!", "done": false}
 	]
 
-# ===========================================================================
-# VÒNG LẶP CHÍNH
-# ===========================================================================
-func _process(delta: float) -> void:
-	if is_stage_ended:
-		return
 
-	time_left -= delta
-	elapsed_total += delta
-	_update_clock()
-
-	if prompt_timer > 0.0:
-		prompt_timer -= delta
-		if prompt_timer <= 0.0:
-			prompt_panel.visible = false
-
-	if floating_marker and is_instance_valid(floating_marker):
-		floating_marker.rotate_y(delta * 2.5)
-		floating_marker.position.y = 2.8 + sin(Time.get_ticks_msec() * 0.005) * 0.35
-	if monster_can and is_instance_valid(monster_can):
-		monster_can.rotate_y(delta * 2.0)
-		monster_can.position.y = 1.4 + sin(Time.get_ticks_msec() * 0.004) * 0.15
-
-	if marker_pad and not has_parked:
-		var blink: float = (sin(Time.get_ticks_msec() * 0.008) + 1.0) * 0.5
-		var mat: StandardMaterial3D = marker_pad.material_override as StandardMaterial3D
-		if mat == null:
-			mat = StandardMaterial3D.new()
-			mat.emission_enabled = true
-			marker_pad.material_override = mat
-		mat.albedo_color = Color("#F1C40F").lerp(Color("#E67E22"), blink)
-		mat.emission = Color("#F1C40F") * (0.4 + blink * 0.8)
-
-	if not is_phase_2:
-		_process_phase_1(delta)
-	else:
-		_process_phase_2(delta)
-
-	if time_left <= 0.0 and not is_stage_ended:
-		if is_phase_2:
-			_fail_stage("07:29! GIẢNG VIÊN ĐÓNG CỬA LAB 402 NGAY TRƯỚC MŨI BẠN. ABSENT!")
-		else:
-			_fail_stage("HẾT GIỜ GỬI XE! BÁC BẢO VỆ: 'Thôi em về đi, mai học lại nha!'")
-
-func _update_clock() -> void:
-	var game_sec: int = 26 * 60 + int(elapsed_total * 2.0)
-	var phase_name: String = "CHẠY" if is_phase_2 else "ĐỖ XE"
-	timer_label.text = "07:%02d:%02d · %s %ds" % [game_sec / 60, game_sec % 60, phase_name, int(ceil(maxf(0.0, time_left)))]
-	if time_left < 8.0:
-		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
-		timer_label.modulate = Color(1.0, 0.35 + pulse * 0.3, 0.35)
-	else:
-		timer_label.modulate = Color.WHITE
-
-# ===========================================================================
-# PHA 1: QUÉT THẺ, TRANH Ô, ĐỖ CHO CHUẨN
-# ===========================================================================
-func _process_phase_1(delta: float) -> void:
-	_update_guard_nag(delta)
-	_update_rival(delta)
-
-	var p: Vector3 = player_bike.global_position
-	var dist_to_guard: float = p.distance_to(GUARD_POS)
-	if not has_scanned_card:
-		is_near_guard = dist_to_guard < 9.0
-		if is_near_guard and prompt_timer <= 0.0:
-			_say("[BẤM PHÍM E]: XUẤT TRÌNH THẺ SINH VIÊN FPTU DÂY CAM CHO BÁC BẢO VỆ!", GameFX.FPT_YELLOW, 0.2)
-			if Input.is_key_pressed(KEY_E):
-				_scan_student_card()
-		# Barie đang đóng: chặn xe ngay trước thanh chắn (z = 3.2)
-		if p.z > 1.0 and absf(p.x - GATE_U) < 7.5:
-			player_bike.global_position.z = 0.4
-			player_bike.set("current_speed_ms", 0.0)
-			_say("BÁC BẢO VỆ TUÝT CÒI: 'Thẻ sinh viên dây cam đâu em ơi?!' (Bấm [E])", GameFX.FPT_RED, 1.5)
-			GameFX.play_sfx("error", -4.0)
-	else:
-		is_near_guard = false
-		# Còi xe làm xe NPC giật mình
-		if Input.is_action_just_pressed("horn") and rival_root and not rival_done:
-			if rival_horn_cd <= 0.0 and p.distance_to(rival_root.global_position) < 10.0:
-				rival_pause = 1.6
-				rival_horn_cd = 4.0
-				_rival_say("GIẬT CẢ MÌNH!!")
-		_check_parking(delta)
-	rival_horn_cd = maxf(0.0, rival_horn_cd - delta)
-
-func _update_guard_nag(delta: float) -> void:
-	guard_nag_timer -= delta
-	if guard_nag_timer > 0.0:
-		return
-	guard_nag_timer = 7.0
-	var lines: Array[String]
-	if not has_scanned_card:
-		lines = ["Thẻ sinh viên đâu em?!", "Nhanh lên, 7h29 rồi đó!", "Không thẻ là không vô nha!", "Rẽ vô cổng bãi xe nè em!"]
-	else:
-		lines = ["Chạy thẳng tới bãi xe sau nhà!", "Đỗ lẹ lên em ơi!", "Bên trái làn còn ô kìa!", "Xe sau đang chờ đó!", "Dựng chân chống cho thẳng!"]
-	guard_bubble.text = lines[guard_nag_idx % lines.size()]
-	guard_nag_idx += 1
-	var tw := create_tween()
-	tw.tween_property(guard_bubble, "scale", Vector3(1.25, 1.25, 1.25), 0.12)
-	tw.tween_property(guard_bubble, "scale", Vector3.ONE, 0.18)
-
-func _rival_say(text: String) -> void:
-	if rival_bubble:
-		rival_bubble.text = text
-		var tw := create_tween()
-		tw.tween_property(rival_bubble, "scale", Vector3(1.3, 1.3, 1.3), 0.1)
-		tw.tween_property(rival_bubble, "scale", Vector3.ONE, 0.2)
-
-func _update_rival(delta: float) -> void:
-	if not rival_root or rival_done:
-		return
-	if rival_delay > 0.0:
-		rival_delay -= delta
-		if rival_delay <= 0.0:
-			_rival_say("Ô gần nhất là của tui nha!")
-		return
-	if rival_pause > 0.0:
-		rival_pause -= delta
-		return
-	if has_parked:
-		rival_done = true
-		_rival_say("Trời ơi mất chỗ rồi!")
-		return
-	if rival_wp_idx >= rival_waypoints.size():
-		rival_done = true
-		return
-	var target: Vector3 = rival_waypoints[rival_wp_idx]
-	var pos: Vector3 = rival_root.position
-	var to: Vector3 = target - pos
-	to.y = 0.0
-	var dist: float = to.length()
-	var is_last: bool = rival_wp_idx == rival_waypoints.size() - 1
-	if dist < 0.35:
-		if is_last:
-			_on_rival_reached_spot()
-			return
-		rival_wp_idx += 1
-		return
-	var speed: float = RIVAL_SPEED if not is_last else 2.2
-	var step: Vector3 = to.normalized() * minf(speed * delta, dist)
-	rival_root.position += step
-	var yaw: float = atan2(-to.x, -to.z)
-	rival_root.rotation.y = lerp_angle(rival_root.rotation.y, yaw, delta * 8.0)
-	# Nếu người chơi đang đứng trong ô -> NPC nhường
-	if is_last and dist < 3.5 and inside_spot:
-		rival_done = true
-		_rival_say("Ủa có người rồi hả? Thôi nhường!")
-
-func _on_rival_reached_spot() -> void:
-	rival_done = true
-	if has_parked or spot_stolen:
-		return
-	if inside_spot:
-		_rival_say("Ủa có người rồi hả? Thôi nhường!")
-		return
-	spot_stolen = true
-	_rival_say("HEHE NHANH CHÂN HƠN RỒI NHÉ!")
-	GameFX.play_sfx("error")
-	GameFX.shake(0.35)
-	GameFX.flash(GameFX.FPT_RED, 0.25, 0.3)
-	_apply_spot(spot_idx + 1)
-	_say("BỊ CƯỚP Ô RỒI! Ô TRỐNG KHÁC Ở DÃY ĐỐI DIỆN, GIỮA BÃI – THEO MŨI TÊN VÀNG!", GameFX.FPT_RED, 3.5)
-	mission_label.text = "Ô ĐÃ BỊ CHIẾM! TÌM Ô VÀNG MỚI Ở DÃY A GIỮA BÃI, ĐỖ THẲNG & DỪNG HẲN!"
-
-func _scan_student_card() -> void:
-	if has_scanned_card:
-		return
-	has_scanned_card = true
-	is_near_guard = false
-	GameFX.play_sfx("pop")
-	_say("ĐÃ QUÉT THẺ DÂY CAM! BARIE MỞ. CHẠY DỌC LỐI XE VEN TOÀ NHÀ TỚI BÃI XE PHÍA SAU, ĐỖ VÀO Ô VÀNG!", GameFX.FPT_GREEN, 3.0)
-	guard_bubble.text = "Ờ vô đi, bãi xe sau nhà, lẹ lên!"
-	var tween: Tween = create_tween().set_parallel(true)
-	tween.tween_property(barie_arm, "rotation_degrees:z", -80.0, 0.8).set_trans(Tween.TRANS_SINE)
-	if barie_arm2:
-		tween.tween_property(barie_arm2, "rotation_degrees:z", 80.0, 0.8).set_trans(Tween.TRANS_SINE)
-	mission_label.text = "CHẠY TỚI BÃI XE MÁY PHÍA SAU → LÁCH VÀO Ô VÀNG NHẤP NHÁY (XE KHÁC CŨNG ĐANG NHẮM!) – ĐỖ THẲNG & DỪNG HẲN"
-	mission_label.add_theme_color_override("font_color", Color("#F1C40F"))
-
-func _on_target_spot_entered(body: Node3D) -> void:
-	if body == player_bike and has_scanned_card and not has_parked:
-		inside_spot = true
-
-func _on_target_spot_exited(body: Node3D) -> void:
-	if body == player_bike and inside_spot and not has_parked:
-		inside_spot = false
-		if park_hold > 0.0 or has_scanned_card:
-			park_retries += 1
-		park_hold = 0.0
-
-func _check_parking(delta: float) -> void:
-	if not inside_spot or has_parked:
-		return
-	var sp: Vector3 = spot_candidates[spot_idx]
-	var p: Vector3 = player_bike.global_position
-	var speed: float = absf(float(player_bike.get("current_speed_ms")))
-	var fwd: Vector3 = -player_bike.global_transform.basis.z
-	var align_dot: float = absf(fwd.z) # dãy xe chạy dọc trục X -> xe phải nằm dọc trục Z
-	var aligned: bool = align_dot >= 0.906 # lệch < 25°
-	var centered: bool = absf(p.x - sp.x) < 0.7 and absf(p.z - sp.z) < 1.1
-
-	if speed < 0.8 and aligned and centered:
-		park_hold += delta
-		_say("ĐANG DỰNG CHÂN CHỐNG... %d%%" % int(park_hold / 0.6 * 100.0), GameFX.FPT_GREEN, 0.2)
-		if park_hold >= 0.6:
-			_on_parked()
-	else:
-		park_hold = maxf(0.0, park_hold - delta * 2.0)
-		if prompt_timer <= 0.2:
-			if not aligned:
-				var deg: int = int(rad_to_deg(acos(clampf(align_dot, 0.0, 1.0))))
-				_say("XE LỆCH %d°! CHỈNH THẲNG HÀNG VỚI DÃY XE (LÙI [S] RỒI VÀO LẠI)" % deg, GameFX.FPT_YELLOW, 0.2)
-			elif not centered:
-				_say("CHƯA VÀO HẲN Ô! TIẾN / LÙI [W]/[S] CHO GỌN", GameFX.FPT_YELLOW, 0.2)
-			else:
-				_say("DỪNG HẲN XE LẠI!", GameFX.FPT_YELLOW, 0.2)
-
-func _on_parked() -> void:
-	if has_parked:
-		return
-	has_parked = true
-	park_time_left = maxf(0.0, time_left)
-	player_bike.set("is_controls_locked", true)
-	if player_bike.has_method("park"):
-		player_bike.call("park")   # strobe / headlight off, horn melody stopped (owner-bike fix round)
-	GameFX.play_sfx("success")
-	GameFX.flash(GameFX.FPT_GREEN, 0.35, 0.4)
-	_say("ĐÃ GỬI XE! THANG MÁY KẸT CỨNG → CHẠY BỘ XUYÊN CAMPUS, LEO CẦU THANG NGOÀI TRỜI LÊN LAB 402!", GameFX.FPT_GREEN, 2.0)
-	guard_bubble.text = "Đỗ đẹp đó! Lên lớp lẹ đi!"
-	var tw := create_tween()
-	tw.tween_interval(1.3)
-	tw.tween_callback(_start_phase_2_stairs_climb)
-
-# ===========================================================================
-# PHA 2: AUTO-RUNNER THEO PATH3D
-# ===========================================================================
-func _start_phase_2_stairs_climb() -> void:
-	if is_phase_2 or is_stage_ended:
-		return
-	is_phase_2 = true
-	time_left = PHASE2_TIME
+## A new run from the bay (the scene's start; tests and sims call it again).
+func start_run() -> void:
+	for ob: Dictionary in obstacles:
+		if is_instance_valid(ob["node"]):
+			(ob["node"] as Node).queue_free()
+	for c: Dictionary in cup_list:
+		if is_instance_valid(c["node"]):
+			(c["node"] as Node).queue_free()
+	if runner_body and is_instance_valid(runner_body):
+		runner_body.queue_free()
+	if run_cam and is_instance_valid(run_cam):
+		run_cam.queue_free()
+	obstacles.clear()
+	cup_list.clear()
+	is_stage_ended = false
+	has_won = false
+	on_time = false
+	_end_t = -1.0
+	time_left = run_time
+	elapsed_total = 0.0
 	stamina = 100.0
 	run_progress = 0.0
 	run_speed_cur = 0.0
 	lane = 0
 	lane_x = 0.0
-	player_bike.set("is_controls_locked", true)
-	if floating_marker and is_instance_valid(floating_marker):
-		floating_marker.queue_free()
-		floating_marker = null
-	if rival_root and is_instance_valid(rival_root) and not rival_done:
-		rival_done = true
-
-	mission_label.text = "PHA 2: CHẠY BỘ XUYÊN CAMPUS & LEO 105 BẬC THANG NGOÀI TRỜI! NÉ SINH VIÊN ÁO CAM, XE ĐẨY, BĂNG RÔN – TỚI LAB 402 TRƯỚC 07:29!"
+	jump_t = -1.0
+	long_jump = false
+	slide_t = -1.0
+	stumble_timer = 0.0
+	exhausted_timer = 0.0
+	free_sprint_timer = 0.0
+	_tab_t = 0.0
+	stumbles = 0
+	dodges = 0
+	cups = 0
+	bought = false
+	runner_clip = ""
+	if end_panel:
+		end_panel.visible = false
+	mission_label.text = "TRỄ HỌC! LÊN LAB 402 TRƯỚC 07:30 · THEO HÀNG LY GIẤY · NHẢY TRÊN VẠCH NHẢY!"
 	mission_label.add_theme_color_override("font_color", GameFX.ui_accent())
 	stamina_panel.visible = true
-	stamina_label.text = "THỂ LỰC (GIỮ SHIFT ĐỂ SPRINT – HẾT LÀ HỤT HƠI!)"
+	stamina_label.text = "THỂ LỰC · GIỮ [SHIFT] CHẠY NHANH"
 	hud_run_panel.visible = true
 	_refresh_monster_label()
-
 	_build_route()
 	_spawn_runner()
 	_setup_run_camera()
 	_spawn_obstacles()
+	_spawn_cups()
 	GameFX.flash(Color.WHITE, 0.6, 0.5)
 	GameFX.play_sfx("whoosh")
-	_say("[A/D] ĐỔI LÀN · [SPACE] NHẢY QUA XE ĐẨY/VŨNG NƯỚC · [S] TRƯỢT DƯỚI BĂNG RÔN · [SHIFT] SPRINT · [Q] QUÁI THÚ", GameFX.ui_accent(), 5.0)
+	_say("[A/D] ĐỔI LÀN · [SPACE] NHẢY · [S] TRƯỢT · [SHIFT] SPRINT · [E] MUA QUÁI THÚ Ở MÁY CÓC MART", GameFX.ui_accent(), 4.0)
+
 
 func _spawn_runner() -> void:
 	runner_body = Node3D.new()
@@ -907,51 +640,86 @@ func _path_frame(progress: float) -> Dictionary:
 	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
 	return {"pos": base, "fwd": fwd, "right": right}
 
+## [fraction of the route, lanes, kind]: the first stretch's rhythm (each gap has its paper cups in a free lane), two on
+## the way to the atrium, the crowd (at crowd_at, built apart), the stairs: students coming down, one janitor's sign.
+const OBSTACLES: Array = [
+	[0.05, [0], "npc"], [0.09, [1], "teacher"], [0.13, [-1, 0], "cart"], [0.175, [-1], "npc"],
+	[0.215, [-1, 0, 1], "banner"], [0.26, [-1, 0, 1], "puddle"], [0.305, [0], "npc"], [0.345, [0, 1], "cart"],
+	[0.385, [-1], "teacher"], [0.44, [1], "npc"], [0.50, [-1, 0], "cart"],
+]
+const STAIR_OBSTACLES: Array = [
+	[0.1, [0], "npc"], [0.2, [-1], "npc"], [0.3, [1], "npc"], [0.4, [-1, 0], "npc"], [0.5, [0, 1], "npc"],
+	[0.62, [-1, 0, 1], "sign"], [0.72, [-1], "npc"], [0.8, [0, 1], "npc"], [0.88, [1], "npc"], [0.95, [-1, 0], "npc"],
+]
+
+
 func _spawn_obstacles() -> void:
-	# [tỉ lệ quãng đường, làn, loại] – mật độ tăng dần; đoạn cầu thang cuối chỉ có người & băng rôn
-	var spec: Array = [
-		[0.045, [0], "npc"],
-		[0.08, [1], "teacher"],
-		[0.11, [-1, 0], "cart"],
-		[0.16, [-1], "npc"],
-		[0.19, [-1, 0, 1], "banner"],
-		[0.24, [-1, 0, 1], "puddle"],
-		[0.28, [0], "npc"],
-		[0.32, [0, 1], "cart"],
-		[0.355, [-1], "teacher"],
-		[0.405, [1], "npc"],
-		[0.44, [-1, 0, 1], "banner"],
-		[0.49, [-1, 0, 1], "puddle"],
-		[0.535, [0], "npc"],
-		[0.575, [-1], "npc"],
-		[0.615, [-1, 0], "cart"],
-		[0.655, [1], "teacher"],
-		[0.69, [-1, 0, 1], "banner"],
-		[0.745, [0], "npc"],
-		[0.78, [-1, 0, 1], "puddle"],
-		[0.82, [0, 1], "cart"],
-		[0.86, [-1], "npc"],
-		[0.9, [-1, 0, 1], "banner"],
-		[0.935, [1], "teacher"],
-		[0.965, [0], "npc"]
-	]
 	obstacles.clear()
-	for item: Array in spec:
-		var prog: float = clampf(float(item[0]) * run_length, 5.0, run_length - 3.0)
+	for item: Array in OBSTACLES:
+		_add_obstacle(clampf(float(item[0]) * run_length, 5.0, run_length - 3.0), item[1], String(item[2]))
+	_add_obstacle(crowd_at, [-1, 0, 1], "crowd")
+	var stair_len: float = run_length - stairs_at
+	for item: Array in STAIR_OBSTACLES:
+		_add_obstacle(clampf(stairs_at + float(item[0]) * stair_len, stairs_at + 2.0, run_length - 3.0), item[1],
+			String(item[2]), true)
+
+
+func _add_obstacle(prog: float, lanes: Array, type: String, stairs: bool = false) -> void:
+	var node: Node3D = _make_obstacle_node(type, lanes)
+	staircase_root.add_child(node)
+	var ob: Dictionary = {
+		"type": type, "progress": prog, "lanes": lanes, "node": node,
+		"hit": false, "dodged": false, "active": type != "npc", "stairs": stairs,
+		"low": type in ["cart", "puddle"], "high": type in ["banner", "sign"], "crowd": type == "crowd",
+		"half_len": CROWD_HALF if type == "crowd" else (0.9 if type in ["cart", "puddle"] else 0.65),
+		"body": node.get_child(0) if type == "npc" else null
+	}
+	_place_obstacle(ob)
+	obstacles.append(ob)
+
+
+## The paper cups: three per gap of the first stretch, in a lane the next obstacle leaves free.
+func _spawn_cups() -> void:
+	cup_list.clear()
+	var prev: float = 6.0
+	var prev_lane: int = 0
+	for item: Array in OBSTACLES:
+		var at: float = clampf(float(item[0]) * run_length, 5.0, run_length - 3.0)
 		var lanes: Array = item[1]
-		var type: String = item[2]
-		var node: Node3D = _make_obstacle_node(type, lanes)
-		staircase_root.add_child(node)
-		var ob: Dictionary = {
-			"type": type, "progress": prog, "lanes": lanes, "node": node,
-			"hit": false, "dodged": false, "active": type != "npc",
-			"low": type in ["cart", "puddle"], "high": type == "banner",
-			"half_len": 0.9 if type in ["cart", "puddle"] else 0.65
-		}
-		if type == "npc":
-			node.visible = false
-		_place_obstacle(ob)
-		obstacles.append(ob)
+		var free_lane: int = prev_lane
+		if lanes.size() < 3:
+			for l: int in [0, -1, 1]:
+				if not (l in lanes):
+					free_lane = l
+					break
+		for k: int in range(CUPS_PER_GAP):
+			var p: float = lerpf(prev, at - 2.0, (float(k) + 1.0) / float(CUPS_PER_GAP + 1))
+			var node: Node3D = _make_cup()
+			staircase_root.add_child(node)
+			var c: Dictionary = {"progress": p, "lane": free_lane, "node": node, "taken": false}
+			var fr: Dictionary = _path_frame(p)
+			node.global_position = fr["pos"] + fr["right"] * (float(free_lane) * LANE_OFFSET) + Vector3(0.0, 0.25, 0.0)
+			cup_list.append(c)
+		prev = at + 2.0
+		prev_lane = free_lane
+
+
+func _make_cup() -> Node3D:
+	var root := Node3D.new()
+	var cup := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.11
+	cm.bottom_radius = 0.08
+	cm.height = 0.22
+	cup.mesh = cm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#F4F1EA")
+	mat.emission_enabled = true
+	mat.emission = Color("#FFD23F") * 0.35
+	cup.material_override = mat
+	root.add_child(cup)
+	return root
+
 
 func _lanes_center(lanes: Array) -> float:
 	var s: float = 0.0
@@ -974,7 +742,7 @@ func _make_obstacle_node(type: String, lanes: Array) -> Node3D:
 			var is_teacher: bool = type == "teacher"
 			var person: Node3D = CharacterBuilder.build({"preset": "lecturer" if is_teacher else "student", "seed": obstacles.size() * 17 + lanes.size() * 5 + (3 if is_teacher else 0), "name": "Person"})
 			root.add_child(person)
-			CharacterBuilder.set_speed(person, 1.1 if is_teacher else 2.6)
+			CharacterBuilder.set_speed(person, 1.1 if is_teacher else 0.0)   # a student walks once he wakes
 			if is_teacher:
 				CharacterBuilder.play(person, "carry")
 				var book := MeshInstance3D.new()
@@ -1102,13 +870,117 @@ func _make_obstacle_node(type: String, lanes: Array) -> Node3D:
 			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			lbl.position = Vector3(2.6, 1.1, 0.0)
 			root.add_child(lbl)
+		"crowd":
+			# a class just let out: a loose band of students crossing all three lanes, the "NHẢY!" strip painted before it
+			for i: int in range(7):
+				var s: Node3D = CharacterBuilder.build({"preset": "student", "seed": 700 + i * 13, "name": "Crowd%d" % i})
+				s.position = Vector3(-3.2 + float(i) * 1.05, 0.0, (float(i % 3) - 1.0) * 0.9)
+				s.rotation.y = PI * 0.5 if i % 2 == 0 else -PI * 0.5
+				CharacterBuilder.set_speed(s, 1.3)
+				root.add_child(s)
+			var strip := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(LANE_OFFSET * 3.0 + 0.4, 0.02, STRIP_M)
+			strip.mesh = sm
+			var mst := StandardMaterial3D.new()
+			mst.albedo_color = Color("#FFD23F")
+			mst.emission_enabled = true
+			mst.emission = Color("#FFD23F") * 0.5
+			strip.material_override = mst
+			strip.position = Vector3(0.0, 0.02, CROWD_HALF + 0.3 + STRIP_M * 0.5)
+			root.add_child(strip)
+			var sl := Label3D.new()
+			sl.text = "NHẢY!"
+			sl.font_size = 96
+			sl.outline_size = 16
+			sl.modulate = Color("#1B0F33")
+			sl.rotation_degrees.x = -90.0
+			sl.position = Vector3(0.0, 0.05, CROWD_HALF + 0.3 + STRIP_M * 0.5)
+			root.add_child(sl)
+			var lbl := Label3D.new()
+			lbl.text = "CẢ LỚP VỪA TAN · NHẢY TRÊN VẠCH!"
+			lbl.font_size = 22
+			lbl.outline_size = 8
+			lbl.modulate = Color("#FFD23F")
+			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lbl.position = Vector3(0.0, 2.4, 0.0)
+			root.add_child(lbl)
+		"sign":
+			# the janitor's "SÀN ƯỚT" sign hung across the stairs on a mop handle: slide under it
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color("#F1C40F")
+			var board := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(5.0, 0.6, 0.06)
+			board.mesh = bm
+			board.material_override = mat
+			board.position = Vector3(0.0, 1.15, 0.0)
+			root.add_child(board)
+			var lbl := Label3D.new()
+			lbl.text = "SÀN ƯỚT · TRƯỢT [S] BÊN DƯỚI!"
+			lbl.font_size = 20
+			lbl.outline_size = 7
+			lbl.modulate = Color("#1B0F33")
+			lbl.position = Vector3(0.0, 1.15, 0.05)
+			root.add_child(lbl)
+			var lbl2 := lbl.duplicate() as Label3D
+			lbl2.rotation_degrees.y = 180.0
+			lbl2.position.z = -0.05
+			root.add_child(lbl2)
+			var janitor: Node3D = CharacterBuilder.build({"preset": "student", "seed": 911, "name": "Janitor"})
+			janitor.position = Vector3(2.9, 0.0, 0.4)
+			root.add_child(janitor)
 	return root
 
-func _process_phase_2(delta: float) -> void:
+
+# ===========================================================================
+# THE MAIN LOOP
+# ===========================================================================
+func _process(delta: float) -> void:
+	if _end_t >= 0.0:
+		_end_t -= delta
+		if _end_t < 0.0:
+			_launch_class()
+		return
+	if is_stage_ended:
+		return
+	if not run_for.is_empty():
+		var held: bool = bool(tab_override) if tab_override != null else Input.is_physical_key_pressed(KEY_TAB)
+		_tab_t = _tab_t + delta if held else 0.0
+		if _tab_t >= WarmUp.HOLD_S:
+			skip_run()
+			return
+	time_left -= delta
+	elapsed_total += delta
+	_update_clock()
+	if prompt_timer > 0.0:
+		prompt_timer -= delta
+		if prompt_timer <= 0.0:
+			prompt_panel.visible = false
+	if monster_can and is_instance_valid(monster_can):
+		monster_can.rotate_y(delta * 2.0)
+		monster_can.position.y = 1.4 + sin(Time.get_ticks_msec() * 0.004) * 0.15
+	_process_run(delta)
+	if time_left <= 0.0 and not is_stage_ended:
+		if run_for.is_empty():
+			_fail_stage("07:30! GIẢNG VIÊN ĐÓNG CỬA LAB 402 NGAY TRƯỚC MŨI BẠN.")
+		else:
+			_end_story_run(false)
+
+
+func _update_clock() -> void:
+	var game_sec: int = 29 * 60 - int(ceil(maxf(0.0, time_left)))
+	timer_label.text = "07:%02d:%02d · CÒN %ds" % [game_sec / 60, game_sec % 60, int(ceil(maxf(0.0, time_left)))]
+	if time_left < 8.0:
+		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
+		timer_label.modulate = Color(1.0, 0.35 + pulse * 0.3, 0.35)
+	else:
+		timer_label.modulate = Color.WHITE
+
+
+func _process_run(delta: float) -> void:
 	if not runner_body or is_stage_ended:
 		return
-
-	# --- Thể lực & trạng thái ---
 	if stumble_timer > 0.0:
 		stumble_timer -= delta
 	if exhausted_timer > 0.0:
@@ -1121,49 +993,53 @@ func _process_phase_2(delta: float) -> void:
 			GameFX.clear_vignette()
 			stamina = maxf(stamina, 28.0)
 	free_sprint_timer = maxf(0.0, free_sprint_timer - delta)
-
-	var sprint_held: bool = Input.is_key_pressed(KEY_SHIFT)
+	var sprint_held: bool = bool(sprint_override) if sprint_override != null else Input.is_key_pressed(KEY_SHIFT)
 	var sprinting: bool = false
 	if sprint_held and stumble_timer <= 0.0 and exhausted_timer <= 0.0 and (stamina > 0.0 or free_sprint_timer > 0.0):
 		sprinting = true
 		if free_sprint_timer <= 0.0:
-			stamina -= 24.0 * delta
+			stamina -= 24.0 / Perks.mul("sprint_time") * delta
 			if stamina <= 0.0:
 				stamina = 0.0
 				_trigger_exhausted()
 				sprinting = false
 	else:
-		stamina = minf(100.0, stamina + 9.0 * delta)
+		stamina = minf(100.0, stamina + 9.0 * Perks.mul("stamina_regen") * delta)
 	stamina_bar.value = stamina
 	GameFX.set_bar_color(stamina_bar, GameFX.FPT_GREEN if stamina > 40.0 else (GameFX.FPT_YELLOW if stamina > 15.0 else GameFX.FPT_RED))
-
-	# --- Tốc độ chạy theo tuyến ---
 	var target_speed: float = SPRINT_SPEED if sprinting else RUN_SPEED
+	if stairs_at >= 0.0 and run_progress >= stairs_at:
+		target_speed *= STAIR_SPEED_K
 	if exhausted_timer > 0.0:
 		target_speed *= 0.5
 	if stumble_timer > 0.0:
 		target_speed = 0.0
 	run_speed_cur = move_toward(run_speed_cur, target_speed, delta * (14.0 if target_speed > run_speed_cur else 30.0))
 	run_progress = minf(run_progress + run_speed_cur * delta, run_length)
-
 	if jump_t >= 0.0:
-		jump_t += delta / JUMP_DURATION
+		jump_t += delta / (LONG_JUMP_S if long_jump else JUMP_DURATION)
 		if jump_t >= 1.0:
 			jump_t = -1.0
+			long_jump = false
 	if slide_t >= 0.0:
 		slide_t += delta / SLIDE_DURATION
 		if slide_t >= 1.0:
 			slide_t = -1.0
-
 	_update_runner_transform(delta, sprinting)
 	_update_obstacles(delta)
+	_update_cups()
 	_update_checkpoints()
 	_update_run_camera(delta)
-
 	run_progress_bar.value = run_progress / run_length * 100.0
-
+	if machine_offset >= 0.0 and not bought and monster_can != null and absf(run_progress - machine_offset) <= BUY_NEAR_M \
+			and prompt_timer <= 0.0:
+		_say("[E] MUA QUÁI THÚ %d CV · ĐẦY THỂ LỰC · HĂNG MÁU" % _quai_thu_price(), GameFX.FPT_GREEN, 0.4)
 	if run_progress >= run_length - 0.4:
-		_complete_stage()
+		if run_for.is_empty():
+			_complete_stage()
+		else:
+			_end_story_run(true)
+
 
 func _trigger_exhausted() -> void:
 	exhausted_timer = 2.5
@@ -1172,32 +1048,36 @@ func _trigger_exhausted() -> void:
 	GameFX.popup("HỤT HƠI! CHẠY CHẬM LẠI 2.5s... (Quái Thú: [Q])", GameFX.FPT_RED, 28, 1.6)
 	GameFX.shake(0.3)
 
+## [Q]: a carried Quái Thú (StageManager item "monster", from Cóc Mart).
 func _try_drink_monster() -> void:
 	if StageManager.consume_item("monster"):
-		stamina = 100.0
-		exhausted_timer = 0.0
-		free_sprint_timer = 3.0
-		GameFX.clear_vignette()
-		GameFX.play_sfx("cash")
-		GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
-		GameFX.popup("QUÁI THÚ! +100% THỂ LỰC, 3s SPRINT MIỄN PHÍ!", GameFX.FPT_GREEN, 30, 1.4)
+		_drink(false)
 		_refresh_monster_label()
 	else:
 		GameFX.play_sfx("error", -6.0)
-		GameFX.popup("KHÔNG CÓ QUÁI THÚ! (Lần sau ghé máy bán nước sau toà nhà / Cóc Mart Màn 5)", Color("#BDC3C7"), 22, 1.2)
+		GameFX.popup("KHÔNG CÓ QUÁI THÚ! (Mua ở máy Cóc Mart cạnh bãi xe: [E] khi chạy ngang)", Color("#BDC3C7"), 22, 1.2)
+
+
+func _drink(buff: bool) -> void:
+	stamina = 100.0
+	exhausted_timer = 0.0
+	free_sprint_timer = 3.0
+	GameFX.clear_vignette()
+	GameFX.play_sfx("cash")
+	GameFX.flash(GameFX.FPT_GREEN, 0.3, 0.3)
+	GameFX.popup("QUÁI THÚ! ĐẦY THỂ LỰC, 3 GIÂY SPRINT MIỄN PHÍ%s" % (" · HĂNG MÁU 3 PHÚT" if buff else ""), GameFX.FPT_GREEN, 30, 1.4)
+
 
 func _update_runner_transform(delta: float, sprinting: bool) -> void:
 	var fr: Dictionary = _path_frame(run_progress)
 	lane_x = lerpf(lane_x, float(lane) * LANE_OFFSET, delta * 10.0)
 	var jump_h: float = 0.0
 	if jump_t >= 0.0:
-		jump_h = 1.15 * sin(PI * clampf(jump_t, 0.0, 1.0))
+		jump_h = (1.8 if long_jump else 1.15) * sin(PI * clampf(jump_t, 0.0, 1.0))
 	runner_body.global_position = fr["pos"] + fr["right"] * lane_x + Vector3(0.0, jump_h, 0.0)
 	var fwd: Vector3 = fr["fwd"]
 	var target_yaw: float = atan2(-fwd.x, -fwd.z)
 	runner_body.rotation.y = lerp_angle(runner_body.rotation.y, target_yaw, delta * 10.0)
-
-	# Dáng người: trượt / nhảy / vấp / chạy – clip + nhịp bước của CharacterBuilder
 	var target_rot_x: float = 0.0
 	var target_y: float = 0.0
 	var clip: String = ""
@@ -1224,6 +1104,7 @@ func _update_runner_transform(delta: float, sprinting: bool) -> void:
 		else:
 			CharacterBuilder.play(runner_visual, clip)
 
+
 func _update_obstacles(delta: float) -> void:
 	for ob: Dictionary in obstacles:
 		if ob["hit"]:
@@ -1232,11 +1113,11 @@ func _update_obstacles(delta: float) -> void:
 		match ob["type"]:
 			"npc":
 				if not ob["active"]:
-					if ob["progress"] - run_progress < 30.0:
+					if ob["progress"] - run_progress < NPC_WAKE_M:
 						ob["active"] = true
-						node.visible = true
+						CharacterBuilder.set_speed(ob["body"], 2.6)
 				else:
-					ob["progress"] -= 3.2 * delta
+					ob["progress"] -= (STAIR_NPC_SPEED if bool(ob["stairs"]) else NPC_SPEED) * delta
 					_place_obstacle(ob)
 					if ob["progress"] < run_progress - 4.0:
 						ob["hit"] = true
@@ -1245,51 +1126,82 @@ func _update_obstacles(delta: float) -> void:
 			"teacher":
 				ob["progress"] = minf(ob["progress"] + 1.1 * delta, run_length - 2.0)
 				_place_obstacle(ob)
-
 		var dp: float = ob["progress"] - run_progress
+		if bool(ob["dodged"]):
+			continue
+		# in its lane and its depth: the jump / slide must hold from the front edge to the middle (then it is cleared)
 		if absf(dp) < float(ob["half_len"]) and (lane in ob["lanes"]):
 			var safe: bool = false
-			if ob["low"] and jump_t >= 0.08 and jump_t < 0.95:
+			if bool(ob["crowd"]):
+				safe = long_jump and jump_t >= 0.0
+			elif ob["low"] and jump_t >= 0.08 and jump_t < 0.95:
 				safe = true
 			elif ob["high"] and slide_t >= 0.05 and slide_t < 0.95:
 				safe = true
 			if safe:
-				if not ob["dodged"]:
+				if dp <= 0.0:
 					ob["dodged"] = true
 					dodges += 1
-					GameFX.popup("NÉ ĐẸP! +20", GameFX.FPT_YELLOW, 24, 0.5)
+					GameFX.popup("NHẢY QUA CẢ LỚP!" if bool(ob["crowd"]) else "NÉ ĐẸP!", GameFX.FPT_YELLOW, 24, 0.5)
 					GameFX.play_sfx("pop", -6.0, 1.3)
 				continue
 			_stumble(ob)
+
+
+## The paper cups: one in the runner's lane as he passes is +CUP_S s.
+func _update_cups() -> void:
+	for c: Dictionary in cup_list:
+		if c["taken"]:
+			continue
+		var dp: float = float(c["progress"]) - run_progress
+		if dp < -1.0:
+			c["taken"] = true
+			(c["node"] as Node3D).visible = false
+			continue
+		if absf(dp) < 0.6 and lane == int(c["lane"]) and jump_t < 0.0:
+			c["taken"] = true
+			cups += 1
+			time_left += CUP_S
+			(c["node"] as Node3D).visible = false
+			GameFX.play_sfx("tick", -10.0, 1.6)
+
 
 func _stumble(ob: Dictionary) -> void:
 	ob["hit"] = true
 	stumbles += 1
 	var type: String = ob["type"]
 	var is_slip: bool = type == "puddle"
-	stumble_timer = 0.75 if is_slip else 1.1
+	stumble_timer = SLIP_S if is_slip else STUMBLE_S
 	run_speed_cur = 0.0
 	jump_t = -1.0
+	long_jump = false
 	slide_t = -1.0
-	stamina = maxf(0.0, stamina - 15.0)
+	stamina = maxf(0.0, stamina - STUMBLE_STAMINA)
 	GameFX.shake(0.55)
 	GameFX.flash(GameFX.FPT_RED, 0.3, 0.3)
 	GameFX.play_sfx("thud")
 	var msg: String
 	match type:
 		"npc": msg = "VẤP SINH VIÊN! 'Ủa đi đứng kiểu gì vậy?!'"
-		"teacher": msg = "ĐỤNG CÔ! 'Em chạy đâu mà dữ vậy?!' -15 thể lực"
+		"teacher": msg = "ĐỤNG CÔ! 'Em chạy đâu mà dữ vậy?!' -%d thể lực" % int(STUMBLE_STAMINA)
 		"cart": msg = "ĐÂM XE ĐẨY! Xô chậu đổ hết..."
 		"banner": msg = "DÍNH BĂNG RÔN! Quấn cổ luôn rồi!"
+		"crowd": msg = "LẠC GIỮA CẢ LỚP! Phải nhảy trên vạch NHẢY!"
+		"sign": msg = "ĐỤNG BIỂN SÀN ƯỚT! Phải trượt [S] bên dưới!"
 		_: msg = "TRƯỢT SÀN ƯỚT! 'Đã bảo có biển rồi mà!'"
 	GameFX.popup(msg, GameFX.FPT_RED, 24, 1.1)
 	GameFX.float_text(self, runner_body.global_position + Vector3(0, 2.2, 0), "VẤP!" if not is_slip else "TRƯỢT!", GameFX.FPT_RED, 48)
+	if type == "crowd":
+		# he bumps into the class and stops at its front, then walks through it (hit once, the crowd stays)
+		run_progress = maxf(0.0, float(ob["progress"]) - float(ob["half_len"]) - 0.2)
+		return
 	var node: Node3D = ob["node"]
 	if type in ["npc", "teacher"] and is_instance_valid(node):
 		var tw := create_tween()
 		tw.tween_property(node, "position", node.position + node.global_transform.basis.x * 2.5, 0.5)
 		tw.tween_property(node, "scale", Vector3(0.01, 0.01, 0.01), 0.2)
 		tw.tween_callback(node.queue_free)
+
 
 func _update_checkpoints() -> void:
 	for cp: Dictionary in checkpoints:
@@ -1299,7 +1211,7 @@ func _update_checkpoints() -> void:
 			cp["done"] = true
 			GameFX.play_sfx("res://assets/audio/checkpoint_bell.wav", -2.0)
 			GameFX.popup(cp["text"], GameFX.FPT_YELLOW, 28, 1.5)
-			GameFX.float_text(self, runner_body.global_position + Vector3(0, 2.4, 0), "✓", GameFX.FPT_GREEN, 56)
+
 
 func _update_run_camera(delta: float) -> void:
 	if not run_cam or not runner_body:
@@ -1316,37 +1228,51 @@ func _update_run_camera(delta: float) -> void:
 	run_cam.fov = lerpf(run_cam.fov, target_fov, delta * 4.0)
 
 # ===========================================================================
-# KẾT THÚC MÀN
+# THE END
 # ===========================================================================
+## The best time (Progress stat RECORD_STAT, the smallest): true when this one is a new record.
+func _keep_record(secs: float) -> bool:
+	var best: float = Progress.stat(RECORD_STAT)
+	if best > 0.0 and secs >= best:
+		return false
+	Progress.add_stat(RECORD_STAT, secs - best)
+	return true
+
+
+static func rank_for(spare: float, n_stumbles: int) -> String:
+	if spare >= 6.0 and n_stumbles == 0:
+		return "S"
+	if spare >= 3.0 and n_stumbles <= 1:
+		return "A"
+	return "B"
+
+
+func _lines() -> Array:
+	return [["Thời gian", "%s giây" % StageShell.num_vi(elapsed_total), ""],
+		["Vấp ngã", "%d lần" % stumbles, ""],
+		["Ly giấy", "%d (+%s giây)" % [cups, StageShell.num_vi(float(cups) * CUP_S)], ""]]
+
+
 func _complete_stage() -> void:
 	if is_stage_ended:
 		return
 	is_stage_ended = true
 	has_won = true
+	on_time = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.clear_vignette()
+	var record: bool = _keep_record(elapsed_total) if elapsed_total > 0.5 else false
+	if sim:
+		return
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
+	var rank: String = rank_for(maxf(0.0, time_left), stumbles)
+	StageShell.finish(STAGE_ID, {"won": true, "rank": rank, "score": int(maxf(0.0, time_left) * 50.0) + cups * 10,
+		"host": self, "title": "Chạy lên lớp" + (" · KỶ LỤC MỚI" if record else ""), "lines": _lines(),
+		"detail": "time=%.1f stumbles=%d dodges=%d cups=%d" % [elapsed_total, stumbles, dodges, cups],
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_3_CLASSROOM)})
+	stage_completed.emit()
 
-	var park_score: int = maxi(0, 350 - park_retries * 60 - (50 if spot_stolen else 0)) + int(park_time_left * 5.0)
-	var run_score: int = int(maxf(0.0, time_left) * 22.0) + maxi(0, 300 - stumbles * 70) + dodges * 20
-	var score: int = park_score + run_score
-	var rank: String = GameFX.rank_for(float(score), 1050.0, 800.0, 500.0)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_2_PARKING, {
-		"result": "win", "score": score, "rank": rank,
-		"detail": "park=%d run=%d stumbles=%d dodges=%d" % [park_score, run_score, stumbles, dodges]
-	})
-
-	modal_title.text = "LÊN TỚI LAB 402 SAU 105 BẬC THANG! RANK %s" % rank
-	modal_title.modulate = Color("#2ECC71")
-	modal_sub.text = "Gửi xe xong (%s), chạy bộ %d m xuyên campus – bãi xe, sân trong, sảnh, cầu thang ngoài trời:\n%d lần vấp · %d pha né đẹp · còn dư %ds. Vào Lab 402 lúc 07:29!\nĐiểm: %d (đỗ xe %d + chạy bộ %d)" % [
-		("bị cướp ô, đỗ ô dự phòng" if spot_stolen else "ô gần nhất"), int(run_length), stumbles, dodges, int(maxf(0.0, time_left)), score, park_score, run_score
-	]
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
-	emit_signal("stage_completed")
 
 func _fail_stage(reason: String) -> void:
 	if is_stage_ended:
@@ -1354,30 +1280,60 @@ func _fail_stage(reason: String) -> void:
 	is_stage_ended = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.clear_vignette()
+	if sim:
+		return
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
-	if player_bike:
-		player_bike.set("is_controls_locked", true)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_2_PARKING, {"result": "fail", "score": 0, "rank": "C", "detail": reason})
-	modal_title.text = "THẤT BẠI - BỊ ĐÁNH ABSENT!"
-	modal_title.modulate = Color("#E74C3C")
-	var progress_txt: String = ""
-	if is_phase_2:
-		progress_txt = "\nBạn đã chạy được %d%% quãng đường – thiếu chút nữa thôi!" % int(run_progress / run_length * 100.0)
-	modal_sub.text = reason + progress_txt
-	next_btn.visible = false
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(STAGE_ID, {"won": false, "rank": "C", "score": 0, "host": self, "title": "Chạy lên lớp",
+		"lines": _lines(), "detail": "%s (%d %%)" % [reason, int(run_progress / maxf(run_length, 1.0) * 100.0)], "tip": T_TIP,
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_3_CLASSROOM)})
 
-func _on_next_pressed() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	StageManager.change_stage(StageManager.StageID.STAGE_3_CLASSROOM)
 
-func _on_menu_pressed() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	StageManager.open_stage_select()
+## StageShell's retry: the run again in place (the campus stays built).
+func shell_retry() -> void:
+	start_run()
 
-func _on_retry_pressed() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().reload_current_scene()
+
+## The story run ends: in time "ĐÚNG GIỜ" (+ON_TIME_CV, one free miss in the class), else "TRỄ 5 PHÚT" (late); the
+## banner holds END_HOLD_S, then the class starts.
+func _end_story_run(in_time: bool) -> void:
+	if is_stage_ended:
+		return
+	is_stage_ended = true
+	has_won = in_time
+	on_time = in_time
+	GameFX.clear_vignette()
+	if in_time:
+		_keep_record(elapsed_total)
+		Progress.earn(ON_TIME_CV, "Đúng giờ")
+		run_for["extras"] = {"free_misses": 1}
+		GameFX.play_sfx("success", -2.0)
+	else:
+		run_for["extras"] = {"late": true}
+		GameFX.play_sfx("error", -4.0)
+	end_label.text = ("%s +%d CV · được miễn 1 lỗi" % [T_ON_TIME, ON_TIME_CV]) if in_time else ("%s · vào lớp bị trừ 1 mạng" % T_LATE)
+	end_label.add_theme_color_override("font_color", GameFX.FPT_GREEN if in_time else GameFX.FPT_RED)
+	end_panel.visible = true
+	_end_t = END_HOLD_S
+
+
+## [Tab] held WarmUp.HOLD_S in the story run: straight to the class, no bonus, no penalty.
+func skip_run() -> void:
+	if run_for.is_empty() or is_stage_ended:
+		return
+	is_stage_ended = true
+	run_for["extras"] = {}
+	_launch_class()
+
+
+func _launch_class() -> void:
+	_end_t = -1.0
+	if sim:
+		return
+	var sm: Node = get_node_or_null("/root/StageManager")
+	var sd: Node = get_node_or_null("/root/StoryDirector")
+	if sm:
+		sm.set("story_context", {})
+	var ok: bool = sd != null and bool(sd.call("launch_class", String(run_for.get("class", "")), int(run_for.get("level", -1)),
+		run_for.get("xf", null), run_for.get("extras", {})))
+	if not ok and sm:
+		sm.call("go_to_roam")

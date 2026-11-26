@@ -32,8 +32,8 @@ var stage_info: Dictionary = {
 		"desc": "Drift [SPACE], lách sát xe ngược chiều ăn giây thưởng, né ổ gà, dừng đèn đỏ, cán đích trước 07:30!"
 	},
 	StageID.STAGE_2_PARKING: {
-		"title": "MÀN 2: [07:26 AM] BÃI XE D1 & CHINH PHỤC NGỌN NÚI 11 TẦNG",
-		"desc": "Quét thẻ [E], tranh ô đỗ với xe khác, đỗ cho thẳng, rồi chạy bộ né sinh viên leo lên Lab 402!"
+		"title": "MÀN 2: [07:26 AM] CHẠY LÊN LỚP",
+		"desc": "Trễ học! Từ bãi xe chạy lên Lab 402 trước 07:30: đi theo hàng ly giấy, nhảy trên vạch NHẢY! qua cả lớp vừa tan, leo cầu thang!"
 	},
 	StageID.STAGE_3_CLASSROOM: {
 		"title": "MÀN 3: [07:30 AM] ROLL CALL FAP 4G & PHÒNG HỌC 16°C",
@@ -41,7 +41,7 @@ var stage_info: Dictionary = {
 	},
 	StageID.STAGE_4_VOVINAM: {
 		"title": "MÀN 4: [09:30 AM] VOVINAM ĐẠI CHIẾN & ĐÒN KẸP CỔ #21",
-		"desc": "Rhythm 3 vòng nhanh dần, combo x4, hít đất nếu sai, rồi chuỗi 5 bước thi triển Đòn chân kẹp cổ số 21!"
+		"desc": "Võ đường: thầy hô, đồng môn đỡ đòn. Năm cấp đai: đấm, đá, đỡ rồi phản, lăn né, quật, rồi thi lên đai với Đòn chân kẹp cổ số 21!"
 	},
 	StageID.STAGE_5_CANTEEN: {
 		"title": "MÀN 5: [11:30 AM] CĂN TIN ĐẠI CHIẾN & CÓC MART 24H",
@@ -69,9 +69,9 @@ const CONTROLS_GUIDE: Array = [
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [SHIFT] nitro · [C] nhìn sau · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
-	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú"],
+	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: giữ [TAB] bỏ qua"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
-	["Màn 4 – Vovinam", "[←][→][↑][↓][SPACE] theo nốt (hoặc A D W S) · hít đất mash [SPACE] · finisher: giữ [W], [SPACE], [←][→] luân phiên, [SPACE], [↓]"],
+	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] phản đòn khi viền vàng sáng · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
 	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
 	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
 	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]

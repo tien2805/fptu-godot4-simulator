@@ -932,7 +932,11 @@ func _refresh_class_markers() -> void:
 
 func _short_title(stage_id: int) -> String:
 	var full: String = _stage_title(stage_id)
-	return full.get_slice("] ", 1) if full.contains("] ") else full
+	var t: String = full.get_slice("] ", 1) if full.contains("] ") else full
+	# w9-dojo: Màn 2's run (KHÁM PHÁ CAMPUS) shows the best time, Progress stat run_lab402_best
+	if stage_id == int(StageManagerScript.StageID.STAGE_2_PARKING) and Progress.stat("run_lab402_best") > 0.0:
+		t += " · kỷ lục %s giây" % StageShell.num_vi(Progress.stat("run_lab402_best"))
+	return t
 
 
 func _update_hotspot() -> void:
