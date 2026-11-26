@@ -179,6 +179,11 @@ var grounds: int = 0
 var _fin_impact: float = CombatData.FINISHER_IMPACT
 var _fin_len: float = CombatData.FINISHER_S
 var _act: Dictionary = {}                # e_action()'s answer, reused (read it at once)
+## Wave 10 fight2: the environmental finishers of the running fight (MeleeFight sets it at start, clears it at its end):
+## a dazed foe next to a marked object, a wall or with the player behind him gets that one (e_action kind "env").
+var env_fin: Finishers = null
+var env_done: int = 0
+var _env_kind: String = ""
 
 
 func _ready() -> void:
@@ -383,10 +388,11 @@ func flow_target() -> Node3D:
 	return best
 
 
-## Wave 10 fight2 (spec 16.5): what [E] does now, the first that applies: the flow takedown ("flow"), the finisher on a
-## dazed foe ("finisher"), a throw ("throw"), the ground finisher on a foe lying after a knock-down ("ground"), picking up
-## an improvised weapon ("prop"); {} = nothing ([E] goes on to the
-## arena's table flip, a marker, a call). {"kind", "target"}. The Dictionary is reused: read it at once, do not keep it.
+## Wave 10 fight2 (spec 16.5): what [E] does now, the first that applies: the flow takedown ("flow"), the environmental
+## finisher on a dazed foe next to an object, a wall or with the player behind him ("env", its kind in "env"), the finisher
+## on a dazed foe ("finisher"), a throw ("throw"), the ground finisher on a foe lying after a knock-down ("ground"),
+## picking up an improvised weapon ("prop"); {} = nothing ([E] goes on to the arena's table flip, a marker, a call).
+## {"kind", "target"[, "env"]}. The Dictionary is reused: read it at once, do not keep it.
 func e_action() -> Dictionary:
 	_act.clear()
 	if player == null:
@@ -396,6 +402,13 @@ func e_action() -> Dictionary:
 		return _set_act("flow", ft)
 	var dz: Node3D = finisher_target()
 	if dz != null:
+		var ek: String = ""
+		if env_fin != null and is_instance_valid(env_fin) and not (Perks.on("finisher_21") and is_last(dz)):
+			ek = env_fin.env_of(dz)              # the leg scissor 21 perk keeps the last foe's finisher its own
+		if ek != "":
+			_set_act("env", dz)
+			_act["env"] = ek
+			return _act
 		return _set_act("finisher", dz)
 	var tt: Node3D = throw_target()
 	if tt != null:
@@ -421,6 +434,8 @@ func _do_e(act: Dictionary) -> void:
 	match String(act.get("kind", "")):
 		"flow":
 			_start_flow(t)
+		"env":
+			_start_env(t, String(act.get("env", "")))
 		"finisher":
 			_start_finisher(t)
 		"throw":
@@ -1241,6 +1256,32 @@ func _start_finisher(e: Node3D) -> void:
 	finisher.emit(e)
 
 
+## Wave 10 fight2: the environmental finisher (Finishers.KINDS) on a dazed foe: the finisher's timing and outcome
+## (take_finisher), the object's canned beat at its impact (env_fin.play) in place of the tumble; the grab for the sleeper
+## hold, else the hip throw.
+func _start_env(e: Node3D, kind: String) -> void:
+	if e == null or kind == "" or not bool(e.call("take_finisher_start", self)):
+		return
+	state = St.FINISHER
+	state_t = 0.0
+	queued = ""
+	blocking = false
+	hit_done = false
+	_fin_target = e
+	_fin_kind = "env"
+	_env_kind = kind
+	_fin_impact = CombatData.FINISHER_IMPACT
+	_fin_len = CombatData.FINISHER_S
+	finishers += 1
+	env_done += 1
+	_face(e)
+	_chase_left = CombatData.LUNGE_MAX
+	_track(e, 1.0)
+	if pose:
+		pose.set_pose("grab" if kind == "behind" else "hip_throw", 0.0, CombatData.FINISHER_S * 0.9)
+	finisher.emit(e)
+
+
 ## Wave 10 fight2: the flow takedown on a foe who is up (flow_target): held at once, knocked out at FLOW_IMPACT (a kick),
 ## FLOW_S in all; it spends the flow. Invulnerable like the finisher (St.FINISHER).
 func _start_flow(e: Node3D) -> void:
@@ -1330,15 +1371,25 @@ func _finishing() -> void:
 			_cue("impact_heavy", at, 2.0)
 			_cue("bonk", at, -2.0)
 			var last: bool = r == "ko" and is_last(_fin_target)
+			var env: bool = _fin_kind == "env"
+			if env and r != "ignored" and env_fin != null and is_instance_valid(env_fin):
+				env_fin.play(_env_kind, _fin_target, player.global_position, r)   # the object's beat, no tumble
 			Impact.hit(self, "finisher", {"pos": at, "dir": WeaponMath.flat_dir(_fin_target.global_position - player.global_position),
-				"target": _fin_target, "fx": fx, "last": last})
+				"target": null if env else _fin_target, "orbit_target": _fin_target, "fx": fx, "last": last})
 			tiers.append("finisher")
 			if last:
 				slowmo_count += 1                # the orbit's slow motion replaces the finisher's
 			else:
 				_slowmo()
 			if hud:
-				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else (CombatData.T_FLOW if _fin_kind == "flow" else CombatData.T_FINISHED), CombatHUD.GOLD)
+				var line: String = CombatData.T_FINISHED
+				if _fin_kind == "21":
+					line = "ĐÒN CHÂN SỐ 21!"
+				elif _fin_kind == "flow":
+					line = CombatData.T_FLOW
+				elif env:
+					line = String(CombatData.T_ENV.get(_env_kind, CombatData.T_FINISHED))
+				hud.popup(line, CombatHUD.GOLD)
 	if state_t >= _fin_len:
 		_fin_target = null
 		_last_end = _t

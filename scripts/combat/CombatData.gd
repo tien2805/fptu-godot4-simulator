@@ -288,7 +288,7 @@ static func pose(pose_name: String, u: float) -> Dictionary:
 			if not _pose_cache.has(pose_name):
 				_pose_cache[pose_name] = _static_pose(pose_name)
 			return _pose_cache[pose_name]
-		"stunned", "taunt", "dodge_lean", "hip_throw", "winded":
+		"stunned", "taunt", "dodge_lean", "hip_throw", "winded", "grab":   # grab: Wave 10 fight2, the sleeper hold
 			return CineMoves.code_pose(pose_name, u)
 		"react_front", "react_back", "react_l", "react_r":
 			return _react_pose(pose_name, u)

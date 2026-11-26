@@ -7,7 +7,12 @@
 #      who is up: knocked out at FLOW_IMPACT, the flow spent, "HẠ NHANH"; a boss and Dolly are never its foe; a dazed foe
 #      gets the finisher, not the flow takedown; the rank card's "Chuỗi tốt nhất" line (weight 0, the letter unchanged);
 #   C. the ground finisher "[E] Giáng chỏ" on a foe lying after a knock-down: he stays down until it lands (past his lie),
-#      30 damage over 40 % HP, a knockout where he lies under it (no tumble), a boss only takes the damage; one per knock-down.
+#      30 damage over 40 % HP, a knockout where he lies under it (no tumble), a boss only takes the damage; one per knock-down;
+#   D. the environmental finishers (Finishers): the gold rim on a marked object only while a foe is dazed, "[E] Úp thùng
+#      rác" next to a bin (he goes in legs up, the bin spent until a reset), a wall behind him, the sleeper hold from behind
+#      (Z z z), the plain finisher in front with nothing near, Dolly's knock-down by the cart (the finisher's outcome), never
+#      a boss; a stool stack scatters and stacks again on reset; the street contract through a stub (proxies at a free-roam
+#      fight's start, freed at its end), none without the static.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  bash tools/gdtest.sh tests/test_fight_flow.gd
 extends SceneTree
@@ -163,6 +168,8 @@ func _on_physics() -> void:
 			_takedown(t)
 		"ground":
 			_ground(t)
+		"env":
+			_env(t)
 		"rank":
 			_rank()
 
@@ -285,7 +292,245 @@ func _ground(t: int) -> void:
 		_check(not e.is_ko() and is_equal_approx(e.hp, 5.0), "a boss under 40 %% takes the damage, no knockout (hp %.0f, %s)" % [e.hp, e.state_name()])
 	if t == 61 + int(CombatData.GROUND_S * 60.0) * 3 + 120:
 		_drop(e)
-		_next("rank")
+		_next("env")
+
+
+# ---------------------------------------------------------------------------
+# D: the environmental finishers (a step machine: each step waits for its condition or STEP_MAX frames)
+# ---------------------------------------------------------------------------
+const STEP_MAX: int = 240
+var fin: Finishers
+var bin: Node3D
+var wall: StaticBody3D
+var step: int = 0
+var step_t: int = 0
+
+
+func _go(s: int) -> void:
+	step = s
+	step_t = frames
+
+
+func _wait(ok: bool, what: String) -> bool:
+	if ok:
+		return true
+	if frames - step_t > STEP_MAX:
+		_check(false, "timed out waiting: " + what)
+		_go(step + 1)
+	return false
+
+
+func _env(t: int) -> void:
+	var st: int = frames - step_t
+	if t == 1:
+		_reset_player()
+		fin = Finishers.new()
+		arena.add_child(fin)
+		fin.setup(combat)
+		combat.env_fin = fin
+		bin = Finishers.build("bin")
+		arena.add_child(bin)
+		bin.global_position = Vector3(1.6, 0.0, -1.3)
+		var sp: Dictionary = fin.add_spot("bin", bin)
+		_check(not sp.is_empty() and (sp["shells"] as Array).size() == 2 and fin.lit_count() == 0, "a bin marked: two hidden rim shells")
+		var sh: MeshInstance3D = (sp["shells"] as Array)[0]
+		_check(sh.material_override == Readability.rim_material("pickup"), "the shells wear the one pickup rim (no new colour)")
+		for k: String in Finishers.SPOT_KINDS + ["wall", "behind"]:
+			_check(CombatData.T_ENV_PROMPT.has(k) and CombatData.T_ENV.has(k) and _plain(String(CombatData.T_ENV_PROMPT[k])) and _plain(String(CombatData.T_ENV[k])),
+				"plain texts for %s: '%s' / '%s'" % [k, CombatData.T_ENV_PROMPT.get(k, ""), CombatData.T_ENV.get(k, "")])
+		_check(_plain(Finishers.T_ZZZ), "plain text: '%s'" % Finishers.T_ZZZ)
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 100.0})
+		_go(1)
+		return
+	match step:
+		1:
+			if st == 20:
+				_check(not fin.lit and fin.lit_count() == 0, "no rim while nobody is dazed")
+				_check(String(combat.e_action().get("kind", "")) == "", "[E] does nothing at a foe who is up")
+				e.force_daze()
+				_go(2)
+		2:
+			if st == 20:
+				_check(fin.lit and fin.lit_count() == 2, "the gold rim lights while a foe is dazed (%d)" % fin.lit_count())
+				var act: Dictionary = combat.e_action()
+				_check(String(act.get("kind", "")) == "env" and String(act.get("env", "")) == "bin" and act.get("target") == e,
+					"a dazed foe 1.2 m from the bin's edge: the bin finisher (%s)" % str(act))
+				_check(combat.hud.e_kind == "env" and combat.hud.e_text == CombatData.T_ENV_PROMPT["bin"] and combat.hud.finisher_node == e,
+					"'%s' shows over him (%s)" % [CombatData.T_ENV_PROMPT["bin"], combat.hud.e_text])
+				combat.finisher_override = true
+				_go(3)
+		3:
+			if st == 3:
+				_check(combat.state == PlayerCombat.St.FINISHER and combat._fin_kind == "env" and combat._env_kind == "bin" and combat.env_done == 1,
+					"the bin finisher runs")
+				_check(e.state_name() == "held", "he is held (%s)" % e.state_name())
+				_go(4)
+		4:
+			if _wait(e.is_ko(), "the bin knockout"):
+				_check(not e.tumbling and int(fin.played.get("bin", 0)) == 1, "the finisher's knockout, the bin's beat, no tumble")
+				_check(combat.hud.popup_text == CombatData.T_ENV["bin"], "'%s' (%s)" % [CombatData.T_ENV["bin"], combat.hud.popup_text])
+				_go(5)
+		5:
+			if st == 40:
+				var b: Node3D = e.body
+				_check(b.transform.basis.y.y < -0.9 and b.global_position.y > 1.5, "in the bin head first, legs up (up.y %.2f, feet at %.2f m)" % [b.transform.basis.y.y, b.global_position.y])
+				_check(WeaponMath.flat(b.global_position, bin.global_position) < 0.15, "over the bin (%.2f m)" % WeaponMath.flat(b.global_position, bin.global_position))
+				_check(bool(fin.spots[0]["used"]) and fin.lit_count() == 0, "the bin is spent: its rim stays off")
+				_go(6)
+		6:
+			if _wait(combat.state == PlayerCombat.St.IDLE, "idle after the bin"):
+				_drop(e)
+				_reset_player()
+				wall = StaticBody3D.new()
+				wall.name = "Wall"
+				var cs := CollisionShape3D.new()
+				var bs := BoxShape3D.new()
+				bs.size = Vector3(6.0, 3.0, 0.3)
+				cs.shape = bs
+				wall.add_child(cs)
+				wall.position = Vector3(0.0, 1.5, -3.0)    # placed before it enters the tree (never over the player)
+				arena.add_child(wall)
+				e = _enemy("clone", Vector3(0.0, 0.0, -1.8), {"hp": 100.0})
+				e.force_daze()
+				_go(7)
+		7:
+			if st == 3:
+				fin.forget()
+				_check(fin.env_of(e) == "wall" and String(combat.e_action().get("env", "")) == "wall", "a wall 1.05 m behind him: shoved into it (%s, %s)" % [fin.env_of(e), str(combat.e_action())])
+				_check(combat.hud.e_text == CombatData.T_ENV_PROMPT["wall"], "'%s'" % CombatData.T_ENV_PROMPT["wall"])
+				combat.finisher_override = true
+				_go(8)
+		8:
+			if _wait(e.is_ko(), "the wall knockout"):
+				_check(int(fin.played.get("wall", 0)) == 1 and not e.tumbling and combat.cues.has("slam"), "the wall's beat (the slam)")
+				_go(9)
+		9:
+			if st == 20:
+				_check(e.global_position.z < -2.3, "against the wall (z %.2f)" % e.global_position.z)
+				_go(10)
+		10:
+			if _wait(combat.state == PlayerCombat.St.IDLE, "idle after the wall"):
+				_drop(e)
+				_reset_player()
+				wall.queue_free()
+				e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 100.0})
+				e.force_daze()
+				_go(11)
+		11:
+			if st == 3:
+				fin.forget()
+				e.set_yaw(PI)                        # facing the player
+				_check(fin.env_of(e) == "" and String(combat.e_action().get("kind", "")) == "finisher", "in front of him, no object, no wall: the plain finisher")
+				e.set_yaw(0.0)                       # his back to the player
+				_check(fin.env_of(e) == "behind" and combat.hud != null, "behind him: the sleeper hold (%s)" % fin.env_of(e))
+				combat.finisher_override = true
+				_go(12)
+		12:
+			if st == 3:
+				_check(combat.pose == null or combat.pose.pose_name == "grab", "the hold's grab pose (%s)" % (combat.pose.pose_name if combat.pose else "-"))
+			if _wait(e.is_ko(), "the sleeper knockout"):
+				var z: Node = fin.find_child("Zzz", false, false)
+				_check(z is Label3D and (z as Label3D).text == Finishers.T_ZZZ and int(fin.played.get("behind", 0)) == 1, "Z z z over him")
+				_go(13)
+		13:
+			if _wait(combat.state == PlayerCombat.St.IDLE, "idle after the hold"):
+				_drop(e)
+				_reset_player()
+				var cart := Node3D.new()
+				cart.name = "Cart"
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(1.0, 0.9, 0.6)
+				mi.mesh = bm
+				cart.add_child(mi)
+				arena.add_child(cart)
+				cart.global_position = Vector3(1.5, 0.0, -1.3)
+				fin.add_spot("cart", cart, 0.6)
+				e = _enemy("dolly", Vector3(0.0, 0.0, -1.3), {"hp": 100.0})
+				e.force_daze()
+				_go(14)
+		14:
+			if st == 3:
+				_check(String(combat.e_action().get("env", "")) == "cart", "Dolly dazed by the bánh mì cart: its finisher")
+				combat.finisher_override = true
+			if st > 3 and _wait(e.state_name() == "knockdown", "Dolly's knock-down"):
+				_check(not e.is_ko() and is_equal_approx(e.hp, 100.0 - CombatData.FINISHER_DMG) and e.coat == null and int(fin.played.get("cart", 0)) == 1,
+					"Dolly: the finisher's knock-down and damage, the cart's puff, no flour on her (hp %.0f)" % e.hp)
+				_go(15)
+		15:
+			if _wait(combat.state == PlayerCombat.St.IDLE, "idle after Dolly"):
+				_drop(e)
+				_reset_player()
+				e = _enemy("soi_xam", Vector3(0.0, 0.0, -1.3), {"hp": 400.0})
+				e.force_daze()
+				fin.reset()
+				_go(16)
+		16:
+			if st == 3:
+				_check(not bool(fin.spots[0]["used"]), "a reset: the bin is ready again")
+				_check(e.is_dazed() and fin.env_of(e) == "" and String(combat.e_action().get("kind", "")) == "finisher", "a boss next to the bin: the plain finisher")
+				_drop(e)
+				e = _enemy("clone", Vector3(0.6, 0.0, -1.3), {"hp": 100.0})
+				fin.play("cart", e, player.global_position, "ko")
+				var mi0: MeshInstance3D = e.body.find_children("*", "MeshInstance3D", true, false)[0]
+				_check(e.coat == Finishers.flour_material() and mi0.material_overlay == Finishers.flour_material(), "a knockout by the cart: flour all over him")
+				e.set_counter_cue(true)
+				e.set_counter_cue(false)
+				_check(mi0.material_overlay == Finishers.flour_material(), "the flour stays under the cue")
+				_drop(e)
+				var stools: Node3D = Finishers.build("stools")
+				arena.add_child(stools)
+				stools.global_position = Vector3(6.0, 0.0, 6.0)
+				var sp: Dictionary = fin.add_spot("stools", stools)
+				mark["sp"] = sp
+				mark["rest0"] = (sp["parts"] as Array)[0].transform
+				_check((sp["parts"] as Array).size() == 5, "a stack of five stools")
+				fin._scatter(sp, Vector3.RIGHT)
+				_go(17)
+		17:
+			if st == 30:
+				var sp: Dictionary = mark["sp"]
+				var s0: Node3D = (sp["parts"] as Array)[0]
+				_check(not s0.transform.is_equal_approx(mark["rest0"]), "the stack scatters")
+				fin.reset()
+				_check(s0.transform.is_equal_approx(mark["rest0"]), "a reset stacks it again")
+				Finishers.street_path = "res://tests/support/mayhem_world.gd"
+				_check(Finishers.street_spots(Vector3.ZERO, 30.0).is_empty(), "a street without finisher_spots: none, no error")
+				Finishers.street_path = "res://tests/support/nope.gd"
+				_check(Finishers.street_spots(Vector3.ZERO, 30.0).is_empty(), "no street script: none")
+				Finishers.street_path = "res://tests/support/street_spots_stub.gd"
+				var before: int = fin.spots.size()
+				_check(fin.street_proxies(Vector3(10.0, 0.0, 10.0)) == 2 and fin.spots.size() == before + 2, "the street's bin and bike as proxies (an unknown kind skipped)")
+				var px: Dictionary = fin.spots[fin.spots.size() - 2]
+				_check(bool(px["proxy"]) and String(px["kind"]) == "bin" and (px["root"] as MeshInstance3D).global_position.is_equal_approx(Vector3(12.0, 0.0, 10.0))
+					and not (px["root"] as MeshInstance3D).visible, "the proxy sits on the street's bin, hidden")
+				fin.clear_proxies()
+				_check(fin.spots.size() == before, "the proxies go at the end")
+				var mf := MeleeFight.new()
+				mf.name = "StreetFight"
+				arena.add_child(mf)
+				mf.setup({"player": player, "combat": combat, "street_spots": true})
+				mf.add_wave([{"archetype": "clone", "at": Vector3(0.0, 0.0, -8.0), "opts": {"ai": false}}])
+				mf.start()
+				_check(combat.env_fin == mf.env and mf.env.spots.size() == 2, "a free-roam fight: the street's objects at its start (%d)" % mf.env.spots.size())
+				mf.stop()
+				_check(combat.env_fin == null and mf.env.spots.is_empty(), "freed when it ends")
+				mf.queue_free()
+				var mf2 := MeleeFight.new()
+				arena.add_child(mf2)
+				mf2.setup({"player": player, "combat": combat})
+				mf2.add_wave([{"archetype": "clone", "at": Vector3(0.0, 0.0, -8.0)}])
+				mf2.start()
+				_check(mf2.env.spots.is_empty() and combat.env_fin == mf2.env, "no roam: no street objects")
+				mf2.stop()
+				mf2.queue_free()
+				Finishers.street_path = "res://scripts/roam/StreetLayer.gd"
+				combat.env_fin = null
+				combat.fight_active = true
+				_go(18)
+		18:
+			if st == 5:
+				_next("rank")
 
 
 func _rank() -> void:
@@ -305,7 +550,7 @@ func _rank() -> void:
 
 func _finish() -> void:
 	if fails.is_empty():
-		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, rank line)")
+		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, rank line)")
 	else:
 		print("FAILED: %d checks" % fails.size())
 	quit(0 if fails.is_empty() else 1)

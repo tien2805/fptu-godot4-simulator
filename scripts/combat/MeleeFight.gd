@@ -15,6 +15,9 @@
 #       "seed": 1,                              # enemy AI randomness
 #       "props": [{"kind": "chair", "at": Vector3(...), "yaw": 0.0}, ...]})   # Q2 improvised weapons on the floor ("chair",
 #                                               #   "tray", "helmet", "lid"; [E] picks one up), spawned at prepare() / start()
+#       "street_spots": true,                   # Wave 10 fight2: default true with a roam: at start() the street's objects
+#                                               #   round the player (StreetLayer.finisher_spots, when it exists) become
+#                                               #   environmental finishers (fight.env: Finishers; freed at the end)
 #   fight.add_prop("tray", Vector3(...)) -> ImprovisedWeapon   # one more at any time after setup (retry() puts them back)
 #   fight.add_wave([                            # call once per wave, in order
 #       {"archetype": "courier", "at": Vector3(...), "yaw": 0.0,          # yaw optional: default faces the player
@@ -98,6 +101,10 @@ var _prepared: bool = false
 ## Q2 improvised weapons: the setup's "props" spec and the spawned ones.
 var props_spec: Array = []
 var props: Array = []
+## Wave 10 fight2: the environmental finishers (Finishers, child "Finishers"): ArenaDressing adds the arena's objects
+## (env.add_spot); a free-roam fight ("street_spots", default on with a roam) adds the street's at start().
+var env: Finishers
+var street_spots: bool = false
 
 
 func setup(opts: Dictionary) -> void:
@@ -118,12 +125,17 @@ func setup(opts: Dictionary) -> void:
 	start_line = String(opts.get("start_line", ""))
 	fight_seed = int(opts.get("seed", 1))
 	props_spec = opts.get("props", [])
+	street_spots = bool(opts.get("street_spots", roam != null))
 	Impact.prepare(self)                     # Q2: the clock and the sound layers ready before the first hit
 	if combat == null and player != null:
 		combat = PlayerCombat.new()
 		combat.name = "FightCombat"
 		add_child(combat)
 		combat.setup({"player": player, "weapons": weapons})
+	if env == null:
+		env = Finishers.new()
+		add_child(env)
+	env.setup(combat)
 
 
 func add_wave(spawns: Array) -> void:
@@ -150,6 +162,10 @@ func start() -> void:
 	combat.fight_active = true
 	combat.revive()
 	combat.flow.reset_fight()                # Wave 10 fight2: a fight's flow and its best start at 0 (a retry keeps the best)
+	combat.env_fin = env
+	if street_spots and env and player:
+		env.clear_proxies()
+		env.street_proxies(player.global_position)
 	combat.last_fn = _is_last
 	_spawn_props()
 	_lock_weapons(true)
@@ -192,6 +208,9 @@ func retry() -> void:
 		if is_instance_valid(p):
 			(p as ImprovisedWeapon).reset()
 	combat.last_fn = _is_last
+	if env:
+		env.reset()
+		combat.env_fin = env
 	state = "running"
 	ko_total = 0
 	combat.fight_active = true
@@ -372,8 +391,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _finish() -> void:
+	if env:
+		env.clear_proxies()
 	if combat:
 		combat.fight_active = false
+		if combat.env_fin == env:
+			combat.env_fin = null
 		if combat.last_fn == Callable(self, "_is_last"):
 			combat.last_fn = Callable()
 		if combat.boss != null and enemies.has(combat.boss):
@@ -498,6 +521,8 @@ func _exit_tree() -> void:
 	if combat and is_instance_valid(combat):
 		if combat.last_fn == Callable(self, "_is_last"):
 			combat.last_fn = Callable()
+		if combat.env_fin == env:
+			combat.env_fin = null
 		if combat.held_prop != null and props.has(combat.held_prop):
 			combat.drop_prop()
 		for p: Variant in props:

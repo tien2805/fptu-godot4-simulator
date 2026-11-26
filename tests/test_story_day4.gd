@@ -189,6 +189,8 @@ func _process(_d: float) -> bool:
 				if (t["body"] as Node).is_in_group("slam_table"):
 					slam_tables += 1
 			_check(slam_tables == 6, "every table is a slam surface")
+			var kinds4: Array = mf.fight.env.spots.map(func(s: Dictionary) -> String: return String(s["kind"]))
+			_check(kinds4 == ["fridge", "rack", "stools"] and mf.arena.fin_objects.size() == 3, "Wave 10: a drinks fridge, a tray rack and a stool stack as environmental finishers (%s)" % str(kinds4))
 			_next(10)
 		10:
 			var mf2: MissionFight = m as MissionFight if is_instance_valid(m) else null

@@ -10,6 +10,8 @@
 #      each wind-up is telegraphed (a red "!" and a raised arm for throw_tell_s()), the bun flies on an arc to where the
 #      player stood; a flipped table between blocks it (splat on the table), a hit costs food_dmg() and splats the screen.
 #      Every slam into a table splashes soup: "Á NÓNG!".
+# Wave 10 fight2: the environmental finishers (fight.env, Finishers): d1 marks the bikes and the bánh mì table (a cart)
+#   and adds a green bin; d4 adds a drinks fridge, a tray rack and a stack of plastic stools (fin_objects).
 # Every tuned number goes through Difficulty.pick(normal, easy). Tests read tables, flips, throws, blocked, food_hits,
 # soup_splashes, throwers and call try_flip() / tick(dt).
 class_name ArenaDressing
@@ -35,6 +37,8 @@ var fwd: Vector3 = Vector3.FORWARD
 ## Tables: {root, body, flipped (bool), home (Transform3D)}.
 var tables: Array[Dictionary] = []
 var bikes: Array[Node3D] = []
+## Wave 10 fight2: the environmental finisher objects it added (d1 a bin; d4 a drinks fridge, a tray rack, a stool stack).
+var fin_objects: Array[Node3D] = []
 var throwers: Array[Dictionary] = []          # {body, t (to the next wind-up), state "idle"|"tell"|"cool", tell_t, bubble}
 var buns: Array[Dictionary] = []              # {node, from, to, t, blocked}
 var food_on: bool = false
@@ -147,7 +151,10 @@ func _build_d1() -> void:
 		root.add_child(bike)
 		_box(root, Vector3(0.8, 1.1, 1.9), 0.55, "slam_car")
 		bikes.append(root)
+		_mark("bike", root)
 	var t: Dictionary = _table(_spot(centre - fwd * 4.2 + r * 0.8, 2), StoryMission.yaw_of(r), false)
+	_mark("cart", t["root"], 0.6)
+	_fin_object("bin", centre + fwd * 4.6 + r * 1.2, Vector3(0.6, 1.0, 0.6))
 	var sign := Label3D.new()
 	sign.text = "BÁNH MÌ"
 	sign.font_size = 40
@@ -164,6 +171,29 @@ func _build_d4() -> void:
 		for k: int in 3:
 			var p: Vector3 = centre + r * (float(k) - 1.0) * 3.6 + fwd * row * 3.2
 			_table(_spot(p, 2), StoryMission.yaw_of(r), true)
+	_fin_object("fridge", centre + r * 6.6, Vector3(0.75, 1.8, 0.65))
+	_fin_object("rack", centre - r * 6.6 + fwd * 0.8, Vector3(0.9, 1.6, 0.45))
+	_fin_object("stools", centre - fwd * 5.4 - r * 1.6, Vector3(0.4, 0.6, 0.4))
+
+
+## Wave 10 fight2: an environmental finisher object (Finishers.build) at a free spot near `p`, its front toward the centre,
+## with a box collision (a slam into it is a wall's).
+func _fin_object(k: String, p: Vector3, size: Vector3) -> Node3D:
+	var root: Node3D = Finishers.build(k)
+	add_child(root)
+	root.global_position = _spot(p, 2)
+	var to_c: Vector3 = centre - root.global_position
+	root.rotation.y = atan2(to_c.x, to_c.z)
+	_box(root, size, size.y * 0.5, "")
+	fin_objects.append(root)
+	_mark(k, root)
+	return root
+
+
+## The fight's Finishers marks `root` as a `k` object (the gold rim while a foe is dazed, [E] next to it).
+func _mark(k: String, root: Node3D, r: float = -1.0) -> void:
+	if fight and fight.env:
+		fight.env.add_spot(k, root, r)
 
 
 ## A canteen table (slam_table) with a tray of food on it (d4) or a vendor's table (d1).

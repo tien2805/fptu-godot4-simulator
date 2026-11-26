@@ -452,6 +452,9 @@ func _process(_d: float) -> bool:
 				"the west-gate arena: parked bikes and a vendor table to slam into, helmets and lids on the floor")
 			var slam_ok: bool = mf.arena.bikes.all(func(b: Node3D) -> bool: return b.find_child("Collision", false, false).is_in_group("slam_car"))
 			_check(slam_ok and (mf.arena.tables[0]["body"] as Node).is_in_group("slam_table"), "bikes slam as cars, the table as a table")
+			var kinds1: Array = mf.fight.env.spots.map(func(s: Dictionary) -> String: return String(s["kind"]))
+			_check(kinds1.count("bike") == 4 and kinds1.count("cart") == 1 and kinds1.count("bin") == 1 and mf.fight.env.spots.size() == 6 and mf.fight.combat.env_fin == mf.fight.env,
+				"Wave 10: the bikes, the bánh mì table and a bin are environmental finishers (%s)" % str(kinds1))
 			_check(mf.fight.waves.size() == 2 and (mf.fight.waves[1] as Array).size() == MissionFight.d1_backup(), "the escalation wave: %d reinforcements" % MissionFight.d1_backup())
 			mf.fight.combat.receive_attack(mf.fight.enemies[0], {"damage": 999.0})
 			_next(7)

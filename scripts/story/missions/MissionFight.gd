@@ -90,7 +90,8 @@ func _start() -> void:
 	for pd: Dictionary in props:
 		pd["at"] = _floor(free_spot(pd["at"], 3))
 	fight.setup({"roam": roam, "force_unarmed": true, "max_attackers": 2, "auto_checkpoint": true,
-		"start_line": {"d1": D1_LINE, "d2": D2_LINE}.get(kind, D4_LINE), "seed": int(opts.get("seed", 11)), "props": props})
+		"start_line": {"d1": D1_LINE, "d2": D2_LINE}.get(kind, D4_LINE), "seed": int(opts.get("seed", 11)), "props": props,
+		"street_spots": false})   # Wave 10 fight2: the story arenas have their own objects (ArenaDressing)
 	if kind in ["d1", "d4"]:
 		arena = ArenaDressing.new()
 		add_child(arena)

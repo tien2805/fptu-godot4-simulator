@@ -74,6 +74,8 @@ var hit_done: bool = false
 var flash_on: bool = false
 ## Wave 7: the gold counter cue (PlayerCombat lights it on one attacker at a time while its light hit can be countered).
 var cue_on: bool = false
+## Wave 10 fight2: a coat under the flash and the cue (Finishers: the cart's flour on a knocked-out foe); null = none.
+var coat: Material = null
 var yaw: float = 0.0
 var push_v: Vector3 = Vector3.ZERO
 ## Results of this enemy's attacks on the player ("hit", "blocked", "perfect", "dodged", "ignored", "miss"; last 32).
@@ -1355,10 +1357,16 @@ func set_counter_cue(on: bool) -> void:
 	_apply_overlay()
 
 
-## The body's additive overlay: red while a heavy is telegraphed, else gold while the counter cue is on, else none (the Q3
-## rim lives on shell meshes, so it is not touched).
+## Wave 10 fight2: a coat over the body (Finishers: the cart's flour), kept under the flash and the cue.
+func set_coat(m: Material) -> void:
+	coat = m
+	_apply_overlay()
+
+
+## The body's additive overlay: red while a heavy is telegraphed, else gold while the counter cue is on, else the coat or
+## none (the Q3 rim lives on shell meshes, so it is not touched).
 func _apply_overlay() -> void:
-	var m: StandardMaterial3D = null
+	var m: Material = coat
 	if flash_on:
 		if _flash_mat == null:
 			_flash_mat = _overlay_mat(Color(0.95, 0.08, 0.05, 0.7))
