@@ -516,6 +516,36 @@ func _check_site(world: Node3D, skinned: Array, built: Array) -> void:
 			if c.is_equal_approx(TowerKit.HOARDING):
 				blue += 1
 		_check(blue >= 24, "the blue hoarding stands on the site edges by a road (%d vertices)" % blue)
+		# S6: Màn 1's detail pass (lod 0, no colliders) gets the skin only: closed to the top, no cranes, no hoarding
+		var md: MapData = MapData.load_default()
+		var fb: Dictionary = {}
+		for x: Dictionary in md.buildings():
+			if int(x.get("id", 0)) == TowerKit._first_opus_id():
+				fb = x
+		var m1 := Node3D.new()
+		world.add_child(m1)
+		var mm: MeshInstance3D = MapBuilder.build_building(m1, fb, {"colliders": false}) as MeshInstance3D
+		if _check(mm != null, "Màn 1 builds the first Opus tower"):
+			var ma: Array = TowerKit.unindexed((mm.mesh as ArrayMesh).surface_get_arrays(0))
+			var mv: PackedVector3Array = ma[Mesh.ARRAY_VERTEX]
+			var muv: PackedVector2Array = ma[Mesh.ARRAY_TEX_UV]
+			var h: float = MapBuilder._building_height(fb)
+			var top_facade: int = 0
+			var frame_tris: int = 0
+			for t: int in range(0, mv.size(), 3):
+				var row: int = int(floor(muv[t].y * TowerSkins.ROWS + 0.001))
+				if row == int(TowerSkins.SKINS["opus"]["swatch"]):
+					frame_tris += 1
+				elif (mv[t].y + mv[t + 1].y + mv[t + 2].y) / 3.0 > h - 3.5:
+					top_facade += 1
+			_check(top_facade > 0 and frame_tris == 0, "Màn 1: the Opus tower is closed to the top (%d top facade, %d frame triangles)" % [top_facade, frame_tris])
+			var mcols: PackedColorArray = TowerKit.unindexed((mm.mesh as ArrayMesh).surface_get_arrays(2))[Mesh.ARRAY_COLOR]
+			var mblue: int = 0
+			for c: Color in mcols:
+				if c.is_equal_approx(TowerKit.HOARDING):
+					mblue += 1
+			_check(mblue == 0, "Màn 1: no hoarding (%d blue vertices)" % mblue)
+			_check(m1.get_node_or_null("Cranes") == null and m1.get_node_or_null("CraneMasts") == null, "Màn 1: no cranes")
 
 
 ## The skin materials at night: ViceStyle lights the "skin_" emission map on UV2 at sign_energy.

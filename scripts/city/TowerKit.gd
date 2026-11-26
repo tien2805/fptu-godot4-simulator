@@ -38,6 +38,8 @@
 #     (landmarks letters its canopy).
 # BE6 is skinned but keeps its footprint: no podium (data podium 0), no canopy, no rounded corners (its podium, lobby
 # and site are Wave 10's; the baked BE6 cinematic stages must not change).
+# Màn 1 (RoadManager's detail pass: lod 0 without colliders, over its lod-2 boxes) gets the skins only: an Opus tower
+# is closed to the top there (no open frame, no cranes, no hoarding).
 class_name TowerKit
 extends RefCounted
 
@@ -256,7 +258,8 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	if str(ctx["crown"]) == "step3" and inners.is_empty() and levels - STEP_STOREYS > podium:
 		steps = _step_rings(outer, levels)
 	# Opus One "site": the top SITE_OPEN_STOREYS storeys are an open concrete frame
-	var site: bool = str(ctx["crown"]) == "site" and levels - SITE_OPEN_STOREYS > podium
+	# (not in Màn 1's detail pass, the one lod-0 build without colliders: its lod-2 box would show through the frame)
+	var site: bool = str(ctx["crown"]) == "site" and levels - SITE_OPEN_STOREYS > podium and bool(o["colliders"])
 	# walls, storey by storey
 	var k_split: int = levels - STEP_STOREYS if not steps.is_empty() else levels
 	if site:
@@ -310,7 +313,7 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	# the Opus site: the two cranes (their cab and counterweights here, the lattice a MultiMesh) and the hoarding, with the
 	# first Opus tower
 	var cranes: Array = []
-	if skin == "opus" and bid == _first_opus_id():
+	if skin == "opus" and bid == _first_opus_id() and bool(o["colliders"]):
 		cranes = _crane_plan()
 		_emit_crane_blocks(pb, cranes)
 		_emit_hoarding(pb)
