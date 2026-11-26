@@ -169,6 +169,27 @@ func _save_checkpoint() -> void:
 		"leaks": hack.leaks, "kills": hack.kills, "typos": hack.typos, "max_combo": hack.max_combo}
 
 
+## Fix round (review S5): the Dễ restart keeps the cleared breach, with the gas clock and the typing load it was on.
+func checkpoint_state() -> Dictionary:
+	if checkpoint.is_empty() or hack == null:
+		return {}
+	return {"hack": checkpoint.duplicate(), "gas_s": countdown_s, "hp_max": hack.hp_max}
+
+
+## The time already gone stays gone (the new difficulty's gas clock gives the rest, at least CP_MIN_S on the resume) and
+## the typing done stays done (as a share of the new typing load).
+func take_checkpoint(d: Dictionary) -> bool:
+	var cp: Dictionary = (d.get("hack", {}) as Dictionary).duplicate()
+	if cp.is_empty() or hack == null:
+		return false
+	cp["time_left"] = float(cp["time_left"]) + countdown_s - float(d.get("gas_s", countdown_s))
+	var m0: float = float(d.get("hp_max", hack.hp_max))
+	if m0 > 0.0:
+		cp["hp"] = float(cp["hp"]) * hack.hp_max / m0
+	checkpoint = cp
+	return true
+
+
 ## A retry from the checkpoint: the clock (at least CP_MIN_S), the fire stage of that time, the breaches done, the
 ## terminal's progress (paused until [E]); the player at the desk with "[E] quay lại máy".
 func _resume_run(seed_val: int) -> void:

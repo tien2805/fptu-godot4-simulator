@@ -284,6 +284,19 @@ func has_checkpoint() -> bool:
 	return not _cp.is_empty()
 
 
+## Fix round (review S5): the boss's phase mark for StoryMission.carry() ({} = none reached).
+func checkpoint_state() -> Dictionary:
+	return {"boss": boss_mark} if boss_marks and boss_mark < 1.0 else {}
+
+
+## Fix round (review S5): a carried boss mark (a fight already started); true when retry() now resumes him there.
+func take_checkpoint(cp: Dictionary) -> bool:
+	if not boss_marks or float(cp.get("boss", 1.0)) >= 1.0 or state != "running":
+		return false
+	boss_mark = minf(boss_mark, float(cp["boss"]))
+	return true
+
+
 ## After `lost` (or any time): enemies removed, the player back at the checkpoint with full HP and its ammo, that wave
 ## spawned again.
 func retry() -> void:

@@ -213,6 +213,20 @@ func retry() -> void:
 		_sprinklers(true)
 
 
+## Fix round (review S5): the phase mark for StoryMission.carry() ({} = none reached).
+func checkpoint_state() -> Dictionary:
+	return {"mark": mark_frac} if phase_marks and mark_frac < 1.0 else {}
+
+
+## Fix round (review S5): a carried phase mark. true when the duel runs, so a retry() now resumes there; a duel still
+## waiting for its card resumes there when start() spawns him.
+func take_checkpoint(cp: Dictionary) -> bool:
+	if not phase_marks or float(cp.get("mark", 1.0)) >= 1.0:
+		return false
+	mark_frac = minf(mark_frac, float(cp["mark"]))
+	return state == "running"
+
+
 ## End without a result: the boss freed, the unarmed move set, the wheel and the HUD back to normal.
 func stop() -> void:
 	_sprinklers(false)

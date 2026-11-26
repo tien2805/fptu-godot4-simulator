@@ -137,12 +137,14 @@ func retry() -> void:
 	_sample_hp()
 
 
-## What a restart from the beat keeps (the Dễ button of the fail card): the fails and the rank's time / fails / dmg.
+## What a restart from the beat keeps (the Dễ button of the fail card): the fails, the rank's time / fails / dmg and
+## (fix round, review S5) the mission's checkpoint (checkpoint_state()), so dropping to Dễ is still a fair retry.
 func carry() -> Dictionary:
-	return {"fails": fails, "retries": retries, "stats": stats.duplicate()}
+	return {"fails": fails, "retries": retries, "stats": stats.duplicate(), "checkpoint": checkpoint_state()}
 
 
 ## The restarted mission (begun) takes over carry() of the one it replaces, so the rank still counts the earlier tries.
+## A carried checkpoint the mission takes sends it back there the way THỬ LẠI would (its _reset), on the new difficulty.
 func carry_over(c: Dictionary) -> void:
 	if c.is_empty():
 		return
@@ -152,6 +154,23 @@ func carry_over(c: Dictionary) -> void:
 	for k: String in ["time", "fails", "dmg"]:
 		if s.has(k):
 			stats[k] = s[k]
+	var cp: Dictionary = c.get("checkpoint", {})
+	if not cp.is_empty() and state == "running" and take_checkpoint(cp):
+		_reset()
+		_hp_seen = -1.0                      # the checkpoint revives the player: sample afresh
+		_sample_hp()
+
+
+## Fix round (review S5): the checkpoint a restart from the beat carries over ({} = none). The missions with
+## checkpoints override it (the hack's breach, the chase's way out, a boss's phase mark, the blackout's breakers).
+func checkpoint_state() -> Dictionary:
+	return {}
+
+
+## Fix round (review S5): takes over a checkpoint_state() of the mission this one replaces; true when it now has one to
+## resume from (carry_over then runs the retry's _reset).
+func take_checkpoint(_cp: Dictionary) -> bool:
+	return false
 
 
 ## VỀ THẾ GIỚI MỞ (or the scene leaving): ends without a result and frees the node.

@@ -129,6 +129,15 @@ func _reset() -> void:
 		popup(T_CHECKPOINT, 1.8)
 
 
+## Fix round (review S5): the Dễ restart keeps the boss's phase mark.
+func checkpoint_state() -> Dictionary:
+	return fight.checkpoint_state() if fight and is_instance_valid(fight) else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	return fight != null and is_instance_valid(fight) and fight.take_checkpoint(cp)
+
+
 func _cleanup() -> void:
 	if pf and is_instance_valid(pf):
 		pf.leave()

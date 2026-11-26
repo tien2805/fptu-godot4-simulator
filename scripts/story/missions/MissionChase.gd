@@ -237,6 +237,18 @@ func _reset() -> void:
 	popup("Mũ Đỏ bỏ chạy! Đuổi theo!", 2.0, Color("#FFE66D"))
 
 
+## Fix round (review S5): the Dễ restart keeps the way out of the courtyard (the clock as he passed it).
+func checkpoint_state() -> Dictionary:
+	return {"chase": cp_clock} if cp_clock >= 0.0 else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	if float(cp.get("chase", -1.0)) < 0.0:
+		return false
+	cp_clock = float(cp["chase"])
+	return true
+
+
 ## Wave 8: the path distance of the checkpoint (where the route leaves the courtyard).
 func checkpoint_d() -> float:
 	return cum[CP_I] if CP_I < cum.size() else 0.0

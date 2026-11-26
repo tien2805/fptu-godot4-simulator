@@ -92,6 +92,15 @@ func _reset() -> void:
 			popup(T_CHECKPOINT, 1.8)
 
 
+## Fix round (review S5): the Dễ restart keeps the phase mark.
+func checkpoint_state() -> Dictionary:
+	return duel.checkpoint_state() if duel and is_instance_valid(duel) else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	return duel != null and is_instance_valid(duel) and duel.take_checkpoint(cp)
+
+
 func _cleanup() -> void:
 	if card and is_instance_valid(card):
 		card.queue_free()

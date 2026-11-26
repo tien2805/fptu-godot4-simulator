@@ -13,6 +13,9 @@
 #   C  the tower: the blackout keeps the first breaker on; the Day 7 katana restarts at 33 % without sprinklers; the
 #      warehouse forklift restarts Alexander at 66 % (the mark's name intro used); the rooftop duel at 66 %, still raining.
 #   Every resume says "Tiếp tục từ điểm lưu" and counts the fail.
+#   Fix round (review S5): "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI" (a restart from the beat on Dễ: carry / carry_over) keeps
+#   the checkpoint too: the chase's way out, the hack's breach (the time gone stays gone on Dễ's clock), the duels' last
+#   mark, the blackout's breaker, the forklift's mark.
 # Run:  godot --headless --path . --script tests/test_checkpoints.gd
 extends SceneTree
 
@@ -108,6 +111,26 @@ func _retry(host: Node, m: StoryMission) -> void:
 		fu.press_retry()
 	if m.state != "running":
 		m.retry()
+
+
+## Fix round (review S5): "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI" on the host's fail card (the host restarts the mission from its
+## beat on Dễ). The new mission node, null when the card did not show. The caller sets Thường back.
+func _easy_restart(host: Node, m: StoryMission) -> StoryMission:
+	var fu: StoryFail = host.get("fail_ui") as StoryFail if host and host.get("fail_ui") is StoryFail else null
+	for k: int in 90:
+		if fu == null or fu.visible:
+			break
+		await physics_frame
+	_check(fu != null and fu.visible, "the fail card shows")
+	if fu == null or not fu.visible:
+		return null
+	var id0: int = m.get_instance_id()
+	fu.press_easy()
+	await _frames(2)
+	var m2: StoryMission = host.get("mission_node") as StoryMission
+	var ok: bool = Difficulty.easy and m2 != null and m2.get_instance_id() != id0 and m2.state == "running"
+	_check(ok, "Dễ: the mission restarts from its beat")
+	return m2 if ok else null
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +253,23 @@ func _chase() -> void:
 	_check(m.state == "running", "a fresh head start after the resume")
 	await _run(m, 0.5 + MissionChase.leash_grace() + 1.0)
 	_check(m.state == "failed", "then the leash counts again (%s)" % m.state)
+	# fix round S5: the Dễ button restarts from the beat (the hosts' restart_mission: carry, a new node, carry_over)
+	var c: Dictionary = m.carry()
+	var f_c: int = m.fails
 	m.abort()
+	await _frames(2)
+	Difficulty.set_easy(true)
+	var m2 := MissionChase.new()
+	fr.add_child(m2)
+	m2.setup(fr, {"id": "d1_chase", "title": "Đuổi", "replay": "seg_d1_chase"}, {"manual": true, "manual_replay": true, "seed": 3})
+	m2.begin()
+	m2.carry_over(c)
+	_check(m2.resumes == 1 and is_equal_approx(m2.s, cp_d) and is_equal_approx(m2.clock, cp_clock) and m2.fails == f_c,
+		"Dễ restart: he starts at the checkpoint again, the clock as he passed it (s %.1f, clock %.1f, fails %d)" % [m2.s, m2.clock, m2.fails])
+	_check(MissionChase.flat(_player().global_position, m2.point_at(m2.resume_d())) < 1.6 and m2.popup_label.visible,
+		"Dễ restart: the player behind him, the resume says so")
+	m2.abort()
+	Difficulty.set_easy(false)
 	await _frames(2)
 
 
@@ -342,6 +381,26 @@ func _hack(bs: StoryBasement) -> void:
 	await _retry(bs, m)
 	_check(m.phase == "typing" and is_equal_approx(m.time_left, m.countdown_s) and m.breaches_started == 0 and is_equal_approx(h.hp, h.hp_max),
 		"without a checkpoint: the typing from the start")
+	# fix round S5: the Dễ button keeps the cleared breach (the time gone stays gone, Dễ's longer gas clock gives the rest;
+	# the typing done stays done)
+	await _clear_breach(bs, m, 0)
+	var cp2: Dictionary = m.checkpoint.duplicate()
+	var gas0: float = m.countdown_s
+	var frac0: float = float(cp2["hp"]) / h.hp_max
+	m.return_to_desk()
+	m.time_left = 0.01
+	await _run(m, 3.0 * DT)
+	var f0: int = m.fails
+	var m2: MissionHack = await _easy_restart(bs, m) as MissionHack
+	if m2:
+		var want_t: float = maxf(float(cp2["time_left"]) + m2.countdown_s - gas0, MissionHack.CP_MIN_S)
+		_check(m2.resumes == 1 and m2.phase == "return" and m2.breaches_started == 1 and m2.hack.paused,
+			"Dễ restart: back at the cleared breach, the terminal paused")
+		_check(m2.countdown_s > gas0 and is_equal_approx(m2.time_left, want_t),
+			"Dễ restart: the time gone stays gone on Dễ's %.0f s clock (%.1f s left, want %.1f)" % [m2.countdown_s, m2.time_left, want_t])
+		_check(is_equal_approx(m2.hack.hp / m2.hack.hp_max, frac0) and m2.hack.kills == int(cp2["kills"]), "Dễ restart: the typing done stays done")
+		_check(m2.fails == f0 and m2.popup_label.text == StoryMission.T_CHECKPOINT, "Dễ restart: the fails carried (%d), the resume says so" % m2.fails)
+	Difficulty.set_easy(false)
 	bs._free_mission()
 	await _frames(3)
 
@@ -377,6 +436,20 @@ func _duel(host: Node, beat_id: String, sprinklers: bool) -> void:
 		_check(m.popup_label.visible and m.popup_label.text == StoryMission.T_CHECKPOINT, "%s: the resume says so" % beat_id)
 		await _run(m, 0.2)
 	_check(m.fails == 2, "%s: both fails count" % beat_id)
+	# fix round S5: the Dễ button keeps the last mark (33 %)
+	m.fail("thử")
+	var m2: StoryMission = await _easy_restart(host, m)
+	if m2:
+		var d2: SwordDuel = m2.get("duel")
+		n = 0
+		while d2.state != "running" and n < 400:
+			await _run(m2, DT)
+			n += 1
+		var b2: KatanaBoss = d2.boss
+		_check(d2.state == "running" and d2.resumes == 1 and b2 != null and is_equal_approx(b2.hp, b2.max_hp * 0.33) and m2.fails == 3,
+			"%s Dễ restart: he comes back at 33 %% (%.0f / %.0f), the fails carried (%d)" % [beat_id, b2.hp if b2 else -1.0,
+			b2.max_hp if b2 else -1.0, m2.fails])
+	Difficulty.set_easy(false)
 	host.call("_free_mission")
 	await _frames(3)
 
@@ -427,6 +500,13 @@ func _dark(tw: StoryTower) -> void:
 	_check(m.hud_info.text == MissionBossDark.T_INFO % 1 and m.popup_label.text == StoryMission.T_CHECKPOINT, "\"Cầu dao: 1 / 2\", the resume says so")
 	_check(m.lo.global_position.distance_to(m.pts.get("boss_at", Vector3.ZERO)) < 0.3, "Lọ back at his desk")
 	_check(m.fails == 1, "the fail counts")
+	# fix round S5: the Dễ button keeps the first breaker on
+	m.fail(MissionBossDark.T_DOWN)
+	var m2: MissionBossDark = await _easy_restart(tw, m) as MissionBossDark
+	if m2:
+		_check(m2.resumes == 1 and m2.restored[0] and not m2.restored[1] and m2.cp_breakers[0] and m2.fails == 2,
+			"Dễ restart: the first breaker stays on (%s, fails %d)" % [str(m2.restored), m2.fails])
+	Difficulty.set_easy(false)
 	tw._free_mission()
 	await _frames(3)
 
@@ -449,5 +529,13 @@ func _forklift(tw: StoryTower) -> void:
 		"the retry starts him at 66 %% (%.0f / %.0f)" % [b.hp if b else -1.0, b.max_hp if b else -1.0])
 	_check(b._name_used[0] and not b._name_used[1] and b.name_intros == 1, "the 66 % name intro counts as used, the 33 % one is ahead")
 	_check(m.popup_label.text == StoryMission.T_CHECKPOINT and m.fails == 1, "the resume says so, the fail counts")
+	# fix round S5: the Dễ button keeps his mark
+	m.fail("thử")
+	var m2: MissionTowerForklift = await _easy_restart(tw, m) as MissionTowerForklift
+	if m2:
+		var b2: ForkliftBoss = m2.fight.boss as ForkliftBoss
+		_check(b2 != null and is_equal_approx(b2.hp, b2.max_hp * 0.66) and m2.fight.boss_resumes == 1 and m2.fails == 2,
+			"Dễ restart: Alexander back at 66 %% (%.0f / %.0f, fails %d)" % [b2.hp if b2 else -1.0, b2.max_hp if b2 else -1.0, m2.fails])
+	Difficulty.set_easy(false)
 	tw._free_mission()
 	await _frames(3)

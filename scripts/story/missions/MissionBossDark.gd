@@ -541,6 +541,19 @@ func _reset() -> void:
 	popup(T_CHECKPOINT, 1.8)
 
 
+## Fix round (review S5): the Dễ restart keeps the breakers already switched on.
+func checkpoint_state() -> Dictionary:
+	return {"breakers": [cp_breakers[0], cp_breakers[1]]} if cp_breakers[0] or cp_breakers[1] else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	var b: Array = cp.get("breakers", [])
+	if b.size() != 2 or not (bool(b[0]) or bool(b[1])):
+		return false
+	cp_breakers = [bool(b[0]), bool(b[1])]
+	return true
+
+
 func _cleanup() -> void:
 	_power(true)
 	var c: Object = roam.get("combat") if roam else null
