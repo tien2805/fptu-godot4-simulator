@@ -180,6 +180,64 @@ func _run() -> String:
 	for k: String in ["planted", "barrier", "wide"]:
 		_check(int(kinds.get(k, 0)) > 0, "median kind %s has pieces" % k)
 	_check(bad_med == 0, "%d median pieces in a junction or near a stage" % bad_med)
+	# fix round S1: every `wide` way is one-sided; the two halves meet on the centre line (the far edge eb of a piece
+	# lies on the far edge of a piece of another way), and every D1 way with an antiparallel namesake gets its half
+	var wide_eb: Dictionary = {}   # 8 m cell -> Array[[Vector2, way id]]
+	var wide_ways: Dictionary = {}
+	for mq: Array in d.median_quads:
+		if mq[1] != "wide":
+			continue
+		wide_ways[int(mq[2])] = true
+		var e: Vector2 = ((mq[0] as PackedVector2Array)[2] + (mq[0] as PackedVector2Array)[3]) * 0.5
+		var ck := Vector2i(int(floor(e.x / 8.0)), int(floor(e.y / 8.0)))
+		if not wide_eb.has(ck):
+			wide_eb[ck] = []
+		(wide_eb[ck] as Array).append([e, int(mq[2])])
+	var n_wide: int = 0
+	var met: int = 0
+	for ck: Vector2i in wide_eb.keys():
+		for ent: Array in wide_eb[ck]:
+			n_wide += 1
+			var found: bool = false
+			for dx: int in [-1, 0, 1]:
+				for dz: int in [-1, 0, 1]:
+					for o: Array in wide_eb.get(Vector2i(ck.x + dx, ck.y + dz), []):
+						if int(o[1]) != int(ent[1]) and (o[0] as Vector2).distance_to(ent[0]) < RoadDress.MEDIAN_STEP_M:
+							found = true
+			if found:
+				met += 1
+	var n_wide_roads: int = 0
+	var long_empty: int = 0
+	for r: Dictionary in md.roads():
+		if str(r.get("median", "")) == "wide":
+			n_wide_roads += 1
+			if not wide_ways.has(int(r["id"])):
+				var rp: PackedVector2Array = MapData.poly(r["points"])
+				var rl: float = 0.0
+				for i: int in range(rp.size() - 1):
+					rl += rp[i].distance_to(rp[i + 1])
+				var free_pts: int = 0
+				var rs: PackedVector2Array = MapBuilder._resample(rp, RoadDress.MEDIAN_STEP_M)
+				for q: Vector2 in rs:
+					if MapBuilder._disc_edge_dist(q) > 0.5 and RoadDress._clear_of(q, RoadDress._context(md)):
+						free_pts += 1
+				print("  wide way %d (%s, pair %s) has no median piece: %.0f m from %s, %d of %d samples clear of discs / plot / stages" % [int(r["id"]), str(r.get("name", "")), str(r.get("pair", "-")), rl, str(rp[0]), free_pts, rs.size()])
+				if rl >= 100.0:
+					long_empty += 1
+	print("wide medians: %d of %d ways, %d of %d pieces meet the other half" % [wide_ways.size(), n_wide_roads, met, n_wide])
+	_check(wide_ways.size() * 4 >= n_wide_roads * 3 and long_empty == 0, "wide medians fill from %d of %d D1 ways (%d ways of 100 m or more without one)" % [wide_ways.size(), n_wide_roads, long_empty])
+	_check(n_wide > 0 and met * 10 >= n_wide * 9, "wide median halves meet on the centre line (%d of %d pieces)" % [met, n_wide])
+	var bad_mpalm: int = 0
+	var xfs: Array = d.median_palms
+	if true:
+		for x: Transform3D in xfs:
+			var pp := Vector2(x.origin.x, x.origin.z)
+			for o: Transform3D in xfs:
+				if o != x and Vector2(o.origin.x, o.origin.z).distance_to(pp) < 4.0:
+					bad_mpalm += 1
+			if MapBuilder._near_carriageway(pp, 0.5):
+				bad_mpalm += 1
+	_check(xfs.size() > 10 and bad_mpalm == 0, "%d median palms, %d doubled (both halves) or on a carriageway" % [xfs.size(), bad_mpalm])
 	var bodies: int = 0
 	for c: Node in d.find_children("*", "StaticBody3D", true, false):
 		bodies += 1

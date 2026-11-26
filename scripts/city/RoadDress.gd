@@ -4,12 +4,13 @@
 # RoamExtras (attach(roam) builds once, under the roam root, in map coordinates); nothing ticks, nothing allocates in a
 # frame. Everything reads the road table of step 0 (MapData road fields: verge, verge_gap, median, pair, median_w,
 # deck_h) and the landmark keys (mini_roundabouts, nvt_junction), never a hard-coded way id.
-#   - MEDIANS between the two carriageways of a `median` pair, sampled every MEDIAN_STEP_M along the way, only where the
-#     pair runs beside it (the strip between the inner kerbs; a junction disc, the campus plot and 45 m of a baked
+#   - MEDIANS between the two carriageways of a `median` pair (`wide`: every way one-sided, up to half way to the
+#     nearest antiparallel way of the same name), sampled every MEDIAN_STEP_M along the way, only where the
+#     other runs beside it (the strip between the inner kerbs; a junction disc, the campus plot and 45 m of a baked
 #     cinematic stage are left out): `planted` (D2A) soil and a low clipped hedge #3E7030; `barrier` (Nguyễn Xiển south
 #     of the gate) a 0.5 m high, 0.4 m wide concrete barrier with red / white chevrons (road_chevron.png) and ONE
-#     StaticBody3D of box shapes; `wide` (Đường D1) a lawn, date palms every 18 m (CityProps), rounded shrub mounds
-#     every 12 m. The kerbs either side are MapBuilder's (painted red / white there).
+#     StaticBody3D of box shapes; `wide` (Đường D1) a lawn, date palms every 18 m on the centre line (planted by the
+#     lower way id of the two halves, CityProps), rounded shrub mounds every 12 m (alternating halves). The kerbs either side are MapBuilder's (painted red / white there).
 #   - MINI ROUNDABOUTS at `mini_roundabouts`: an island of the landmark radius (about 2.7 m) with a red / white kerb ring and a flower bed,
 #     visual only (traffic lanes cross the junction disc).
 #   - STREET TREES (street_trees()): a 1.2 m grass pit under each broadleaf tree that stands on its road's paved apron
@@ -95,8 +96,9 @@ var build_ms: float = 0.0
 var counts: Dictionary = {}
 ## Build time per part, ms (tests and the report).
 var part_ms: Dictionary = {}
-## Median pieces, map plane: [PackedVector2Array quad, String kind] (tests).
+## Median pieces, map plane: [PackedVector2Array quad, String kind, int way id] (tests).
 var median_quads: Array = []
+var median_palms: Array = []          # Transform3D of each median date palm (tests)
 var belt_points: PackedVector2Array = PackedVector2Array()
 var fence_quads: Array = []
 var plates: Array = []                 # [Vector3 base, String text]
@@ -445,7 +447,19 @@ func _build_medians(md: MapData) -> void:
 			continue
 		var kind: String = str(r["median"])
 		var strip: Array = []
-		if r.has("pair") and by_id.has(int(r["pair"])):
+		var other_ids: Array = []
+		if kind == "wide":
+			# every `wide` way (Đường D1, paired or not, rs-data contract) fills its own inner side up to half the
+			# distance to the nearest antiparallel way of the same name; the two halves meet on the centre line
+			var others: Array = []
+			var widths: Array = []
+			for o2: Dictionary in by_name.get(r.get("name", ""), []):
+				if int(o2.get("id", 0)) != id:
+					others.append(MapData.poly(o2.get("points", [])))
+					widths.append(float(o2.get("width", 6.0)))
+					other_ids.append(int(o2.get("id", 0)))
+			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), others, widths, kind, ctx, true)
+		elif r.has("pair") and by_id.has(int(r["pair"])):
 			var pid: int = int(r["pair"])
 			var key := Vector2i(mini(id, pid), maxi(id, pid))
 			if done.has(key):
@@ -453,22 +467,12 @@ func _build_medians(md: MapData) -> void:
 			done[key] = true
 			var o: Dictionary = by_id[pid]
 			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), [MapData.poly(o.get("points", []))], [float(o.get("width", 6.0))], kind, ctx, false)
-		elif kind == "wide":
-			# rs-data contract: a `wide` way without a pair fills its inner side up to half the distance to the nearest
-			# antiparallel way of the same name
-			var others: Array = []
-			var widths: Array = []
-			for o2: Dictionary in by_name.get(r.get("name", ""), []):
-				if int(o2.get("id", 0)) != id:
-					others.append(MapData.poly(o2.get("points", [])))
-					widths.append(float(o2.get("width", 6.0)))
-			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), others, widths, kind, ctx, true)
 		else:
 			continue
 		var along: float = 0.0
 		for piece: Array in strip:
 			var q: PackedVector2Array = piece[0]
-			median_quads.append([q, kind])
+			median_quads.append([q, kind, id])
 			var mid_a: Vector2 = (q[0] + q[3]) * 0.5
 			var mid_b: Vector2 = (q[1] + q[2]) * 0.5
 			var seg_len: float = mid_a.distance_to(mid_b)
@@ -483,17 +487,20 @@ func _build_medians(md: MapData) -> void:
 					shapes.append([c, dir, seg_len])
 				"wide":
 					_flat(lawn, q, MapBuilder.KERB_ABOVE_ROAD + MapBuilder.ROAD_Y - 0.01, Color.WHITE)
-					var w: float = q[0].distance_to(q[3])
+					var w: float = q[0].distance_to(q[3]) * 2.0   # the whole median (this strip is its half)
+					# the palms stand on the centre line (the strip's far edge eb, q[3] -> q[2]); of the two halves only
+					# the way with the lower id plants them
+					var own_row: bool = piece.size() > 2 and id < int(other_ids[int(piece[2])])
 					for k: int in range(int(floor(along / MEDIAN_PALM_EVERY)) + 1, int(floor((along + seg_len) / MEDIAN_PALM_EVERY)) + 1):
 						var t: float = (float(k) * MEDIAN_PALM_EVERY - along) / maxf(0.01, seg_len)
-						var p: Vector2 = mid_a.lerp(mid_b, t)
-						if w > 3.0:
+						var p: Vector2 = q[3].lerp(q[2], t)
+						if w > 3.0 and own_row:
 							palms.append(Transform3D(Basis(Vector3.UP, hash01(p, 7) * TAU), Vector3(p.x, 0.12, p.y)))
 					for k: int in range(int(floor((along + 6.0) / MEDIAN_MOUND_EVERY)) + 1, int(floor((along + 6.0 + seg_len) / MEDIAN_MOUND_EVERY)) + 1):
 						var t2: float = (float(k) * MEDIAN_MOUND_EVERY - 6.0 - along) / maxf(0.01, seg_len)
-						var side: Vector2 = (q[3] - q[0]).normalized() * minf(w * 0.25, 3.0) * (1.0 if k % 2 == 0 else -1.0)
-						var p2: Vector2 = mid_a.lerp(mid_b, t2) + side
-						if w > 4.0:
+						var p2: Vector2 = mid_a.lerp(mid_b, t2)
+						# the mounds alternate halves (even k on the lower id's half) so the median keeps one per 12 m
+						if w > 4.0 and (k % 2 == 0) == own_row:
 							var sc: float = lerpf(0.8, 1.3, hash01(p2, 8))
 							mounds.append(Transform3D(Basis.IDENTITY.scaled(Vector3(sc, sc * 0.8, sc)), Vector3(p2.x, 0.1, p2.y)))
 			along += seg_len
@@ -522,6 +529,7 @@ func _build_medians(md: MapData) -> void:
 	counts["median_pieces"] = median_quads.size()
 	counts["barrier_shapes"] = shapes.size()
 	counts["median_palms"] = palms.size()
+	median_palms = palms
 	counts["median_mounds"] = mounds.size()
 
 
@@ -567,7 +575,7 @@ static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, w
 					ok = MapBuilder._disc_edge_dist(mid) > 0.5 and _clear_of(mid, ctx)
 					if ok and prev != null:
 						var pv: Array = prev
-						out.append([PackedVector2Array([pv[0], ea, eb, pv[1]]), kind])
+						out.append([PackedVector2Array([pv[0], ea, eb, pv[1]]), kind, int(hit[1])])
 					prev = [ea, eb] if ok else null
 		if not ok:
 			prev = null

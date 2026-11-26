@@ -80,7 +80,8 @@ const SELF_OFF_LOOKS: Array[String] = ["campus_horror", "port_hide"]
 ## on one verge (the park side where a park touches the road, else the right-hand side) every SPACING_VGP m with a
 ## flat warm-white LED head (LED); KIND_MEDIAN_LED / KIND_MEDIAN_SODIUM = the double-arm MEDIAN_POLE_H m pole on the
 ## median of a planted / wide `median` pair (D2A in the park town: LED; Đường D1: sodium) every SPACING_MEDIAN m, once
-## per pair, both heads in one instance. One posts / heads / pools triple per (cell, kind).
+## per pair (wide: every D1 way one-sided against its antiparallel namesakes, the lower id plants), both heads in one
+## instance. One posts / heads / pools triple per (cell, kind).
 const KIND_CLASSIC: int = 0
 const KIND_VGP: int = 1
 const KIND_MEDIAN_LED: int = 2
@@ -166,8 +167,13 @@ func build(md: MapData, regions: Array, skip_poly: PackedVector2Array = PackedVe
 	var taken: Dictionary = {}
 	_clear_pts = cine_clear_points()
 	var by_id: Dictionary = {}
+	var by_name: Dictionary = {}   # `wide` medians: the same-name ways (rs-data: a D1 way need not have a pair)
 	for r: Dictionary in md.roads():
 		by_id[int(r.get("id", 0))] = r
+		if int(r.get("lanes", 0)) > 0 and str(r.get("name", "")) != "":
+			if not by_name.has(r["name"]):
+				by_name[r["name"]] = []
+			(by_name[r["name"]] as Array).append(r)
 	var parks: Array = []
 	for a: Dictionary in md.areas("", "park"):
 		var pp: PackedVector2Array = MapData.poly(a.get("outer", []))
@@ -187,10 +193,17 @@ func build(md: MapData, regions: Array, skip_poly: PackedVector2Array = PackedVe
 	for pass_i: int in range(3):
 		for r: Dictionary in todo:
 			var id: int = int(r.get("id", 0))
+			if str(r.get("median", "")) == "wide":
+				# one-sided, as RoadDress: every D1 way looks for the nearest antiparallel way of its name; a pole goes
+				# on the centre line where that way has the higher id (the lower id plants each pole once)
+				if pass_i == 0:
+					var others: Array = (by_name.get(r.get("name", ""), []) as Array).filter(func(o: Dictionary) -> bool: return int(o.get("id", 0)) != id)
+					_place_median(r, others, water, skip_poly, skip_box, taken, true)
+				continue
 			var paired: bool = str(r.get("median", "")) in MEDIAN_KINDS and by_id.has(int(r.get("pair", -1)))
 			if paired:
 				if pass_i == 0 and id < int(r["pair"]):
-					_place_median(r, by_id[int(r["pair"])], water, skip_poly, skip_box, taken)
+					_place_median(r, [by_id[int(r["pair"])]], water, skip_poly, skip_box, taken)
 				continue
 			var vgp: bool = MapBuilder.is_vgp_road(r)
 			if vgp:
@@ -421,16 +434,16 @@ func _place_vgp(r: Dictionary, parks: Array, water: Array, skip_poly: PackedVect
 		acc += len
 
 
-## A median pair (planted / wide): a double-arm pole every SPACING_MEDIAN m on the median, half way between the inner
-## kerbs, where the pair runs beside way `r` with at least 0.8 m of median.
-func _place_median(r: Dictionary, o: Dictionary, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary) -> void:
+## A median (planted pair / wide): a double-arm pole every SPACING_MEDIAN m on the median, half way between the inner
+## kerbs, where the nearest of `others` runs beside way `r` with at least 0.8 m of median. one_sided (`wide`): only
+## antiparallel others count, and a pole stands only where the hit way has the higher id than `r`.
+func _place_median(r: Dictionary, others: Array, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary, one_sided: bool = false) -> void:
 	var pts: PackedVector2Array = MapData.poly(r.get("points", []))
-	var opts: PackedVector2Array = MapData.poly(o.get("points", []))
-	if pts.size() < 2 or opts.size() < 2:
+	if pts.size() < 2 or others.is_empty():
 		return
+	var own: int = int(r.get("id", 0))
 	var kind: int = KIND_MEDIAN_LED if MapBuilder.is_vgp_road(r) else KIND_MEDIAN_SODIUM
 	var ha: float = float(r.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W
-	var hb: float = float(o.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W
 	var max_gap: float = 40.0 if str(r.get("median", "")) == "wide" else 8.0
 	var s_next: float = SPACING_MEDIAN * 0.5
 	var acc: float = 0.0
@@ -447,12 +460,23 @@ func _place_median(r: Dictionary, o: Dictionary, water: Array, skip_poly: Packed
 			s_next += SPACING_MEDIAN
 			var best: float = INF
 			var at: Vector2 = q
-			for k: int in range(opts.size() - 1):
-				var cq: Vector2 = Geometry2D.get_closest_point_to_segment(q, opts[k], opts[k + 1])
-				var dd: float = cq.distance_squared_to(q)
-				if dd < best:
-					best = dd
-					at = cq
+			var o: Dictionary = {}
+			for od: Dictionary in others:
+				var opts: PackedVector2Array = MapData.poly(od.get("points", []))
+				if not MapBuilder._bbox(opts).grow(max_gap + 40.0).has_point(q):
+					continue
+				for k: int in range(opts.size() - 1):
+					if one_sided and (opts[k + 1] - opts[k]).normalized().dot(d) > -0.3:
+						continue
+					var cq: Vector2 = Geometry2D.get_closest_point_to_segment(q, opts[k], opts[k + 1])
+					var dd: float = cq.distance_squared_to(q)
+					if dd < best:
+						best = dd
+						at = cq
+						o = od
+			if o.is_empty() or (one_sided and int(o.get("id", 0)) < own):
+				continue
+			var hb: float = float(o.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W
 			var v: Vector2 = at - q
 			var dist: float = v.length()
 			if dist < 0.01 or absf(nrm.dot(v / dist)) < 0.85:
