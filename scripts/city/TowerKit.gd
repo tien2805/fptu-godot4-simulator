@@ -987,13 +987,63 @@ static func _round_corners(ring: PackedVector2Array) -> Array:
 	return [out, sharp]
 
 
-## The Origami steps: [[ring data, k_from, k_to] x 3], the two longest edges moved in STEP_M, 2 STEP_M, 3 STEP_M (each
-## vertex the meeting point of its two neighbour lines). Empty when a step ring would not be a sane outline.
+## The Origami steps: [[ring data, k_from, k_to] x 3], two long edges moved in STEP_M, 2 STEP_M, 3 STEP_M (each
+## vertex the meeting point of its two neighbour lines). The two longest edges first; when that turns an edge round
+## (a short jog next to a moved edge would face inward) the next pairs of the four longest are tried. Empty when no
+## pair gives sane outlines.
 static func _step_rings(ring: PackedVector2Array, levels: int) -> Array:
 	var n: int = ring.size()
 	var order: Array = range(n)
 	order.sort_custom(func(x: int, y: int) -> bool: return ring[(x + 1) % n].distance_to(ring[x]) > ring[(y + 1) % n].distance_to(ring[y]))
-	var moved: Dictionary = {order[0]: true, order[1]: true}
+	for pair: Array in [[0, 1], [0, 2], [1, 2], [0, 3], [1, 3], [2, 3]]:
+		if int(pair[1]) >= n:
+			continue
+		var res: Array = _step_rings_moving(ring, levels, {order[pair[0]]: true, order[pair[1]]: true})
+		if not res.is_empty():
+			return res
+	return _step_rings_notched(ring, levels, [order[0], order[1]])
+
+
+## Fallback for outlines full of short jogs (S9.01, S9.03): each step cuts a strip STEP_M x s deep off the footprint
+## behind the two longest edges (their own length only), so every remaining wall is part of an old one or a strip side
+## and faces outward. Empty when a cut splits the footprint or leaves under 30 % of it.
+static func _step_rings_notched(ring: PackedVector2Array, levels: int, edges: Array) -> Array:
+	var n: int = ring.size()
+	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
+	var area0: float = absf(MapBuilder._signed_area(ring))
+	var res: Array = []
+	var k0: int = levels - STEP_STOREYS
+	for s: int in range(1, 4):
+		var d: float = STEP_M * float(s)
+		var cur: PackedVector2Array = ring
+		for i: int in edges:
+			var a: Vector2 = ring[i]
+			var c: Vector2 = ring[(i + 1) % n]
+			var nin: Vector2 = (_offset_point(ring, i, 1.0, sgn) - a)
+			var strip := PackedVector2Array([a - nin, c - nin, c + nin * d, a + nin * d])
+			var pieces: Array = Geometry2D.clip_polygons(cur, strip)
+			var best := PackedVector2Array()
+			var best_a: float = 0.0
+			var rest: float = 0.0
+			for pc: PackedVector2Array in pieces:
+				var ar: float = absf(MapBuilder._signed_area(pc))
+				if ar > best_a:
+					rest += best_a
+					best_a = ar
+					best = pc
+				else:
+					rest += ar
+			cur = _clean_ring(best)
+			if cur.size() < 3 or rest > 1.0:
+				return []
+		if absf(MapBuilder._signed_area(cur)) < area0 * 0.3:
+			return []
+		res.append([_ring_data(cur, false), k0 + 2 * (s - 1), k0 + 2 * s])
+	return res
+
+
+static func _step_rings_moving(ring: PackedVector2Array, levels: int, moved: Dictionary) -> Array:
+	var n: int = ring.size()
 	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
 	var area0: float = absf(MapBuilder._signed_area(ring))
 	var res: Array = []
@@ -1012,11 +1062,37 @@ static func _step_rings(ring: PackedVector2Array, levels: int) -> Array:
 			if pj.distance_to(ring[j]) > d * 3.0 + 0.01:
 				return []
 			r.append(pj)
+		for j: int in range(n):
+			# an edge turned round: its walls would face inward (N1)
+			var e0: Vector2 = ring[(j + 1) % n] - ring[j]
+			if e0.length_squared() > 1e-4 and (r[(j + 1) % n] - r[j]).dot(e0) <= 0.0:
+				return []
 		var area: float = MapBuilder._signed_area(r)
 		if area * sgn <= 0.0 or absf(area) < area0 * 0.3:
 			return []
 		res.append([_ring_data(r, false), k0 + 2 * (s - 1), k0 + 2 * s])
 	return res
+
+
+## A clipped ring without repeated points, slivers under 0.2 m and spikes (a vertex whose two edges run back along each other: the
+## clipper leaves them where a strip side is nearly collinear with an old wall).
+static func _clean_ring(r: PackedVector2Array) -> PackedVector2Array:
+	var cur: PackedVector2Array = r
+	var changed: bool = true
+	while changed and cur.size() >= 3:
+		changed = false
+		var n: int = cur.size()
+		for j: int in range(n):
+			var p0: Vector2 = cur[(j - 1 + n) % n]
+			var p1: Vector2 = cur[j]
+			var p2: Vector2 = cur[(j + 1) % n]
+			var e1: Vector2 = p1 - p0
+			var e2: Vector2 = p2 - p1
+			if e1.length() < 0.02 or e2.length() < 0.2 or e1.normalized().dot(e2.normalized()) < -0.99:
+				cur.remove_at(j)
+				changed = true
+				break
+	return cur
 
 
 ## The start of edge i of a ring moved `d` inward.
@@ -1275,8 +1351,8 @@ static func _add_name_label(mi: MeshInstance3D, b: Dictionary, outer: PackedVect
 
 ## Problems of a built skinned building against the header contract (empty = fine): three surfaces walls / roof /
 ## parapet with the skin and trim materials, UV2 on every wall vertex, flat wall normals, wall triangles of storey
-## walls inside one atlas row (or rows 7-8) and never mirrored, roof triangles facing up, one footprint collider, no
-## label on a skyline building.
+## walls inside one atlas row (or rows 7-8), never mirrored and facing outward (off the swatch row: 0.3 m behind the
+## face is inside the data footprint), roof triangles facing up, no label on a skyline building.
 static func contract_problems(mi: MeshInstance3D, b: Dictionary) -> Array[String]:
 	var p: Array[String] = []
 	var mesh: ArrayMesh = mi.mesh as ArrayMesh
@@ -1301,6 +1377,11 @@ static func contract_problems(mi: MeshInstance3D, b: Dictionary) -> Array[String
 	var bad_n: int = 0
 	var bad_row: int = 0
 	var mirrored: int = 0
+	var inward: int = 0
+	var outer: PackedVector2Array = MapData.poly(b.get("outer", []))
+	var inners: Array = []
+	for r: Variant in b.get("inner", []):
+		inners.append(MapData.poly(r))
 	for t: int in range(0, v.size(), 3):
 		var geo: Vector3 = -(v[t + 1] - v[t]).cross(v[t + 2] - v[t])
 		if geo.length_squared() < 1e-10:
@@ -1314,14 +1395,26 @@ static func contract_problems(mi: MeshInstance3D, b: Dictionary) -> Array[String
 		var r1: int = int(floor(hi * TowerSkins.ROWS - 0.001))
 		if r0 != r1 and not (r0 == 7 and r1 == 8):
 			bad_row += 1
-		if absf(geo.y) < 0.3 and r0 != swatch and _tri_mirrored(v, uv, t, geo):
-			mirrored += 1
+		if absf(geo.y) < 0.3 and r0 != swatch:
+			if _tri_mirrored(v, uv, t, geo):
+				mirrored += 1
+			# faces outward: 0.3 m behind the face is inside the data footprint (and outside every courtyard)
+			var c3: Vector3 = (v[t] + v[t + 1] + v[t + 2]) / 3.0 - geo * 0.3
+			var c2 := Vector2(c3.x, c3.z)
+			var inside: bool = outer.size() < 3 or Geometry2D.is_point_in_polygon(c2, outer)
+			for r: PackedVector2Array in inners:
+				if inside and r.size() >= 3 and Geometry2D.is_point_in_polygon(c2, r):
+					inside = false
+			if not inside:
+				inward += 1
 	if bad_n > 0:
 		p.append("%d wall triangles whose normal is not the face normal" % bad_n)
 	if bad_row > 0:
 		p.append("%d wall triangles span more than one atlas row" % bad_row)
 	if mirrored > 0:
 		p.append("%d wall triangles with a mirrored facade (u must grow to the viewer's right)" % mirrored)
+	if inward > 0:
+		p.append("%d wall triangles facing inward (0.3 m behind them is outside the footprint)" % inward)
 	var roof: Array = unindexed(mesh.surface_get_arrays(1))
 	var rv: PackedVector3Array = roof[Mesh.ARRAY_VERTEX]
 	var rbad: int = 0

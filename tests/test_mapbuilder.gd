@@ -96,29 +96,50 @@ func _run() -> String:
 	var h: float = be6.mesh.get_aabb().size.y
 	_check(h >= 90.0 and h <= 100.0, "BE6 height 90..100 (got %.1f)" % h)
 	_check(int(be6.get_meta("building_id")) == 1308943355, "BE6 building_id")
-	# BE6 skinned (stream towers): the TowerKit atlas rows replace the window-grid facade checks below
-	var be6_skinned: bool = be6.has_meta("skin")
-	# facade UV contract on BE6: v = 0 at the roof, v = levels / TILE_STOREYS at the ground, u in tiles of 3 m
 	var arrays: Array = be6.mesh.surface_get_arrays(0)
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var vmin: float = INF
-	var vmax: float = -INF
-	var umax: float = -INF
-	for uv: Vector2 in uvs:
-		vmin = minf(vmin, uv.y)
-		vmax = maxf(vmax, uv.y)
-		umax = maxf(umax, uv.x)
-	_check(be6_skinned or (absf(vmin) < 0.001 and absf(vmax - 30.0) < 0.001), "BE6 wall v spans 0..30 storeys (got %.2f..%.2f)" % [vmin, vmax])
-	_check(be6_skinned or umax > 5.0, "BE6 wall u counts 3 m tiles along the edges (got max %.2f)" % umax)
-	_check(be6_skinned or (arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0, "normal-mapped facade has tangents")
-	# W8 city (spec 14.2): tower / beverly walls carry uv2 = (uv + whole-tile offset) / WINDOW_GRID (the window grid)
 	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] if arrays[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
-	var uv2_bad: int = 0
-	for i: int in range(mini(uv2s.size(), uvs.size())):
-		var off: Vector2 = uv2s[i] * float(MapBuilder.WINDOW_GRID) - uvs[i]
-		if absf(off.x - roundf(off.x)) > 0.01 or absf(off.y - roundf(off.y)) > 0.01:
-			uv2_bad += 1
-	_check(uv2s.size() == uvs.size() and (be6_skinned or uv2_bad == 0), "BE6 walls carry UV2 into the window grid (%d of %d, %d off a whole tile)" % [uv2s.size(), uvs.size(), uv2_bad])
+	if be6.has_meta("skin"):
+		# wave "pho that" (stream towers): BE6 skinned keeps its footprint and has no podium (the brief; the baked BE6
+		# stages); the TowerKit atlas rows replace the window-grid facade checks
+		var be6_b: Dictionary = by_id.get(1308943355, {})
+		var off_outline: int = 0
+		var outline: PackedVector2Array = MapData.poly(be6_b.get("outer", []))
+		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+			var p := Vector2(v.x, v.z)
+			var d: float = INF
+			for i: int in range(outline.size()):
+				d = minf(d, Geometry2D.get_closest_point_to_segment(p, outline[i], outline[(i + 1) % outline.size()]).distance_to(p))
+			if d > 0.02:
+				off_outline += 1
+		_check(outline.size() >= 3 and off_outline == 0, "skinned BE6 walls stay on the data footprint (%d vertices off)" % off_outline)
+		var podium_rows: int = 0
+		var tuv: PackedVector2Array = TowerKit.unindexed(arrays)[Mesh.ARRAY_TEX_UV]
+		for t: int in range(0, tuv.size(), 3):
+			var row: int = int(floor(minf(tuv[t].y, minf(tuv[t + 1].y, tuv[t + 2].y)) * TowerSkins.ROWS + 0.001))
+			if row == 7 or row == 8:
+				podium_rows += 1
+		_check(podium_rows == 0, "skinned BE6 has no podium rows 7-8 (%d triangles)" % podium_rows)
+		_check(uv2s.size() == uvs.size() and not uvs.is_empty(), "skinned BE6 walls carry UV2 (%d of %d)" % [uv2s.size(), uvs.size()])
+	else:
+		# facade UV contract on BE6: v = 0 at the roof, v = levels / TILE_STOREYS at the ground, u in tiles of 3 m
+		var vmin: float = INF
+		var vmax: float = -INF
+		var umax: float = -INF
+		for uv: Vector2 in uvs:
+			vmin = minf(vmin, uv.y)
+			vmax = maxf(vmax, uv.y)
+			umax = maxf(umax, uv.x)
+		_check(absf(vmin) < 0.001 and absf(vmax - 30.0) < 0.001, "BE6 wall v spans 0..30 storeys (got %.2f..%.2f)" % [vmin, vmax])
+		_check(umax > 5.0, "BE6 wall u counts 3 m tiles along the edges (got max %.2f)" % umax)
+		_check((arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0, "normal-mapped facade has tangents")
+		# W8 city (spec 14.2): tower / beverly walls carry uv2 = (uv + whole-tile offset) / WINDOW_GRID (the window grid)
+		var uv2_bad: int = 0
+		for i: int in range(mini(uv2s.size(), uvs.size())):
+			var off: Vector2 = uv2s[i] * float(MapBuilder.WINDOW_GRID) - uvs[i]
+			if absf(off.x - roundf(off.x)) > 0.01 or absf(off.y - roundf(off.y)) > 0.01:
+				uv2_bad += 1
+		_check(uv2s.size() == uvs.size() and uv2_bad == 0, "BE6 walls carry UV2 into the window grid (%d of %d, %d off a whole tile)" % [uv2s.size(), uvs.size(), uv2_bad])
 	var roof_lights: MultiMeshInstance3D = vin.get_node_or_null("RoofLights") as MultiMeshInstance3D
 	if _check(roof_lights != null, "vinhomes has RoofLights"):
 		var tall: int = 0
