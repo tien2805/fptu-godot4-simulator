@@ -216,9 +216,14 @@ func _medians() -> void:
 			continue
 		n += 1
 		var kind: String = str(r["median"])
-		var o: Dictionary = by_id.get(int(r.get("pair", -1)), {})
-		if not _check(not o.is_empty() and str(o.get("median", "")) == kind and bool(r["oneway"]) and bool(o["oneway"]),
-				"%d: median '%s' with a one-way partner of the same kind" % [int(r["id"]), kind]):
+		# S3: a median only on a carriageway of two lanes or more; `pair` only when mutual; `wide` may stand one-sided
+		_check(int(r["lanes"]) >= 2 and bool(r["oneway"]), "%d: median '%s' on a one-way carriageway of 2+ lanes" % [int(r["id"]), kind])
+		if not r.has("pair"):
+			_check(kind == "wide", "%d: a %s median needs its pair" % [int(r["id"]), kind])
+			continue
+		var o: Dictionary = by_id.get(int(r["pair"]), {})
+		if not _check(not o.is_empty() and str(o.get("median", "")) == kind and bool(o["oneway"]) and int(o.get("pair", -1)) == int(r["id"]),
+				"%d: median '%s' with a mutual one-way partner of the same kind" % [int(r["id"]), kind]):
 			continue
 		var a: PackedVector2Array = MapData.poly(r["points"])
 		var b: PackedVector2Array = MapData.poly(o["points"])
@@ -227,7 +232,6 @@ func _medians() -> void:
 		_check(ha.dot(hb) <= -0.7, "%d and %d run opposite ways" % [int(r["id"]), int(o["id"])])
 		if not MEDIAN_W.has(kind):
 			continue
-		_check(int(o.get("pair", -1)) == int(r["id"]), "%d: the %s pair is mutual" % [int(r["id"]), kind])
 		var need: float = float(MEDIAN_W[kind]) * 0.7
 		var worst: float = 1e9
 		var la: float = _length(a)
@@ -243,7 +247,7 @@ func _medians() -> void:
 			m += 5.0
 		if worst < 1e8:
 			_check(worst >= need, "%s %d: inner kerbs %.2f m apart, the %s median needs %.2f" % [str(r["name"]), int(r["id"]), worst, kind, need])
-	_check(n >= 30, "one-way pairs with a median (%d)" % n)
+	_check(n >= 30, "carriageways with a median (%d)" % n)
 	# S2: opening a median never pulls a carriageway off a junction. Every other road's vertex within 1.5 m of a moved
 	# carriageway lies on it, except the two that OSM itself draws off the line.
 	var loose: Array[String] = []

@@ -580,13 +580,21 @@ def road_profiles(roads, buildings):
         r.update(p)
         if "median" in p:
             median_ids[r["id"]] = p["median"]
-    pairs = _pair_oneways(roads, [i for i, k in median_ids.items()])
     by_id = {r["id"]: r for r in roads}
+    # a one-lane slip way is not a carriageway of the divided road: no median, never a partner (review S3)
+    for rid in [i for i in median_ids if by_id[i]["lanes"] < 2]:
+        by_id[rid].pop("median", None)
+        del median_ids[rid]
+    near = _pair_oneways(roads, [i for i, k in median_ids.items()])
+    # `pair` only when the nearest antiparallel carriageway is mutual (both point at each other). planted / barrier
+    # need a mutual partner or lose the median; a `wide` (D1 lawn) carriageway keeps its median one-sided when the
+    # other side is split differently: roads builds it from the nearest antiparallel way of the same name
+    pairs = {rid: v for rid, v in near.items() if near.get(v[1], (0, None))[1] == rid}
     for rid, (sep, other) in pairs.items():
         by_id[rid]["pair"] = other
         stats["pairs"] += 1
-    for rid in median_ids:
-        if rid not in pairs:
+    for rid, kind in median_ids.items():
+        if rid not in pairs and (kind != "wide" or rid not in near):
             by_id[rid].pop("median", None)            # no partner: a single carriageway has no median
     stats["medians_opened"] = _open_medians(roads, pairs)
     # NX south: only the east carriageway carries the shade trees (SV7.1); verge none on the west one
