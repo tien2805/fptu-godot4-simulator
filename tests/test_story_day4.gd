@@ -150,6 +150,10 @@ func _process(_d: float) -> bool:
 		6:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d4_canteen" and sr.markers.has("d4_canteen") and int(sd.call("unread_count", "Linh")) >= 1, "the canteen marker, Linh's text")
 			_check(not sr.markers.has("d1_locker"), "the skipped locker is gone after Day 1")
 			_check(sr.start_marker("d4_canteen") and fr.get("cine_player") != null, "[E]: cine_d4_intro")
@@ -329,6 +333,10 @@ func _process(_d: float) -> bool:
 			_next(20)
 		20:
 			if frames < 5:
+				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
 				return false
 			_check(String(sd.get("step")) == "d5_stealth" and sr.markers.has("d5_stealth") and String(sd.get("objective")).contains("Anh Duy"), "Day 5: the basement marker at Anh Duy's corner")
 			_check(String(sd.call("day_chip_text")) == "NGÀY 5 · CÒN 3 NGÀY", "Day 5 chip")

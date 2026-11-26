@@ -163,7 +163,9 @@ var vice_hud: ViceHUD
 var tod_holder: Control
 var stats_holder: Control
 var _hud_timer: float = 0.0
-var _lab_hotspot: Area3D = null
+## Wave 9 (stream week, spec 7.1): KHÁM PHÁ CAMPUS's class markers (StoryClasses; the story's live under StoryRoam).
+## They replace the stage hotspots of Màn 3 to Extra; Màn 1 and Màn 2 stay hotspots.
+var classes: StoryClasses = null
 var _base_env: Environment = null
 var _hint_flash: String = ""
 var _hint_flash_t: float = 0.0
@@ -250,6 +252,9 @@ func _ready() -> void:
 		story_roam = StoryRoam.new()
 		add_child(story_roam)
 		story_roam.setup(self)
+	else:
+		classes = StoryClasses.attach(self, self)   # Wave 9: the five classes (the story's are StoryRoam's)
+		blip_sources.append(classes)
 	random_scares = RandomScares.new()
 	add_child(random_scares)
 	random_scares.setup(self)
@@ -767,6 +772,27 @@ func _build_hotspots() -> void:
 	var ring_c: Rect2 = FPTUCampusBuilder.ring_courtyard_rect()
 	var court_c := Vector3(ring_c.get_center().x, 0.0, ring_c.get_center().y)
 	var ring_centre: Vector3 = campus_xf * court_c
+	# Wave 9 (spec 7.1): Màn 3 to Extra are classes now (StoryClasses at class_places()); Màn 1 and Màn 2 stay events
+	var defs: Array = [
+		[ids.STAGE_1_RACE, be6_plaza, sp.origin, -1],
+		[ids.STAGE_2_PARKING, campus_xf * FPTUCampusBuilder.back_gate_local(), ring_centre, -1],
+	]
+	var holder := Node3D.new()
+	holder.name = "Hotspots"
+	add_child(holder)
+	for d: Array in defs:
+		hotspots.append(_make_hotspot(holder, int(d[0]), d[1], d[2], int(d[3])))
+
+
+## Wave 9 (stream week, spec 7.1): where the five class markers stand, place key -> {"pos", "anchor"} (the anchor: the
+## side the player comes back on). The old stage hotspot points; "home" beside the BE6 lobby door, across from the bed.
+func class_places() -> Dictionary:
+	var sp: Transform3D = md.spawn_transform()
+	var sp_fwd: Vector3 = -sp.basis.z
+	var sp_right: Vector3 = sp.basis.x
+	var ring_c: Rect2 = FPTUCampusBuilder.ring_courtyard_rect()
+	var court_c := Vector3(ring_c.get_center().x, 0.0, ring_c.get_center().y)
+	var ring_centre: Vector3 = campus_xf * court_c
 	# Mọi điểm hotspot campus ở MẶT ĐẤT, ngoài khối tầng trệt (hệ cục bộ u, 0, v):
 	#   Lab 402 / Màn 6: cửa kính sảnh thông tầng cánh phải (cầu thang lên lầu 4 ở trong), lùi ATRIUM_PUSH_M vào sân trong.
 	var atrium: Vector3 = FPTUCampusBuilder.atrium_door_local()
@@ -777,22 +803,19 @@ func _build_hotspots() -> void:
 	#   Extra: mặt sân trong của module cánh trước chứa phòng 311 (khối tầng trệt kết thúc ở v 27,8; hiên tới v 30).
 	var r311: Vector3 = FPTUCampusBuilder.room311_center()
 	var room311 := Vector3(r311.x, 0.0, ring_c.position.y + 1.5)
-	var defs: Array = [
-		[ids.STAGE_1_RACE, be6_plaza, sp.origin, -1],
-		[ids.STAGE_2_PARKING, campus_xf * FPTUCampusBuilder.back_gate_local(), ring_centre, -1],
-		[ids.STAGE_3_CLASSROOM, campus_xf * atrium, ring_centre, ids.STAGE_6_CAPSTONE],
-		[ids.STAGE_4_VOVINAM, campus_xf * pitch, ring_centre, -1],
-		[ids.STAGE_5_CANTEEN, campus_xf * FPTUCampusBuilder.canteen_center(), ring_centre, -1],
-		[ids.STAGE_EXTRA_EOS, campus_xf * room311, ring_centre, -1],
-	]
-	var holder := Node3D.new()
-	holder.name = "Hotspots"
-	add_child(holder)
-	for d: Array in defs:
-		var h: Area3D = _make_hotspot(holder, int(d[0]), d[1], d[2], int(d[3]))
-		hotspots.append(h)
-		if int(d[3]) >= 0:
-			_lab_hotspot = h
+	var home: Vector3 = sp.origin - sp_fwd * 2.5 + sp_right * 3.5
+	for i: int in range(12):   # review S6: outside the spawn's cinematic keep-clear circle (BE6Site, 6 m)
+		if not BE6Site.in_keep_clear(home):
+			break
+		home += sp_right * 0.75
+	var hs: Variant = find_free_spot(home, home.y, 2)
+	if hs is Vector3 and not BE6Site.in_keep_clear(hs):
+		home = hs
+	return {"pitch": {"pos": campus_xf * pitch, "anchor": ring_centre},
+		"atrium": {"pos": campus_xf * atrium, "anchor": ring_centre},
+		"canteen": {"pos": campus_xf * FPTUCampusBuilder.canteen_center(), "anchor": ring_centre},
+		"room311": {"pos": campus_xf * room311, "anchor": ring_centre},
+		"home": {"pos": home, "anchor": sp.origin + sp_fwd * 3.0}}
 
 
 func _make_hotspot(parent: Node3D, stage_id: int, pos: Vector3, anchor: Vector3, night_stage: int) -> Area3D:
@@ -896,36 +919,17 @@ func _stage_title(stage_id: int) -> String:
 	return "Màn %d" % stage_id
 
 
+## Wave 9: the class markers (KHÁM PHÁ CAMPUS's, the story's) re-read their state now (day / night, a cinematic).
+func _refresh_class_markers() -> void:
+	if classes != null and is_instance_valid(classes):
+		classes._refresh(false)
+	if story_roam != null and is_instance_valid(story_roam) and story_roam.classes != null and is_instance_valid(story_roam.classes):
+		story_roam.classes._refresh(false)
+
+
 func _short_title(stage_id: int) -> String:
 	var full: String = _stage_title(stage_id)
 	return full.get_slice("] ", 1) if full.contains("] ") else full
-
-
-## Đổi nhãn + id màn của hotspot Lab 402 theo ngày/đêm (Màn 3 ban ngày, Màn 6 ban đêm).
-func _refresh_lab_hotspot() -> void:
-	if _lab_hotspot == null:
-		return
-	var sid: int = int(_lab_hotspot.get_meta("night_stage")) if tod_preset == "night" else int(_lab_hotspot.get_meta("day_stage"))
-	_lab_hotspot.set_meta("stage_id", sid)
-	_lab_hotspot.name = "Hotspot_" + String(StageManagerScript.StageID.find_key(sid))
-	var title: Label3D = _lab_hotspot.get_node_or_null("Title") as Label3D
-	if title:
-		title.text = _short_title(sid)
-	var col: Color = HOTSPOT_COLORS.get(sid, Color("#F37021"))
-	for pair: Array in [["Pillar", 0.3], ["Ring", 0.55]]:
-		var mi: MeshInstance3D = _lab_hotspot.get_node_or_null(String(pair[0])) as MeshInstance3D
-		if mi:
-			# Đổi màu vật liệu sẵn có (đã qua upgrade_scene_visuals) thay vì gán vật liệu mới chưa chuyển kiểu.
-			var gm: StandardMaterial3D = mi.material_override as StandardMaterial3D
-			if gm:
-				gm.albedo_color = Color(col.r, col.g, col.b, float(pair[1]))
-				gm.emission = col
-			else:
-				mi.material_override = _glow_material(col, float(pair[1]))
-	var key: Label3D = _lab_hotspot.get_node_or_null("Key") as Label3D
-	if key:
-		key.modulate = col
-	_sync_map_hotspots()
 
 
 func _update_hotspot() -> void:
@@ -1250,7 +1254,7 @@ func set_time_of_day(preset: String) -> void:
 	LookPresets.set_base(self, LookPresets.for_roam_tod(key))   # Q3: night_city at night, campus_day by day
 	if night_roads: night_roads.set_night(key == "night")      # Q3 lamp pools / near lamp lights at night only
 	if traffic: traffic.set_night_lamps(RoamTraffic.is_dark_preset(key))   # OB-D6 traffic lamps
-	_refresh_lab_hotspot()
+	_refresh_class_markers()   # Wave 9: the atrium door is Đồ án at night (its map pin with it), at once
 	if bike:
 		bike.set_time_of_day(key)   # headlight / haze / strobe glow at dark presets (OB-D5)
 	if tod_label:
@@ -1327,6 +1331,8 @@ func _sync_map_hotspots() -> void:
 		pts.append([Vector2(h.global_position.x, h.global_position.z), HOTSPOT_COLORS.get(int(h.get_meta("stage_id")), Color.WHITE)])
 	if story_roam:
 		pts.append_array(story_roam.map_pins())   # story markers (pink)
+	elif classes != null and is_instance_valid(classes):
+		pts.append_array(classes.map_pins())   # Wave 9: the class markers (cyan)
 	pts.append_array(side_map_pins())
 	map_overlay.set_hotspots(pts)
 
@@ -2220,6 +2226,7 @@ func play_cinematic(tl: CineTimeline, opts: Dictionary = {}) -> CinePlayer:
 	p.name = "CinePlayer"
 	add_child(p)
 	cine_player = p
+	_refresh_class_markers()   # review S6: the class markers hide at once (the tree pauses, their 4 Hz tick with it)
 	_cine_saved = {"tod": tod_preset, "vis": {}, "proc": {}, "cam": get_viewport().get_camera_3d()}
 	get_tree().paused = true   # the game freezes now (also through the fade)
 	var fx: Node = get_node_or_null("/root/GameFX")
@@ -2311,6 +2318,7 @@ func _restore_after_cine(skipped: bool, slot: String) -> void:
 	if cine_player:
 		cine_player.queue_free()
 	cine_player = null
+	_refresh_class_markers()
 	_cine_saved = {}
 	cinematic_finished.emit(slot, skipped)
 

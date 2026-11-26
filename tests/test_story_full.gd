@@ -6,13 +6,17 @@
 # on_horror_result for the Night Building escape; the choice beats write StoryDirector.choices like StoryChoice; the side
 # markers are taken with grant_side when the path collects them. Checked per path: the days 0..7 in order (day_changed),
 # each call's N (= days left), the autosave after every beat (the save's step = the director's), the evidence, every beat
-# of the chain visited once (83 on the full chain), a Continue round trip at the start of Day 4 (a fresh director loads
+# of the chain visited once (89 on the full chain: Wave 9 adds the six daytime slots), a Continue round trip at the start of Day 4 (a fresh director loads
 # the same state and continue_story enters roam), and the ending: A, B, D, E by resolve_ending on d7_ending, C on Day 5
 # (d5_end_c); the save is marked finished and Continue refuses it. Temp save, temp chapter files, no navigation.
+# Wave 9: the bot sleeps through every daytime slot (complete_step on dN_free records "sleep"); a second pass of path A
+# uses every slot for the day's tiết chính at S (use_slot "class"), and the week's GPA turns the ending into F.
 # Run:  godot --headless --path . --script tests/test_story_full.gd
 extends SceneTree
 
 const MAX_BEATS: int = 200
+## Wave 9: true = the bot spends each daytime slot on the day's tiết chính at S (else it sleeps through it).
+var use_slots: bool = false
 var TMP: String = "user://test_story_full_save_%d.cfg" % OS.get_process_id()
 var TMP_CH: String = "user://test_story_full_%d" % OS.get_process_id()
 var fails: Array[String] = []
@@ -50,7 +54,10 @@ func _run() -> void:
 	keep_ctx = sm.get("story_context") if sm else null
 	var ok: Dictionary = {"phuc": "cover", "zaman_offer": "refuse", "bribe": "refuse"}
 	var all7: Array = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
-	_path("A", ok, true, 0, all7, 83)
+	_path("A", ok, true, 0, all7, 89)
+	use_slots = true
+	_path("F", ok, true, 0, all7, 89)   # Wave 9: every slot a class at S: GPA 4,0, Ending F
+	use_slots = false
 	_path("B", {"phuc": "report", "zaman_offer": "refuse", "bribe": "refuse"}, true, 0, all7, -1)
 	_path("D", {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}, true, 0, all7, -1)
 	_path("D", ok, false, 0, ["E1", "E5", "E6", "E7"], -1)   # no side markers: 4 pieces
@@ -68,7 +75,7 @@ func _run() -> void:
 ## A few frames after the walk: the directors' deferred UI calls ran and the directors are freed.
 func _end() -> void:
 	if fails.is_empty():
-		print("✅ SUCCESS: STORY FULL (Day 0 to the endings A, B, D, E and C: every beat's result, days, calls, autosaves, evidence, Continue)")
+		print("✅ SUCCESS: STORY FULL (Day 0 to the endings A, B, D, E and C: every beat's result, days, calls, autosaves, evidence, Continue; F by the week's slots)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())
@@ -119,6 +126,12 @@ func _path(want: String, plan: Dictionary, sides: bool, catches: int, ev: Array,
 		if kind == "call":
 			_check(int(b.get("days", -1)) == 7 - int(sd.get("day")), "%s: %s says %d days left on Day %d" % [tag, id, int(b.get("days", -1)), int(sd.get("day"))])
 		match kind:
+			"free":
+				if use_slots:
+					var cid: String = StoryWeek.main_class(int(sd.get("day")))
+					cid = "vovinam" if cid == "*" or cid == "" else cid
+					_check(bool(sd.call("use_slot", "class", cid, {"level": 1, "rank": "S"})), "%s: the slot of %s goes to %s" % [tag, id, cid])
+				sd.call("complete_step", id)
 			"horror":
 				_check(bool(sd.call("on_horror_result", catches, false)), "%s: the horror result is taken at %s" % [tag, id])
 			"stage":

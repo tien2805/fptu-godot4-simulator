@@ -268,6 +268,7 @@ func _process(_d: float) -> bool:
 				_check(String(sd.get("last_nav")) == "roam" and (cur as ChapterSelect).last_nav == "story" and not ChapterSelect.from_story, "QUAY LẠI resumes the story (Continue)")
 			_phase_c()
 			_tokyo_drift()
+			_free_beats()
 			_ranks()
 			return _end()
 	return false
@@ -321,6 +322,63 @@ func _tokyo_drift() -> void:
 	_check(bool(StoryChapters.rewind(sd, "d2_drift")) and String(sd.get("step")) == "d2_drift" and String(sd.get("last_nav")) == "roam", "rewind to d2_drift works for the old player")
 	sd.call("from_dict", bridge)
 	_check(String(sd.get("step")) == "d2_bridge", "a save at d2_bridge stays valid (no migration)")
+	sd.call("reset_state")
+	for p3: String in [TMP_U, TMP_C, TMP_B, TMP_SAVE]:
+		_rm(p3)
+
+
+## Wave 9 (stream week, spec 5.5): the daytime slots d1_free..d6_free are chapters before each day's first mission; an old
+## unlock file that reached d3_sneak without d3_free lists it open with a snapshot derived from d3_sneak's, the day's
+## slot and its class taken out; the row says what the slot went to; a rewind to a snapshot from before the week (no
+## "week") migrates it (the legacy Ending F rule).
+func _free_beats() -> void:
+	sm.set("story_context", {})
+	for p: String in [TMP_U, TMP_C, TMP_B, TMP_SAVE]:
+		_rm(p)
+	sd.call("reset_state")
+	_check(StoryChapters.is_replayable("d3_free"), "Wave 9: d3_free is a chapter")
+	var listed: Array = []
+	for row: Dictionary in StoryChapters.chapters():
+		listed.append(String(row["id"]))
+	_check(listed.find("d3_free") >= 0 and listed.find("d3_free") + 1 == listed.find("d3_sneak") and listed.has("d1_free") and listed.has("d6_free"), "the chapter list: d3_free right before d3_sneak")
+	var old_beats: Array = []
+	for id: String in StoryChapters.chain():
+		if id.ends_with("_free"):
+			continue
+		old_beats.append(id)
+		if id == "d3_sneak":
+			break
+	var cfg := ConfigFile.new()
+	cfg.set_value("unlocks", "beats", old_beats)
+	cfg.set_value("unlocks", "cines", [])
+	cfg.save(TMP_U)
+	sd.call("new_story", P)
+	var sneak: Dictionary = sd.call("to_dict")
+	sneak["step"] = "d3_sneak"
+	sneak["day"] = 3
+	sneak["tod"] = "night"
+	sneak["week"] = {"slots": {1: "sleep", 2: "ally:linh", 3: "class:vovinam:2:A"}, "classes": [{"day": 3, "id": "vovinam", "level": 2, "rank": "A"}],
+		"hangouts": ["linh"], "retake": false, "revive_day": -1}
+	StoryChapters.save_snapshots({"d3_sneak": sneak})
+	_check(StoryChapters.is_beat_unlocked("d3_free"), "an old unlock file at d3_sneak: d3_free counts as unlocked")
+	var row_free: Dictionary = {}
+	for row2: Dictionary in StoryChapters.chapters():
+		if String(row2["id"]) == "d3_free":
+			row_free = row2
+	_check(String(row_free.get("state", "")) == "open" and String(row_free.get("title", "")) == "Ban ngày tự do · Vovinam cấp 2 · hạng A", "the row: %s (%s)" % [String(row_free.get("title", "")), String(row_free.get("state", ""))])
+	var der: Dictionary = _snap("d3_free")
+	var dw: Dictionary = der.get("week", {})
+	_check(String(der.get("step", "")) == "d3_free" and String(der.get("tod", "")) == "morning" and not (dw.get("slots", {}) as Dictionary).has(3)
+		and (dw.get("classes", []) as Array).is_empty() and String((dw.get("slots", {}) as Dictionary).get(2, "")) == "ally:linh", "its snapshot: the morning, slot 3 and its class taken out, the days before kept (%s)" % str(dw))
+	sd.call("save_game")
+	_check(bool(StoryChapters.rewind(sd, "d3_free")) and String(sd.get("step")) == "d3_free" and String(sd.call("slot_of", 3)) == "", "rewind to d3_free: the slot is free again")
+	# a snapshot from before the week: the rewind migrates it
+	var old: Dictionary = sneak.duplicate(true)
+	old.erase("week")
+	StoryChapters.save_snapshots({"d3_sneak": old})
+	sd.call("save_game")
+	_check(bool(StoryChapters.rewind(sd, "d3_sneak")) and bool((sd.get("flags") as Dictionary).get("legacy_f_rule", false))
+		and (sd.get("week") as Dictionary).get("classes", [1]) == [], "a snapshot without the week: migrated (the legacy rule, the default week)")
 	sd.call("reset_state")
 	for p3: String in [TMP_U, TMP_C, TMP_B, TMP_SAVE]:
 		_rm(p3)

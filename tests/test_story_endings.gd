@@ -149,6 +149,10 @@ func _set_state(x: String) -> void:
 	sd.set("evidence", ev)
 	sd.set("choices", (c[1] as Dictionary).duplicate())
 	(sd.get("flags") as Dictionary)["study_ranks"] = (c[2] as Dictionary).duplicate()
+	if x == "F":   # Wave 9: Ending F by the week's GPA (four sessions, 3,2 or more)
+		var w: Dictionary = sd.get("week")
+		for d: int in [1, 2, 3, 4]:
+			(w["classes"] as Array).append({"day": d, "id": "vovinam", "level": 1, "rank": "S"})
 	sd.set("ranks", {"d1_brawl": "A", "d5_duel": "S"})
 
 

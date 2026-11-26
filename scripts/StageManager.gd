@@ -914,8 +914,11 @@ func consume_item(item_id: String) -> bool:
 func report_stage_result(stage_id: int, result: Dictionary) -> void:
 	# story beat (A2-D11): StoryDirector completes the beat on a win and replaces the card buttons
 	var sd: Node = get_node_or_null("/root/StoryDirector") if int(story_context.get("stage", -1)) == stage_id else null
+	# Wave 9 (stream week): a class (story_context "class", StoryDirector.launch_class) pays through Payouts.class_pay in
+	# StoryDirector.on_class_result, not RANK_COINS; its card replaces "Về campus" in KHÁM PHÁ CAMPUS too
+	var is_class: bool = sd != null and story_context.has("class")
 	var won: bool = result.get("result", "") == "win"
-	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won else 0
+	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won and not is_class else 0
 	result["coins"] = coins
 	run_stats[stage_id] = result
 	var b: Dictionary = best_stats.get(stage_id, {"score": 0, "rank": "", "wins": 0, "plays": 0})
@@ -934,7 +937,9 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 		earn(coins, "stage_%d_rank_%s" % [stage_id, String(result.get("rank", "C"))])   # earn() lưu cả kỷ lục
 	else:
 		save_progress()
-	if sd:
+	if is_class:
+		sd.call("on_class_result", stage_id, result)
+	elif sd:
 		sd.call("on_stage_result", stage_id, result)
 	_refresh_rank_labels()
 	_apply_result_card(result)
@@ -1063,6 +1068,9 @@ func _refresh_rank_labels() -> void:
 # ---------------------------------------------------------------------------
 # CAMPAIGN HUB UI (anchors chuẩn Godot 4)
 # ---------------------------------------------------------------------------
+## Wave 9 (stream week, spec 7.1): Màn 3 to Extra are the five classes, started from their cyan markers, not the hub.
+const HUB_CLASSES_NOTE: String = "Lớp học, Võ đường Vovinam, Ca phụ căn tin, Đồ án Capstone, Trợ giảng coi thi: vào KHÁM PHÁ CAMPUS và tới điểm đánh dấu màu xanh (hoặc tab \"Hôm nay\" trên điện thoại trong cốt truyện)."
+
 func _create_stage_select_ui() -> void:
 	modal_layer = CanvasLayer.new()
 	modal_layer.layer = 120
@@ -1128,6 +1136,8 @@ func _create_stage_select_ui() -> void:
 	scroll.add_child(list_vbox)
 
 	for stage_id: int in stage_info.keys():
+		if StoryClasses.class_of_stage(stage_id) != "":
+			continue   # Wave 9 (stream week): the five classes leave the hub; their markers start them (HUB_CLASSES_NOTE)
 		var info: Dictionary = stage_info[stage_id]
 		var item_panel := PanelContainer.new()
 		list_vbox.add_child(item_panel)
@@ -1166,6 +1176,14 @@ func _create_stage_select_ui() -> void:
 		play_btn.add_theme_font_size_override("font_size", 15)
 		play_btn.pressed.connect(func() -> void: change_stage(stage_id)) # từ hub: from_roam = false
 		hbox.add_child(play_btn)
+
+	var classes_note := Label.new()
+	classes_note.name = "HubClassesNote"
+	classes_note.text = HUB_CLASSES_NOTE
+	classes_note.add_theme_font_size_override("font_size", 14)
+	classes_note.add_theme_color_override("font_color", Color("#3FF2FF"))
+	classes_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	list_vbox.add_child(classes_note)
 
 	var bottom_hbox := HBoxContainer.new()
 	bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
