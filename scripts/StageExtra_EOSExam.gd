@@ -11,6 +11,11 @@
 # back near a desk burned one of the 8 photos. Now [S] only walks; [F] takes the photo (PHOTO_KEY), and in the CCTV view a
 # left click on the hovered desk does too. "Chế độ Dễ" (Difficulty): every tell lasts 30 % longer (tell_scale) and there
 # are 10 photos (max_photos); Thường is unchanged.
+# Wave 9 (spec 8.7 interim): played as a class level (StageShell.class_id(), or force_level in tests and shots) the
+#   level sets the tell length (x1.3 / 1.15 / 1.0 / 0.9 / 0.8, times the Dễ factor) and the cheats to book (4 / 5 / 5 /
+#   6 / 6, need_caught()); the room always holds at least one cheat more than that (cheat_count()). The story beat
+#   d0_exam and free play (hub, menu, campus) keep the old rules (x1.0, five cheats), the glint and the replay untouched.
+#   The result goes through StageShell.finish (a passive card under StoryDirector's own result layer in the story).
 class_name StageExtra_EOSExam
 extends Node3D
 
@@ -43,6 +48,8 @@ const NEED_CAUGHT: int = 5
 const MAX_PHOTOS: int = 8
 const MAX_PHOTOS_EASY: int = 10
 const TELL_SCALE_EASY: float = 1.3
+const LEVEL_TELL: Array[float] = [1.3, 1.15, 1.0, 0.9, 0.8]
+const LEVEL_NEED: Array[int] = [4, 5, 5, 6, 6]
 ## The photo key (Wave 7: its own key, not the walk-back key) and its glyph in every prompt.
 const PHOTO_KEY: Key = KEY_F
 const T_PHOTO: String = "[F]"
@@ -110,7 +117,29 @@ static func max_photos() -> int:
 
 ## How long a tell stays visible, as a factor: 1 on Thường, 1.3 on Dễ.
 static func tell_scale() -> float:
-	return float(Difficulty.pick(1.0, TELL_SCALE_EASY))
+	var k: float = LEVEL_TELL[StageShell.level() - 1] if classed() else 1.0
+	return k * float(Difficulty.pick(1.0, TELL_SCALE_EASY))
+
+
+## Cheats to book: the class level's number, five in the story and in free play.
+static func need_caught() -> int:
+	return LEVEL_NEED[StageShell.level() - 1] if classed() else NEED_CAUGHT
+
+
+## Played as a class level (not the story beat, not free play): the interim levels apply.
+static func classed() -> bool:
+	return not StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) and (StageShell.class_id() != "" or StageShell.force_level > 0)
+
+
+## Cheats in the room: six, and always one more than the shift needs (a missed or burnt cheat never makes it
+## unwinnable).
+static func cheat_count() -> int:
+	return maxi(6, need_caught() + 1)
+
+
+## The card's title: the shift's level only in a class.
+static func card_title() -> String:
+	return ("Trợ giảng coi thi · ca %d" % StageShell.level()) if classed() else "Trợ giảng coi thi"
 
 
 ## Vật liệu riêng (có alpha) cho thân & đầu giám thị để camera lại gần thì mờ dần.
@@ -322,8 +351,10 @@ func _build_exam_stations() -> void:
 		all_idx.append(i)
 	all_idx.shuffle()
 	var cheat_types: Array[int] = [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH]
+	while cheat_types.size() < cheat_count():
+		cheat_types.append(Tell.ALT_TAB if cheat_types.size() % 2 == 0 else Tell.PHONE)
 	var assigned: Dictionary = {}
-	for k: int in range(6):
+	for k: int in range(cheat_types.size()):
 		assigned[all_idx[k]] = cheat_types[k]
 
 	var idx: int = 0
@@ -552,7 +583,7 @@ func _no_evidence_text() -> String:
 
 
 func _update_hud() -> void:
-	count_label.text = "THÁNH TOOL: %d / %d · ẢNH %d/%d · UY TÍN %d · ĐIỂM %d" % [caught, NEED_CAUGHT, photos_used, max_photos(), reputation, score]
+	count_label.text = "THÁNH TOOL: %d / %d · ẢNH %d/%d · UY TÍN %d · ĐIỂM %d" % [caught, need_caught(), photos_used, max_photos(), reputation, score]
 	var kid: Node = evidence_panel.get_child(0).get_child(0)
 	if kid is Label:
 		(kid as Label).text = "SỔ BẰNG CHỨNG (%d/%d ảnh)" % [photos_used, max_photos()]
@@ -628,7 +659,7 @@ func _process(delta: float) -> void:
 			_update_proximity()
 
 	if time_left <= 0.0:
-		_fail_stage("HẾT GIỜ THI! Bạn mới bắt %d/%d thánh tool. Phòng Khảo thí: 'Lần sau tinh mắt hơn nha!'" % [caught, NEED_CAUGHT])
+		_fail_stage("HẾT GIỜ THI! Bạn mới bắt %d/%d thánh tool. Phòng Khảo thí: 'Lần sau tinh mắt hơn nha!'" % [caught, need_caught()])
 
 ## Camera đi tuần góc nhìn thứ ba: XOAY THEO HƯỚNG NHÂN VẬT (lười theo sau lưng, lệch vai phải), kẹp trong phòng
 ## 12 × 10 m. Không đuổi theo khi nhân vật quay ngược lại phía camera (>110°) để tránh quay vòng vô tận khi giữ [S].
@@ -934,7 +965,7 @@ func _book(idx: int, forced: bool) -> void:
 	_update_hud()
 	if reputation <= 0:
 		_fail_stage("UY TÍN VỀ 0! Phòng Khảo thí: 'Thầy/cô bắt oan quá nhiều, đình chỉ coi thi.' (bắt đúng %d, bắt oan %d)" % [caught, wrong_books])
-	elif caught >= NEED_CAUGHT:
+	elif caught >= need_caught():
 		if story and story_rec:
 			_story_finish(st)
 		else:
@@ -956,21 +987,16 @@ func _complete_stage() -> void:
 	var rank: String = GameFX.rank_for(float(total), 1100.0, 850.0, 600.0)
 	if wrong_books > 0 and rank == "S":
 		rank = "A"
-	StageManager.report_stage_result(StageManager.StageID.STAGE_EXTRA_EOS, {
-		"result": "win", "score": total, "rank": rank,
-		"detail": "caught=%d wrong=%d photos=%d rep=%d" % [caught, wrong_books, photos_used, reputation]
-	})
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
 	GameFX.flash(GameFX.FPT_GREEN, 0.4, 0.5)
-	modal_title.text = "DANH HIỆU 'GIÁM THỊ CÔNG LÝ FPTU' – RANK %s" % rank
-	modal_title.modulate = Color("#2ECC71")
-	modal_sub.text = "Bắt đúng %d thánh tool trong %ds · bắt oan %d · dùng %d/%d ảnh · uy tín còn %d.\nQuy trình chuẩn: quan sát → chụp bằng chứng → đối chiếu quy chế → lập biên bản.\nTổng điểm %d. Kỷ cương phòng thi EOS được giữ vững!" % [
-		caught, int(STAGE_TIME - time_left), wrong_books, photos_used, max_photos(), reputation, total
-	]
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(StageManager.StageID.STAGE_EXTRA_EOS, {"won": true, "rank": rank, "score": total, "host": self,
+		"title": card_title(),
+		"detail": "caught=%d wrong=%d photos=%d rep=%d" % [caught, wrong_books, photos_used, reputation],
+		"lines": [["Bắt đúng", "%d thánh tool trong %d giây" % [caught, int(STAGE_TIME - time_left)], ""],
+			["Bắt oan", "%d" % wrong_books, "không bắt oan ai" if wrong_books > 0 else ""],
+			["Ảnh bằng chứng", "%d/%d" % [photos_used, max_photos()], ""],
+			["Uy tín còn", "%d" % reputation, ""],
+			["Tổng điểm", "%d" % total, "bắt nhanh hơn" if wrong_books == 0 and rank != "S" else ""]]})
 
 func _fail_stage(reason: String) -> void:
 	if is_stage_ended:
@@ -978,15 +1004,10 @@ func _fail_stage(reason: String) -> void:
 	is_stage_ended = true
 	inspect_panel.visible = false
 	GameFX.clear_vignette()
-	StageManager.report_stage_result(StageManager.StageID.STAGE_EXTRA_EOS, {"result": "fail", "score": score, "rank": "C", "detail": reason})
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
-	modal_title.text = "THẤT BẠI TRONG PHÒNG KHẢO THÍ!"
-	modal_title.modulate = Color("#E74C3C")
-	modal_sub.text = reason
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(StageManager.StageID.STAGE_EXTRA_EOS, {"won": false, "score": score, "host": self,
+		"title": card_title(), "detail": reason, "tip": reason,
+		"lines": [["Bắt đúng", "%d/%d" % [caught, need_caught()], ""], ["Bắt oan", "%d" % wrong_books, ""]]})
 
 func _on_replay_pressed() -> void:
 	StageManager.change_stage(StageManager.StageID.STAGE_1_RACE)

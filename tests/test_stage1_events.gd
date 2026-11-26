@@ -258,7 +258,7 @@ func _process(_d: float) -> bool:
 				hud.elapsed_sec = hud.legs.deadline() + 0.01
 				return false
 			if mark.has("third") and frames > t_restart + 600 or hud.is_game_ended:
-				_check(hud.is_game_ended and hud.leg_restarts == 2 and hud.absent_overlay.visible, "outside the story the third time-out on one leg is ABSENT")
+				_check(hud.is_game_ended and hud.leg_restarts == 2 and String(StageShell.last.get("result", "")) == "fail" and String(StageShell.last.get("detail", "")) == "absent", "outside the story the third time-out on one leg is ABSENT")
 				return _end()
 	return false
 
