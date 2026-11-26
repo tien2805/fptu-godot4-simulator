@@ -9,11 +9,16 @@
 #   D: the beach: sand along the lake edge (100 to 320 m), palms, six kayaks, all off roads;
 #   E: VinWonders: wave pool, 5 tube-slide towers, the rainbow slide, the fan, the ride line posts, all off roads;
 #   F: the golf range: 36 bays, net poles, one shed collider;
-#   G: budgets: at most 30 collision shapes, mesh nodes carry a visibility range, the build time, no script per frame.
+#   G: budgets: at most 30 collision shapes, mesh nodes carry a visibility range, the build time, no script per frame;
+#   H: the real geometry, not the placement test again: the plaza outline, the lawn path ring, the sand strip and the
+#      ride-line track keep off every road, and every mesh's bounds stay 45 m from the baked cinematic stages.
 # Run:  bash tools/gdtest.sh tests/test_park_life.gd
 extends SceneTree
 
-const BUILD_BUDGET_MS: float = 400.0     # the brief's limit is +150 ms on free roam; this is a loose guard on a shared laptop
+const BUILD_BUDGET_MS: float = 150.0     # the brief's limit (+150 ms on free roam), on the best of BUILD_RUNS builds
+const BUILD_RUNS: int = 3                # each with cold material, texture and mesh caches: the best run is the one
+                                         # least slowed by other processes on a shared laptop, and still pays the setup
+const RIDE_CARRIAGE_M: float = 10.0      # the ride-line track stays this far from every road surface
 
 var fails: Array[String] = []
 var md: MapData
@@ -35,12 +40,14 @@ func _initialize() -> void:
 	holder.add_child(pl)
 	pl.build(md)
 	print("  build %.1f ms, %d shapes, kinds %s" % [pl.build_ms, pl.shapes, str(pl.placed.keys())])
+	print("  build parts %s" % str(pl.build_parts))
 	_part_a()
 	_part_b()
 	_part_c()
 	_part_d()
 	_part_e()
 	_part_f()
+	_part_h()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -239,4 +246,93 @@ func _part_g() -> void:
 					if s.distance_to(q) < ParkLife.CINE_CLEAR_M:
 						_check(false, "%s at %s within 45 m of a cinematic stage" % [kind, str(q)])
 	_check(not pl.is_processing() and not pl.is_physics_processing(), "no per-frame script")
-	_check(pl.build_ms < BUILD_BUDGET_MS, "build %.0f ms under %.0f ms" % [pl.build_ms, BUILD_BUDGET_MS])
+	var runs: Array = [pl.build_ms]
+	for _i: int in range(BUILD_RUNS - 1):
+		ParkLife._mats = {}
+		ParkLife._texs = {}
+		ParkLife._coconut = null
+		var extra := ParkLife.new()
+		pl.get_parent().add_child(extra)
+		extra.build(md)
+		runs.append(extra.build_ms)
+		extra.free()
+	var best: float = runs.min()
+	print("  G: build runs %s ms, best %.1f ms (budget %.0f ms)" % [str(runs.map(func(x: float) -> String: return "%.1f" % x)), best, BUILD_BUDGET_MS])
+	_check(best < BUILD_BUDGET_MS, "build %.0f ms under %.0f ms (best of %d)" % [best, BUILD_BUDGET_MS, BUILD_RUNS])
+
+
+## The points of `pts` and the midpoint of every edge (closed when `closed`).
+func _dense(pts: PackedVector2Array, closed: bool) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n: int = pts.size()
+	for i: int in range(n):
+		out.append(pts[i])
+		if closed or i < n - 1:
+			out.append((pts[i] + pts[(i + 1) % n]) * 0.5)
+	return out
+
+
+func _cine_gap(p: Vector2) -> float:
+	var best: float = INF
+	for c: Vector2 in NightRoads.cine_clear_points():
+		best = minf(best, p.distance_to(c))
+	return best
+
+
+const PALM_KINDS: Dictionary = {"LawnPalms": "lawn_palm", "BeachPalms": "beach_palm"}
+
+
+## The node's bounds in ParkLife space. The headless renderer keeps no MultiMesh instance data (every transform reads
+## back as the identity), so a palm MultiMesh (or its Shadow child) is bounded by its recorded palm points, each grown
+## by the palm mesh's own bounds.
+func _bounds(gi: GeometryInstance3D) -> AABB:
+	var mmi := gi as MultiMeshInstance3D
+	if mmi == null:
+		return gi.transform * gi.get_aabb()
+	var key: String = String(PALM_KINDS.get(String(gi.name), PALM_KINDS.get(String(gi.get_parent().name), "")))
+	_check(key != "", "%s: a palm MultiMesh with recorded points" % gi.name)
+	var m: AABB = mmi.multimesh.mesh.get_aabb()
+	var reach: float = maxf(maxf(absf(m.position.x), absf(m.end.x)), maxf(absf(m.position.z), absf(m.end.z))) * 1.2
+	var box := AABB()
+	var first: bool = true
+	for p: Variant in _pts(key):
+		var q: Vector2 = _xz(p)
+		var b := AABB(Vector3(q.x - reach, 0.0, q.y - reach), Vector3(2.0 * reach, m.end.y * 1.2, 2.0 * reach))
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+func _part_h() -> void:
+	var outlines: Dictionary = {"plaza": true, "lawn_ring": true, "sand_strip": true, "ride_track": false}
+	for kind: String in outlines.keys():
+		var shapes: Array = _pts(kind)
+		_check(not shapes.is_empty(), "%s geometry recorded" % kind)
+		var worst_road: float = INF
+		var worst_cine: float = INF
+		var n: int = 0
+		for poly: Variant in shapes:
+			for p: Vector2 in _dense(poly as PackedVector2Array, bool(outlines[kind])):
+				n += 1
+				worst_road = minf(worst_road, pl.carriage_gap(p) if kind == "ride_track" else pl.road_gap(p))
+				worst_cine = minf(worst_cine, _cine_gap(p))
+		print("  H: %s %d points, nearest road %.1f m, nearest cinematic stage %.0f m" % [kind, n, worst_road, worst_cine])
+		if kind == "ride_track":
+			_check(worst_road > RIDE_CARRIAGE_M, "ride track %.0f m clear of every road surface (%.1f m)" % [RIDE_CARRIAGE_M, worst_road])
+		else:
+			_check(worst_road > 0.0, "%s off every road, footway and apron (%.1f m)" % [kind, worst_road])
+		_check(worst_cine >= ParkLife.CINE_CLEAR_M, "%s 45 m from every cinematic stage (%.0f m)" % [kind, worst_cine])
+	var nearest: float = INF
+	var nearest_name: String = ""
+	for c: Node in pl.find_children("*", "GeometryInstance3D", true, false):
+		var gi := c as GeometryInstance3D
+		var box: AABB = _bounds(gi)
+		var rect := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+		for s: Vector2 in NightRoads.cine_clear_points():
+			var q := Vector2(clampf(s.x, rect.position.x, rect.end.x), clampf(s.y, rect.position.y, rect.end.y))
+			var d: float = s.distance_to(q)
+			if d < nearest:
+				nearest = d
+				nearest_name = String(c.name)
+	print("  H: nearest mesh bounds to a cinematic stage: %s %.0f m" % [nearest_name, nearest])
+	_check(nearest >= ParkLife.CINE_CLEAR_M, "every mesh's bounds 45 m from the cinematic stages (%s %.0f m)" % [nearest_name, nearest])

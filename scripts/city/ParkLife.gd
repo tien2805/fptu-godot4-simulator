@@ -117,6 +117,7 @@ var placed: Dictionary = {}
 var shapes: int = 0
 var glow: MeshInstance3D = null
 var body: StaticBody3D = null
+var build_parts: Dictionary = {}      # part -> ms of the last build (test hook)
 var md: MapData = null
 
 var _glow_geo: Geo = null
@@ -125,6 +126,7 @@ var _tufts: Geo = null                # the Light Park's bedding tufts: one shad
 var _segs: Array = []                 # [a: Vector2, b: Vector2, clear: float]
 var _grid: Dictionary = {}            # Vector2i -> PackedInt32Array of _segs indices
 var _polys: Array = []                # [poly: PackedVector2Array, bbox: Rect2, kind: String]
+var _pgrid: Dictionary = {}           # Vector2i -> PackedInt32Array of _polys indices (bbox grown by MAX_MARGIN_M)
 var _cine: PackedVector2Array = PackedVector2Array()
 var _market: Rect2 = Rect2()
 
@@ -428,22 +430,38 @@ func build(m: MapData) -> void:
 	var t0: int = Time.get_ticks_usec()
 	md = m
 	_index()
+	_lap("index", t0)
 	_glow_geo = Geo.new()
 	_paving = Geo.new()
 	body = StaticBody3D.new()
 	body.name = "ParkBody"
 	add_child(body)
 	_build_light_park()
+	_lap("light_park", t0)
 	_build_lawn()
+	_lap("lawn", t0)
 	_build_beach()
+	_lap("beach", t0)
 	_build_vinwonders()
+	_lap("water_park", t0)
 	_build_golf()
+	_lap("golf", t0)
 	_mesh_node("ParkPaving", [[_paving, material("paving")]], 700.0, false)
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
+	_lap("paving_glow", t0)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
 		glow.visible = false        # ViceStyle shows the group at night
 	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+
+
+## Records the ms since the last lap under `part` in build_parts (the test prints it).
+func _lap(part: String, t0: int) -> void:
+	var now: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	var spent: float = 0.0
+	for v: float in build_parts.values():
+		spent += v
+	build_parts[part] = now - spent
 
 
 func _mesh_node(node_name: String, surfaces: Array, range_m: float, shadows: bool) -> MeshInstance3D:
@@ -507,6 +525,7 @@ func _index() -> void:
 	_segs.clear()
 	_grid.clear()
 	_polys.clear()
+	_pgrid.clear()
 	var area: Rect2 = BOUNDS.grow(40.0)
 	for r: Dictionary in md.roads():
 		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
@@ -553,8 +572,19 @@ func _add_poly(pts: Variant, kind: String, area: Rect2) -> void:
 	var bb := Rect2(poly[0], Vector2.ZERO)
 	for p: Vector2 in poly:
 		bb = bb.expand(p)
-	if bb.intersects(area):
-		_polys.append([poly, bb, kind])
+	if not bb.intersects(area):
+		return
+	var k: int = _polys.size()
+	_polys.append([poly, bb, kind])
+	var gb: Rect2 = bb.grow(MAX_MARGIN_M)
+	for cx: int in range(floori(gb.position.x / CELL_M), floori(gb.end.x / CELL_M) + 1):
+		for cz: int in range(floori(gb.position.y / CELL_M), floori(gb.end.y / CELL_M) + 1):
+			var key := Vector2i(cx, cz)
+			if not _pgrid.has(key):
+				_pgrid[key] = PackedInt32Array()
+			var arr: PackedInt32Array = _pgrid[key]
+			arr.append(k)
+			_pgrid[key] = arr
 
 
 ## spot_free: true when a piece of radius `margin` may stand at map-plane point p. `allow` lists polygon kinds it may stand in
@@ -579,7 +609,14 @@ func spot_free(p: Vector2, margin: float = 1.0, allow: Array = []) -> bool:
 				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
 				if p.distance_to(q) < float(s[2]) + margin:
 					return false
-	for e: Array in _polys:
+	var near_polys: Variant = _polys
+	if margin <= MAX_MARGIN_M:
+		near_polys = []
+		var pkey := Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M))
+		if _pgrid.has(pkey):
+			for k: int in (_pgrid[pkey] as PackedInt32Array):
+				(near_polys as Array).append(_polys[k])
+	for e: Array in near_polys:
 		if allow.has(e[2]):
 			continue
 		var bb: Rect2 = e[1]
@@ -809,6 +846,11 @@ func _build_lawn() -> void:
 	var r: float = float(lw[2])
 	var g := Geo.new()
 	_paving.annulus(Vector3(c.x, 0.027, c.y), r, r + 4.0, 72, Color.WHITE, PAVING_TILE_M)
+	for rr: float in [r, r + 4.0]:
+		var ring_pts := PackedVector2Array()
+		for k: int in range(72):
+			ring_pts.append(c + Vector2.from_angle(TAU * float(k) / 72.0) * rr)
+		_place("lawn_ring", ring_pts)   # the path ring's inner and outer edges (test hook)
 	var palm_r: float = r + 8.0
 	# the big top: due south of the lawn, moved further from D2A when it would come closer than TENT_ROAD_CLEAR
 	var tent := c + Vector2(0.0, palm_r + 4.0 + TENT_R)
@@ -993,6 +1035,12 @@ func _build_beach() -> void:
 	placed["beach_len"] = [length]
 	for s: Array in samples:
 		_place("sand", Vector2(s[0]) + Vector2(s[1]) * float(s[2]))
+	var strip := PackedVector2Array()       # the sand outline: the shore, then the land edge back (test hook)
+	for s: Array in samples:
+		strip.append(Vector2(s[0]))
+	for k: int in range(samples.size() - 1, -1, -1):
+		strip.append(Vector2(samples[k][0]) + Vector2(samples[k][1]) * float(samples[k][2]))
+	_place("sand_strip", strip)
 	# coconut palms: two staggered rows behind the sand, every 8 m
 	var xf: Array = []
 	for k: int in range(samples.size()):
@@ -1327,6 +1375,7 @@ func _fan_ride(g: Geo, p: Vector2) -> void:
 ## would stand on a path or in a pool is left out; the track spans over it).
 func _ride_line(g: Geo, start: Vector2, length: float) -> void:
 	var prev := Vector3.INF
+	var track := PackedVector2Array()
 	var n: int = int(length / 2.0)
 	for k: int in range(n + 1):
 		var s: float = 2.0 * float(k)
@@ -1341,7 +1390,9 @@ func _ride_line(g: Geo, start: Vector2, length: float) -> void:
 			g.prism(Vector3(cur.x, 0.0, cur.z), y - 0.2, 0.24, 0.2, 6, POST_YELLOW, true)
 			_place("ride_post", Vector2(cur.x, cur.z))
 		prev = cur
+		track.append(Vector2(cur.x, cur.z))
 	placed["ride_len"] = [length]
+	_place("ride_track", track)   # the track's plan line (test hook)
 
 
 # --- the golf range (brief parks item 6, R5.19) -----------------------------------------------------------------------
