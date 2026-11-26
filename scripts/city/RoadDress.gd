@@ -10,7 +10,7 @@
 #     of the gate) a 0.5 m high, 0.4 m wide concrete barrier with red / white chevrons (road_chevron.png) and ONE
 #     StaticBody3D of box shapes; `wide` (Đường D1) a lawn, date palms every 18 m (CityProps), rounded shrub mounds
 #     every 12 m. The kerbs either side are MapBuilder's (painted red / white there).
-#   - MINI ROUNDABOUTS at `mini_roundabouts`: an island of ROUNDABOUT_R with a red / white kerb ring and a flower bed,
+#   - MINI ROUNDABOUTS at `mini_roundabouts`: an island of the landmark radius (about 2.7 m) with a red / white kerb ring and a flower bed,
 #     visual only (traffic lanes cross the junction disc).
 #   - STREET TREES (street_trees(), shared with MapBuilder, which cuts a 1.2 m grass pit into the apron under each):
 #     `broadleaf` verges get rounded broadleaf trees 8-12 m every verge_gap (default 9) m on both sides, the carriageway
@@ -29,8 +29,8 @@
 #     20 on the park side of Hải Đăng between x 3900 and 4100, 12 on D2A by the Light Park; one MultiMesh.
 #   - THE NGUYỄN VĂN TĂNG LIGHTS at nvt_junction.lights: a pole, an arm over the road, two signal heads (lenses glow at
 #     night, group vice_neon).
-# Repeated things are MultiMeshes per kind per CELL m cell (visibility TREE_RANGE m); vertex-colour meshes share
-# CityProps.material(). No tree colliders.
+# Repeated things are MultiMeshes per kind per CELL m cell (visibility TREE_RANGE m, shadows up close only, the
+# CityProps "Shadow" child); vertex-colour meshes share CityProps.material(). No tree colliders.
 class_name RoadDress
 extends Node3D
 
@@ -57,7 +57,7 @@ const BARRIER_H: float = 0.5
 const BARRIER_W: float = 0.4
 const MEDIAN_PALM_EVERY: float = 18.0
 const MEDIAN_MOUND_EVERY: float = 12.0
-const ROUNDABOUT_R: float = 4.5
+const ROUNDABOUT_R: float = 2.7   # fallback island radius (the landmark gives its own, rs-data S4)
 const BELT_FROM: Vector2 = Vector2(2952.0, 384.0)
 const BELT_TO: Vector2 = Vector2(3372.0, -753.0)
 const BELT_ROWS: Array[float] = [24.0, 30.0]
@@ -367,7 +367,12 @@ func _cells(prefix: String, mesh: Mesh, xforms: Array, range_m: float, shadow: b
 	for key: Vector2i in keys:
 		var mmi: MultiMeshInstance3D = CityProps.multimesh(self, mesh, cells[key], range_m)
 		mmi.name = "%s_%d_%d" % [prefix, key.x, key.y]
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not shadow:   # CityProps casts up to its SHADOW_MAX_M (the node itself, or its "Shadow" child for long ranges)
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var sh: Node = mmi.get_node_or_null("Shadow")
+			if sh:
+				mmi.remove_child(sh)
+				sh.free()
 		mmi.multimesh.set_meta("cine_xforms", cells[key])
 	return keys.size()
 
@@ -391,18 +396,39 @@ func _build_medians(md: MapData) -> void:
 	var done: Dictionary = {}
 	var ids: Array = by_id.keys()
 	ids.sort()
+	var by_name: Dictionary = {}
+	for id: int in ids:
+		var rn: Dictionary = by_id[id]
+		if int(rn.get("lanes", 0)) > 0 and str(rn.get("name", "")) != "":
+			if not by_name.has(rn["name"]):
+				by_name[rn["name"]] = []
+			(by_name[rn["name"]] as Array).append(rn)
 	for id: int in ids:
 		var r: Dictionary = by_id[id]
-		if not r.has("median") or not r.has("pair") or not by_id.has(int(r["pair"])):
+		if not r.has("median"):
 			continue
-		var pid: int = int(r["pair"])
-		var key := Vector2i(mini(id, pid), maxi(id, pid))
-		if done.has(key):
-			continue
-		done[key] = true
 		var kind: String = str(r["median"])
-		var o: Dictionary = by_id[pid]
-		var strip: Array = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), MapData.poly(o.get("points", [])), float(o.get("width", 6.0)), kind, ctx)
+		var strip: Array = []
+		if r.has("pair") and by_id.has(int(r["pair"])):
+			var pid: int = int(r["pair"])
+			var key := Vector2i(mini(id, pid), maxi(id, pid))
+			if done.has(key):
+				continue
+			done[key] = true
+			var o: Dictionary = by_id[pid]
+			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), [MapData.poly(o.get("points", []))], [float(o.get("width", 6.0))], kind, ctx, false)
+		elif kind == "wide":
+			# rs-data contract: a `wide` way without a pair fills its inner side up to half the distance to the nearest
+			# antiparallel way of the same name
+			var others: Array = []
+			var widths: Array = []
+			for o2: Dictionary in by_name.get(r.get("name", ""), []):
+				if int(o2.get("id", 0)) != id:
+					others.append(MapData.poly(o2.get("points", [])))
+					widths.append(float(o2.get("width", 6.0)))
+			strip = median_strip(MapData.poly(r.get("points", [])), float(r.get("width", 6.0)), others, widths, kind, ctx, true)
+		else:
+			continue
 		var along: float = 0.0
 		for piece: Array in strip:
 			var q: PackedVector2Array = piece[0]
@@ -463,43 +489,92 @@ func _build_medians(md: MapData) -> void:
 	counts["median_mounds"] = mounds.size()
 
 
-## The strip between the inner kerbs of carriageway A and its pair B (map-plane quads [a_i, a_i+1, b_i+1, b_i] with
-## the kind), sampled every MEDIAN_STEP_M along A where B runs beside it within the kind's width range, outside every
-## junction disc, the campus plot and 45 m of a cinematic stage.
-static func median_strip(a_pts: PackedVector2Array, a_w: float, b_pts: PackedVector2Array, b_w: float, kind: String, ctx: Dictionary) -> Array:
+## The strip between the inner kerbs of carriageway A and the nearest of the ways `others` (their widths in `widths`):
+## map-plane quads [a_i, a_i+1, b_i+1, b_i] with the kind, sampled every MEDIAN_STEP_M along A where an other way runs
+## beside it within the kind's width range, outside every junction disc, the campus plot and 45 m of a cinematic stage.
+## half: one-sided (an unpaired `wide` way): only antiparallel ways count, and the strip stops half way across.
+static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, widths: Array, kind: String, ctx: Dictionary, half: bool = false) -> Array:
 	var out: Array = []
-	if a_pts.size() < 2 or b_pts.size() < 2:
+	if a_pts.size() < 2 or others.is_empty():
 		return out
 	var max_gap: float = {"planted": 6.0, "barrier": 3.0, "wide": 40.0}.get(kind, 6.0)
 	var rs: PackedVector2Array = MapBuilder._resample(a_pts, MEDIAN_STEP_M)
 	var ha: float = a_w * 0.5 + MapBuilder.KERB_W
-	var hb: float = b_w * 0.5 + MapBuilder.KERB_W
+	var max_hb: float = 0.0
+	for w: float in widths:
+		max_hb = maxf(max_hb, w * 0.5 + MapBuilder.KERB_W)
+	var reach: float = max_gap + ha + max_hb + 2.0
+	var seg_hash: Dictionary = _segment_hash_multi(others, reach)
 	var prev: Variant = null
-	var reach: float = max_gap + ha + hb + 2.0
-	var seg_hash: Dictionary = _segment_hash(b_pts, reach)
 	for i: int in range(rs.size()):
 		var p: Vector2 = rs[i]
 		var d: Vector2 = (rs[mini(i + 1, rs.size() - 1)] - rs[maxi(i - 1, 0)]).normalized()
 		var nrm := Vector2(-d.y, d.x)
-		var q: Vector2 = _closest_hashed(p, b_pts, seg_hash, reach)
-		var v: Vector2 = q - p
-		var dist: float = v.length()
-		var ok: bool = dist > 0.01
+		var hit: Array = _closest_multi(p, others, seg_hash, reach, d if half else Vector2.ZERO)
+		var ok: bool = not hit.is_empty()
 		if ok:
-			var side: float = signf(nrm.dot(v))
-			var gap: float = dist - ha - hb
-			ok = absf(nrm.dot(v / dist)) > 0.85 and gap > 0.2 and gap < max_gap
+			var q: Vector2 = hit[0]
+			var hb: float = float(widths[int(hit[1])]) * 0.5 + MapBuilder.KERB_W
+			var v: Vector2 = q - p
+			var dist: float = v.length()
+			ok = dist > 0.01
 			if ok:
-				var ea: Vector2 = p + nrm * side * ha
-				var eb: Vector2 = q - v / dist * hb
-				var mid: Vector2 = (ea + eb) * 0.5
-				ok = MapBuilder._disc_edge_dist(mid) > 0.5 and _clear_of(mid, ctx)
-				if ok and prev != null:
-					var pv: Array = prev
-					out.append([PackedVector2Array([pv[0], ea, eb, pv[1]]), kind])
-				prev = [ea, eb] if ok else null
+				var side: float = signf(nrm.dot(v))
+				var gap: float = dist - ha - hb
+				ok = absf(nrm.dot(v / dist)) > 0.85 and gap > 0.2 and gap < max_gap
+				if ok:
+					var ea: Vector2 = p + nrm * side * ha
+					var eb: Vector2 = q - v / dist * hb
+					if half:
+						eb = (ea + eb) * 0.5
+					var mid: Vector2 = (ea + eb) * 0.5
+					ok = MapBuilder._disc_edge_dist(mid) > 0.5 and _clear_of(mid, ctx)
+					if ok and prev != null:
+						var pv: Array = prev
+						out.append([PackedVector2Array([pv[0], ea, eb, pv[1]]), kind])
+					prev = [ea, eb] if ok else null
 		if not ok:
 			prev = null
+	return out
+
+
+## Segments of several polylines by `cell`-sized grid cell: Vector2i -> Array[Vector2i(polyline, segment)].
+static func _segment_hash_multi(lines: Array, cell: float) -> Dictionary:
+	var h: Dictionary = {"cell": cell}
+	for li: int in range(lines.size()):
+		var pts: PackedVector2Array = lines[li]
+		for i: int in range(pts.size() - 1):
+			var lo: Vector2 = pts[i].min(pts[i + 1])
+			var hi: Vector2 = pts[i].max(pts[i + 1])
+			for cx: int in range(int(floor(lo.x / cell)), int(floor(hi.x / cell)) + 1):
+				for cz: int in range(int(floor(lo.y / cell)), int(floor(hi.y / cell)) + 1):
+					var k := Vector2i(cx, cz)
+					if not h.has(k):
+						h[k] = []
+					(h[k] as Array).append(Vector2i(li, i))
+	return h
+
+
+## [closest point, polyline index] among the hashed segments near `p` (within about `reach`), [] when none. A non-zero
+## `against` keeps only segments running the other way (dot < -0.3).
+static func _closest_multi(p: Vector2, lines: Array, h: Dictionary, reach: float, against: Vector2) -> Array:
+	var cell: float = h["cell"]
+	var c := Vector2i(int(floor(p.x / cell)), int(floor(p.y / cell)))
+	var best: float = reach * reach * 4.0
+	var out: Array = []
+	for dx: int in [-1, 0, 1]:
+		for dz: int in [-1, 0, 1]:
+			for sv: Vector2i in h.get(Vector2i(c.x + dx, c.y + dz), []):
+				var pts: PackedVector2Array = lines[sv.x]
+				var a: Vector2 = pts[sv.y]
+				var b: Vector2 = pts[sv.y + 1]
+				if against != Vector2.ZERO and (b - a).normalized().dot(against) > -0.3:
+					continue
+				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
+				var dd: float = q.distance_squared_to(p)
+				if dd < best:
+					best = dd
+					out = [q, sv.x]
 	return out
 
 
@@ -582,7 +657,8 @@ func _build_roundabouts(md: MapData) -> void:
 		var c := Vector2(float(e[0]), float(e[1]))
 		if not _clear_of(c, {"cine": ctx["cine"], "no_go": []}):
 			continue
-		roundabouts.append(Vector3(c.x, c.y, ROUNDABOUT_R))
+		var rr: float = float(e[2]) if (e as Array).size() >= 3 and float(e[2]) > 1.0 else ROUNDABOUT_R   # the island radius of the data (about 2.7 m)
+		roundabouts.append(Vector3(c.x, c.y, rr))
 		var segs: int = 24
 		var y_top: float = MapBuilder.ROAD_Y + MapBuilder.KERB_ABOVE_ROAD
 		for k: int in range(segs):
@@ -590,11 +666,11 @@ func _build_roundabouts(md: MapData) -> void:
 			var a1: float = TAU * float(k + 1) / float(segs)
 			var o0 := Vector2(cos(a0), sin(a0))
 			var o1 := Vector2(cos(a1), sin(a1))
-			var r_in: float = ROUNDABOUT_R - 0.3
-			var u0: float = a0 * ROUNDABOUT_R * 0.5
-			var u1: float = a1 * ROUNDABOUT_R * 0.5
-			var po0: Vector2 = c + o0 * ROUNDABOUT_R
-			var po1: Vector2 = c + o1 * ROUNDABOUT_R
+			var r_in: float = rr - 0.3
+			var u0: float = a0 * rr * 0.5
+			var u1: float = a1 * rr * 0.5
+			var po0: Vector2 = c + o0 * rr
+			var po1: Vector2 = c + o1 * rr
 			var pi0: Vector2 = c + o0 * r_in
 			var pi1: Vector2 = c + o1 * r_in
 			MapBuilder._quad(ring, Vector3(po0.x, y_top, po0.y), Vector3(po1.x, y_top, po1.y), Vector3(pi1.x, y_top, pi1.y), Vector3(pi0.x, y_top, pi0.y),
@@ -605,12 +681,12 @@ func _build_roundabouts(md: MapData) -> void:
 			_tri_col(bed, Vector3(c.x, y_top - 0.01, c.y), Vector3(pi0.x, y_top - 0.01, pi0.y), Vector3(pi1.x, y_top - 0.01, pi1.y), HEDGE)
 		# flowers: small coloured blobs on the bed (deterministic)
 		var flowers: Array = [Color("#D7263D"), Color("#F6C945"), Color("#E0389A"), Color("#F28C28")]
-		for f: int in range(36):
-			var ang: float = TAU * float(f) / 36.0
-			var rad: float = (ROUNDABOUT_R - 1.0) * (0.55 + 0.4 * hash01(c, 20 + f))
+		for f: int in range(24):
+			var ang: float = TAU * float(f) / 24.0
+			var rad: float = (rr - 0.8) * (0.55 + 0.4 * hash01(c, 20 + f))
 			var p: Vector2 = c + Vector2(cos(ang), sin(ang)) * rad
 			_blob(bed, Vector3(p.x, y_top, p.y), 0.35, 0.3, flowers[f % flowers.size()])
-		_blob(bed, Vector3(c.x, y_top, c.y), 1.3, 0.9, HEDGE)
+		_blob(bed, Vector3(c.x, y_top, c.y), rr * 0.3, 0.9, HEDGE)
 	var m: Dictionary = MapBuilder.materials()
 	_add_mesh(ring, m["kerb_paint"], "RoundaboutKerbs", false)
 	_add_mesh(bed, CityProps.material(), "RoundaboutBeds", false)
