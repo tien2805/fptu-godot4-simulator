@@ -94,13 +94,15 @@ const TABLE: Dictionary = {
 const META: Array[String] = ["name", "from", "line"]
 
 ## w9-allies: PERKS_ALL=1 in the environment (the sims' "every perk on" pass, spec 2.2) turns Perks on headless with every
-## row of TABLE held, as if the profile owned all of them. Never set by the game.
+## row of TABLE held, as if the profile owned all of them; PERKS_DROP=key1,key2 (an ablation) takes those keys out of
+## every held row. Never set by the game.
 const ALL_ENV: String = "PERKS_ALL"
+const DROP_ENV: String = "PERKS_DROP"
 static var enabled: bool = DisplayServer.get_name() != "headless" or OS.get_environment(ALL_ENV) == "1"
 ## The table in use (TABLE; tests swap in their own).
 static var table: Dictionary = TABLE
 ## Runtime sources: source id -> {key: value} (the values given to hold, or TABLE's row when none were given).
-static var held: Dictionary = TABLE.duplicate(true) if OS.get_environment(ALL_ENV) == "1" else {}
+static var held: Dictionary = _all_held()
 
 ## Bumped whenever a runtime source is held or released (with Progress.unlock_revision: the perks may have changed);
 ## PlayerCombat compares it to apply a max_hp change outside a fight (review S5).
@@ -109,6 +111,17 @@ static var _cache: Dictionary = {}
 static var _cache_rev: int = -1
 static var _cache_on: bool = true
 static var _cache_table: Dictionary = {}
+
+
+## PERKS_ALL's rows (see ALL_ENV), without PERKS_DROP's keys; {} without PERKS_ALL.
+static func _all_held() -> Dictionary:
+	if OS.get_environment(ALL_ENV) != "1":
+		return {}
+	var out: Dictionary = TABLE.duplicate(true)
+	for k: String in OS.get_environment(DROP_ENV).split(",", false):
+		for src: Variant in out.keys():
+			(out[src] as Dictionary).erase(k.strip_edges())
+	return out
 
 
 ## Turns a runtime source on (a food buff while it lasts). values {} = the source's row of the table.
