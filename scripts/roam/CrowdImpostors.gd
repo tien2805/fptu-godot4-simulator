@@ -67,16 +67,21 @@ static func variants() -> Array:
 
 
 ## Bake một biến thể: nhân vật rigged (người PS2 ở Vice City) ở tư thế "stride" -> [ArrayMesh, root.scale].
-## Lưu tĩnh theo preset / seed / female / phong cách (CharacterBuilder.ps2).
-static func bake_variant(ident: Dictionary) -> Array:
+## Lưu tĩnh theo preset / seed / female / phong cách (CharacterBuilder.ps2). Wave 10: another static clip (the seated
+## people's "sit" / "eat" / "phone" / "sleepy_ride", SeatedPeople) with its params, cached under its own key.
+static func bake_variant(ident: Dictionary, clip: String = "stride", params: Dictionary = {}) -> Array:
 	var key: String = "%s|%d|%s|%d|%s" % [String(ident.get("preset", "student")), int(ident.get("seed", 0)), str(ident.get("female", "-")), int(ident.get("face", -1)), str(CharacterBuilder.ps2)]
+	if clip != "stride" or not params.is_empty():
+		key += "|%s|%s" % [clip, str(params)]
 	if _bake_cache.has(key):
 		return _bake_cache[key]
 	bakes_done += 1
 	var o: Dictionary = Pedestrian.model_opts(ident)
 	o["animate"] = false
 	var rig: Node3D = CharacterBuilder.build(o)
-	CharacterBuilder.pose(rig, "stride", 0.0, Pedestrian.pose_params(ident))
+	var pp: Dictionary = Pedestrian.pose_params(ident) if clip == "stride" else {}
+	pp.merge(params, true)
+	CharacterBuilder.pose(rig, clip, 0.0, pp)
 	var mesh: ArrayMesh = CharacterBuilder.bake(rig)
 	var s: Vector3 = rig.scale
 	rig.free()

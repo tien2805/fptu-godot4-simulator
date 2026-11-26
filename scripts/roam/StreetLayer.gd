@@ -20,7 +20,8 @@
 # Wave 10 (plan docs/superpowers/plans/2026-11-26-w10-street.md): the scope is every primary, tertiary and residential
 # way of the map (WIDE_CLASSES) minus the FPT campus plot (FPTUCampusBuilder's); "hard" discs (the BE6 site disc of
 # BE6_CLEAR, home's, and every keepout() disc of KEEPOUT_SCRIPTS) hold no prop, front, collider, overhead triangle or
-# label.
+# label. Seated people (SeatedPeople): one or two on the stools of about a quarter of the café sets and the courier asleep
+# on the NX bike, one MultiMesh per look per GROUND_CELL_M cell (base sets first, like the ground props).
 class_name StreetLayer
 extends Node3D
 
@@ -181,6 +182,8 @@ var stats: Dictionary = {}
 var placed: Array = []
 ## [MultiMeshInstance3D, int base count] of every ground MultiMesh (the density sets).
 var density_nodes: Array = []
+## Wave 10: [MultiMeshInstance3D, int base count] of the seated people, one per look per cell (the density sets).
+var sit_nodes: Array = []
 var market: Node3D = null
 var market_extra: Node3D = null
 
@@ -193,6 +196,7 @@ var _fronts: Array = []
 var _occ: Dictionary = {}                     # "street:side" -> PackedByteArray (1 m bins along the street)
 var _geo: Dictionary = {}                     # Vector2i cell -> Geo (atlas)
 var _ground: Dictionary = {}                  # "kind|cx|cz" -> [Array xforms, Array colours, Array extra xf, Array extra col]
+var _sit: Dictionary = {}                     # Wave 10: "cx|cz" -> [[SeatedPeople look, Transform3D, bool base]]
 var _cols: Array = []                         # [Transform3D, Vector3 size, float priority]
 var _infill_cols: Array = []
 var _infill_batches: Dictionary = {}          # Vector2i cell -> [walls, roof, parapet] MapBuilder.Batch
@@ -408,6 +412,10 @@ func apply_density() -> void:
 		var mmi: MultiMeshInstance3D = e[0]
 		if is_instance_valid(mmi) and mmi.multimesh:
 			mmi.multimesh.visible_instance_count = -1 if dense else int(e[1])
+	for e: Array in sit_nodes:
+		var smi: MultiMeshInstance3D = e[0]
+		if is_instance_valid(smi) and smi.multimesh:
+			smi.multimesh.visible_instance_count = -1 if dense else int(e[1])
 	if is_instance_valid(market_extra):
 		market_extra.visible = dense
 
@@ -1395,7 +1403,38 @@ func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float
 	stats[kind] = int(stats.get(kind, 0)) + 1
 	if kind == "set":
 		_tra_da(p, Vector2(sin(yaw), cos(yaw)), own)
+		_seat_people(p, yaw, base)
 	return true
+
+
+## Wave 10 (plan task 6): one or two people on the stools of about a quarter of the café sets (a hash of their own, not
+## _tra_da's), the second across the table; each turned 0.75-1.0 rad off the table so the knees (0.6 m up) clear its top
+## (0.48 m) and sit 5 cm back from the stool centre. The look is drawn from SeatedPeople.LOOKS.
+func _seat_people(p: Vector2, yaw: float, base: bool) -> void:
+	var h: int = hash(Vector2i(roundi(p.x * 7.0), roundi(p.y * 7.0)))
+	if posmod(h, 4) != 1:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = h
+	var spots: Array[Vector3] = [Vector3(0.67, 0.0, 0.0), Vector3(0.0, 0.0, 0.65), Vector3(-0.67, 0.0, 0.0), Vector3(0.0, 0.0, -0.65)]
+	var first: int = rng.randi_range(0, 3)
+	var n: int = 1 if rng.randf() < 0.55 else 2
+	var bs := Basis(Vector3.UP, yaw)
+	var y: float = _ground_y(p)
+	for i: int in range(n):
+		var o: Vector3 = spots[(first + 2 * i) % 4]
+		var w: Vector3 = bs * o
+		var turn: float = rng.randf_range(0.75, 1.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var xf := Transform3D(Basis(Vector3.UP, yaw + atan2(o.x, o.z) + turn), Vector3(p.x + w.x, y, p.y + w.z))
+		_add_sitter(rng.randi_range(0, SeatedPeople.LOOKS.size() - 1), xf, base)
+
+
+func _add_sitter(k: int, xf: Transform3D, base: bool) -> void:
+	var key: String = "%d|%d" % [floori(xf.origin.x / GROUND_CELL_M), floori(xf.origin.z / GROUND_CELL_M)]
+	if not _sit.has(key):
+		_sit[key] = []
+	(_sit[key] as Array).append([k, xf, base])
+	stats["sit_people"] = int(stats.get("sit_people", 0)) + 1
 
 
 ## The prop's real footprint (its mesh box turned by yaw): no corner on a carriageway or inside any building wall, its
@@ -1888,7 +1927,7 @@ func _billboard(g: Geo, p: Vector2, face: Vector2) -> void:
 ## Roadside stalls on the Nguyễn Xiển east side: north of the bridge gap and between it and the gate.
 func _build_nx_east() -> void:
 	# brief item 5: 6 umbrella stalls, a bánh mì cart, the lit coffee kiosk with plastic stools, two lottery stands and a
-	# shipper's bike (no rider: this wave has no seated people), north of the bridge gap and between it and the gate.
+	# shipper's bike (Wave 10: the courier asleep on it, SeatedPeople), north of the bridge gap and between it and the gate.
 	# North of the bridge the east side is a shophouse strip, so a stall may stand at the kerb before a front when the
 	# pavement behind it stays open (2 m to the wall) and no front prop is within 1 m.
 	var props := DiscIndex.new(HASH_M)
@@ -2028,9 +2067,11 @@ func _stall_item(what: String, p: Vector2, d: Vector2, nrm: Vector2, rng: Random
 			g.obox(_v3(p), n3b, 0.4, 0.2, 0.0, 1.3, _sw(SW_DGREY), _sw(SW_DGREY))
 			g.obox(_v3(p - nrm * 0.05), n3b, 0.42, 0.04, 1.3, 1.62, _stl(15), _sw(SW_RED))
 			_put("stool", p - nrm * 0.6, yaw, _stool_col(rng), true, 0.25)
-		"bike":   # a shipper's bike parked on the apron (the rider is for the crowd work of 14.7)
-			_put("bike", p, yaw, Color(0.2, 0.6, 0.3), true, BIKE_R)
-			_put("box", p + d * 0.55 + Vector2(0.0, 0.0), yaw, Color(0.9, 0.5, 0.12), true, 0.3)
+		"bike":   # a shipper's bike parked on the apron, the courier asleep on it (Wave 10, SeatedPeople.SLEEPER)
+			if _put("bike", p, yaw, Color(0.2, 0.6, 0.3), true, BIKE_R):
+				_add_sitter(SeatedPeople.SLEEPER, Transform3D(Basis(Vector3.UP, yaw), _v3(p, _ground_y(p))), true)
+				stats["sit_sleeper"] = int(stats.get("sit_sleeper", 0)) + 1
+			_put("box", p - d * 1.2, yaw, Color(0.9, 0.5, 0.12), true, 0.3)   # Wave 10: behind the bike, off its nose
 	stats["nx_stalls"] = int(stats.get("nx_stalls", 0)) + 1
 	stats["nx_" + what] = int(stats.get("nx_" + what, 0)) + 1
 
@@ -2989,6 +3030,14 @@ func _commit_steps(focus: Vector2) -> Array:
 	for key: String in _ground.keys():
 		var gk := Vector2i(int(key.get_slice("|", 1)), int(key.get_slice("|", 2)))
 		steps.append([_cell_dist(focus, gk, GROUND_CELL_M), _commit_ground.bind(key)])
+	var looks: Dictionary = {}   # Wave 10: each seated look baked in a step of its own (about 10 ms) before the cells
+	for key: String in _sit.keys():
+		for it: Array in _sit[key]:
+			looks[int(it[0])] = true
+		var sk := Vector2i(int(key.get_slice("|", 0)), int(key.get_slice("|", 1)))
+		steps.append([_cell_dist(focus, sk, GROUND_CELL_M), _commit_sitters.bind(key)])
+	for k: int in looks.keys():
+		steps.append([-1.0, Callable(SeatedPeople, "prepare").bind(k)])
 	if not _market_geo.is_empty():
 		var rect: Variant = md.landmark("night_market")
 		var mc := Vector2.ZERO
@@ -3115,6 +3164,25 @@ func _commit_ground(key: String) -> void:
 	var base_n: int = (e[0] as Array).size()
 	density_nodes.append([mmi, base_n])
 	mm.visible_instance_count = -1 if density_set != "thưa" else base_n
+
+
+## Wave 10: the seated people of one cell, one MultiMesh per look (base sets first), no shadow, no collision.
+func _commit_sitters(key: String) -> void:
+	var by_look: Dictionary = {}   # look -> [base xforms, extra xforms]
+	for it: Array in _sit[key]:
+		if not by_look.has(int(it[0])):
+			by_look[int(it[0])] = [[], []]
+		((by_look[int(it[0])] as Array)[0 if bool(it[2]) else 1] as Array).append(it[1])
+	for k: int in by_look.keys():
+		var e: Array = by_look[k]
+		var mmi: MultiMeshInstance3D = SeatedPeople.multimesh(k, (e[0] as Array) + (e[1] as Array))
+		mmi.name = "Sit_%s_L%d" % [key.replace("|", "_"), k]
+		mmi.set_meta("sit_key", key)
+		mmi.set_meta("look", k)
+		_ground_holder.add_child(mmi)
+		var base_n: int = (e[0] as Array).size()
+		sit_nodes.append([mmi, base_n])
+		mmi.multimesh.visible_instance_count = -1 if density_set != "thưa" else base_n
 
 
 static func _mesh_node(g: Geo, mat: Material, nm: String, vis: float) -> MeshInstance3D:

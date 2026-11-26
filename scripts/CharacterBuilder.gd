@@ -2523,6 +2523,20 @@ class Animator extends Node:
 					var jerk: float = maxf(0.0, sin(ct * 0.8 + 1.3)) ** 24.0
 					p["head"] = Vector3(-0.3 - 0.4 * nod + 0.5 * jerk, 0.1 * sin(ct * 0.3), 0.08 * sin(ct * 0.5))
 					p["torso"] = Vector3(-0.1 - 0.15 * nod, 0.0, 0.04 * sin(ct * 0.4))
+			"sleepy_ride":   # Wave 10: the courier dozing on his parked bike (SeatedPeople): the ride legs, slumped over the bars
+				p["thigh_l"] = Vector3(1.42, 0.0, 0.3)
+				p["thigh_r"] = Vector3(1.42, 0.0, -0.3)
+				p["knee_l"] = Vector3(-1.12, 0.0, 0.0)
+				p["knee_r"] = Vector3(-1.12, 0.0, 0.0)
+				p["foot_l"] = Vector3(0.45, 0.0, 0.0)
+				p["foot_r"] = Vector3(0.45, 0.0, 0.0)
+				p["hips_y"] = -(HIP_Y - 0.62)
+				p["torso"] = Vector3(-float(params.get("doze_lean", 1.0)), 0.0, 0.0)
+				p["shoulder_l"] = Vector3(float(params.get("doze_shoulder", 0.35)), 0.0, 0.35)
+				p["shoulder_r"] = Vector3(float(params.get("doze_shoulder", 0.35)), 0.0, -0.35)
+				p["elbow_l"] = Vector3(float(params.get("doze_elbow", 2.0)), 0.0, 0.0)
+				p["elbow_r"] = Vector3(float(params.get("doze_elbow", 2.0)), 0.0, 0.0)
+				p["head"] = Vector3(-0.3, 0.4, 0.25)   # chin down, the cheek turned onto the folded arms
 			"sleepy":
 				var nod: float = 0.5 + 0.5 * sin(ct * 0.8)
 				var jerk: float = maxf(0.0, sin(ct * 0.8 + 1.3)) ** 24.0

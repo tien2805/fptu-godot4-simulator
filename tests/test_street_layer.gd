@@ -25,6 +25,95 @@ var hard: Array = []
 const FAKE_HARD: Array = [[Vector2(1258.0, -14.0), 15.0], [Vector2(1400.0, -73.0), 12.0]]
 
 
+## Wave 10 task 6: people on the stools of about a quarter of the café sets (one or two each, on a set placed by the
+## layer), the courier asleep on the NX bike; one MultiMesh per look per cell holding every person of it (base sets
+## first), each look three surfaces at most (the flat vertex-colour one first, then the face and the floral cloth; both
+## styles), no collision, no shadow, shown to SeatedPeople.VIS_M; each look's soles on the ground (the sleeper's on the
+## bike); one look baked cold within 40 ms.
+func _sitters_ok(layer: StreetLayer) -> void:
+	var s: Dictionary = layer.stats
+	var sets: int = int(s.get("set", 0))
+	var people: int = int(s.get("sit_people", 0))
+	_check(people > sets * 0.15 and people < sets * 0.6, "seated people at about a quarter of the café sets (%d people, %d sets)" % [people, sets])
+	_check(int(s.get("sit_sleeper", 0)) == 1, "the courier asleep on the NX bike (%d)" % int(s.get("sit_sleeper", 0)))
+	var off_set: int = 0
+	var n: int = 0
+	var first: Variant = null
+	var sleeper: Variant = null
+	for key: String in layer._sit.keys():
+		for it: Array in layer._sit[key]:
+			n += 1
+			var o: Vector3 = (it[1] as Transform3D).origin
+			var q := Vector2(o.x, o.z)
+			var want: String = "bike" if int(it[0]) == SeatedPeople.SLEEPER else "set"
+			var near: bool = false
+			for e: Array in layer.placed:
+				if String(e[1]) == want and (e[0] as Vector2).distance_to(q) < (0.05 if want == "bike" else 0.75):
+					near = true
+					break
+			if not near or _in_hard(q) or _in_keep(q) or _in_plot(q):
+				off_set += 1
+			if want == "bike":
+				sleeper = o
+			elif first == null:
+				first = o
+	print("  seated: %d (first at %s, the sleeper at %s)" % [n, str(first), str(sleeper)])
+	_check(n == people and off_set == 0, "every seated person at a stool of a café set or on the bike, out of the keep-clear, hard and plot discs (%d of %d off)" % [off_set, n])
+	var per_look: Dictionary = {}   # "key|look" -> [people, base people]
+	for key: String in layer._sit.keys():
+		for it: Array in layer._sit[key]:
+			var wk: String = "%s|%d" % [key, int(it[0])]
+			if not per_look.has(wk):
+				per_look[wk] = [0, 0]
+			(per_look[wk] as Array)[0] = int((per_look[wk] as Array)[0]) + 1
+			if bool(it[2]):
+				(per_look[wk] as Array)[1] = int((per_look[wk] as Array)[1]) + 1
+	var bad_node: int = 0
+	var inst: int = 0
+	for e: Array in layer.sit_nodes:
+		var mmi: MultiMeshInstance3D = e[0]
+		var mm: MultiMesh = mmi.multimesh
+		inst += mm.instance_count
+		var wk: String = "%s|%d" % [String(mmi.get_meta("sit_key", "")), int(mmi.get_meta("look", -9))]
+		var w: Array = per_look.get(wk, [-1, -1])
+		var mesh: Mesh = mm.mesh
+		if mm.instance_count != int(w[0]) or int(e[1]) != int(w[1]) or mesh.get_surface_count() < 1 or mesh.get_surface_count() > 3 \
+				or mesh.surface_get_material(0) != SeatedPeople.flat_material() or mmi.get_child_count() != 0 \
+				or mmi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not is_equal_approx(mmi.visibility_range_end, SeatedPeople.VIS_M):
+			bad_node += 1
+			if bad_node <= 3:
+				print("  seated node ", mmi.name, ": ", mm.instance_count, " people (want ", w, "), ", mesh.get_surface_count(), " surfaces")
+	_check(layer.sit_nodes.size() == per_look.size() and inst == n, "one seated MultiMesh per look per cell (%d of %d), every person in one (%d of %d)" % [layer.sit_nodes.size(), per_look.size(), inst, n])
+	_check(bad_node == 0, "seated MultiMeshes: base first, the flat surface first then the face (and floral), no collision, no shadow, shown to %d m (%d bad)" % [int(SeatedPeople.VIS_M), bad_node])
+	var lift_bad: Array = []
+	for st: int in range(2):   # the layer's own style, then the other one
+		if st == 1:
+			CharacterBuilder.ps2 = not CharacterBuilder.ps2
+		for k: int in range(-1, SeatedPeople.LOOKS.size()):
+			var lk: Array = SeatedPeople.prepare(k)
+			var mesh: ArrayMesh = lk[0]
+			var lo: float = INF
+			for si: int in range(mesh.get_surface_count()):
+				for v: Vector3 in mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+					lo = minf(lo, ((lk[1] as Transform3D) * v).y)
+			# a stool sitter's soles on the ground; the sleeper's on the bike's floor, above the ground
+			var ok: bool = absf(lo) < 0.01 if k != SeatedPeople.SLEEPER else (lo > 0.05 and lo < 0.6)
+			var want_sc: int = 3 if String(SeatedPeople.ident(k)["preset"]) == "co_do_bo" else 2
+			if not ok or mesh.get_surface_count() != want_sc or mesh.surface_get_material(0) != SeatedPeople.flat_material():
+				lift_bad.append("style %d look %d: soles %.3f, %d surfaces" % [st, k, lo, mesh.get_surface_count()])
+		if st == 1:
+			CharacterBuilder.ps2 = not CharacterBuilder.ps2
+	_check(lift_bad.is_empty(), "each seated look in both styles: the flat surface, the face (and the floral cloth), soles on the ground (the sleeper's on the bike) %s" % str(lift_bad))
+	# one look baked cold (a commit step of its own in game): within a frame budget of its own
+	CrowdImpostors._bake_cache.clear()
+	SeatedPeople._looks.clear()
+	var t0: int = Time.get_ticks_usec()
+	SeatedPeople.prepare(0)
+	var prep_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	print("  seated look cold prepare %.1f ms" % prep_ms)
+	_check(prep_ms < 40.0, "one seated look bakes and flattens cold in %.1f ms (< 40)" % prep_ms)
+
+
 func _check(ok: bool, msg: String) -> bool:
 	if not ok:
 		fails.append(msg)
@@ -89,6 +178,7 @@ func _initialize() -> void:
 	var racks: int = int(s.get("tra_da", 0))
 	_check(racks >= 20 and racks * 2 <= int(s.get("set", 0)), "trà đá racks at about a quarter of the stool sets (%d racks, %d sets)" % [racks, int(s.get("set", 0))])
 	_check(int(s.get("nx_cart_mia", 0)) == 1 and int(s.get("nx_cart_cv", 0)) == 1, "the nước mía and cá viên carts beside the bánh mì cart")
+	_sitters_ok(layer)
 	var sv_want: Dictionary = {"sv_coconut": 1, "sv_shed": 2, "sv_hotpot": 1, "sv_gate": 1, "sv_hotpot_tree": 1}
 	for k: String in sv_want.keys():
 		_check(int(s.get(k, 0)) == int(sv_want[k]), "SV item %s: %d (want %d)" % [k, int(s.get(k, 0)), int(sv_want[k])])
@@ -263,6 +353,14 @@ func _initialize() -> void:
 	var thin: int = layer.visible_ground_count()
 	var share: float = float(thin) / float(maxi(dense, 1))
 	_check(share >= 0.45 and share <= 0.75, "phố thưa shows %d of %d ground props (%.2f)" % [thin, dense, share])
+	var sit_bad: int = 0
+	var sit_hidden: int = 0
+	for e: Array in layer.sit_nodes:
+		var mm: MultiMesh = (e[0] as MultiMeshInstance3D).multimesh
+		if mm.visible_instance_count != int(e[1]):
+			sit_bad += 1
+		sit_hidden += mm.instance_count - int(e[1])
+	_check(sit_bad == 0 and sit_hidden > 0, "phố thưa hides the seated people of the extra sets only (%d hidden, %d wrong)" % [sit_hidden, sit_bad])
 	_check(layer.market_extra != null and not layer.market_extra.visible, "phố thưa hides the market extras")
 	# in phố thưa every string light still shown hangs over a stall still shown (within 2.5 m of its geometry)
 	var stall_cells: Dictionary = {}
