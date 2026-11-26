@@ -1114,4 +1114,10 @@ const SHOTS: Array = [
 	{"id": "home_room_bed", "group": "w10-home", "tod": "noon", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
 		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["run", 10], ["call", "/root/FreeRoam/BE6Home/HomeRoom", "pose_at", ["shelf"]], ["run", 90]],
 		"place": "Phong 0611", "desc": "Phong 0611: the bed, the shelf with the card board, the mini fridge"},
+	{"id": "home_room_decor_shelf", "group": "w10-home", "tod": "noon", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
+		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["call", "/root/FreeRoam/BE6Home/HomeRoom/Room0611/RoomDecor", "show_ids", [["decor.vovinam_2", "decor.vovinam_4", "decor.lop_hoc_2", "decor.lop_hoc_4", "decor.do_an_2", "decor.do_an_4", "decor.can_tin_2", "decor.can_tin_4", "decor.coi_thi_2", "decor.coi_thi_4", "decor.coc_vang", "decor.the_sinh_vien_vang", "decor.po_do", "decor.ve_xe_buyt", "decor.ao_khoac_moi"]]], ["run", 10], ["call", "/root/FreeRoam/BE6Home/HomeRoom", "pose_at", ["shelf"]], ["run", 90]],
+		"place": "Phong 0611", "desc": "Every keepsake earned (shown, not unlocked): the shelf, Coc Vang, the golden card, the clocks, a generic slot"},
+	{"id": "home_room_decor_desk", "group": "w10-home", "tod": "noon", "cam": "player", "hud": true, "tp": ["be6_door", 6.4, 0, -1], "face": ["be6_door", 6.4, 0, 10],
+		"steps": [["call", "/root/FreeRoam/BE6Home/HomeRoom", "enter_room"], ["call", "/root/FreeRoam/BE6Home/HomeRoom/Room0611/RoomDecor", "show_ids", [["decor.vovinam_2", "decor.vovinam_4", "decor.lop_hoc_2", "decor.lop_hoc_4", "decor.do_an_2", "decor.do_an_4", "decor.can_tin_2", "decor.can_tin_4", "decor.coi_thi_2", "decor.coi_thi_4", "decor.coc_vang", "decor.the_sinh_vien_vang", "decor.po_do", "decor.ve_xe_buyt", "decor.ao_khoac_moi"]]], ["run", 10], ["call", "/root/FreeRoam/BE6Home/HomeRoom", "pose_at", ["laptop"]], ["run", 90]],
+		"place": "Phong 0611", "desc": "Every keepsake earned (shown, not unlocked): the desk, keyboard, second monitor, punch bag, camera"},
 ]

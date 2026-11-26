@@ -12,10 +12,13 @@
 #   D. Phòng 0611: the second car's [E] (LiftPanel's stays on the first), refused while seen, the faded trip up (metas,
 #      in_room_decay, the room shown, mayhem off, [F] eaten), the fixtures' [E], the bed through a stub director (bed beat
 #      -> complete_step, no beat -> "Chưa buồn ngủ"), the fridge once a day, the trip down, leaving by teleport clears.
+#   E. RoomDecor: a temp profile (Progress.path): no slot on a fresh one, one slot per earned decor id (known places,
+#      generic labelled slots), every place inside the room, the slots back from the file after a reload.
 # Run:  bash tools/gdtest.sh tests/test_be6_home.gd
 extends SceneTree
 
 const WATCHDOG_FRAMES: int = 6000
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 const BUILD_MS: float = 250.0
 
 var fails: Array[String] = []
@@ -43,6 +46,8 @@ func _process(_d: float) -> bool:
 		return _finish()
 	match phase:
 		0:
+			Progress.path = TmpUser.file("be6_home_profile.cfg")   # never the owner's profile
+			Progress.reset_for_test()
 			roam = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate() as Node3D
 			roam.set("crowd_enabled", false)
 			root.add_child(roam)
@@ -58,6 +63,7 @@ func _process(_d: float) -> bool:
 			(home.get("regulars") as BE6Regulars).build_all()
 			_cinematics()
 			_regulars()
+			_decor()
 			_room_sync()
 			phase = 2
 			frames = 0
@@ -238,6 +244,67 @@ func _meshes() -> Array[MeshInstance3D]:
 		if mi.mesh != null:
 			out.append(mi)
 	return out
+
+
+# ---------------------------------------------------------------------------
+# E. RoomDecor
+# ---------------------------------------------------------------------------
+func _decor() -> void:
+	print("-- E. decor")
+	var rm: HomeRoom = home.get("room")
+	var dc: RoomDecor = rm.decor as RoomDecor if rm != null else null
+	if not _check(dc != null and dc.get_parent() == rm.room_root, "RoomDecor sits in the room"):
+		return
+	_check(dc.count() == 0 and dc.shelf_text() == RoomDecor.T_EMPTY, "no keepsakes on a fresh profile")
+	var box: AABB = RoomBuilder.room_box().grow(0.02)
+	var bad: Array[String] = []
+	for id: String in RoomDecor.KNOWN.keys():
+		if not box.has_point(RoomDecor.KNOWN[id][1]):
+			bad.append(id)
+	for i: int in 14:
+		if not box.has_point(RoomDecor.generic_pos(i)):
+			bad.append("generic %d" % i)
+	_check(bad.is_empty(), "every known place and generic slot is inside the room (%s)" % ", ".join(bad))
+	for c: String in ["vovinam", "lop_hoc", "do_an", "can_tin", "coi_thi"]:
+		for n: int in [2, 4]:
+			var rid: String = StoryClasses.reward_id(c, n)
+			_check(RoomDecor.KNOWN.has(rid), "the class reward %s has its own place" % rid)
+	var earned: Array[String] = ["decor.vovinam_2", "decor.do_an_4", "decor.coc_vang", "decor.the_sinh_vien_vang", "decor.po_do",
+		"decor.ve_xe_buyt", "decor.ao_khoac_moi", "decor.zz_test_item"]
+	for id2: String in earned:
+		Progress.unlock(id2, true)
+	dc.refresh()
+	_check(dc.count() == earned.size(), "one slot per earned decor id (%d of %d)" % [dc.count(), earned.size()])
+	_check(dc.slots.has("decor.ao_khoac_moi") and not bool(dc.slots["decor.ao_khoac_moi"]["known"]) and dc.find_child("Label_ao_khoac_moi", false, false) != null,
+		"an unknown id gets a generic shelf slot with its label")
+	var lab: Label3D = dc.find_child("Label_ao_khoac_moi", false, false) as Label3D
+	_check(lab != null and lab.text == "ao khoac moi", "the generic label is the id (%s)" % (lab.text if lab else "-"))
+	_check((dc.slots["decor.vovinam_2"]["pos"] as Vector3) == RoomDecor.KNOWN["decor.vovinam_2"][1] and String(dc.slots["decor.vovinam_2"]["name"]) == "poster \"Đai vàng\"",
+		"the Đai vàng poster takes its own place and name")
+	var pos: Array[Vector3] = []
+	var close: int = 0
+	for id3: String in dc.slots.keys():
+		var p: Vector3 = dc.slots[id3]["pos"]
+		for q: Vector3 in pos:
+			if p.distance_to(q) < 0.1:
+				close += 1
+		pos.append(p)
+	_check(close == 0, "no two slots share a place")
+	_check(dc.mesh != null and dc.mesh.mesh.get_surface_count() == 1, "one merged decor mesh")
+	_check(dc.shelf_text().begins_with("Kỷ vật trong phòng: 8 món") and dc.shelf_text().ends_with("..."), "the shelf's line counts them (%s)" % dc.shelf_text())
+	var nb: int = dc.builds
+	dc.refresh()
+	_check(dc.builds == nb, "refresh without a change rebuilds nothing")
+	# from the file: a fresh load of the temp profile gives the same slots
+	Progress.flush()
+	Progress.reset_for_test()
+	var d2 := RoomDecor.new()
+	rm.room_root.add_child(d2)
+	d2.setup()
+	_check(d2.count() == earned.size() and d2.ids == dc.ids, "the slots come back from the unlock file (%d)" % d2.count())
+	d2.queue_free()
+	rm.use_shelf()
+	_check(String(roam.get("_hint_flash")) == dc.shelf_text(), "the shelf's [E] shows the line")
 
 
 # ---------------------------------------------------------------------------
@@ -502,6 +569,8 @@ func _stage_boxes() -> Array:
 func _finish() -> bool:
 	if is_instance_valid(roam):
 		roam.queue_free()
+	Progress.reset_for_test()
+	TmpUser.cleanup()
 	if fails.is_empty():
 		print("SUCCESS test_be6_home")
 	else:

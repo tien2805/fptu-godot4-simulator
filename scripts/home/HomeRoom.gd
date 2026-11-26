@@ -74,6 +74,10 @@ func setup(r: Node3D) -> void:
 	built = RoomBuilder.build(self)
 	room_root = built["root"]
 	room_root.visible = false
+	var rd := RoomDecor.new()
+	room_root.add_child(rd)
+	rd.setup()
+	decor = rd
 	post = LiftPanel.build_post("lift")
 	post.name = "Lift2Post"
 	add_child(post)

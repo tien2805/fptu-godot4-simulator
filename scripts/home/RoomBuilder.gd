@@ -86,7 +86,7 @@ static func build(parent: Node3D) -> Dictionary:
 	cards.pixel_size = 0.0032
 	cards.modulate = Color("#2B2F3A")
 	cards.outline_size = 0
-	cards.position = Vector3(-0.8, 1.95, SIZE.z * 0.5 - WALL_T * 0.5 - 0.02)
+	cards.position = Vector3(-0.8, 2.36, SIZE.z * 0.5 - 0.04)
 	cards.rotation.y = PI
 	cards.double_sided = false
 	root.add_child(cards)
@@ -224,7 +224,7 @@ static func _fx_shelf(b: MapBuilder.Batch) -> void:
 		var y: float = 0.1 + float(k) * 0.55
 		_box(b, Vector3(-1.66, y, hz - 0.32), Vector3(0.06, y + 0.03, hz), WOOD)
 	# the lost-card board above the shelf (its count is a Label3D)
-	_box(b, Vector3(-1.5, 1.82, hz - 0.03), Vector3(-0.1, 2.3, hz), Color("#C9A46A"))
+	_box(b, Vector3(-1.5, 2.02, hz - 0.03), Vector3(-0.1, 2.5, hz), Color("#C9A46A"))
 
 
 static func _fx_fridge(b: MapBuilder.Batch) -> void:
