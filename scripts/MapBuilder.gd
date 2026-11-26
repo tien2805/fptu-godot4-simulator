@@ -257,7 +257,8 @@ class Batch:
 ##       palms (false: one PalmField along the carriageways, header "PALMS"; pass it only for the vice art style),
 ##       palm_spacing (14.0 m), palm_verge (2.6 m behind the carriageway edge; Stage 1 moves its palms behind the
 ##       RoadManager route-tree row), palm_colliders (false: one CylinderShape3D per trunk), palm_keepout ([]: extra
-##       [Vector2 centre, float radius] discs kept free of palms).
+##       [Vector2 centre, float radius] discs kept free of palms), landmarks (false: true adds Landmarks.keepout's discs
+##       to the palm keep-out; free roam passes it, Màn 1 does not and keeps its palms).
 static func build_region(parent: Node3D, md: MapData, region: String, opts: Dictionary = {}) -> Node3D:
 	var t0: int = Time.get_ticks_msec()
 	var o: Dictionary = _defaults(opts)
@@ -603,7 +604,7 @@ static func materials() -> Dictionary:
 
 static func _defaults(opts: Dictionary) -> Dictionary:
 	var o: Dictionary = {"colliders": true, "roads": true, "buildings": true, "water": true, "areas": true, "trees": true, "labels": true, "skip_building_ids": [], "skip_area_ids": [], "lod": 0, "y": 0.0,
-		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": []}
+		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": [], "landmarks": false}
 	for k: Variant in opts.keys():
 		o[k] = opts[k]
 	return o
@@ -1668,6 +1669,8 @@ static func _palm_context(md: MapData, region: String, o: Dictionary) -> Diction
 		if k is Array and (k as Array).size() >= 2 and k[0] is Vector2:
 			var kc: Vector2 = k[0]
 			keep.append([kc, float(k[1])])
+	if bool(o["landmarks"]) and ResourceLoader.exists("res://scripts/city/Landmarks.gd"):   # phố thật landmarks (free roam only; Màn 1 keeps its palms): no palm on the gate, the monolith, the eagle view
+		keep.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", md))
 	var no_go: Array = []
 	var plot_v: Variant = md.landmark("campus_plot")
 	if plot_v is Array:

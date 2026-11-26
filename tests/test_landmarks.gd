@@ -478,6 +478,19 @@ func _keepout(md: MapData) -> void:
 		if _disc_r(ko, want[k]) <= 0.0:
 			missed.append(k)
 	_check(missed.is_empty(), "every built landmark sits inside a keep-out disc (missed: %s)" % str(missed))
+	# integrator line (MapBuilder._palm_context): free roam's palms (opts landmarks) keep off the discs; Màn 1's do not change
+	var fr: Dictionary = {"palms": true, "palm_colliders": true, "lod": 1, "landmarks": true}
+	var inside: int = 0
+	for p: Vector3 in MapBuilder.palm_points(md, "corridor", fr) + MapBuilder.palm_points(md, "vinhomes", fr):
+		for k: Variant in ko:
+			if Vector2(p.x, p.z).distance_to(k[0]) < float(k[1]):
+				inside += 1
+				break
+	_check(inside == 0, "free roam: no palm inside a landmark keep-out disc (%d)" % inside)
+	var m1: Dictionary = {"labels": false, "lod": 1, "palms": true, "palm_verge": 7.5}
+	var m1b: Dictionary = m1.duplicate()
+	m1b["landmarks"] = true
+	_check(MapBuilder.palm_points(md, "corridor", m1) != MapBuilder.palm_points(md, "corridor", m1b), "the keep-out reaches palms only through opts landmarks (Màn 1's RoadManager passes none, its palms stay)")
 	var en: Node3D = lm.get_node_or_null("EagleName")
 	if en != null:          # the view disc on the road edge in front of the name, toward the column
 		var view: bool = false

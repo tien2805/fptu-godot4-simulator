@@ -208,6 +208,8 @@ static func attach(roam: Node3D) -> Node:
 				if a is Dictionary and (a as Dictionary).get("pos") is Vector3:
 					var p: Vector3 = (a as Dictionary)["pos"]
 					extra.append([Vector2(p.x, p.z), ANCHOR_CLEAR])
+	if ResourceLoader.exists("res://scripts/city/Landmarks.gd"):   # phố thật landmarks: infill lots and props stay off them
+		extra.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", m))
 	register_look_row()
 	LookSwitch.ensure_loaded()   # the saved density set
 	var s := StreetLayer.new()
