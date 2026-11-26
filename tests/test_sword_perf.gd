@@ -39,6 +39,8 @@ var means: Array[float] = []
 var trimmed: Array[float] = []
 var tells0: int = 0
 var mark_attacks: int = 0
+var duel_spot: Vector3 = Vector3.ZERO
+var duel_yaw: float = 0.0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -125,6 +127,8 @@ func _on_physics() -> void:
 		"settle":
 			if t == 180:
 				combat.god = true
+				duel_spot = pl.global_position
+				duel_yaw = pl.facing_yaw()
 				duel = SwordDuel.new()
 				duel.name = "PerfDuel"
 				roam.add_child(duel)
@@ -174,6 +178,9 @@ func _on_physics() -> void:
 				duel.process_mode = Node.PROCESS_MODE_INHERIT
 				duel.stop()
 				duel.queue_free()
+				# back to the duel's start: the lights' dash-in (Wave 8, spec 16.6) moved the player toward Za Mẫn, and 4 m
+				# ahead of there Sói Xám stood wedged against a kerb, approaching and never attacking
+				pl.teleport(duel_spot, duel_yaw)
 				soi = MeleeFight.new()
 				soi.name = "PerfSoiXam"
 				roam.add_child(soi)
