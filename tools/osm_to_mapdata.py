@@ -602,6 +602,7 @@ def road_profiles(roads, buildings):
 
 MEDIAN_W = {"planted": 1.5, "barrier": 0.4}   # SV6 (1.5 m planted strip), SV7.1 (0.4 m concrete barrier)
 MEDIAN_TAPER_M = 15.0
+JUNCTION_M = 0.5        # another road's vertex within this of a carriageway is a junction there (it never moves)
 MEDIAN_STEP_M = 20.0
 
 
@@ -627,10 +628,41 @@ def _open_medians(roads, pairs):
     """OSM draws the D2A and Nguyễn Xiển south carriageways about 7.3 m apart, so two 7 m carriageways would touch and
     leave no room for the median. Each carriageway of a planted / barrier pair moves outward, away from its partner, by
     half of what is missing (the gap between the inner kerbs = MEDIAN_W of its kind), tapering to zero over
-    MEDIAN_TAPER_M at both ends: the junction nodes do not move, so the road graph keeps its links. Returns
-    {id: largest shift in metres}."""
+    MEDIAN_TAPER_M at both ends and around every vertex another road shares (a side road joining mid-way, review
+    rs-data S2): the junction nodes do not move, so the road graph keeps its links. Returns {id: largest shift in
+    metres}."""
     by_id = {r["id"]: r for r in roads}
     orig = {rid: [tuple(p) for p in by_id[rid]["points"]] for rid in pairs}
+    # every vertex of every road, before any shift: where another road's vertex lies on a carriageway (at one of its
+    # vertices or mid-segment, as Đường T6 and the service way 1503296520 on D2A) the carriageway gets a fixed vertex
+    grid = {}
+    for o in roads:
+        for x, z in o["points"]:
+            grid.setdefault((int(x // 4.0), int(z // 4.0)), []).append((o["id"], x, z))
+
+    def with_joins(rid, line):
+        """The polyline with a vertex at every point where another road joins it, and the set of those points."""
+        joins = set()
+        out = [line[0]]
+        for i in range(len(line) - 1):
+            a, b = line[i], line[i + 1]
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            hits = []
+            for gx in range(int(min(a[0], b[0]) // 4.0) - 1, int(max(a[0], b[0]) // 4.0) + 2):
+                for gz in range(int(min(a[1], b[1]) // 4.0) - 1, int(max(a[1], b[1]) // 4.0) + 2):
+                    for oid, x, z in grid.get((gx, gz), ()):
+                        if oid == rid or seg_dist((x, z), a, b) > JUNCTION_M:
+                            continue
+                        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / L2))
+                        hits.append(t)
+            for t in sorted(set(round(h, 6) for h in hits)):
+                q = a if t <= 1e-6 else (b if t >= 1 - 1e-6 else (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                joins.add(q)
+                if q != a and q != b and q != out[-1]:
+                    out.append(q)
+            out.append(b)
+        return out, joins
+
     moved = {}
     for rid, (_, other) in pairs.items():
         r, o = by_id[rid], by_id[other]
@@ -638,16 +670,21 @@ def _open_medians(roads, pairs):
         if kind not in MEDIAN_W:
             continue
         need = (r["width"] + o["width"]) * 0.5 + MEDIAN_W[kind] + 2.0 * KERB_W
-        pts = _resample(orig[rid], MEDIAN_STEP_M)
+        line, joins = with_joins(rid, orig[rid])
+        pts = _resample(line, MEDIAN_STEP_M)
         partner = orig[other]
         total = _len(pts)
-        acc, out, big = 0.0, [], 0.0
+        cum = [0.0]
+        for i in range(1, len(pts)):
+            cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+        # the ends and every join (the resampled line keeps the vertices of `line`) stay put
+        anchors = [0.0, total] + [cum[i] for i, p in enumerate(pts) if p in joins]
+        out, big = [], 0.0
         for i, p in enumerate(pts):
-            if i > 0:
-                acc += math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])
+            acc = cum[i]
             q = _closest_on_poly(partner, p)
             d = math.hypot(p[0] - q[0], p[1] - q[1])
-            taper = min(1.0, min(acc, total - acc) / MEDIAN_TAPER_M)
+            taper = min(1.0, min(abs(acc - a) for a in anchors) / MEDIAN_TAPER_M)
             if d < 0.5 or d >= need or taper <= 0.0:
                 out.append(p)
                 continue

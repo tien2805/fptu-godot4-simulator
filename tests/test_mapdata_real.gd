@@ -16,6 +16,10 @@ const BUILDING_CLEAR: float = 0.5
 const CINE_CLEAR: float = 45.0
 const MEDIAN_W: Dictionary = {"planted": 1.5, "barrier": 0.4}
 const TAPER_M: float = 15.0
+const JUNCTION_M: float = 0.5
+## Road vertices OSM itself draws 0.05-1.5 m off a carriageway (not junctions the generator moved): Đường D9's last
+## vertex 0.21 m off D2A 1223367840, and the service way 1503296516 running 0.92 m beside D2A 1229275092.
+const LOOSE_IN_OSM: Array[int] = [853094913, 1503296516]
 const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick"]
 const VERGES: Array[String] = ["palm", "broadleaf", "shade", "none"]
 const MEDIANS: Array[String] = ["planted", "barrier", "wide"]
@@ -228,16 +232,58 @@ func _medians() -> void:
 		var worst: float = 1e9
 		var la: float = _length(a)
 		var lb: float = _length(b)
+		var joins_a: PackedFloat32Array = _joins(a, int(r["id"]))      # the shift tapers to 0 around every junction
+		var joins_b: PackedFloat32Array = _joins(b, int(o["id"]))
 		var m: float = TAPER_M
 		while m <= la - TAPER_M:
 			var q: Vector2 = _at(a, m)
 			var pr: Vector2 = _project(b, q)           # [distance, metres along b]
-			if pr.y >= TAPER_M and pr.y <= lb - TAPER_M and pr.x < 40.0:
+			if pr.y >= TAPER_M and pr.y <= lb - TAPER_M and pr.x < 40.0 and _clear_of(joins_a, m) and _clear_of(joins_b, pr.y):
 				worst = minf(worst, pr.x - (float(r["width"]) + float(o["width"])) * 0.5 - 2.0 * KERB_W)
 			m += 5.0
 		if worst < 1e8:
 			_check(worst >= need, "%s %d: inner kerbs %.2f m apart, the %s median needs %.2f" % [str(r["name"]), int(r["id"]), worst, kind, need])
 	_check(n >= 30, "one-way pairs with a median (%d)" % n)
+	# S2: opening a median never pulls a carriageway off a junction. Every other road's vertex within 1.5 m of a moved
+	# carriageway lies on it, except the two that OSM itself draws off the line.
+	var loose: Array[String] = []
+	for r: Dictionary in md.roads():
+		if not r.has("median_w"):
+			continue
+		var a: PackedVector2Array = MapData.poly(r["points"])
+		var ra: Rect2 = _rect(a).grow(1.5)
+		for o: Dictionary in md.roads():
+			if int(o["id"]) == int(r["id"]):
+				continue
+			for v: Vector2 in MapData.poly(o["points"]):
+				if not ra.has_point(v):
+					continue
+				var d: float = _line_dist(a, v)
+				if d > 0.05 and d < 1.5 and not LOOSE_IN_OSM.has(int(o["id"])):
+					loose.append("%d (%s) %.2f m off %d" % [int(o["id"]), str(o["name"]), d, int(r["id"])])
+	_check(loose.is_empty(), "junctions on the moved carriageways still link: %s" % ", ".join(loose))
+
+
+## Metres along `line` of every point where another road's vertex lies on it (within JUNCTION_M): the junctions.
+func _joins(line: PackedVector2Array, id: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var rr: Rect2 = _rect(line).grow(JUNCTION_M)
+	for o: Dictionary in md.roads():
+		if int(o["id"]) == id:
+			continue
+		for v: Vector2 in MapData.poly(o["points"]):
+			if rr.has_point(v):
+				var pr: Vector2 = _project(line, v)
+				if pr.x <= JUNCTION_M:
+					out.append(pr.y)
+	return out
+
+
+func _clear_of(joins: PackedFloat32Array, m: float) -> bool:
+	for j: float in joins:
+		if absf(j - m) < TAPER_M:
+			return false
+	return true
 
 
 # --- the landmarks -------------------------------------------------------------------------------------------------------
