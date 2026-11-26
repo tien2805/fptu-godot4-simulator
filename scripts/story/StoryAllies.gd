@@ -309,11 +309,16 @@ static func wire_into(s: Script) -> bool:
 # "Kèm cặp" (Linh rank 3, Perks class_retake): one retake a week (spec 6.2, 7.4)
 # ---------------------------------------------------------------------------
 const GRADE_ORDER: Array[String] = ["C", "B", "A", "S"]
+## Stream week's class card: the [R] row's label while a retake is open (in place of "CHƠI LẠI").
+const T_RETAKE: String = "HỌC LẠI (Kèm cặp)"
 
 
-## A retake of class `id` is open now: the ability, not used this week, and today's slot holds that class.
+## A retake of class `id` is open now: a story weekday's free beat (not the free days after an ending), the ability,
+## not used this week, and today's slot already holds that class (the first pass spent it).
 static func retake_open(director: Object, id: String) -> bool:
-	if director == null or not Perks.on("class_retake"):
+	if director == null or not is_instance_valid(director) or not Perks.on("class_retake"):
+		return false
+	if not bool(director.get("active")) or not in_free_beat(director) or free_days(director):
 		return false
 	var w: Variant = director.get("week")
 	if not (w is Dictionary) or bool((w as Dictionary).get("retake", false)):
@@ -323,10 +328,10 @@ static func retake_open(director: Object, id: String) -> bool:
 	return use.begins_with("class:%s:" % id)
 
 
-## Stream week's named line in StoryDirector.use_slot, before its "slot used" refusal:
-##   if kind == "class" and slot_used() and StoryAllies.retake(self, id, info): save_game(); return true
-## Records the retake (week.retake = true) and keeps the better grade of today's class in week.classes and the slot.
-## false = no retake here (the caller refuses as before).
+## Stream week's StoryDirector.on_class_result calls this on a pass that spends no slot (CHƠI LẠI after today's pass:
+## `elif retake and StoryAllies.retake(self, id, {"level": lv, "rank": rank}): info["retake"] = true`, see the plan).
+## Records the retake (week.retake = true, once a week) and keeps the better grade of today's class in week.classes
+## and the slot, so the GPA counts it. false = no retake here (nothing changes).
 static func retake(director: Object, id: String, info: Dictionary) -> bool:
 	if not retake_open(director, id):
 		return false

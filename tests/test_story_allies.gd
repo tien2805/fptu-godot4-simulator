@@ -379,6 +379,15 @@ func _revive() -> void:
 	d.queue_free()
 
 
+## The grade points of week.classes (stream week's StoryWeek.POINTS; that class is not on this branch).
+static func _gpa(w: Dictionary) -> float:
+	const POINTS: Dictionary = {"S": 4.0, "A": 3.5, "B": 2.5, "C": 1.5}
+	var s: float = 0.0
+	for c: Variant in w.get("classes", []):
+		s += float(POINTS.get(String((c as Dictionary).get("rank", "C")), 0.0))
+	return s
+
+
 static func _read(how: String, key: String) -> Variant:
 	match how:
 		"add":
@@ -431,10 +440,26 @@ func slot_used() -> bool:
 	Perks.enabled = true
 	_check(not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "A"}), "no retake without Kèm cặp")
 	Progress.unlock("ally.linh_3", true)
+	fl["free_days"] = 0
+	d.set("step", "d2_free")
+	_check(StoryAllies.retake_open(d, "do_an") and not StoryAllies.retake_open(d, "vovinam"), "retake_open: today's class only")
+	d.set("free_beat", false)
+	_check(not StoryAllies.retake_open(d, "do_an") and not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "A"}), "no retake outside the free beat")
+	d.set("free_beat", true)
+	fl["free_days"] = 1
+	_check(not StoryAllies.retake_open(d, "do_an"), "no retake on the free days after an ending (no GPA)")
+	fl["free_days"] = 0
+	d.set("active", false)
+	_check(not StoryAllies.retake_open(d, "do_an"), "no retake outside a story")
+	d.set("active", true)
+	_check(not bool(w["retake"]) and String((w["classes"] as Array)[0]["rank"]) == "C", "the refusals changed nothing")
 	_check(not StoryAllies.retake(d, "vovinam", {"level": 1, "rank": "A"}), "a retake is of today's class only")
+	var gpa0: float = _gpa(w)
 	_check(StoryAllies.retake(d, "do_an", {"level": 1, "rank": "A"}) and bool(w["retake"]), "Kèm cặp: the class again")
 	_check(String((w["classes"] as Array)[0]["rank"]) == "A" and String((w["slots"] as Dictionary)[2]) == "class:do_an:1:A" and (w["classes"] as Array).size() == 1, "the better grade stands, once")
-	_check(not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "S"}), "once a week")
+	_check(_gpa(w) > gpa0, "the week's grade points rise (%.1f from %.1f)" % [_gpa(w), gpa0])
+	_check(not StoryAllies.retake_open(d, "do_an") and not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "S"}), "once a week")
+	_check(String((w["classes"] as Array)[0]["rank"]) == "A", "a second CHƠI LẠI changes nothing")
 	w["retake"] = false
 	_check(StoryAllies.retake(d, "do_an", {"level": 1, "rank": "B"}) and String((w["classes"] as Array)[0]["rank"]) == "A", "a worse retake keeps the better grade")
 	Perks.enabled = false
