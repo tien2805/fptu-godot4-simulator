@@ -815,7 +815,7 @@ def real_landmarks(buildings, roads, water, areas, route):
     cv5 = [tuple(p) for p in by_id[1034992776]["points"]]
     if math.hypot(cv5[0][0] - 2154.3, cv5[0][1] - 263.1) > 5.0:
         cv5.reverse()
-    g, gd = _along(cv5, 25.0)
+    g, gd = _along(cv5, 47.0)  # rs-landmarks B2: 47 m (was 25, its north pylon stood in footprint 9000002303)
     lm["vgp_gate"] = P(g) + [_yaw_deg(gd)]
     # Golden Eagle: the wing meeting point of the eagle water (the mean of its outline vertices: the wings and the tail
     # pull the area centroid toward the north-west; the vertex mean sits where they meet, inside the water)
