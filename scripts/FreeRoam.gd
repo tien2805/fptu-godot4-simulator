@@ -533,7 +533,7 @@ static func _cells_of(a: Vector2, b: Vector2, grow: float) -> Array:
 
 
 func _build_regions() -> void:
-	var common: Dictionary = {"skip_building_ids": SKIP_BUILDING_IDS, "skip_area_ids": SKIP_AREA_IDS, "palms": GameFXScript._art_style() == "vice", "palm_colliders": true}
+	var common: Dictionary = {"skip_building_ids": SKIP_BUILDING_IDS, "skip_area_ids": SKIP_AREA_IDS, "palms": GameFXScript._art_style() == "vice", "palm_colliders": true, "landmarks": true}
 	MapBuilder.build_region(world, md, "vinhomes", common)
 	var cor: Dictionary = common.duplicate()
 	cor["lod"] = 1

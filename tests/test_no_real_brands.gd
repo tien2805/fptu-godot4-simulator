@@ -34,7 +34,7 @@ const FORBIDDEN: Array[String] = [
 	"trà xanh (?:0|không) độ", "phở 24", "thế giới di động", "điện máy xanh", "grab ?(?:bike|car|food)", "shopee", "lazada",
 	"gojek", "võ trọng nghĩa", "vtn architects?", "milano", "castrol", "motul",
 	"iphone", "samsung", "\\bzalo\\b", "facebook", "tik ?tok", "youtube", "\\bgoogle\\b", "\\bapple\\b", "\\bxiaomi\\b", "\\boppo\\b",
-	"\\bmomo\\b",
+	"\\bmomo\\b", "vin ?wonders",
 ]
 const CASE_FORBIDDEN: Array[String] = ["\\b(?:Sting|STING)\\b", "\\b(?:Grab|GRAB)\\b"]
 const ALLOWED_IDS: Array[String] = ["monster", "indomie", "SevenElevenStore", "Sting", "Sting%d", "Apple Color Emoji"]
@@ -53,7 +53,7 @@ const POSITIVE: Array[String] = ["7-Eleven", "7-ELEVEN FPTU CAMPUS", "VINBUS · 
 	"KTS VÕ TRỌNG NGHĨA", "VTN ARCHITECTS", "MILANO COFFEE", "THAY NHỚT CASTROL", "Nhớt Motul",
 	"Mua lon Sting", "STING 330ML",
 	"iPhone 15", "SAMSUNG Galaxy", "nhắn Zalo nha", "Facebook", "TikTok", "Tik Tok", "YouTube", "Google Maps", "đặt Grab về",
-	"GRAB", "Apple", "Xiaomi", "OPPO Reno", "ví MoMo"]
+	"GRAB", "Apple", "Xiaomi", "OPPO Reno", "ví MoMo", "VinWonders", "VIN WONDERS"]
 const NEGATIVE: Array[String] = ["Cóc Mart 24h", "CÓC MART 24H", "VèoBus", "VÈOBUS · D2 → VINHOMES", "Quái Thú",
 	"Chích Dâu", "Mì trộn Inđômì", "4G VIỆT TÈO", "Việt Tèo Post", "đồng hồ Táo Cắn Dở", "Phê Xỉu Coffee", "ThuaMart+",
 	"GS52", "Bách Hoá XANH LÈ", "TTTM VinMall", "VinMall Grand Park", "Lowlands Coffee", "Gong Trà", "Nhà thuốc Long Chầu",

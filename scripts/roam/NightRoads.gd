@@ -46,6 +46,7 @@ const POOL_IN: float = 3.2
 const POOL_Y: float = MapBuilder.ROAD_Y + 0.035      # above the lane overlay (+0.01) like the traffic LampPool
 const SODIUM := Color(1.0, 0.76, 0.45)
 const POOL_COLOR := Color(1.0, 0.78, 0.5, 0.36)
+const LED_POOL_COLOR := Color(1.0, 0.94, 0.84, 0.34)   # the LED kinds' warm-white pools (rs-roads fix round)
 const HEAD_ENERGY: float = 2.4                       # > the night glow threshold (1.4): lamp heads glow
 const POST_RANGE: float = 420.0
 const HEAD_RANGE: float = 650.0
@@ -75,11 +76,35 @@ const SELF_ATTEN: float = 1.2
 const SELF_HEIGHT: float = 2.6
 ## Looks of scenes where darkness is the mechanic: no light round the player, real lights on the road lamps only.
 const SELF_OFF_LOOKS: Array[String] = ["campus_horror", "port_hide"]
+## Wave "phố thật" (plan 2026-11-19-rs-roads.md R6, Street View notes 6-8): the pole kinds. KIND_CLASSIC = the Q3 lamp
+## above (POLE_H, ARM, sodium, alternating kerbs); KIND_VGP = the Vinhomes single-arm grey steel pole VGP_POLE_H m tall
+## on one verge (the park side where a park touches the road, else the right-hand side) every SPACING_VGP m with a
+## flat warm-white LED head (LED); KIND_MEDIAN_LED / KIND_MEDIAN_SODIUM = the double-arm MEDIAN_POLE_H m pole on the
+## median of a planted / wide `median` pair (D2A in the park town: LED; Đường D1: sodium) every SPACING_MEDIAN m, once
+## per pair (wide: every D1 way one-sided against its antiparallel namesakes, the lower id plants), both heads in one
+## instance. One posts / heads / pools triple per (cell, kind).
+const KIND_CLASSIC: int = 0
+const KIND_VGP: int = 1
+const KIND_MEDIAN_LED: int = 2
+const KIND_MEDIAN_SODIUM: int = 3
+const VGP_POLE_H: float = 9.0
+const VGP_ARM: float = 2.2
+const SPACING_VGP: float = 32.0
+const MEDIAN_POLE_H: float = 11.0
+const MEDIAN_ARM: float = 2.6
+const SPACING_MEDIAN: float = 36.0
+const MEDIAN_KINDS: Array[String] = ["planted", "wide"]
+const LED := Color("#FFE9C8")
+const PARK_LOOK_M: float = 12.0
 
 var night: bool = false
 var lamp_base: PackedVector3Array = PackedVector3Array()
 var lamp_head: PackedVector3Array = PackedVector3Array()
 var lamp_in: PackedVector3Array = PackedVector3Array()   # unit vector from the kerb toward the road centre
+var lamp_kind: PackedInt32Array = PackedInt32Array()     # KIND_* per lamp
+## Kind of each cell entry (same order as posts / heads / pools / cell_centers).
+var cell_kinds: PackedInt32Array = PackedInt32Array()
+var led_mat: StandardMaterial3D
 var posts: Array[MultiMeshInstance3D] = []
 var heads: Array[MultiMeshInstance3D] = []
 var pools: Array[MultiMeshInstance3D] = []
@@ -109,11 +134,14 @@ var build_ms: float = 0.0
 var viewer_override: Variant = null
 var head_mat: StandardMaterial3D
 var pool_mat: StandardMaterial3D
+var led_pool_mat: StandardMaterial3D   # KIND_VGP / KIND_MEDIAN_LED pools: warm white, not sodium
 var _hash: Dictionary = {}                  # Vector2i -> PackedInt32Array of lamp indices
 var _t: float = 0.0
 var _near_i: PackedInt32Array = PackedInt32Array()
 var _near_d: PackedFloat32Array = PackedFloat32Array()
 var _clear_pts: PackedVector2Array = PackedVector2Array()
+var _gate_poly: PackedVector2Array = PackedVector2Array()   # RoadDress.gate_keepout: no pole under the diamond gate
+var _gate_box: Rect2 = Rect2()
 var _spot_clear: PackedVector3Array = PackedVector3Array()   # x, y = map point, z = radius without spot lamps
 var _spot_bld: Array = []                                    # [polygon, bbox] of the footprints near the rings
 var _spot_ring: PackedInt32Array = PackedInt32Array()        # ring index of each spot lamp
@@ -142,6 +170,23 @@ func build(md: MapData, regions: Array, skip_poly: PackedVector2Array = PackedVe
 	var seen: Dictionary = {}
 	var taken: Dictionary = {}
 	_clear_pts = cine_clear_points()
+	_gate_poly = RoadDress.gate_keepout(md)
+	_gate_box = MapBuilder._bbox(_gate_poly) if _gate_poly.size() >= 3 else Rect2()
+	var by_id: Dictionary = {}
+	var by_name: Dictionary = {}   # `wide` medians: the same-name ways (rs-data: a D1 way need not have a pair)
+	for r: Dictionary in md.roads():
+		by_id[int(r.get("id", 0))] = r
+		if int(r.get("lanes", 0)) > 0 and str(r.get("name", "")) != "":
+			if not by_name.has(r["name"]):
+				by_name[r["name"]] = []
+			(by_name[r["name"]] as Array).append(r)
+	var parks: Array = []
+	for a: Dictionary in md.areas("", "park"):
+		var pp: PackedVector2Array = MapData.poly(a.get("outer", []))
+		if pp.size() >= 3:
+			parks.append([pp, MapBuilder._bbox(pp)])
+	# three passes so the bigger poles claim their spots first: median pairs, the VGP verges, then the classic lamps
+	var todo: Array = []
 	for reg: String in regions:
 		for r: Dictionary in md.roads(reg):
 			var id: int = int(r.get("id", 0))
@@ -149,6 +194,29 @@ func build(md: MapData, regions: Array, skip_poly: PackedVector2Array = PackedVe
 				continue
 			seen[id] = true
 			if int(r.get("lanes", 0)) <= 0 or bool(r.get("bridge", false)):
+				continue
+			todo.append(r)
+	for pass_i: int in range(3):
+		for r: Dictionary in todo:
+			var id: int = int(r.get("id", 0))
+			if str(r.get("median", "")) == "wide":
+				# one-sided, as RoadDress: every D1 way looks for the nearest antiparallel way of its name; a pole goes
+				# on the centre line where that way has the higher id (the lower id plants each pole once)
+				if pass_i == 0:
+					var others: Array = (by_name.get(r.get("name", ""), []) as Array).filter(func(o: Dictionary) -> bool: return int(o.get("id", 0)) != id)
+					_place_median(r, others, water, skip_poly, skip_box, taken, true)
+				continue
+			var paired: bool = str(r.get("median", "")) in MEDIAN_KINDS and by_id.has(int(r.get("pair", -1)))
+			if paired:
+				if pass_i == 0 and id < int(r["pair"]):
+					_place_median(r, [by_id[int(r["pair"])]], water, skip_poly, skip_box, taken)
+				continue
+			var vgp: bool = MapBuilder.is_vgp_road(r)
+			if vgp:
+				if pass_i == 1:
+					_place_vgp(r, parks, water, skip_poly, skip_box, taken)
+				continue
+			if pass_i != 2:
 				continue
 			var cls: String = str(r.get("class", "residential"))
 			cls = str(MapBuilder.CLASS_ALIAS.get(cls, cls))
@@ -309,22 +377,131 @@ func _place_road(pts: PackedVector2Array, width: float, spacing: float, water: A
 			var q: Vector2 = a + d * (s_next - acc)
 			var c: Vector2 = q + nrm * (off * side)
 			if _lamp_ok(c, water, skip_poly, skip_box, taken):
-				var cell := Vector2i(int(floor(c.x / HASH)), int(floor(c.y / HASH)))
-				if not taken.has(cell):
-					taken[cell] = []
-				(taken[cell] as Array).append(c)
-				var inward: Vector2 = -nrm * side
-				lamp_base.append(Vector3(c.x, 0.0, c.y))
-				lamp_in.append(Vector3(inward.x, 0.0, inward.y))
-				lamp_head.append(Vector3(c.x + inward.x * ARM, POLE_H - 0.2, c.y + inward.y * ARM))
+				_add_lamp(c, -nrm * side, KIND_CLASSIC, taken)
 			side = -side
 			s_next += spacing
+		acc += len
+
+
+func _add_lamp(c: Vector2, inward: Vector2, kind: int, taken: Dictionary) -> void:
+	var cell := Vector2i(int(floor(c.x / HASH)), int(floor(c.y / HASH)))
+	if not taken.has(cell):
+		taken[cell] = []
+	(taken[cell] as Array).append(c)
+	lamp_base.append(Vector3(c.x, 0.0, c.y))
+	lamp_in.append(Vector3(inward.x, 0.0, inward.y))
+	lamp_kind.append(kind)
+	match kind:
+		KIND_VGP:
+			lamp_head.append(Vector3(c.x + inward.x * VGP_ARM, VGP_POLE_H - 0.2, c.y + inward.y * VGP_ARM))
+		KIND_MEDIAN_LED, KIND_MEDIAN_SODIUM:
+			lamp_head.append(Vector3(c.x, MEDIAN_POLE_H - 0.2, c.y))
+		_:
+			lamp_head.append(Vector3(c.x + inward.x * ARM, POLE_H - 0.2, c.y + inward.y * ARM))
+
+
+## A VGP road: one pole every SPACING_VGP m on one verge, the side with more park PARK_LOOK_M m past the kerb, else the
+## right-hand side (+ normal (-d.y, d.x) in the map plane: x east, z south).
+func _place_vgp(r: Dictionary, parks: Array, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary) -> void:
+	var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+	if pts.size() < 2:
+		return
+	var off: float = float(r.get("width", 6.0)) * 0.5 + KERB_OUT
+	var votes: float = 0.0
+	for i: int in range(pts.size() - 1):
+		var seg: Vector2 = pts[i + 1] - pts[i]
+		if seg.length() < 0.01:
+			continue
+		var d: Vector2 = seg.normalized()
+		var nrm := Vector2(-d.y, d.x)
+		var mid: Vector2 = (pts[i] + pts[i + 1]) * 0.5
+		for sgn: float in [1.0, -1.0]:
+			var q: Vector2 = mid + nrm * (off + PARK_LOOK_M) * sgn
+			for pk: Array in parks:
+				if (pk[1] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, pk[0]):
+					votes += sgn * seg.length()
+					break
+	var side: float = -1.0 if votes < 0.0 else 1.0
+	var s_next: float = SPACING_VGP * 0.5
+	var acc: float = 0.0
+	for i: int in range(pts.size() - 1):
+		var a: Vector2 = pts[i]
+		var seg: Vector2 = pts[i + 1] - a
+		var len: float = seg.length()
+		if len < 0.01:
+			continue
+		var d: Vector2 = seg / len
+		var nrm := Vector2(-d.y, d.x)
+		while s_next <= acc + len:
+			var c: Vector2 = a + d * (s_next - acc) + nrm * (off * side)
+			if _lamp_ok(c, water, skip_poly, skip_box, taken):
+				_add_lamp(c, -nrm * side, KIND_VGP, taken)
+			s_next += SPACING_VGP
+		acc += len
+
+
+## A median (planted pair / wide): a double-arm pole every SPACING_MEDIAN m on the median, half way between the inner
+## kerbs, where the nearest of `others` runs beside way `r` with at least 0.8 m of median. one_sided (`wide`): only
+## antiparallel others count, and a pole stands only where the hit way has the higher id than `r`.
+func _place_median(r: Dictionary, others: Array, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary, one_sided: bool = false) -> void:
+	var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+	if pts.size() < 2 or others.is_empty():
+		return
+	var own: int = int(r.get("id", 0))
+	var kind: int = KIND_MEDIAN_LED if MapBuilder.is_vgp_road(r) else KIND_MEDIAN_SODIUM
+	var ha: float = float(r.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W
+	var max_gap: float = 40.0 if str(r.get("median", "")) == "wide" else 8.0
+	var s_next: float = SPACING_MEDIAN * 0.5
+	var acc: float = 0.0
+	for i: int in range(pts.size() - 1):
+		var a: Vector2 = pts[i]
+		var seg: Vector2 = pts[i + 1] - a
+		var len: float = seg.length()
+		if len < 0.01:
+			continue
+		var d: Vector2 = seg / len
+		var nrm := Vector2(-d.y, d.x)
+		while s_next <= acc + len:
+			var q: Vector2 = a + d * (s_next - acc)
+			s_next += SPACING_MEDIAN
+			var best: float = INF
+			var at: Vector2 = q
+			var o: Dictionary = {}
+			for od: Dictionary in others:
+				var opts: PackedVector2Array = MapData.poly(od.get("points", []))
+				if not MapBuilder._bbox(opts).grow(max_gap + 40.0).has_point(q):
+					continue
+				for k: int in range(opts.size() - 1):
+					if one_sided and (opts[k + 1] - opts[k]).normalized().dot(d) > -0.3:
+						continue
+					var cq: Vector2 = Geometry2D.get_closest_point_to_segment(q, opts[k], opts[k + 1])
+					var dd: float = cq.distance_squared_to(q)
+					if dd < best:
+						best = dd
+						at = cq
+						o = od
+			if o.is_empty() or (one_sided and int(o.get("id", 0)) < own):
+				continue
+			var hb: float = float(o.get("width", 6.0)) * 0.5 + MapBuilder.KERB_W
+			var v: Vector2 = at - q
+			var dist: float = v.length()
+			if dist < 0.01 or absf(nrm.dot(v / dist)) < 0.85:
+				continue
+			var gap: float = dist - ha - hb
+			if gap < 0.8 or gap > max_gap:
+				continue
+			var side: float = signf(nrm.dot(v))
+			var c: Vector2 = ((q + nrm * side * ha) + (at - v / dist * hb)) * 0.5
+			if _lamp_ok(c, water, skip_poly, skip_box, taken):
+				_add_lamp(c, nrm * side, kind, taken)
 		acc += len
 
 
 ## spot = a Wave 7 spot lamp: the stage discs and the building footprints instead of the CINE_CLEAR rule.
 func _lamp_ok(c: Vector2, water: Array, skip_poly: PackedVector2Array, skip_box: Rect2, taken: Dictionary, spot: bool = false) -> bool:
 	if skip_poly.size() >= 3 and skip_box.has_point(c) and Geometry2D.is_point_in_polygon(c, skip_poly):
+		return false
+	if _gate_poly.size() >= 3 and _gate_box.has_point(c) and Geometry2D.is_point_in_polygon(c, _gate_poly):
 		return false
 	if spot:
 		for k3: Vector3 in _spot_clear:
@@ -367,7 +544,7 @@ func _build_cells() -> void:
 	var cells: Dictionary = {}
 	for i: int in range(lamp_base.size()):
 		var b: Vector3 = lamp_base[i]
-		var key := Vector2i(int(floor(b.x / CELL)), int(floor(b.z / CELL)))
+		var key := Vector3i(int(floor(b.x / CELL)), int(floor(b.z / CELL)), lamp_kind[i])
 		if not cells.has(key):
 			cells[key] = PackedInt32Array()
 		var arr: PackedInt32Array = cells[key]
@@ -385,12 +562,32 @@ func _build_cells() -> void:
 	head_mat.emission_energy_multiplier = HEAD_ENERGY
 	head_mat.emission_enabled = false
 	head_mat.set_meta("vice_done", true)
+	led_mat = StandardMaterial3D.new()
+	led_mat.albedo_color = Color(0.32, 0.33, 0.34)
+	led_mat.emission = LED
+	led_mat.emission_energy_multiplier = HEAD_ENERGY
+	led_mat.emission_enabled = false
+	led_mat.set_meta("vice_done", true)
 	pool_mat = _pool_material()
+	led_pool_mat = _pool_material()
+	led_pool_mat.albedo_color = LED_POOL_COLOR
 	_post_mesh_c = post_mesh
 	_head_mesh_c = head_mesh
 	_pool_mesh_c = pool_mesh
+	# per kind: [post mesh, head mesh, pool mesh, head material, pool offset toward the road, pool material]
+	var flat_head := BoxMesh.new()
+	flat_head.size = Vector3(0.8, 0.07, 0.34)
+	var kinds: Dictionary = {
+		KIND_CLASSIC: [post_mesh, head_mesh, pool_mesh, head_mat, POOL_IN, pool_mat],
+		KIND_VGP: [_post_mesh(VGP_POLE_H, VGP_ARM, false), flat_head, pool_mesh, led_mat, POOL_IN + 0.6, led_pool_mat],
+		KIND_MEDIAN_LED: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), led_mat, 0.0, led_pool_mat],
+		KIND_MEDIAN_SODIUM: [_post_mesh(MEDIAN_POLE_H, MEDIAN_ARM, true), _double_head_mesh(), _double_pool_mesh(), head_mat, 0.0, pool_mat],
+	}
 	var pole_mat: Material = MapBuilder.materials().get("pole")
-	for key: Vector2i in cells.keys():
+	var keys: Array = cells.keys()
+	keys.sort()
+	for key: Vector3i in keys:
+		var kd: Array = kinds[key.z]
 		var idx: PackedInt32Array = cells[key]
 		var post_xf: Array[Transform3D] = []
 		var head_xf: Array[Transform3D] = []
@@ -401,12 +598,14 @@ func _build_cells() -> void:
 			var basis := Basis(inw, Vector3.UP, z)
 			post_xf.append(Transform3D(basis, lamp_base[i]))
 			head_xf.append(Transform3D(basis, lamp_head[i]))
-			var pc: Vector3 = lamp_base[i] + inw * POOL_IN
+			var pc: Vector3 = lamp_base[i] + inw * float(kd[4])
 			pool_xf.append(Transform3D(basis, Vector3(pc.x, POOL_Y, pc.z)))
 		cell_centers.append(Vector3((float(key.x) + 0.5) * CELL, 0.0, (float(key.y) + 0.5) * CELL))
-		posts.append(_mm(post_mesh, post_xf, pole_mat, POST_RANGE, 0.0, "Posts_%d_%d" % [key.x, key.y]))
-		heads.append(_mm(head_mesh, head_xf, head_mat, HEAD_RANGE, 0.0, "Heads_%d_%d" % [key.x, key.y]))
-		pools.append(_mm(pool_mesh, pool_xf, pool_mat, POOL_RANGE, POOL_FADE, "Pools_%d_%d" % [key.x, key.y]))
+		cell_kinds.append(key.z)
+		var tag: String = "%d_%d" % [key.x, key.y] + ("" if key.z == KIND_CLASSIC else "_k%d" % key.z)
+		posts.append(_mm(kd[0], post_xf, pole_mat, POST_RANGE, 0.0, "Posts_" + tag))
+		heads.append(_mm(kd[1], head_xf, kd[3], HEAD_RANGE, 0.0, "Heads_" + tag))
+		pools.append(_mm(kd[2], pool_xf, kd[5], POOL_RANGE, POOL_FADE, "Pools_" + tag))
 	_build_spot_cells(pole_mat)
 
 
@@ -529,22 +728,44 @@ func _mm(mesh: Mesh, xfs: Array[Transform3D], mat: Material, range_end: float, f
 	return mi
 
 
-## Pole (octagonal, tapered) + the arm over the road (+X) + a small bracket, one surface.
-static func _post_mesh() -> ArrayMesh:
+## Pole (octagonal, tapered) + the arm over the road (+X) + a small bracket, one surface. double: a second arm and
+## bracket toward -X (the median pole).
+static func _post_mesh(h: float = POLE_H, arm_len: float = ARM, double: bool = false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	var pole := CylinderMesh.new()
-	pole.top_radius = 0.07
-	pole.bottom_radius = 0.11
-	pole.height = POLE_H
+	pole.top_radius = 0.07 if h < 8.0 else 0.08
+	pole.bottom_radius = 0.11 if h < 8.0 else 0.14
+	pole.height = h
 	pole.radial_segments = 8
 	pole.rings = 1
-	st.append_from(pole, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, POLE_H * 0.5, 0.0)))
-	var arm := BoxMesh.new()
-	arm.size = Vector3(ARM + 0.1, 0.08, 0.1)
-	st.append_from(arm, 0, Transform3D(Basis.IDENTITY, Vector3((ARM + 0.1) * 0.5, POLE_H - 0.1, 0.0)))
-	var brace := BoxMesh.new()
-	brace.size = Vector3(0.7, 0.05, 0.06)
-	st.append_from(brace, 0, Transform3D(Basis(Vector3.BACK, 0.6), Vector3(0.3, POLE_H - 0.45, 0.0)))
+	st.append_from(pole, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, h * 0.5, 0.0)))
+	for sgn: float in ([1.0, -1.0] if double else [1.0]):
+		var arm := BoxMesh.new()
+		arm.size = Vector3(arm_len + 0.1, 0.08, 0.1)
+		st.append_from(arm, 0, Transform3D(Basis.IDENTITY, Vector3((arm_len + 0.1) * 0.5 * sgn, h - 0.1, 0.0)))
+		var brace := BoxMesh.new()
+		brace.size = Vector3(0.7, 0.05, 0.06)
+		st.append_from(brace, 0, Transform3D(Basis(Vector3.BACK, 0.6 * sgn), Vector3(0.3 * sgn, h - 0.45, 0.0)))
+	return st.commit()
+
+
+## The two flat heads of a median pole, at the arm tips (+-MEDIAN_ARM on X), one instance per pole.
+static func _double_head_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(0.8, 0.07, 0.34)
+	for sgn: float in [1.0, -1.0]:
+		st.append_from(hb, 0, Transform3D(Basis.IDENTITY, Vector3(MEDIAN_ARM * sgn, 0.0, 0.0)))
+	return st.commit()
+
+
+## Two light pools, one under each head of a median pole (centred at +-(MEDIAN_ARM + 1) on X).
+static func _double_pool_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(POOL_SIZE, POOL_SIZE)
+	for sgn: float in [1.0, -1.0]:
+		st.append_from(pm, 0, Transform3D(Basis.IDENTITY, Vector3((MEDIAN_ARM + 1.0) * sgn, 0.0, 0.0)))
 	return st.commit()
 
 
@@ -606,6 +827,8 @@ func set_night(on: bool) -> void:
 	_apply_self_lights()
 	if head_mat:
 		head_mat.emission_enabled = on
+	if led_mat:
+		led_mat.emission_enabled = on
 	if not on:
 		for l: OmniLight3D in lights:
 			l.visible = false
@@ -683,6 +906,8 @@ func _update_lights() -> void:
 		l.visible = i >= 0
 		if i >= 0:
 			l.global_position = light_pts[i] + Vector3(0.0, -0.35, 0.0)
+			var lk: int = lamp_kind[i] if i < lamp_kind.size() else KIND_CLASSIC
+			l.light_color = LED if lk == KIND_VGP or lk == KIND_MEDIAN_LED else SODIUM
 
 
 func lights_on() -> int:
