@@ -101,6 +101,7 @@ func _run() -> String:
 	_check(canopies >= 20, "at least 20 podium canopies (got %d)" % canopies)
 
 	_check_be(world)
+	_check_shapes(skinned, built)
 	_check_night()
 	return "skinned=%d build=%dms wall_tris=%d fronts=%d canopies=%d" % [skinned.size(), ms, tris, fronts, canopies]
 
@@ -215,6 +216,51 @@ func _check_be(world: Node3D) -> void:
 		if _check(pl != null, "%s carries the entrance plaque" % code):
 			_check(pl.text == code, "%s plaque reads its code (got %s)" % [code, pl.text])
 			_check(pl.is_in_group(MapBuilder.LABEL_GROUP), "%s plaque is a world label" % code)
+
+
+## T4 shapes: a square's corners round into CORNER_SEGS arcs (not sharp), Beverly towers (not BE6) carry rounded
+## corners, every Origami "step3" tower has its three terraces, Ginza its dormers above the roof line.
+func _check_shapes(skinned: Array, built: Array) -> void:
+	var sq := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 20), Vector2(0, 20)])
+	var rr: Array = TowerKit._round_corners(sq)
+	var ring: PackedVector2Array = rr[0]
+	var sharp: PackedByteArray = rr[1]
+	_check(ring.size() == 4 * (TowerKit.CORNER_SEGS + 1) and sharp.count(1) == 0, "a 20 m square rounds all four corners (%d points, %d sharp)" % [ring.size(), sharp.count(1)])
+	_check(absf(absf(MapBuilder._signed_area(ring)) - 400.0) < 10.0, "rounding keeps the footprint (area %.1f)" % absf(MapBuilder._signed_area(ring)))
+	var steps: int = 0
+	var rounded: int = 0
+	var dormers: int = 0
+	for i: int in range(skinned.size()):
+		var b: Dictionary = skinned[i]
+		var mi: MeshInstance3D = built[i] as MeshInstance3D
+		if mi == null:
+			continue
+		var skin: String = str(b["skin"])
+		var tag: String = "%s (%d)" % [MapBuilder.building_node_name(b), int(b["id"])]
+		var h: float = MapBuilder._building_height(b)
+		if str(b.get("crown", "")) == "step3" and (b.get("inner", []) as Array).is_empty():
+			var ys: Dictionary = {}
+			var rv: PackedVector3Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(1))[Mesh.ARRAY_VERTEX]
+			for v: Vector3 in rv:
+				ys[snappedf(v.y, 0.1)] = true
+			if _check(ys.size() >= 4, "%s: step3 roof at 4 heights (3 terraces + the top), got %d" % [tag, ys.size()]):
+				steps += 1
+		if skin == "beverly" and int(b["id"]) != BE6_ID:
+			var outer: PackedVector2Array = MapBuilder._open(MapData.poly(b["outer"]))
+			if (TowerKit._round_corners(outer)[1] as PackedByteArray).count(0) > 0:
+				rounded += 1
+		if skin == "ginza":
+			var wv: PackedVector3Array = (mi.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var above: int = 0
+			for v: Vector3 in wv:
+				if v.y > h + 0.5:
+					above += 1
+			if _check(above > 0, "%s: Ginza dormers stand above the roof line" % tag):
+				dormers += 1
+	_check(steps >= 1, "at least one Origami step3 tower (got %d)" % steps)
+	_check(rounded >= 1, "at least one Beverly tower with rounded corners (got %d)" % rounded)
+	_check(dormers == 1, "the Ginza block has dormers (got %d)" % dormers)
+	print("shapes: step3=%d rounded=%d ginza=%d" % [steps, rounded, dormers])
 
 
 ## The skin materials at night: ViceStyle lights the "skin_" emission map on UV2 at sign_energy.

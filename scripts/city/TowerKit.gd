@@ -37,7 +37,7 @@
 class_name TowerKit
 extends RefCounted
 
-const FRONT_REACH_M: float = 25.0
+const FRONT_REACH_M: float = 30.0
 const FRONT_MIN_M: float = 4.0
 const CANOPY_Y: float = 4.0
 const CANOPY_DEPTH: float = 1.6
@@ -49,6 +49,23 @@ const PARAPET_DEFAULT: float = 1.0
 const PARAPET_T: float = 0.3
 const DOOR_GLASS: Color = Color("#2A333C")
 const PLANT_ROOM: Color = Color("#C9C6BF")
+## Beverly rounded corners (spec 13.1, R1.1): convex corners of 90 +- CORNER_TOL_DEG degrees whose two edges are at least
+## CORNER_MIN_EDGE_M long, radius CORNER_R in CORNER_SEGS flat segments (only exact data vertices: the dilated outlines of
+## Màn 1 have square joins, so their chamfered corners stay sharp).
+const CORNER_R: float = 3.0
+const CORNER_SEGS: int = 3
+const CORNER_MIN_EDGE_M: float = 8.0
+const CORNER_TOL_DEG: float = 20.0
+## Origami "step3": the two longest faces step back STEP_M, 2 x STEP_M, 3 x STEP_M every two storeys over the top
+## STEP_STOREYS storeys (terraces with a low rail in front of every step).
+const STEP_STOREYS: int = 6
+const STEP_M: float = 2.5
+## Ginza: a cornice band CORNICE_OUT out and CORNICE_H tall under the roof line, half-round dormers of DORMER_R every
+## DORMER_EVERY_M on the faces of FRONT_MIN_M or more, all on the skin's swatch row.
+const CORNICE_OUT: float = 0.6
+const CORNICE_H: float = 0.7
+const DORMER_R: float = 1.2
+const DORMER_EVERY_M: float = 5.0
 
 ## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
 ## 4 vertices + 6 indices written in one call: the kit's build time is mostly these quads).
@@ -156,7 +173,12 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	var rb := MapBuilder.Batch.new()
 	var pb := MapBuilder.Batch.new()
 	pb.col_on = true
-	var base: Dictionary = _ring_data(outer, false)
+	var sharp := PackedByteArray()
+	if skin == "beverly" and bid != BE6_ID:
+		var rr: Array = _round_corners(outer)
+		outer = rr[0]
+		sharp = rr[1]
+	var base: Dictionary = _ring_data(outer, false, sharp)
 	var longest: float = 0.0
 	for sg: Dictionary in base["segs"]:
 		longest = maxf(longest, float(sg["len"]))
@@ -168,11 +190,28 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 			sg["edge"] = int(sg["edge"]) + 64 * (ri + 1)
 			sg["front"] = false
 		rings.append(rd)
+	# Origami "step3": the two longest faces step back over the top six storeys
+	var steps: Array = []
+	if str(ctx["crown"]) == "step3" and inners.is_empty() and levels - STEP_STOREYS > podium:
+		steps = _step_rings(outer, levels)
 	# walls, storey by storey
-	for rd: Dictionary in rings:
-		_emit_ring(W, ctx, rd)
-	# roof, parapet, plant room
+	var k_split: int = levels - STEP_STOREYS if not steps.is_empty() else levels
+	_emit_ring(W, ctx, base, 0, k_split)
+	for ri: int in range(1, rings.size()):
+		_emit_ring(W, ctx, rings[ri], 0, levels)
 	var top_ring: PackedVector2Array = base["ring"]
+	for st: Array in steps:
+		_emit_ring(W, ctx, st[0], st[1], st[2])
+		# the terrace in front of the step, with a low rail
+		var y_t: float = (ctx["ys"] as PackedFloat32Array)[int(st[1])]
+		for piece: PackedVector2Array in MapBuilder._subtract([top_ring], [st[0]["ring"]]):
+			MapBuilder._emit_polygon(rb, piece, y_t, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
+		pb.col = TowerSkins.color(skin, "crown")
+		MapBuilder._emit_parapet(pb, top_ring, y_t, 1.1, 0.2, false)
+		top_ring = st[0]["ring"]
+	if skin == "ginza":
+		_emit_ginza(W, ctx, base)
+	# roof, parapet, plant room
 	var n0: int = rb.n
 	for piece: PackedVector2Array in MapBuilder._subtract([top_ring], inners):
 		MapBuilder._emit_polygon(rb, piece, height, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
@@ -297,9 +336,9 @@ static func _ring_data(ring: PackedVector2Array, inward: bool, sharp: PackedByte
 	return {"ring": ring, "segs": segs}
 
 
-## The walls of every storey on every segment of a ring (segment by segment: the hot loop of the kit, so everything
+## The walls of storeys k_from .. k_to - 1 on every segment of a ring (segment by segment: the hot loop of the kit, so everything
 ## per segment and per storey is looked up once).
-static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary) -> void:
+static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int, k_to: int) -> void:
 	var skin: String = ctx["skin"]
 	var s: Dictionary = ctx["s"]
 	var levels: int = ctx["levels"]
@@ -340,7 +379,7 @@ static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary) -> void:
 		var short: bool = short_row >= 0 and float(sg["len"]) < short_len
 		var xa: float = (ua0 * 6.0 + xs + float(es_x)) / 8.0
 		var xc: float = (uc0 * 6.0 + xs + float(es_x)) / 8.0
-		for k: int in range(levels):
+		for k: int in range(k_from, k_to):
 			var erow: int = 0 if k == levels - 1 else 1 + (k + ys_shift + es_y) % 6
 			if k < podium:
 				_emit_podium_storey(W, ctx, sg, k, ys[k], ys[k + 1], erow)
@@ -461,10 +500,10 @@ static func _is_front(sg: Dictionary) -> bool:
 			var a: Vector2 = sg["a"]
 			var c: Vector2 = sg["c"]
 			var out: Vector2 = sg["out"]
-			# one probe 12 m out with an 11 m margin: a carriageway edge 1..23 m in front (the road index query is the
+			# one probe 16 m out with a 14 m margin: a carriageway edge 2..30 m in front (the road index query is the
 			# expensive part of the kit, so the quarters of long edges are asked only when the middle finds none)
 			for t: float in ([0.5] if len < 24.0 else [0.5, 0.25, 0.75]):
-				if MapBuilder._near_carriageway(a.lerp(c, t) + out * 12.0, FRONT_REACH_M - 14.0):
+				if MapBuilder._near_carriageway(a.lerp(c, t) + out * 16.0, FRONT_REACH_M - 16.0):
 					res = true
 					break
 	sg["front"] = res
@@ -479,6 +518,135 @@ static func _front_distance(sg: Dictionary) -> float:
 		if MapBuilder._near_carriageway(mid + out * d, 1.5):
 			return d
 	return INF
+
+
+# ===========================================================================
+# SHAPES (Beverly corners, Origami steps, Ginza cornice and dormers)
+# ===========================================================================
+
+## [ring, sharp flags]: every convex corner of about 90 degrees between two long edges replaced by a CORNER_R arc
+## (CORNER_SEGS segments, a quadratic curve through the corner's tangent points); arc vertices are not sharp, so the facade
+## u runs on round the corner (header). Other vertices stay sharp.
+static func _round_corners(ring: PackedVector2Array) -> Array:
+	var n: int = ring.size()
+	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
+	var out := PackedVector2Array()
+	var sharp := PackedByteArray()
+	var cos_tol: float = sin(deg_to_rad(CORNER_TOL_DEG))
+	for i: int in range(n):
+		var p: Vector2 = ring[(i - 1 + n) % n]
+		var v: Vector2 = ring[i]
+		var q: Vector2 = ring[(i + 1) % n]
+		var e1: Vector2 = v - p
+		var e2: Vector2 = q - v
+		var l1: float = e1.length()
+		var l2: float = e2.length()
+		var ok: bool = l1 >= CORNER_MIN_EDGE_M and l2 >= CORNER_MIN_EDGE_M
+		if ok:
+			var d1: Vector2 = e1 / l1
+			var d2: Vector2 = e2 / l2
+			ok = absf(d1.dot(d2)) < cos_tol and d1.cross(d2) * sgn > 0.0
+		if not ok:
+			out.append(v)
+			sharp.append(1)
+			continue
+		var t1: Vector2 = v - e1 / l1 * CORNER_R
+		var t2: Vector2 = v + e2 / l2 * CORNER_R
+		for j: int in range(CORNER_SEGS + 1):
+			var t: float = float(j) / float(CORNER_SEGS)
+			out.append(t1.lerp(v, t).lerp(v.lerp(t2, t), t))
+			sharp.append(0)
+	return [out, sharp]
+
+
+## The Origami steps: [[ring data, k_from, k_to] x 3], the two longest edges moved in STEP_M, 2 STEP_M, 3 STEP_M (each
+## vertex the meeting point of its two neighbour lines). Empty when a step ring would not be a sane outline.
+static func _step_rings(ring: PackedVector2Array, levels: int) -> Array:
+	var n: int = ring.size()
+	var order: Array = range(n)
+	order.sort_custom(func(x: int, y: int) -> bool: return ring[(x + 1) % n].distance_to(ring[x]) > ring[(y + 1) % n].distance_to(ring[y]))
+	var moved: Dictionary = {order[0]: true, order[1]: true}
+	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
+	var area0: float = absf(MapBuilder._signed_area(ring))
+	var res: Array = []
+	var k0: int = levels - STEP_STOREYS
+	for s: int in range(1, 4):
+		var d: float = STEP_M * float(s)
+		var r := PackedVector2Array()
+		for j: int in range(n):
+			var ia: int = (j - 1 + n) % n
+			var pa: Vector2 = _offset_point(ring, ia, d if moved.has(ia) else 0.0, sgn)
+			var da: Vector2 = ring[j] - ring[ia]
+			var pb: Vector2 = _offset_point(ring, j, d if moved.has(j) else 0.0, sgn)
+			var db: Vector2 = ring[(j + 1) % n] - ring[j]
+			var x: Variant = Geometry2D.line_intersects_line(pa, da, pb, db)
+			var pj: Vector2 = (x as Vector2) if x != null else pb
+			if pj.distance_to(ring[j]) > d * 3.0 + 0.01:
+				return []
+			r.append(pj)
+		var area: float = MapBuilder._signed_area(r)
+		if area * sgn <= 0.0 or absf(area) < area0 * 0.3:
+			return []
+		res.append([_ring_data(r, false), k0 + 2 * (s - 1), k0 + 2 * s])
+	return res
+
+
+## The start of edge i of a ring moved `d` inward.
+static func _offset_point(ring: PackedVector2Array, i: int, d: float, sgn: float) -> Vector2:
+	var a: Vector2 = ring[i]
+	if d == 0.0:
+		return a
+	var e: Vector2 = (ring[(i + 1) % ring.size()] - a).normalized()
+	# positive-area rings have their interior on the left of travel
+	return a + Vector2(-e.y, e.x) * sgn * d
+
+
+## Ginza (R2.4): the cornice band under the roof line round the whole outline and half-round dormers standing on it every
+## DORMER_EVERY_M along the faces of FRONT_MIN_M or more, on the swatch row (walls surface, so no extra draw call).
+static func _emit_ginza(W: Walls, ctx: Dictionary, rd: Dictionary) -> void:
+	var s: Dictionary = ctx["s"]
+	var row: int = int(s["swatch"])
+	var v0: float = _row_v0(row)
+	var v1: float = _row_v1(row)
+	var vm: float = (v0 + v1) * 0.5
+	var e0: float = _erow_v0(0)
+	var e1: float = _erow_v1(0)
+	var h: float = ctx["height"]
+	var y0: float = h - CORNICE_H
+	for sg: Dictionary in rd["segs"]:
+		var a: Vector2 = sg["a"]
+		var c: Vector2 = sg["c"]
+		var out: Vector2 = sg["out"]
+		var len: float = sg["len"]
+		var ua: float = sg["ua"]
+		var uc: float = sg["uc"]
+		var ao: Vector2 = a + out * CORNICE_OUT
+		var co: Vector2 = c + out * CORNICE_OUT
+		var o3 := Vector3(out.x, 0.0, out.y)
+		var z := Vector2.ZERO
+		# front face, top and soffit of the band
+		W.wall(ao, co, y0, h, ua, uc, v0, v1, ua, uc, e0, e1, out)
+		W.tri(Vector3(a.x, h, a.y), Vector3(c.x, h, c.y), Vector3(co.x, h, co.y), Vector2(ua, v0), Vector2(uc, v0), Vector2(uc, vm), z, z, z, Vector3.UP)
+		W.tri(Vector3(a.x, h, a.y), Vector3(co.x, h, co.y), Vector3(ao.x, h, ao.y), Vector2(ua, v0), Vector2(uc, vm), Vector2(ua, vm), z, z, z, Vector3.UP)
+		W.tri(Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(co.x, y0, co.y), Vector2(ua, vm), Vector2(uc, vm), Vector2(uc, v1), z, z, z, Vector3.DOWN)
+		W.tri(Vector3(a.x, y0, a.y), Vector3(co.x, y0, co.y), Vector3(ao.x, y0, ao.y), Vector2(ua, vm), Vector2(uc, v1), Vector2(ua, v1), z, z, z, Vector3.DOWN)
+		if len < FRONT_MIN_M + 2.0:
+			continue
+		# dormers: half discs on the band, flush with its front face, both sides
+		var dir: Vector2 = (c - a) / len
+		var count: int = maxi(1, int(floor((len - 2.0) / DORMER_EVERY_M)))
+		var first: float = (len - float(count - 1) * DORMER_EVERY_M) * 0.5
+		for j: int in range(count):
+			var m: Vector2 = a + dir * (first + float(j) * DORMER_EVERY_M) + out * (CORNICE_OUT - 0.05)
+			var prev := Vector3(m.x - dir.x * DORMER_R, h, m.y - dir.y * DORMER_R)
+			var centre := Vector3(m.x, h, m.y)
+			var tu := Vector2(ua, vm)
+			for q: int in range(1, 7):
+				var ang: float = PI * float(q) / 6.0
+				var p := Vector3(m.x - dir.x * DORMER_R * cos(ang), h + DORMER_R * sin(ang), m.y - dir.y * DORMER_R * cos(ang))
+				W.tri(centre, prev, p, tu, tu, tu, z, z, z, o3)
+				W.tri(centre, prev, p, tu, tu, tu, z, z, z, -o3)
+				prev = p
 
 
 # ===========================================================================
