@@ -12,13 +12,14 @@
 # The Stage 1 race has its own sloppy mode (tests/test_stage1_race.gd -- --sloppy); the brawls use the shared melee AI.
 # Run:  godot --headless --path . --script tests/test_sloppy_early.gd
 # Tuning runs (Wave 8 fix round): `-- chase 16` plays only that mission (stakeout | chase | canteen) on the first N seeds
-# of SEEDS_MORE (the first six are SEEDS).
+# of SEEDS_MORE (the first six are SEEDS; 32 at most).
 extends SceneTree
 
 const DT: float = 0.05
 const MAX_TRIES: int = 8
 const SEEDS: Array[int] = [3, 7, 11, 19, 23, 31]
-const SEEDS_MORE: Array[int] = [3, 7, 11, 19, 23, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73]
+const SEEDS_MORE: Array[int] = [3, 7, 11, 19, 23, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
+	79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157]
 const STAKE_P := Vector3(100.8, 0.0, 102.0)    # beside the west end of a parked car: shoot over it, duck behind it
 const STAKE_HIDE := Vector3(102.0, 0.0, 99.9)  # the car's far side from the lane (the guard walks the lane)
 
