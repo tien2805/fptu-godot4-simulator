@@ -41,8 +41,17 @@ class Detector extends RefCounted:
 	func fire(ctx: Dictionary = {}) -> bool:
 		return book != null and book.tick_off(id, ctx)
 
+	## The reaction of a Wave 10 line (PrankReactions.play hands an id it does not know to its detector).
+	func react(_ctx: Dictionary) -> void:
+		pass
 
-## The detector named in PRANKS ("LoaPhuong" ...); null for a name this build does not have.
+	## Hides or shows what the detector put in the world (MischiefBook.scene_cut / the end of a cut).
+	func set_shown(_on: bool) -> void:
+		pass
+
+
+## The detector named in PRANKS ("LoaPhuong" ...); the Wave 10 pages are made by StreetDetectors / CampusDetectors; null
+## for a name this build does not have.
 static func make(kind: String) -> Detector:
 	match kind:
 		"LoaPhuong":
@@ -62,7 +71,7 @@ static func make(kind: String) -> Detector:
 		"BamChuong":
 			return BamChuong.new()
 		_:
-			return null
+			return StreetDetectors.make(kind)
 
 
 ## Pedestrians in `state` within r of p (flat).

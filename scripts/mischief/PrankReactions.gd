@@ -33,7 +33,9 @@ static func play(book: MischiefBook, id: String, ctx: Dictionary) -> void:
 		"bam_chuong":
 			_bam_chuong(book, ctx)
 		_:
-			pass
+			var d: PrankDetectors.Detector = book.detector(id)   # Wave 10: the street and campus lines react themselves
+			if d:
+				d.react(ctx)
 
 
 ## A man in a tank top leans in with his complaint; the guard jogs over from the booth wagging a finger; two dancers

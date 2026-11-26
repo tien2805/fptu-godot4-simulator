@@ -25,6 +25,8 @@ signal ticked(id: String, paid: int, combo: int)
 ## A cinematic or a story mission started (seen at the 2 Hz tick): the joke actors, the bubbles and the pending lines are
 ## gone already; PrankWheel drops its peels on it.
 signal scene_cut
+## PrankTools: a peel tripped someone ("ped" | "officer" | "vehicle"); vo_chuoi counts these.
+signal slipped(what: String, at: Vector3, who: Node3D)
 
 const PRANKS: Array[Dictionary] = [
 	{"id": "loa_phuong", "page": "be6", "title": "Loa phường", "pay": 100, "detector": "LoaPhuong",
@@ -43,6 +45,17 @@ const PRANKS: Array[Dictionary] = [
 		"line": "Bấm hết 30 tầng thang máy BE6 trong 6 giây"},
 	{"id": "bam_chuong", "page": "be6", "title": "Bấm chuông rồi chạy", "pay": 120, "detector": "BamChuong",
 		"line": "Bấm chuông 3 sảnh rồi chạy kịp"},
+	# Wave 10 (stream mischief2): the street page (spec 9.3), StreetDetectors
+	{"id": "vo_chuoi", "page": "street", "title": "Trượt vỏ chuối", "pay": 100, "detector": "VoChuoi",
+		"line": "Cho 3 người trượt vỏ chuối, trong đó có một người đang đuổi bạn"},
+	{"id": "ket_xe", "page": "street", "title": "Kẹt xe là tại tao", "pay": 80, "detector": "KetXe",
+		"line": "Chặn đường cho 6 xe dồn lại bấm còi 10 giây"},
+	{"id": "sau_rieng", "page": "street", "title": "Sầu riêng giờ tan tầm", "pay": 100, "detector": "SauRieng",
+		"line": "Một quả sầu riêng làm 5 xe dừng cùng lúc"},
+	{"id": "an_va", "page": "street", "title": "Nằm ăn vạ", "pay": 80, "detector": "AnVa",
+		"line": "Nằm ăn vạ trước một xe chạy chậm cho 5 người quay clip"},
+	{"id": "sat_nut_10", "page": "street", "title": "Sát nút x10", "pay": 120, "detector": "SatNut10",
+		"line": "Chuỗi sát nút x10 ngoài phố"},
 ]
 const PAGES: Array[String] = ["be6", "street", "campus"]
 const PAGE_TITLES: Dictionary = {"be6": "Trang BE6", "street": "Trang đường phố", "campus": "Trang campus"}
@@ -265,6 +278,22 @@ func armed() -> bool:
 	return true
 
 
+## Inside Phòng 0611 (stream home sets the roam meta): no pranks, no tools, no gags.
+func in_room() -> bool:
+	return roam != null and is_instance_valid(roam) and bool(roam.get_meta(&"in_room", false))
+
+
+## A prank is refused now (brief W10: every prank refuses inside the room and under mayhem_blocked()). On foot that is
+## roam.mayhem_blocked(); on the bike mayhem_blocked() always says true (weapons are on foot only), so a ride asks the
+## other reasons through Interact.refused (the phone, the map, busted, a mission, a hold, a cinematic, the pause).
+func refused() -> bool:
+	if roam == null or not is_instance_valid(roam) or in_room():
+		return true
+	if mounted():
+		return Interact.refused(roam)
+	return roam.has_method("mayhem_blocked") and bool(roam.call("mayhem_blocked"))
+
+
 ## A cinematic plays or a story mission runs: nothing of the jokes may stand in its scene.
 func cut_active() -> bool:
 	if roam == null or not is_instance_valid(roam):
@@ -397,7 +426,7 @@ func sound(cue: String, at: Vector3, db: float = 0.0, pitch: float = 1.0) -> voi
 ## The line `id` is done (a detector calls it). false when refused (not armed, unknown, already done).
 func tick_off(id: String, ctx: Dictionary = {}) -> bool:
 	var p: Dictionary = prank(id)
-	if p.is_empty() or not armed() or Progress.done("prank", id):
+	if p.is_empty() or not armed() or refused() or Progress.done("prank", id):
 		return false
 	if not Progress.mark("prank", id):
 		return false
@@ -635,6 +664,23 @@ func spawn_actor(kind: String, at: Vector3, face_to: Vector3, secs: float = 12.0
 			opts["female"] = true
 			opts["shirt_color"] = Color("#C9577A")
 			opts["trousers_color"] = Color("#3A2E44")
+		"sweeper":                                # the street cleaner of cuop_choi: the orange vest of the city
+			opts["preset"] = "casual"
+			opts["female"] = true
+			opts["shirt_color"] = Color("#F07F1E")
+			opts["trousers_color"] = Color("#2F4F3A")
+		"rider":
+			opts["preset"] = "casual"
+			opts["female"] = false
+		"cook":                                   # cô Tư of the canteen
+			opts["preset"] = "cook"
+			opts["female"] = true
+		"lecturer", "vovinam", "master", "student":
+			opts["preset"] = kind
+		"mr_t":                                   # Officer.LOOKS["mr_t"]
+			opts["preset"] = "lecturer"
+			opts["seed"] = 1995
+			opts["glasses"] = true
 		_:
 			opts["preset"] = "casual"
 	var root := Node3D.new()
@@ -861,7 +907,7 @@ func tick_detectors() -> void:
 	if cut and not _cut:
 		clear_scene()
 	_cut = cut
-	if not armed():
+	if not armed() or refused():
 		return
 	for d: PrankDetectors.Detector in detectors:
 		if d.ticks:

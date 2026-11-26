@@ -1,7 +1,7 @@
 # File: res://tests/test_mischief.gd
 # Headless test of the mischief notebook (Wave 8 stream mischief, spec 9; plan docs/superpowers/plans/2026-11-17-w8-mischief.md).
 # On a stand-in roam (tests/support/mischief_roam.gd) with real systems plugged in where a detector needs them:
-#   core     the page and the groups are registered (prank 8, emote 6, toy 2); Cúi chào owned from the start; a line
+#   core     the page and the groups are registered (prank 24 with the Wave 10 pages, emote 6, toy 2); Cúi chào owned from the start; a line
 #            pays once (pay_once on a temp profile), the card text, the combo (x2 = 1.5 times, x3 = 2 times, the cap, a
 #            61 s gap resets it), the rewards (banana and Bó tay at 1, Tấn at 3, confetti at 4); nothing ticks in a story
 #            mission, a cinematic or under a mission HUD hold; no emoji or "…" in any text; the page builds (lines, XONG,
@@ -174,8 +174,8 @@ func _core() -> void:
 	var totals: Dictionary = {}
 	for g: Dictionary in Progress.groups():
 		totals[String(g["id"])] = int(g["total"])
-	_check(int(totals.get("prank", -1)) == 8 and int(totals.get("emote", -1)) == 6 and int(totals.get("toy", -1)) == 2,
-		"groups prank 8 / emote 6 / toy 2: %s" % str(totals))
+	_check(int(totals.get("prank", -1)) == MischiefBook.PRANKS.size() and int(totals.get("emote", -1)) == 6 and int(totals.get("toy", -1)) == 2,
+		"groups prank %d / emote 6 / toy 2: %s" % [MischiefBook.PRANKS.size(), str(totals)])
 	for gid: String in ["prank", "emote", "toy"]:
 		Progress._groups.erase(gid)
 	MischiefBook.register_groups()                  # the name the main-menu profile page calls
@@ -287,7 +287,7 @@ func _core() -> void:
 	var texts := PackedStringArray()
 	_texts_of(phone.list, texts)
 	var joined: String = "\n".join(texts)
-	_check(joined.contains("SỔ TAY NGHỊCH NGỢM") and joined.contains("Đã nghịch 6/8") and joined.contains("XONG"), "page head and XONG")
+	_check(joined.contains("SỔ TAY NGHỊCH NGỢM") and joined.contains("Đã nghịch 6/%d" % MischiefBook.PRANKS.size()) and joined.contains("XONG"), "page head and XONG")
 	_check(joined.contains("Bấm chuông 3 sảnh rồi chạy kịp") and joined.contains("+120 Cóc Vàng"), "an open line shows its pay")
 	_check(_symbols(joined) == "", "no emoji on the page: %s" % _symbols(joined))
 	_check(MischiefBook.page_open("street") and MischiefBook.page_open("campus"), "6 BE6 lines open the street and campus pages")
@@ -295,7 +295,9 @@ func _core() -> void:
 	phone.refresh()
 	texts.clear()
 	_texts_of(phone.list, texts)
-	_check("\n".join(texts).contains(MischiefBook.PAGE_SOON), "an open page without content says it is coming")
+	var street_txt: String = "\n".join(texts)
+	_check(street_txt.contains("Trượt vỏ chuối") and street_txt.contains("+100 Cóc Vàng") and not street_txt.contains(MischiefBook.PAGE_SOON),
+		"the street page shows its lines (Wave 10)")
 	NotebookPage.sub_page = "be6"
 	phone.queue_free()
 

@@ -15,8 +15,10 @@ class FakeSpawner extends Node:
 
 ## The bike's horn: the melody flag and the cheer counter (PlayerBike.horn_melody_playing / horn_cheers).
 class FakeBike extends Node3D:
+	signal near_miss(chain: int)          # PlayerBike.near_miss (w10-mischief2 sat_nut_10)
 	var horn_cheers: int = 0
 	var playing: bool = false
+	var current_speed_ms: float = 0.0     # PlayerBike.current_speed_ms (domino, khong_dat_xe)
 
 	func horn_melody_playing() -> bool:
 		return playing
@@ -39,6 +41,7 @@ var weapon_wheel: RadialWheel = null
 var phone: Object = null                # the free-roam phone (world): only is_open() is read
 var combat: Object = null               # FreeRoam.combat: only fight_active is read
 var emote_wheel: RadialWheel = null
+var campus_xf: Transform3D = FPTUCampusBuilder.real_plot_transform()   # FreeRoam.campus_xf (the campus pages)
 
 
 func story_mission_active() -> bool:
