@@ -186,7 +186,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_won() -> void:
-	finish({"ko": fight.ko_total})
+	var info: Dictionary = {"ko": fight.ko_total}
+	if fight.combat:
+		info["best_flow"] = fight.combat.flow.best   # Wave 10 fight2: the rank card's "Chuỗi tốt nhất" line (weight 0)
+	finish(info)
 
 
 func _on_lost() -> void:

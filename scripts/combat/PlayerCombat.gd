@@ -52,6 +52,8 @@ signal attack_started(kind: String, target: Node3D)
 signal hit_landed(target: Node3D, kind: String, result: String)
 signal countered(enemy: Node3D)
 signal finisher(enemy: Node3D)
+## Wave 10 fight2: a takedown that is not the dazed finisher ("flow"; the ground finisher "ground").
+signal takedown(enemy: Node3D, kind: String)
 signal mayhem(heat: float, at: Vector3, cause: String)
 
 enum St { IDLE, LIGHT, HEAVY, COUNTER, FINISHER, HITSTUN, DODGE, DOWN, THROW }
@@ -169,6 +171,13 @@ var techs: int = 0
 var dashes: int = 0
 var dash_left: float = 0.0
 var _tech_shown: bool = true             # the "[Space] lăn dậy" popup of this knock-down is out (reset by a heavy hit)
+## Wave 10 fight2 (spec 16.5): the flow (FlowMeter: clean hits, counters, throws and finishers climb, a hit taken or
+## FlowMeter.IDLE_S without a gain drops it) and the [E] takedowns besides the finisher: takedowns = flow takedowns done.
+var flow := FlowMeter.new()
+var takedowns: int = 0
+var _fin_impact: float = CombatData.FINISHER_IMPACT
+var _fin_len: float = CombatData.FINISHER_S
+var _act: Dictionary = {}                # e_action()'s answer, reused (read it at once)
 
 
 func _ready() -> void:
@@ -355,6 +364,66 @@ func finisher_target() -> Node3D:
 	return best
 
 
+## Wave 10 fight2: the flow takedown's foe: with the flow full, the nearest hostile within FINISHER_RANGE who is up and
+## fighting (MeleeEnemy.can_take_flow: not dazed, down, held or flying, not a boss, one a finisher knocks out; a dazed foe
+## gets the finisher, which takes him down anyway); null = none.
+func flow_target() -> Node3D:
+	if player == null or not flow.full():
+		return null
+	var best: Node3D = null
+	var bd: float = CombatData.FINISHER_RANGE
+	for e: Variant in enemies:
+		if not _alive(e) or not (e as Object).has_method("can_take_flow") or not bool((e as Object).call("can_take_flow")):
+			continue
+		var d: float = WeaponMath.flat((e as Node3D).global_position, player.global_position)
+		if d <= bd:
+			bd = d
+			best = e
+	return best
+
+
+## Wave 10 fight2 (spec 16.5): what [E] does now, the first that applies: the flow takedown ("flow"), the finisher on a
+## dazed foe ("finisher"), a throw ("throw"), picking up an improvised weapon ("prop"); {} = nothing ([E] goes on to the
+## arena's table flip, a marker, a call). {"kind", "target"}. The Dictionary is reused: read it at once, do not keep it.
+func e_action() -> Dictionary:
+	_act.clear()
+	if player == null:
+		return _act
+	var ft: Node3D = flow_target()
+	if ft != null:
+		return _set_act("flow", ft)
+	var dz: Node3D = finisher_target()
+	if dz != null:
+		return _set_act("finisher", dz)
+	var tt: Node3D = throw_target()
+	if tt != null:
+		return _set_act("throw", tt)
+	var pt: ImprovisedWeapon = prop_target()
+	if pt != null:
+		return _set_act("prop", pt)
+	return _act
+
+
+func _set_act(kind: String, target: Node3D) -> Dictionary:
+	_act["kind"] = kind
+	_act["target"] = target
+	return _act
+
+
+## Do what e_action() said ([E] in the idle state, or queued during a move).
+func _do_e(act: Dictionary) -> void:
+	var t: Node3D = act.get("target")
+	match String(act.get("kind", "")):
+		"flow":
+			_start_flow(t)
+		"finisher":
+			_start_finisher(t)
+		"throw":
+			_start_throw(t)
+		"prop":
+			_pick_prop(t as ImprovisedWeapon)
+
+
 func is_down() -> bool:
 	return state == St.DOWN
 
@@ -377,6 +446,7 @@ func revive(hp_v: float = INF) -> void:
 	since_damage = 99.0
 	_buf_dodge_t = -99.0
 	_buf_attack = ""
+	flow.spend()                             # Wave 10: a fresh start has no flow (its best stays)
 	if _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -429,6 +499,7 @@ func _physics_process(delta: float) -> void:
 	invuln_left = maxf(0.0, invuln_left - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
+	flow.tick(delta)                         # Wave 10: the flow drops after FlowMeter.IDLE_S without a gain
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
 		hp = minf(max_hp, hp + CombatData.REGEN_RATE * (1.0 if fight_active else Perks.mul("regen_rate")) * delta)   # w9-allies: Bánh mì, out of a fight only (spec 12.1)
 		hp_changed.emit(hp)
@@ -513,16 +584,12 @@ func _idle(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
 	blocking = blk
 	if blocking:
 		return
-	var ft: Node3D = finisher_target() if fin else null
-	var tt: Node3D = throw_target() if fin and ft == null else null
-	var pt: ImprovisedWeapon = prop_target() if fin and ft == null and tt == null else null
-	if ft != null:
-		_start_finisher(ft)
-	elif tt != null:
-		_start_throw(tt)
-	elif pt != null:
-		_pick_prop(pt)
-	elif heavy:
+	if fin:
+		var act: Dictionary = e_action()     # Wave 10: the [E] priority of e_action()
+		if not act.is_empty():
+			_do_e(act)
+			return
+	if heavy:
 		_start_move(heavy_move, St.HEAVY)
 	elif light:
 		_start_light(false)
@@ -555,9 +622,10 @@ func _attacking(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
 			blocking = true                  # block cancels the recovery
 			return
 		if queued == "finisher":
-			var ft: Node3D = finisher_target()
-			if ft != null:
-				_start_finisher(ft)
+			var act: Dictionary = e_action()     # Wave 10: a takedown queued during a move (not a throw or a pickup)
+			var ak: String = String(act.get("kind", ""))
+			if ak == "flow" or ak == "finisher" or ak == "env" or ak == "ground":
+				_do_e(act)
 				return
 			queued = ""
 		if queued == "heavy":
@@ -779,6 +847,7 @@ func _strike(e: Node3D, info: Dictionary) -> String:
 		"dodged", "ignored":
 			_cue("swish", at, -4.0)
 		_:
+			flow.add()                           # Wave 10: a clean hit (a counter's strike too) climbs the flow
 			var tier: String = strike_tier(kind, r)
 			_cue("impact_heavy" if tier != "light" else "impact_light", at, 0.0 if tier != "light" else -3.0)
 			var extra: Array = [["keng", 2.0]] if r == "parried" else []
@@ -986,6 +1055,7 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 	if not god:
 		hp = maxf(0.0, hp - dmg * dmg_factor())   # w9-allies: Bún bò, the effective HP capped at +15 % (review S1)
 	since_damage = 0.0
+	flow.hit_taken()                         # Wave 10: a hit taken drops the flow
 	hp_changed.emit(hp)
 	queued = ""
 	blocking = false
@@ -1133,6 +1203,8 @@ func _start_finisher(e: Node3D) -> void:
 	hit_done = false
 	_fin_target = e
 	_fin_kind = "21" if Perks.on("finisher_21") and is_last(e) else ("throw" if finishers % 2 == 0 else "sweep")   # w9-allies: Vovinam 5, the leg scissor 21 (a kick clip)
+	_fin_impact = CombatData.FINISHER_IMPACT
+	_fin_len = CombatData.FINISHER_S
 	finishers += 1
 	_face(e)
 	_chase_left = CombatData.LUNGE_MAX
@@ -1145,14 +1217,42 @@ func _start_finisher(e: Node3D) -> void:
 	finisher.emit(e)
 
 
+## Wave 10 fight2: the flow takedown on a foe who is up (flow_target): held at once, knocked out at FLOW_IMPACT (a kick),
+## FLOW_S in all; it spends the flow. Invulnerable like the finisher (St.FINISHER).
+func _start_flow(e: Node3D) -> void:
+	if e == null or not bool(e.call("take_flow_start", self)):
+		return
+	state = St.FINISHER
+	state_t = 0.0
+	queued = ""
+	blocking = false
+	hit_done = false
+	_fin_target = e
+	_fin_kind = "flow"
+	_fin_impact = CombatData.FLOW_IMPACT
+	_fin_len = CombatData.FLOW_S
+	flow.spend()
+	takedowns += 1
+	_face(e)
+	_chase_left = CombatData.LUNGE_MAX
+	_track(e, 1.0)
+	if pose:
+		pose.clear()
+	CombatData.play_clip(player.model, "kick_l", CombatData.FLOW_S, 0.1, 0.45, CombatData.FLOW_IMPACT)
+	_cue("whoosh_down", player.global_position + Vector3(0.0, 1.0, 0.0), -4.0)
+	takedown.emit(e, "flow")
+
+
 func _finishing() -> void:
 	if not hit_done:
 		_track(_fin_target, 1.0)
-	if not hit_done and state_t >= CombatData.FINISHER_IMPACT:
+	if not hit_done and state_t >= _fin_impact:
 		hit_done = true
 		if _fin_target != null and is_instance_valid(_fin_target):
 			var r: String = String(_fin_target.call("take_finisher", _fin_kind, player.global_position))
 			if r == "knockdown" and Perks.add("finisher_dmg") > 0.0 and "hp" in _fin_target: _fin_target.set("hp", maxf(1.0, float(_fin_target.get("hp")) - minf(Perks.add("finisher_dmg"), CombatData.FINISHER_DMG * Perks.CAP)))   # w9-allies: Vovinam 1
+			if _fin_kind != "flow" and (r == "ko" or r == "knockdown"):
+				flow.add()                       # Wave 10: a finisher climbs the flow (the flow takedown spent it)
 			_log("finisher", _fin_target, r)
 			var at: Vector3 = _fin_target.global_position + Vector3(0.0, 1.0, 0.0)
 			_cue("impact_heavy", at, 2.0)
@@ -1166,8 +1266,8 @@ func _finishing() -> void:
 			else:
 				_slowmo()
 			if hud:
-				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else CombatData.T_FINISHED, CombatHUD.GOLD)
-	if state_t >= CombatData.FINISHER_S:
+				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else (CombatData.T_FLOW if _fin_kind == "flow" else CombatData.T_FINISHED), CombatHUD.GOLD)
+	if state_t >= _fin_len:
 		_fin_target = null
 		_last_end = _t
 		_to_idle()
@@ -1242,6 +1342,8 @@ func _throwing() -> void:
 				d = player.facing_dir()
 			var r: String = String(_throw_target.call("take_throw", d, player.global_position))
 			if r == "thrown" and Perks.add("throw_dmg") > 0.0 and "hp" in _throw_target: _throw_target.set("hp", maxf(1.0, float(_throw_target.get("hp")) - minf(Perks.add("throw_dmg"), CombatData.THROW_DMG * Perks.CAP)))   # w9-allies: Vovinam 5
+			if r == "thrown" or r == "ko":
+				flow.add()                       # Wave 10: a throw climbs the flow
 			_log("throw", _throw_target, r)
 			var at: Vector3 = _throw_target.global_position + Vector3(0.0, 1.1, 0.0)
 			_cue("impact_heavy", at, 0.0)
@@ -1492,7 +1594,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return
-	if finisher_target() == null and throw_target() == null and prop_target() == null:
+	if e_action().is_empty():
 		return
 	_e_event = true
 	e_consumed += 1

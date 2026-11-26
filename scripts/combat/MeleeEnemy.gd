@@ -977,6 +977,24 @@ func take_finisher_start(_c: Object) -> bool:
 	return true
 
 
+## Wave 10 fight2: the flow takedown can take him now: hostile and up (not dazed, down, held, howling or flying), not a
+## boss, and a finisher knocks him out (finisher_ko: Dolly's flight stays hers).
+func can_take_flow() -> bool:
+	if staged or not is_hostile() or bool(stats.get("boss", false)) or not bool(stats["finisher_ko"]):
+		return false
+	return st != St.DAZE and st != St.KNOCKDOWN and st != St.HELD and st != St.HOWL and not tumbling and not thrown
+
+
+## PlayerCombat starts the flow takedown: held at once (take_finisher knocks him out). false = not possible.
+func take_flow_start(_c: Object) -> bool:
+	if not can_take_flow():
+		return false
+	_release_token()
+	_enter(St.HELD)
+	CharacterBuilder.stop_clip(body)
+	return true
+
+
 ## A finisher that will not land lets the held enemy go (it fights on, the stagger meter emptied).
 func release_hold() -> void:
 	if st != St.HELD:

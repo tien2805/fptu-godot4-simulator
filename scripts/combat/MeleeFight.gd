@@ -149,6 +149,7 @@ func start() -> void:
 	state = "running"
 	combat.fight_active = true
 	combat.revive()
+	combat.flow.reset_fight()                # Wave 10 fight2: a fight's flow and its best start at 0 (a retry keeps the best)
 	combat.last_fn = _is_last
 	_spawn_props()
 	_lock_weapons(true)

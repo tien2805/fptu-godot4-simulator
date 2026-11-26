@@ -1,0 +1,258 @@
+# File: res://tests/test_fight_flow.gd
+# Wave 10 stream fight2 (plan docs/superpowers/plans/2026-11-26-w10-fight2.md, spec 16.5 / 16.7): a fight with a flow.
+#   A. FlowMeter: +1 per gain, back to 0 on a hit taken and after 2.5 s without a gain, the best kept, reached counted once
+#      per crossing of the threshold (8), disabled = nothing counts;
+#   B. in a fight: a landed light climbs the flow, a blocked one does not, a hit taken drops it; the HUD shows "x3" beside
+#      the HP bar while a fight runs; at x8 [E] (a real key press, consumed) is the flow takedown "[E] Hạ nhanh" on the foe
+#      who is up: knocked out at FLOW_IMPACT, the flow spent, "HẠ NHANH"; a boss and Dolly are never its foe; a dazed foe
+#      gets the finisher, not the flow takedown; the rank card's "Chuỗi tốt nhất" line (weight 0, the letter unchanged).
+# Counts physics frames (Engine.max_fps = 60).
+# Run:  bash tools/gdtest.sh tests/test_fight_flow.gd
+extends SceneTree
+
+const World: Script = preload("res://tests/support/mayhem_world.gd")
+
+var fails: Array[String] = []
+var frames: int = 0
+var phase: String = ""
+var t0: int = 0
+var started: bool = false
+var arena: Node3D
+var player: ThirdPersonController
+var combat: PlayerCombat
+var sibs: Array = []
+var e: MeleeEnemy
+var e2: MeleeEnemy
+var mark: Dictionary = {}
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL: ", msg)
+	else:
+		print("  ok: ", msg)
+	return ok
+
+
+func _initialize() -> void:
+	Engine.max_fps = 60
+	print("--- TEST FIGHT FLOW ---")
+	_meter_checks()
+	physics_frame.connect(_on_physics)
+
+
+static func _plain(s: String) -> bool:
+	for i: int in s.length():
+		var c: int = s.unicode_at(i)
+		if c > 0x2000 or (c < 0x80 and not (char(c) in " ,.:-[]!0123456789%") and not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122))):
+			return false
+	return true
+
+
+# ---------------------------------------------------------------------------
+# A: the meter alone
+# ---------------------------------------------------------------------------
+func _meter_checks() -> void:
+	_check(FlowMeter.THRESHOLD == 8 and is_equal_approx(FlowMeter.IDLE_S, 2.5), "the flow takedown at x8, the flow drops after 2.5 s idle")
+	var m := FlowMeter.new()
+	for i: int in 3:
+		m.add()
+	_check(m.count == 3 and m.best == 3 and not m.full(), "three gains: x3 (best 3)")
+	m.hit_taken()
+	_check(m.count == 0 and m.best == 3, "a hit taken drops it to 0, the best stays")
+	m.add()
+	m.tick(2.4)
+	_check(m.count == 1, "2.4 s idle keeps it")
+	m.tick(0.2)
+	_check(m.count == 0, "2.5 s idle drops it")
+	for i2: int in 8:
+		m.add()
+	_check(m.full() and m.reached == 1 and m.best == 8, "eight gains: full, reached once")
+	m.add()
+	_check(m.reached == 1 and m.count == 9, "past the threshold it does not count as reached again")
+	m.spend()
+	_check(m.count == 0 and not m.full() and m.best == 9, "spent: back to 0, the best stays")
+	for i3: int in 8:
+		m.add()
+	_check(m.reached == 2, "reaching it again counts")
+	m.reset_fight()
+	_check(m.count == 0 and m.best == 0 and m.reached == 0, "a new fight starts from 0")
+	m.enabled = false
+	m.add(10)
+	_check(m.count == 0 and not m.full(), "disabled: nothing counts")
+	for s: String in [CombatData.T_FLOW_PROMPT, CombatData.T_FLOW, CombatData.T_FLOW_COUNT % 12]:
+		_check(_plain(s), "plain text: '%s'" % s)
+	_check(CombatData.T_FLOW_COUNT % 12 == "x12", "shown as x12")
+
+
+# ---------------------------------------------------------------------------
+func _next(p: String) -> void:
+	phase = p
+	t0 = frames
+	mark.clear()
+
+
+func _enemy(arch: String, at: Vector3, stats: Dictionary = {}) -> MeleeEnemy:
+	var st: Dictionary = {"block_chance": 0.0, "dodge_chance": 0.0}
+	for k: String in stats.keys():
+		st[k] = stats[k]
+	var n := MeleeEnemy.new()
+	n.name = "Test%s%d" % [arch, sibs.size()]
+	n.setup(arch, {"stats": st, "seed": 7 + sibs.size(), "ai": false, "label": "Thử"})
+	n.top_level = true
+	n.position = at
+	arena.add_child(n)
+	var to: Vector3 = player.global_position - at
+	n.set_yaw(atan2(-to.x, -to.z))
+	n.bind(combat, null, sibs, combat.fx)
+	sibs.append(n)
+	combat.add_enemy(n)
+	return n
+
+
+func _drop(n: MeleeEnemy) -> void:
+	if n and is_instance_valid(n):
+		combat.remove_enemy(n)
+		sibs.erase(n)
+		n.queue_free()
+
+
+func _reset_player(at: Vector3 = Vector3.ZERO) -> void:
+	player.teleport(at, 0.0)
+	player.pitch = 0.0
+	combat.revive()
+	combat.block_override = null
+
+
+static func _key(code: Key, down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = down
+	Input.parse_input_event(ev)
+
+
+func _on_physics() -> void:
+	frames += 1
+	if not started:
+		started = true
+		arena = Node3D.new()
+		arena.name = "Arena"
+		root.add_child(arena)
+		World.floor_box(arena)
+		player = World.player(arena, Vector3.ZERO, 0.0)
+		combat = PlayerCombat.new()
+		combat.name = "Combat"
+		arena.add_child(combat)
+		combat.setup({"player": player})
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 400.0, "stagger_max": 999.0})
+		_next("flow")
+		return
+	var t: int = frames - t0
+	if frames == 9000:
+		_check(false, "watchdog: stuck in phase %s (%s)" % [phase, str(mark)])
+		_finish()
+		return
+	match phase:
+		"flow":
+			_flow(t)
+		"takedown":
+			_takedown(t)
+		"rank":
+			_rank()
+
+
+# ---------------------------------------------------------------------------
+# B: the flow in a fight
+# ---------------------------------------------------------------------------
+func _flow(t: int) -> void:
+	if t == 2:
+		combat.fight_active = true
+		combat.flow.reset_fight()
+	if t == 5 or t == 30 or t == 55:
+		combat.light_override = true
+	if t == 90:
+		_check(combat.flow.count == 3 and combat.results_of("jab").size() + combat.results_of("cross").size() + combat.results_of("elbow").size() == 3,
+			"three landed lights: x3 (%d)" % combat.flow.count)
+		_check(combat.hud.flow_shown and combat.hud.flow_text == "x3", "the HUD shows x3 beside the HP bar (%s)" % combat.hud.flow_text)
+		e.force_block(2.0)
+	if t == 95:
+		combat.light_override = true
+	if t == 130:
+		_check(combat.flow.count == 3 and combat.results_of("jab").has("blocked"), "a blocked jab does not climb it (x%d)" % combat.flow.count)
+		e.force_attack("light")
+	if t == 175:
+		_check(combat.flow.count == 0 and combat.flow.resets >= 1, "a hit taken drops it to 0 (x%d)" % combat.flow.count)
+		_check(combat.flow.best == 3, "the best of the fight stays (x%d)" % combat.flow.best)
+		_next("takedown")
+
+
+func _takedown(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		e.global_position = Vector3(0.0, 0.0, -1.3)
+		e.push_v = Vector3.ZERO
+		combat.flow.count = 7
+		combat.flow.add()                    # x8: full
+		_check(combat.flow.full(), "x8: full")
+	if t == 3:
+		_check(combat.flow_target() == e and String(combat.e_action().get("kind", "")) == "flow", "the foe who is up is the flow takedown's (%s)" % str(combat.e_action()))
+		_check(combat.hud.e_kind == "flow" and combat.hud.e_text == CombatData.T_FLOW_PROMPT and combat.hud.e_node == e, "'%s' shows over him" % CombatData.T_FLOW_PROMPT)
+		mark["ec"] = combat.e_consumed
+		_key(KEY_E, true)
+	if t == 4:
+		_key(KEY_E, false)
+	if t == 6:
+		_check(combat.e_consumed == int(mark["ec"]) + 1, "the E press is consumed")
+		_check(combat.state == PlayerCombat.St.FINISHER and combat._fin_kind == "flow" and combat.flow.count == 0, "the takedown runs and spends the flow")
+		_check(e.state_name() == "held", "the foe is held (%s)" % e.state_name())
+	if t == 6 + int(CombatData.FLOW_IMPACT * 60.0) + 3:
+		_check(e.is_ko() and combat.takedowns == 1, "knocked out at the impact (%s)" % e.state_name())
+		_check(combat.hud.popup_text == CombatData.T_FLOW, "'%s'" % CombatData.T_FLOW)
+	if t == 6 + int(CombatData.FLOW_S * 60.0) + 40:
+		_check(combat.state == PlayerCombat.St.IDLE, "back to idle after %.2f s (and the slow motion)" % CombatData.FLOW_S)
+		_drop(e)
+		e = _enemy("soi_xam", Vector3(0.0, 0.0, -1.4), {"hp": 400.0})
+		e2 = _enemy("dolly", Vector3(1.2, 0.0, -1.0), {"hp": 400.0})
+		combat.flow.count = 8
+	if t == 6 + int(CombatData.FLOW_S * 60.0) + 44:
+		_check(combat.flow.full() and combat.flow_target() == null, "a boss and Dolly are never the flow takedown's foe")
+		_drop(e)
+		_drop(e2)
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 400.0})
+		e.force_daze()
+		e2 = _enemy("clone", Vector3(0.0, 0.0, -6.0), {"hp": 400.0})
+	if t == 6 + int(CombatData.FLOW_S * 60.0) + 48:
+		_check(String(combat.e_action().get("kind", "")) == "finisher" and combat.e_action().get("target") == e,
+			"a dazed foe gets the finisher, not the flow takedown (%s)" % str(combat.e_action()))
+		e2.global_position = Vector3(1.0, 0.0, -1.0)
+	if t == 6 + int(CombatData.FLOW_S * 60.0) + 50:
+		_check(String(combat.e_action().get("kind", "")) == "flow" and combat.e_action().get("target") == e2,
+			"with a foe up in reach too, the full flow takes him first (%s)" % str(combat.e_action()))
+		_drop(e)
+		_drop(e2)
+		_next("rank")
+
+
+func _rank() -> void:
+	var stats: Dictionary = {"time": 70.0, "dmg": 120.0, "fails": 0}
+	var a: Dictionary = StoryRank.evaluate("d1_brawl", stats, {})
+	var b: Dictionary = StoryRank.evaluate("d1_brawl", stats, {"best_flow": 11})
+	var line: Dictionary = {}
+	for l: Dictionary in b["lines"]:
+		if String(l["key"]) == "flow":
+			line = l
+	_check(not line.is_empty() and String(line["label"]) == "Chuỗi tốt nhất" and String(line["value"]) == "x11" and float(line["weight"]) == 0.0,
+		"the rank card's best flow line: %s" % str(line))
+	_check(String(a["letter"]) == String(b["letter"]) and is_equal_approx(float(a["score"]), float(b["score"])), "it does not change the letter")
+	_check(StoryRank.next_hint(b) == StoryRank.next_hint(a), "the next-rank hint skips it")
+	_finish()
+
+
+func _finish() -> void:
+	if fails.is_empty():
+		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, rank line)")
+	else:
+		print("FAILED: %d checks" % fails.size())
+	quit(0 if fails.is_empty() else 1)

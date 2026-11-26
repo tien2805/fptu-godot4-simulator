@@ -67,6 +67,10 @@ const FINISHER_IMPACT: float = 0.35
 const FINISHER_DMG: float = 35.0         # archetypes whose finisher does not knock out (Dolly)
 const SLOWMO_SCALE: float = 0.3
 const SLOWMO_REAL_S: float = 0.3
+## Wave 10 fight2 (spec 16.5): the flow takedown ([E] with the FlowMeter full, on a foe who is up within FINISHER_RANGE):
+## a kick that knocks him out at FLOW_IMPACT, FLOW_S in all (invulnerable, as the finisher).
+const FLOW_S: float = 0.55
+const FLOW_IMPACT: float = 0.2
 ## Pedestrians / officers in free roam (Phase W rules, W-D3): the unarmed reach and arc, combo window.
 const PED_REACH: float = 1.6
 const PED_HALF_DEG: float = 50.0
@@ -182,6 +186,18 @@ const T_THROW: String = "QUẬT NGÃ"
 const T_PROP_BREAK: String = "GÃY RỒI"
 const T_PICKUP: String = "[E] Nhặt %s"
 const T_THROW_PROMPT: String = "[E] Ném"
+## Wave 10 fight2: the flow ("x12" beside the HP bar) and its takedown.
+const T_FLOW_COUNT: String = "x%d"
+const T_FLOW_PROMPT: String = "[E] Hạ nhanh"
+const T_FLOW: String = "HẠ NHANH"
+## ... the ground finisher and the environmental finishers (Finishers.KINDS): their [E] prompt and their popup.
+const T_GROUND_PROMPT: String = "[E] Giáng chỏ"
+const T_GROUND: String = "GIÁNG CHỎ!"
+const T_ENV_PROMPT: Dictionary = {"bin": "[E] Úp thùng rác", "cart": "[E] Úp xe bánh mì", "stools": "[E] Quật vào ghế",
+	"bike": "[E] Quật vào xe máy", "fridge": "[E] Quật vào tủ lạnh", "rack": "[E] Quật vào giá khay", "wall": "[E] Ép vào tường",
+	"behind": "[E] Khóa ngủ"}
+const T_ENV: Dictionary = {"bin": "VÀO THÙNG!", "cart": "TRẮNG NHƯ BỘT!", "stools": "SẬP GHẾ!", "bike": "BÍP BÍP!",
+	"fridge": "LON LĂN TỨ TUNG!", "rack": "MƯA KHAY!", "wall": "ĐẬP TƯỜNG", "behind": "NGỦ NGON NHÉ"}
 const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
 # ----- sounds (CineAudio A1 cues, WeaponAudio Phase W cues) -----
