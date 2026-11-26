@@ -186,7 +186,9 @@ Tests: `tests/test_mapdata.gd` (at least 57 buildings of style tower or beverly 
 every `building=apartments` in VGP has a `skin`; the 17 ids present with `skyline`; levels of item 2; the BE6 checks
 unchanged); new `tests/test_mapdata_real.gd` (the road table, the two guards, every landmark key present and inside the map, the beds count 15 with three at 17 m, display
 names, PodiumPlan shares within 3 points of the weights over 2 000 bays); `tests/test_no_real_brands.gd`,
-`tests/test_mapbuilder.gd`, `tests/test_free_roam.gd`, `tests/test_roam_traffic.gd` (four lanes on Anh Đào),
+`tests/test_mapbuilder.gd`, `tests/test_free_roam.gd`, `tests/test_roam_traffic.gd` (stays green; the four lanes are
+in the data: `lanes` 4 on Anh Đào, Anh Đào 3 and N2, 2 on Anh Đào 5 per SV13.3, checked by test_mapdata_real; RoamTraffic
+still lays one lane per direction, four-lane traffic is an optional named line for roads, review rs-data S10),
 `tests/test_road_nav.gd`, `tests/test_night_roads.gd`, `tests/test_palms.gd`, `tests/test_cine_transition.gd`,
 `tests/test_story_framing.gd`, `tests/test_story_cines.gd`. The route roads Hải Đăng, D2A, Anh Đào 5 and Cầu Vồng 5
 change width, so: `tests/test_stage1_race.gd -- --sloppy` on Thường and Dễ over 8 seeds and `tests/sim_side_race.gd`,
