@@ -107,7 +107,7 @@ func _run() -> String:
 				bad_disc += 1
 				break
 		for k: Vector2 in cine:
-			if p.distance_to(k) < RoadDress.CINE_CLEAR - 0.01:
+			if p.distance_to(k) < RoadDress.TREE_CINE_CLEAR - 0.01:
 				bad_cine += 1
 				break
 		if plot.size() >= 3 and Geometry2D.is_point_in_polygon(p, plot):
@@ -157,7 +157,7 @@ func _run() -> String:
 	_check(n_shade > 10, "shade rain trees exist (%d)" % n_shade)
 	_check(bad_road == 0, "%d street trees on a carriageway" % bad_road)
 	_check(bad_disc == 0, "%d street trees within 12 m of a junction" % bad_disc)
-	_check(bad_cine == 0, "%d street trees within 45 m of a cinematic stage" % bad_cine)
+	_check(bad_cine == 0, "%d street trees within %.0f m of a cinematic stage (the palms' keep zone)" % [bad_cine, RoadDress.TREE_CINE_CLEAR])
 	_check(bad_plot == 0, "%d street trees inside the campus plot" % bad_plot)
 	_check(bad_bld == 0, "%d street trees inside a building" % bad_bld)
 	_check(bad_shade == 0, "%d shade trees off a shade verge" % bad_shade)
@@ -268,6 +268,54 @@ func _run() -> String:
 	for c: Node in d.find_children("*", "StaticBody3D", true, false):
 		bodies += 1
 	_check(bodies == 1 and d.barrier_body != null and d.barrier_body.get_child_count() > 0, "one StaticBody3D (the barrier) of box shapes, got %d bodies" % bodies)
+
+	# fix round S4: no median piece on a carriageway
+	var med_on_road: int = 0
+	for mq: Array in d.median_quads:
+		var q: PackedVector2Array = mq[0]
+		if MapBuilder._near_carriageway((q[0] + q[1] + q[2] + q[3]) * 0.25, -0.1):
+			med_on_road += 1
+			print("  median piece on a carriageway: %s way %d at %s" % [str(mq[1]), int(mq[2]), str((q[0] + q[1] + q[2] + q[3]) * 0.25)])
+	_check(med_on_road == 0, "%d median pieces on a carriageway" % med_on_road)
+	# fix round S4: the belt trees stand off every carriageway (1.5 m) and outside every building
+	var belt_bad: int = 0
+	for bp: Vector2 in d.belt_points:
+		if MapBuilder._near_carriageway(bp, RoadDress.TREE_ROAD_CLEAR - 0.01):
+			belt_bad += 1
+		for bi: int in MapBuilder._palm_bld_hash.get(MapBuilder._cell(bp), []):
+			var b: Array = MapBuilder._palm_bld[bi]
+			if (b[1] as Rect2).has_point(bp) and Geometry2D.is_point_in_polygon(bp, b[0]):
+				belt_bad += 1
+				break
+	_check(belt_bad == 0, "%d belt trees on a road or in a building" % belt_bad)
+	# fix round S4: palms and broadleaf trees never share a verge. The free-roam palms on a broadleaf / shade / none
+	# verge stand only within PALM_CINE_KEEP_M of a stage (it keeps what it was baked with), the street trees only
+	# beyond TREE_CINE_CLEAR, the same constant (checked above)
+	_check(is_equal_approx(RoadDress.TREE_CINE_CLEAR, MapBuilder.PALM_CINE_KEEP_M), "one keep zone for palms and street trees")
+	var palm_bad: int = 0
+	var palm_n: int = 0
+	var lane_roads: Array = []
+	for r: Dictionary in md.roads():
+		if int(r.get("lanes", 0)) > 0 and not bool(r.get("bridge", false)):
+			var rp: PackedVector2Array = MapData.poly(r["points"])
+			lane_roads.append([rp, MapBuilder._bbox(rp).grow(20.0), str(r.get("verge", ""))])
+	for reg: String in ["vinhomes", "corridor"]:
+		for p3: Vector3 in MapBuilder.palm_points(md, reg, {"palms": true}):
+			palm_n += 1
+			var pp := Vector2(p3.x, p3.z)
+			var best: float = INF
+			var verge: String = ""
+			for lr: Array in lane_roads:
+				if not (lr[1] as Rect2).has_point(pp):
+					continue
+				var dd: float = MapBuilder._dist_polyline2(pp, lr[0])
+				if dd < best:
+					best = dd
+					verge = lr[2]
+			if verge in MapBuilder.NO_PALM_VERGES and not MapBuilder._near_point(pp, cine, MapBuilder.PALM_CINE_KEEP_M):
+				palm_bad += 1
+	print("free-roam palms: %d, %d on a tree verge outside a stage's keep zone" % [palm_n, palm_bad])
+	_check(palm_n > 100 and palm_bad == 0, "%d palms on a broadleaf / shade / none verge outside a stage's keep zone" % palm_bad)
 
 	# --- the rest ---------------------------------------------------------------------------
 	var lm: Variant = md.landmark("mini_roundabouts")

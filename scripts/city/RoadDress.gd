@@ -19,7 +19,8 @@
 #     edge + 1.5 m out (Cầu Vồng 5: 7.5 m, crowns touching, a run of four left out now and then); `shade` verges get
 #     rain trees 12-15 m every 18 m on the east side, 3 m out. Skips as the palms: a carriageway (1 m own, 1.5 m other),
 #     12 m of a junction, a footway ribbon, a building (+1 m), water (+1.5 m), 8 m of a bus stop / the spawn / a hotspot,
-#     9 m of a campus gate, the campus plot, the BE6 plaza ring, 45 m of a baked cinematic stage, 3 m of another tree.
+#     9 m of a campus gate, the campus plot, the BE6 plaza ring, 60 m of a baked cinematic stage (TREE_CINE_CLEAR = the
+#     palms' keep zone), 3 m of another tree.
 #     At most MAX_BROADLEAF_PER_REGION per region (the spacing of that region grows to fit). Every tree's size and turn
 #     come from a hash of its own base (local, like the palms).
 #   - THE RING ROAD 3 BELT: two tree rows each side at 24 and 30 m from the midline of the viaduct pair, every 10 m,
@@ -54,6 +55,9 @@ const TREE_STOP_CLEAR: float = 8.0
 const TREE_MIN_GAP: float = 3.0
 const TREE_PIT_M: float = 1.2
 const CINE_CLEAR: float = 45.0
+# a street tree stays out of the whole zone where a stage keeps the palms it was baked with (MapBuilder's palm rule):
+# one constant for both, so a palm and a broadleaf tree never share a verge near a stage
+const TREE_CINE_CLEAR: float = MapBuilder.PALM_CINE_KEEP_M
 const TUNNEL_GAP_MAX: float = 8.0      # verge_gap below this = a tree tunnel: runs of TUNNEL_RUN trees left out now and then
 const TUNNEL_RUN: int = 4
 const MEDIAN_STEP_M: float = 4.0
@@ -376,7 +380,7 @@ static func _region_trees(roads: Array, region: String, factor: float, ctx: Dict
 				var run_skip: bool = tunnel and hash01(Vector2(float(own % 100000), float(k / TUNNEL_RUN)), 5) < 0.12
 				for sgn: float in sides:
 					var c: Vector2 = q + nrm * (out_d * sgn)
-					if run_skip or _taken(c, taken, TREE_MIN_GAP) or not spot_ok(c, own, ctx):
+					if run_skip or _taken(c, taken, TREE_MIN_GAP) or MapBuilder._near_point(c, ctx["cine"], TREE_CINE_CLEAR) or not spot_ok(c, own, ctx):
 						continue
 					_take(c, taken)
 					var hmin: float = 12.0 if shade else 8.0
@@ -625,7 +629,8 @@ static func median_strip(a_pts: PackedVector2Array, a_w: float, others: Array, w
 					if half:
 						eb = (ea + eb) * 0.5
 					var mid: Vector2 = (ea + eb) * 0.5
-					ok = MapBuilder._disc_edge_dist(mid) > 0.5 and _clear_of(mid, ctx)
+					# a road crossing the median off a junction disc (a U-turn cut) breaks the strip too
+					ok = MapBuilder._disc_edge_dist(mid) > 0.5 and _clear_of(mid, ctx) and not MapBuilder._near_carriageway(mid, 0.3)
 					if ok and prev != null:
 						var pv: Array = prev
 						out.append([PackedVector2Array([pv[0], ea, eb, pv[1]]), kind, int(hit[1])])
