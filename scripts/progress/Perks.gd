@@ -102,6 +102,9 @@ static var table: Dictionary = TABLE
 ## Runtime sources: source id -> {key: value} (the values given to hold, or TABLE's row when none were given).
 static var held: Dictionary = TABLE.duplicate(true) if OS.get_environment(ALL_ENV) == "1" else {}
 
+## Bumped whenever a runtime source is held or released (with Progress.unlock_revision: the perks may have changed);
+## PlayerCombat compares it to apply a max_hp change outside a fight (review S5).
+static var revision: int = 0
 static var _cache: Dictionary = {}
 static var _cache_rev: int = -1
 static var _cache_on: bool = true
@@ -114,11 +117,13 @@ static func hold(source: String, values: Dictionary = {}) -> void:
 		return
 	held[source] = values if not values.is_empty() else (table.get(source, {}) as Dictionary)
 	_cache.clear()
+	revision += 1
 
 
 static func release(source: String) -> void:
 	if held.erase(source):
 		_cache.clear()
+		revision += 1
 
 
 ## Tests: no runtime sources, the shipped table, an empty cache.
@@ -126,6 +131,7 @@ static func reset() -> void:
 	held.clear()
 	table = TABLE
 	_cache.clear()
+	revision += 1
 
 
 ## Sum of every active source's value for key (0.0 when none).
@@ -159,11 +165,15 @@ static func active_sources() -> PackedStringArray:
 
 
 ## Wave 9: the completion page's line of a source, "Phản đòn chuẩn (Vovinam cấp 3): cửa sổ phản đòn dài hơn 0,04 giây"
-## (ProfilePage, "Năng lực đang có"); the id itself for a source without a "name".
+## (ProfilePage, "Năng lực đang có"); a row without a "name" reads as its "line" (stream shops' garage and food rows:
+## "Pô độ cấp 1: ...", review S5), the id itself only when it has neither.
 static func describe(source: String) -> String:
 	var r: Variant = table.get(source, held.get(source, {}))
-	if not (r is Dictionary) or String((r as Dictionary).get("name", "")) == "":
+	if not (r is Dictionary):
 		return source
+	if String((r as Dictionary).get("name", "")) == "":
+		var ln: String = String((r as Dictionary).get("line", ""))
+		return ln if ln != "" else source
 	var row: Dictionary = r
 	var out: String = String(row["name"])
 	if String(row.get("from", "")) != "":

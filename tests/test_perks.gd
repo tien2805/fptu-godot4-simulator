@@ -36,11 +36,17 @@ func _neutral(tag: String) -> void:
 ## a count). A stream that adds a key adds it here.
 const MUL_KEYS: Array[String] = ["sprint_time", "stealth_detect", "typing_short_dmg", "typing_time", "focus_refill",
 	"food_heal", "buff_time", "photo_steady", "service_time", "wanted_search", "stall_price", "qte_window", "class_pay",
-	"wanted_lose", "garage_price"]
+	"wanted_lose", "garage_price",
+	# stream shops (garage and food rows, spec 12.1, 12.2): read as multipliers
+	"bike_top_speed", "nitro_charge", "regen_rate", "melee_dmg", "dmg_taken", "stamina_regen"]
 const ADD_KEYS: Dictionary = {"finisher_dmg": 35.0, "counter_window": 0.3, "throw_dmg": 14.0, "max_hp": 100.0,
 	"hack_time": 90.0}
 const EXEMPT_ADD: Array[String] = ["class_bonus_cv", "collect_radar_m", "revive_per_day", "class_free_miss",
-	"choice_time", "typo_shield"]
+	"choice_time", "typo_shield",
+	# stream shops: free-roam bike only, missions swap their own profile (spec 7.4); +0.15 per tier, +0.45 stacked
+	"nitro_time", "drift_charge"]
+## Rows whose source starts with one of these only need a "line" (stream shops' garage and food rows).
+const LINE_ONLY: Array[String] = ["bike.", "buff."]
 const ON_KEYS: Array[String] = ["finisher_21", "card_radar", "class_retake", "stealth_radar", "wanted_radar",
 	"campus_star1_safe", "dog_follow", "bike_summon"]
 
@@ -56,7 +62,10 @@ func _shipped_table() -> void:
 		classes += 1 if s.begins_with("perk.") else 0
 		allies += 1 if s.begins_with("ally.") else 0
 		var row: Dictionary = t[src]
+		var line_only: bool = LINE_ONLY.any(func(p: String) -> bool: return s.begins_with(p))
 		for m: String in Perks.META:
+			if line_only and m != "line":
+				continue
 			_check(row.get(m) is String and String(row[m]) != "", "%s has its %s" % [s, m])
 			var txt: String = String(row.get(m, ""))
 			_check(not txt.contains("…") and not _has_emoji(txt), "%s %s: no ellipsis character, no emoji" % [s, m])
@@ -77,6 +86,9 @@ func _shipped_table() -> void:
 	_check(allies == 12, "the twelve ally abilities (%d)" % allies)
 	_check(Perks.describe("ally.phuc_1") == "Mối ruột (Phúc bậc 1): đồ ăn vỉa hè rẻ hơn 15 %", "describe: name (from): line (%s)" % Perks.describe("ally.phuc_1"))
 	_check(Perks.describe("buff.x") == "buff.x", "describe: an unknown source reads as its id")
+	Perks.hold("bike.test_po", {"bike_top_speed": 1.05, "line": "Pô độ cấp 1: xe chạy nhanh hơn 5 %"})
+	_check(Perks.describe("bike.test_po") == "Pô độ cấp 1: xe chạy nhanh hơn 5 %", "describe: a row without a name reads as its line (%s)" % Perks.describe("bike.test_po"))
+	Perks.release("bike.test_po")
 	Perks.enabled = true
 	Progress.reset_for_test()
 	Progress.path = TmpUser.file("perks_shipped.cfg")
@@ -306,6 +318,18 @@ func _read_player_combat() -> void:
 	Perks.release("buff.test_com_tam")
 	c.revive(40.0)
 	_check(is_equal_approx(c.hp, 40.0), "PlayerCombat: revive(hp) still sets that hp")
+	# review S5: a max_hp change outside a fight applies at once (the frame sees Perks.revision move)
+	_own("")
+	c.revive()
+	var rev0: int = Perks.revision
+	Perks.hold("buff.test_com_tam", {"max_hp": 10.0})
+	_check(Perks.revision != rev0, "Perks.revision moves on hold")
+	c._physics_process(1.0 / 60.0)
+	_check(is_equal_approx(c.max_hp, 110.0) and is_equal_approx(c.hp, 100.0), "PlayerCombat: Cơm tấm eaten in free roam raises the max at once (%.0f / %.0f)" % [c.hp, c.max_hp])
+	c.hp = 110.0
+	Perks.release("buff.test_com_tam")
+	c._physics_process(1.0 / 60.0)
+	_check(is_equal_approx(c.max_hp, 100.0) and is_equal_approx(c.hp, 100.0), "PlayerCombat: the buff ends: the max drops and hp is clamped (%.0f / %.0f)" % [c.hp, c.max_hp])
 	c.free()
 
 

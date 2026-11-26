@@ -71,6 +71,8 @@ var enabled: bool = true
 var fight_active: bool = false
 var hp: float = CombatData.PLAYER_HP
 var max_hp: float = CombatData.PLAYER_HP
+var _perk_rev: int = -1                    # w9-allies: Perks.revision / Progress.unlock_revision at the last refresh_max_hp
+var _unlock_rev: int = -1
 var state: int = St.IDLE
 var state_t: float = 0.0
 var move: Dictionary = {}
@@ -355,7 +357,7 @@ func can_be_attacked() -> bool:
 
 ## Back on the feet with full (or the given) HP: state, queue, block and slow motion cleared.
 func revive(hp_v: float = INF) -> void:
-	max_hp = CombatData.PLAYER_HP + minf(Perks.add("max_hp"), CombatData.PLAYER_HP * Perks.CAP)   # w9-allies: Căn tin 5, Cơm tấm (at the fight's start)
+	refresh_max_hp()
 	hp = clampf(hp_v, 1.0, max_hp)
 	state = St.IDLE
 	state_t = 0.0
@@ -376,12 +378,29 @@ func revive(hp_v: float = INF) -> void:
 	hp_changed.emit(hp)
 
 
+## w9-allies (review S5): max_hp from the perks, now; hp clamped to it. revive() calls it, and _physics_process does when
+## the perks changed (Perks.revision: a food buff held or released; Progress.unlock_revision: an unlock), so Cơm tấm
+## eaten in free roam or a buff ending mid-fight applies at once.
+func refresh_max_hp() -> void:
+	_perk_rev = Perks.revision
+	_unlock_rev = Progress.unlock_revision
+	var m: float = CombatData.PLAYER_HP + minf(Perks.add("max_hp"), CombatData.PLAYER_HP * Perks.CAP)   # w9-allies: Căn tin 5, Cơm tấm
+	if is_equal_approx(m, max_hp):
+		return
+	max_hp = m
+	if hp > max_hp:
+		hp = max_hp
+		hp_changed.emit(hp)
+
+
 # ---------------------------------------------------------------------------
 # FRAME
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_dt = delta
+	if _perk_rev != Perks.revision or _unlock_rev != Progress.unlock_revision:
+		refresh_max_hp()                       # w9-allies: the perks changed (two int compares a frame)
 	if player == null or not is_instance_valid(player):
 		roll_ready = false
 		return
