@@ -66,8 +66,11 @@ the test checks every shape.
   off D1 between Tower A and Tower E (monolith, guardhouse, barrier, hedge island with two palms); two waterfall walls
   face each other across the pond with rainbow strips (shader TIME); the gym plaza is 16 m (the park strip beside the
   pond is too narrow for 20 m) on the green north of the pond.
-- [ ] **L5. Route pieces of SV13**: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng junction corner
+- [x] **L5. Route pieces of SV13**: the Beverly drop-off island at the route start, the Nguyễn Văn Tăng junction corner
   (the blue pharmacy box on the turn corner, the pink sign tower), the lattice telecom mast, the D1 overhead gantry.
+  Done: island 16 m from the route start (no collider), pharmacy fascia and awning on the road face of 9000000606, the
+  pink tower and board on the wall of 9000001810 (no ground room off the apron), the mast 14 m off its key (the key is
+  against walls), the gantry posts outside D1's apron with 5 m under the board. Kit appends are now push_back.
 - [ ] **L6. Shots, numbers, regression**: before/after shots, draw calls and build time against the limits; the named
   tests.
 

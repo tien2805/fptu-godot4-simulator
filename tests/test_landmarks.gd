@@ -44,6 +44,7 @@ func _initialize() -> void:
 	_depot()
 	_lumiere()
 	_rainbow()
+	_route_pieces(md)
 	_atlas()
 	_finish()
 
@@ -63,7 +64,8 @@ func _finish() -> void:
 # ---------------------------------------------------------------------------------------------------------------- A
 const EXPECTED: Array[String] = ["Gate", "MallFront", "D2AArch", "D2AHoarding", "GlorySign", "GoldenEagle",
 	"EagleName", "EaglePalms", "Oasis", "OasisPalms", "OasisSign", "Depot", "DepotFence",
-	"Lumiere", "LumierePalm", "Falls0", "Falls1", "RainbowPlaza"]
+	"Lumiere", "LumierePalm", "Falls0", "Falls1", "RainbowPlaza",
+	"BeverlyIsland", "BeverlyIslandPalms", "NVTCorner", "TelecomMast", "D1Gantry"]
 
 
 func _landmarks_present(_md: MapData) -> void:
@@ -327,6 +329,41 @@ func _rainbow() -> void:
 	if p != null:
 		print("  rainbow plaza %.0f m at (%.1f, %.1f)" % [float(p.get_meta("size_m", 0.0)), p.position.x, p.position.z])
 		_check(float(p.get_meta("size_m", 0.0)) >= 12.0, "the gym plaza is at least 12 m square")
+
+
+func _route_pieces(md: MapData) -> void:
+	var isl: Node3D = lm.get_node_or_null("BeverlyIsland")
+	if isl != null:
+		var at := Vector2(isl.position.x, isl.position.z)
+		print("  Beverly island at (%.1f, %.1f), %.1f m from the route start" % [at.x, at.y, at.distance_to(Landmarks.ROUTE_START)])
+		_check(isl.get_node_or_null("Col") == null, "the drop-off island has no collider")
+		_check(at.distance_to(Landmarks.ROUTE_START) <= 40.0, "the island within 40 m of the route start")
+	var nvt: Node3D = lm.get_node_or_null("NVTCorner")
+	if nvt != null:
+		print("  NVT: %d pharmacy faces, pink tower on the %s" % [int(nvt.get_meta("pharmacy_faces", 0)), str(nvt.get_meta("pink_tower", "-"))])
+		_check(int(nvt.get_meta("pharmacy_faces", 0)) >= 1, "the blue pharmacy fascia on a road face of the south-west corner")
+		_check(nvt.has_meta("pink_tower"), "the pink sign tower at the south-east corner")
+		_check(nvt.get_node_or_null("GlowAtlas") != null, "the corner signs light up at night")
+	var mast: Node3D = lm.get_node_or_null("TelecomMast")
+	if mast != null:
+		print("  mast moved %.1f m off the key to clear ground" % float(mast.get_meta("moved_m", 0.0)))
+		var mp := Vector2(mast.position.x, mast.position.z)
+		_check(lm.building_gap(mp, 6.0) >= 4.0, "the mast stands 4 m or more from the buildings")
+		_check(mast.get_node_or_null("Glow") != null, "the red light on top at night")
+	var g: Node3D = lm.get_node_or_null("D1Gantry")
+	if g != null:
+		var xs: Array = g.get_meta("posts", [])
+		var c := Vector2(g.position.x, g.position.z)
+		var rd: Dictionary = lm.nearest_road(c, 5.0)
+		_check(not rd.is_empty() and int(rd["id"]) == 261043958, "the gantry spans D1 (261043958)")
+		_check(float(g.get_meta("clear_m", 0.0)) >= 5.0, "5 m clear under the gantry board")
+		for x: Variant in xs:
+			var q: Vector2 = Landmarks.map_point(g, Vector3(float(x), 0, 0))
+			_check(lm.road_gap(q, 3.0) >= 0.2, "gantry post at %.1f m stands off the carriageway and its apron" % float(x))
+		var gk: Array = md.landmark("d1_gantry")
+		var fwd := Vector2(-sin(deg_to_rad(float(gk[2]))), -cos(deg_to_rad(float(gk[2]))))
+		var gb: Vector3 = -g.transform.basis.z
+		_check(Vector2(gb.x, gb.z).dot(fwd) > 0.99, "the board faces the oncoming route traffic")
 
 
 # ---------------------------------------------------------------------------------------------------------------- D
