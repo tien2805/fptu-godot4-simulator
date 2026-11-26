@@ -148,6 +148,7 @@ func _reads() -> void:
 	_check(is_equal_approx(MissionStakeout.steady_s(), st0 * 0.85), "MissionStakeout: Coi thi 1, the camera steadies 15 %% sooner")
 	_read_mission()
 	_read_trace()
+	_read_stealth_meters()
 	_own("")
 	_check(is_equal_approx(MissionSneak.patrol_sight(), HorrorStalker.SIGHT), "MissionSneak: the patrol sight as tuned with nothing owned")
 	_own("perk.lop_hoc_5")
@@ -349,6 +350,7 @@ func _read_player_combat() -> void:
 		var hit: float = MissionBossDark.hit_damage(hc, false) * hc.dmg_factor()
 		_check(hit < hc.max_hp and hit * 2.0 >= hc.max_hp - 1e-3, "MissionBossDark: two hits down, not one (%s x%.2f: %.1f a hit of %.0f HP)" % [combo[0], float(combo[1]), hit, hc.max_hp])
 		Perks.release("buff.test_bun_bo")
+	_read_strikes(hc, pl)
 	hc.queue_free()
 	pl.queue_free()
 	# review S5: a max_hp change outside a fight applies at once (the frame sees Perks.revision move)
@@ -366,6 +368,77 @@ func _read_player_combat() -> void:
 	c.free()
 
 
+## Review S8: the stand-in enemy PlayerCombat strikes, finishes and throws (records what it got; hp it loses).
+func _dummy(at: Vector3) -> Node3D:
+	var gs := GDScript.new()
+	gs.source_code = "extends Node3D\nvar hp: float = 100.0\nvar got_dmg: float = 0.0\nvar got_kind: String = \"\"\n" \
+		+ "func is_hostile() -> bool:\n\treturn true\n" \
+		+ "func take_strike(info: Dictionary) -> String:\n\tgot_dmg = float(info[\"dmg\"])\n\thp -= got_dmg\n\treturn \"hit\"\n" \
+		+ "func take_finisher_start(_c: Object) -> bool:\n\treturn true\n" \
+		+ "func take_finisher(kind: String, _from: Vector3) -> String:\n\tgot_kind = kind\n\thp -= 35.0\n\treturn \"knockdown\"\n" \
+		+ "func take_grab(_c: Object) -> bool:\n\treturn true\n" \
+		+ "func take_throw(_d: Vector3, _from: Vector3) -> String:\n\thp -= 14.0\n\treturn \"thrown\"\n"
+	gs.reload()
+	var e := Node3D.new()
+	e.set_script(gs)
+	root.add_child(e)
+	e.global_position = at
+	return e
+
+
+## Review S8: finisher_dmg, throw_dmg, finisher_21, melee_dmg and regen_rate through PlayerCombat's own paths.
+func _read_strikes(hc: PlayerCombat, _pl: ThirdPersonController) -> void:
+	var front := Vector3(0.0, 0.0, -1.0)   # the player faces -Z
+	for case: Array in [["", 65.0, 86.0, "sweep"], ["perk.vovinam_1", 60.0, 86.0, "sweep"], ["perk.vovinam_5", 65.0, 84.0, "21"]]:
+		_own(String(case[0]))
+		hc.revive()
+		hc.last_fn = func(_e: Object) -> bool: return true
+		hc.finishers = 1                                     # an odd count: a sweep (no hip-throw pose needed)
+		var e: Node3D = _dummy(front)
+		hc._start_finisher(e)
+		hc.state_t = CombatData.FINISHER_IMPACT
+		hc._finishing()
+		_check(is_equal_approx(float(e.get("hp")), float(case[1])) and String(e.get("got_kind")) == String(case[3]), "PlayerCombat finisher %s: the enemy at %.0f HP, kind %s (%.0f, %s)" % [case[0], float(case[1]), case[3], float(e.get("hp")), e.get("got_kind")])
+		hc._to_idle()
+		var e2: Node3D = _dummy(front)
+		hc._start_throw(e2)
+		hc.state_t = CombatData.THROW_IMPACT
+		hc._throwing()
+		_check(is_equal_approx(float(e2.get("hp")), float(case[2])), "PlayerCombat throw %s: the enemy at %.0f HP (%.0f)" % [case[0], float(case[2]), float(e2.get("hp"))])
+		hc._to_idle()
+		e.queue_free()
+		e2.queue_free()
+	hc.last_fn = Callable()
+	# melee_dmg: a jab on the strike target
+	for mul: float in [1.0, 1.1]:
+		_own("")
+		if mul > 1.0:
+			Perks.hold("buff.test_melee", {"melee_dmg": mul})
+		hc.revive()
+		var e3: Node3D = _dummy(front)
+		hc.state = PlayerCombat.St.LIGHT
+		hc.move = CombatData.LIGHT[0]
+		hc.strike_target = e3
+		hc._resolve_hit()
+		_check(is_equal_approx(float(e3.get("got_dmg")), float(CombatData.LIGHT[0]["dmg"]) * mul), "PlayerCombat: a jab deals x%.2f (%.1f)" % [mul, float(e3.get("got_dmg"))])
+		hc.strike_target = null
+		hc._to_idle()
+		e3.queue_free()
+		Perks.release("buff.test_melee")
+	# regen_rate: one second of regeneration after the delay
+	for mul2: float in [1.0, 1.15]:
+		_own("")
+		if mul2 > 1.0:
+			Perks.hold("buff.test_banh_mi", {"regen_rate": mul2})
+		hc.revive(50.0)
+		hc.since_damage = 99.0
+		hc.blocked_fn = func() -> bool: return true          # the frame does nothing but the bookkeeping
+		hc._physics_process(1.0)
+		_check(is_equal_approx(hc.hp, 50.0 + CombatData.REGEN_RATE * mul2), "PlayerCombat: regeneration x%.2f (%.1f)" % [mul2, hc.hp])
+		Perks.release("buff.test_banh_mi")
+	hc.blocked_fn = Callable()
+
+
 func _read_stamina() -> void:
 	var p := ThirdPersonController.new()
 	p.horizontal_speed = 6.0
@@ -377,7 +450,45 @@ func _read_stamina() -> void:
 	p.stamina = 1.0
 	p._update_stamina(1.0, true)
 	_check(is_equal_approx(1.0 - p.stamina, drain0 / 1.15), "ThirdPersonController: Lớp học 3, the sprint lasts 15 %% longer")
+	_own("")
+	p.stamina = 0.2
+	p._update_stamina(5.0, false)          # the regeneration delay
+	var s0: float = p.stamina
+	p._update_stamina(0.5, false)
+	var regen0: float = p.stamina - s0
+	Perks.hold("buff.test_nuoc_mia", {"stamina_regen": 1.15})
+	p.stamina = s0
+	p._update_stamina(0.5, false)
+	_check(regen0 > 0.0 and is_equal_approx(p.stamina - s0, regen0 * 1.15), "ThirdPersonController: Nước mía, stamina back 15 %% faster (%.4f from %.4f)" % [p.stamina - s0, regen0])
+	Perks.release("buff.test_nuoc_mia")
 	p.free()
+
+
+## Review S8: stealth_detect in the stake-out's suspicion and the back room's meter.
+func _read_stealth_meters() -> void:
+	for case: Array in [["", 1.0], ["perk.lop_hoc_5", 0.85]]:
+		_own(String(case[0]))
+		var so := MissionStakeout.new()
+		so.add_suspicion(10.0)
+		_check(is_equal_approx(so.suspicion, 10.0 * float(case[1])), "MissionStakeout: suspicion +10 fills %.1f (%.2f)" % [10.0 * float(case[1]), so.suspicion])
+		so.add_suspicion(-20.0)
+		_check(so.suspicion == 0.0, "MissionStakeout: a cooling is not scaled")
+		so.free()
+		var br := MissionBackroom.new()
+		var g := Node3D.new()
+		var pl := ThirdPersonController.new()
+		root.add_child(g)
+		root.add_child(pl)
+		pl.global_position = Vector3(0.0, 0.0, -3.0)         # in front of the guard (he looks down -Z), 3 m
+		br.guard = g
+		br.player = pl
+		br.guard_tag = Label3D.new()
+		br._sight_check(0.1)
+		_check(is_equal_approx(br.sus, 0.1 / br.see_grace() * float(case[1])), "MissionBackroom: in sight 0.1 s fills %.3f (%.3f)" % [0.1 / br.see_grace() * float(case[1]), br.sus])
+		br.guard_tag.free()
+		br.free()
+		g.queue_free()
+		pl.queue_free()
 
 
 func _read_qte() -> void:
@@ -443,6 +554,32 @@ func _read_wanted() -> void:
 	_own("")
 	_check(w.blips().is_empty(), "WantedDirector: no pursuer blips without Camera phường")
 	w.queue_free()
+	_read_wanted_safe()
+
+
+## Review S8: Người nhà's one star on campus: no catch check and no spawn budget (the real chase has both).
+func _read_wanted_safe() -> void:
+	var gs := GDScript.new()
+	gs.source_code = "extends WantedDirector\nvar catch_calls: int = 0\nfunc _check_catch(_d: float) -> void:\n\tcatch_calls += 1\n"
+	gs.reload()
+	for case: Array in [["", 1, true], ["ally.bay_1", 0, false]]:
+		_own(String(case[0]))
+		var w: WantedDirector = WantedDirector.new()
+		w.set_script(gs)
+		root.add_child(w)
+		w.set_physics_process(false)
+		w.is_campus_fn = func(_p: Vector3) -> bool: return true
+		w.setup({"is_campus_fn": w.is_campus_fn})
+		w.stars = 1
+		w.spawning = false                                  # tick() itself spawns nobody here
+		w.tick(0.1)
+		_check(int(w.get("catch_calls")) == int(case[1]), "WantedDirector %s: the catch check runs %d time(s) (%d)" % [case[0], int(case[1]), int(w.get("catch_calls"))])
+		w.spawning = true
+		w._spawn_budget = 0
+		w._maintain()
+		_check((w._spawn_budget > 0) == bool(case[2]), "WantedDirector %s: spawns %s" % [case[0], "budgeted" if bool(case[2]) else "none"])
+		w._spawn_budget = 0
+		w.queue_free()
 
 
 static func _has_emoji(s: String) -> bool:
