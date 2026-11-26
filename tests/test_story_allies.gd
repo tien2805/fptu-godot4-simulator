@@ -483,9 +483,14 @@ func _today_row() -> void:
 	if phone.chat:
 		phone.chat.skip()
 		phone.chat.close_card(false)
+	_check(list.find_child("AllyRowTitle", true, false) != null, "alone, the row writes its own heading")
 	var list2 := VBoxContainer.new()
 	layer.add_child(list2)
+	var head := Label.new()
+	head.text = "[2] NHẮN BẠN"                     # stream week's TodayPage heading
+	list2.add_child(head)
 	StoryAllies.build_today_row(list2, phone)
+	_check(list2.find_child("AllyRowTitle", true, false) == null, "under week's \"[2] NHẮN BẠN\" heading: no second one")
 	_check((list2.find_child("Ally_phuc", true, false) as Button).disabled and list2.find_child("AllyRowWhy", true, false) != null, "the slot used: every button off, the day's reason under the row")
 	list.queue_free()
 	list2.queue_free()

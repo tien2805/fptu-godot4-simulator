@@ -275,12 +275,17 @@ static func state_text(id: String, director: Object) -> String:
 static func build_today_row(list: VBoxContainer, phone: StoryPhone) -> void:
 	var director: Object = phone.director if phone != null else null
 	var roam: Object = phone.roam if phone != null else null
-	var cap := Label.new()
-	cap.name = "AllyRowTitle"
-	cap.text = T_ROW
-	cap.add_theme_font_size_override("font_size", 16)
-	cap.add_theme_color_override("font_color", StoryPhone.PINK)
-	list.add_child(cap)
+	var headed: bool = false             # review S10: week's page writes "[2] NHẮN BẠN" itself; one heading only
+	for ch: Node in list.get_children():
+		if ch is Label and (ch as Label).text.contains(T_ROW):
+			headed = true
+	if not headed:
+		var cap := Label.new()
+		cap.name = "AllyRowTitle"
+		cap.text = T_ROW
+		cap.add_theme_font_size_override("font_size", 16)
+		cap.add_theme_color_override("font_color", StoryPhone.PINK)
+		list.add_child(cap)
 	var row := HFlowContainer.new()
 	row.name = "AllyRow"
 	row.add_theme_constant_override("h_separation", 6)
