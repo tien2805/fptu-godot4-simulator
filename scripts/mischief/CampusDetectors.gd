@@ -3,10 +3,12 @@
 # campus", 780 CV; plan docs/superpowers/plans/2026-11-26-w10-mischief2.md T3). Detectors in the PrankDetectors pattern,
 # each with its own reaction (react(ctx), called by PrankReactions.play). Campus points are campus-local (FPTUCampusBuilder)
 # through the roam's campus_xf.
-#   XinVia       the emote "Cúi chào" within 4 m of the toad statue of the courtyard: "ting", a glint in its eyes, and
-#                Perks.hold("prank.xin_via", {"class_free_miss": 1.0}) (StageShell.free_misses adds it) until the next
-#                class or stage result, slot use or day change (XinViaWatch, under /root/StageManager: it outlives the roam).
-#                Every bow holds it again (one hold at a time); the line ticks once.
+#   XinVia       the emote "Cúi chào" within 4 m of the toad statue of the courtyard: "ting", a glint in its eyes. The bow
+#                that ticks the line (the campus page open) holds Perks "prank.xin_via" once: class_free_miss topped up to
+#                1 in total (via_value: the max with Linh's, never the sum), until the next class or stage result, a slot,
+#                a new day, a change of StoryDirector.active, a load or a new story (another roam scene), the menu (a
+#                scene that is neither the roam nor a class) (XinViaWatch, under /root/StageManager: it outlives the
+#                roam). Later bows only ting.
 #   TamHoSen     on foot within 7 m of the lotus pond's centre: one star, Chú Bảy's whistle from the gate, Lu barks.
 #   NguGat       the emote "Ngủ gật" in the canteen while cô Tư (built here while the player is near) turns every 5 to 7 s
 #                with a 0.6 s head tell; only seconds slept behind her back count, 20 in total; caught: the ladle.
@@ -27,6 +29,9 @@ const KMH: float = 1.0 / 3.6
 const T_FEED: String = "Cho Lu ăn cá viên · %d Cóc Vàng"
 const T_POOR: String = "Không đủ Cóc Vàng mua cá viên"
 const XIN_VIA: String = "prank.xin_via"
+const ROAM_SCENE: String = "res://scenes/FreeRoam.tscn"
+## The classes that read StageShell.free_misses().
+const CLASS_SCENES: Array[String] = ["res://scenes/Stage3_ClassroomFAP.tscn", "res://scenes/Stage4_Vovinam.tscn"]
 
 
 static func make(kind: String) -> PrankDetectors.Detector:
@@ -115,30 +120,63 @@ static func watch_parent(tree: SceneTree) -> Node:
 	return sm if sm != null else tree.root
 
 
-## Holds xin_via and makes sure the watcher runs (one).
+## The free misses xin_via adds: enough to make 1 in total with every other class_free_miss source (Linh's perk, owned
+## or held), never more: max(1, others) = others + via_value(). 0 when the others already give 1.
+static func via_value() -> float:
+	var others: float = 0.0
+	for src: Variant in Perks.table.keys():
+		if String(src) != XIN_VIA and not Perks.held.has(src) and Progress.has(String(src)):
+			others += float((Perks.table[src] as Dictionary).get("class_free_miss", 0.0))
+	for src2: Variant in Perks.held.keys():
+		if String(src2) != XIN_VIA and Perks.held[src2] is Dictionary:
+			others += float((Perks.held[src2] as Dictionary).get("class_free_miss", 0.0))
+	return clampf(1.0 - others, 0.0, 1.0)
+
+
+## Holds xin_via (via_value) and makes sure the watcher runs (one), with what it compares against.
 static func hold_via(tree: SceneTree) -> XinViaWatch:
-	Perks.hold(XIN_VIA, {"class_free_miss": 1.0})
+	Perks.hold(XIN_VIA, {"class_free_miss": via_value()})
 	if tree == null:
 		return null
 	var host: Node = watch_parent(tree)
 	var w: Node = host.get_node_or_null("XinViaWatch")
-	if w is XinViaWatch and not w.is_queued_for_deletion():
-		(w as XinViaWatch).plays0 = plays_total(tree)
-		return w
-	var nw := XinViaWatch.new()
-	nw.name = "XinViaWatch"
-	nw.plays0 = plays_total(tree)
-	host.add_child.call_deferred(nw)
+	var nw: XinViaWatch = w as XinViaWatch if w is XinViaWatch and not w.is_queued_for_deletion() else null
+	if nw == null:
+		nw = XinViaWatch.new()
+		nw.name = "XinViaWatch"
+		host.add_child.call_deferred(nw)
+	nw.remember(tree)
 	return nw
 
 
-## Releases the xin_via hold on the next stage or class result (StageManager.best_stats plays grow), a slot spent or a
-## new day (StoryDirector.slot_spent / day_changed). Lives under the StageManager autoload (a class runs in another
-## scene than the roam); polls once a second; frees itself once the hold is gone.
+static func is_roam_scene(n: Node) -> bool:
+	return n != null and n.scene_file_path == ROAM_SCENE
+
+
+static func is_class_scene(n: Node) -> bool:
+	return n != null and n.scene_file_path in CLASS_SCENES
+
+
+## Releases the xin_via hold on the next stage or class result (StageManager.best_stats plays grow), a slot spent, a new
+## day (StoryDirector.slot_spent / day_changed, and its day or active read at each poll: load_game, from_dict and
+## new_story set them without the signal), another roam scene than the bow's (a load, a new story, a class quit back to
+## the roam) or a scene that is neither the roam nor a class (the menu, a story lair). Lives under the StageManager
+## autoload (a class runs in another scene than the roam); polls once a second; frees itself once the hold is gone.
 class XinViaWatch extends Node:
 	const POLL_S: float = 1.0
 	var plays0: int = -1
+	var day0: int = -1
+	var active0: bool = false
+	var scene0: int = 0                   # instance id of the roam scene of the bow (0: none, a test)
 	var _t: float = 0.0
+
+	## What the hold is compared against: the plays, the story day and active, the roam scene.
+	func remember(tree: SceneTree) -> void:
+		plays0 = CampusDetectors.plays_total(tree)
+		var sd: Node = tree.root.get_node_or_null("StoryDirector")
+		day0 = int(sd.get("day")) if sd and "day" in sd else -1
+		active0 = bool(sd.get("active")) if sd and "active" in sd else false
+		scene0 = tree.current_scene.get_instance_id() if tree.current_scene else 0
 
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -155,14 +193,34 @@ class XinViaWatch extends Node:
 			_t = 0.0
 			poll()
 
-	## A stage result since the hold, or the hold gone: release and leave.
+	## The hold gone, a stage result, another day or story state, another scene: release and leave. Else the value
+	## follows Linh's perk (an unlock after the bow keeps the total at 1).
 	func poll() -> void:
 		if not CampusDetectors.via_held():
 			queue_free()
 			return
-		var n: int = CampusDetectors.plays_total(get_tree())
+		var tree: SceneTree = get_tree()
+		var n: int = CampusDetectors.plays_total(tree)
 		if plays0 >= 0 and n > plays0:
 			done()
+			return
+		var sd: Node = tree.root.get_node_or_null("StoryDirector")
+		if sd and "day" in sd and (int(sd.get("day")) != day0 or bool(sd.get("active")) != active0):
+			done()
+			return
+		var cs: Node = tree.current_scene
+		if cs != null:                    # null: between two scenes
+			if CampusDetectors.is_roam_scene(cs):
+				if scene0 != 0 and cs.get_instance_id() != scene0:
+					done()
+					return
+			elif not CampusDetectors.is_class_scene(cs):
+				done()
+				return
+		var v: float = CampusDetectors.via_value()
+		var now: Dictionary = Perks.held.get(CampusDetectors.XIN_VIA, {})
+		if not is_equal_approx(float(now.get("class_free_miss", 0.0)), v):
+			Perks.hold(CampusDetectors.XIN_VIA, {"class_free_miss": v})
 
 	func _on_slot(_day: int, _use: String) -> void:
 		done()
@@ -196,9 +254,9 @@ class XinVia extends PrankDetectors.Detector:
 		var t: Vector3 = toad()
 		book.sound("ting", t + Vector3(0.0, 3.0, 0.0), 0.0, 1.2)
 		_glint(t)
-		if not CampusDetectors.via_held():
+		# only the bow that ticks the line holds (a closed page ticks nothing, a done line never fires again)
+		if not done() and MischiefBook.page_open("campus") and fire({"at": t}):
 			CampusDetectors.hold_via(book.get_tree() if book.is_inside_tree() else null)
-		fire({"at": t})
 
 	## Two golden sparks in the toad's eyes for a second (campus-local eyes at toad + (+-0.5, 3.7, 1.2)).
 	func _glint(t: Vector3) -> void:
@@ -223,7 +281,7 @@ class XinVia extends PrankDetectors.Detector:
 
 	func react(_ctx: Dictionary) -> void:
 		if book.roam and book.roam.has_method("flash_hint"):
-			book.roam.call("flash_hint", "Cóc Vàng phù hộ: tiết học tới được sai thêm 1 lần")
+			book.roam.call("flash_hint", "Cóc Vàng phù hộ: tiết học tới được sai 1 lần")
 
 
 ## "Tắm hồ sen": on foot within R of the lotus pond's centre, at the water's height. 2 Hz.

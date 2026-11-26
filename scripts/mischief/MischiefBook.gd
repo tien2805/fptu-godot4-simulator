@@ -265,6 +265,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	for d: PrankDetectors.Detector in detectors:
 		d.disarm()
+	if CampusDetectors.via_held() and is_inside_tree() 			and CampusDetectors.watch_parent(get_tree()).get_node_or_null("XinViaWatch") == null:
+		CampusDetectors.release_via()       # no watcher to carry the hold into a class: it ends with the roam
 	var em: EmoteDirector = emotes()
 	if em and is_instance_valid(em):
 		if em.started.is_connected(_on_emote_started):

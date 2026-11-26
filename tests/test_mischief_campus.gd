@@ -53,13 +53,15 @@ func _initialize() -> void:
 		gd.source_code = "extends Node
 signal slot_spent(day: int, use: String)
 signal day_changed(day: int)
+var day: int = 0
+var active: bool = false
 "
 		gd.reload()
 		story_stub = gd.new()
 		story_stub.name = "StoryDirector"
 		root.add_child(story_stub)
 		story_dir = story_stub
-	sections = [_rows, _locks, _xin_via, _xin_via_release, _pond, _ngu_gat, _thay_oi, _drum, _photobomb, _khong_dat_xe, _lu]
+	sections = [_rows, _locks, _xin_via, _xin_via_release, _xin_via_rules, _pond, _ngu_gat, _thay_oi, _drum, _photobomb, _khong_dat_xe, _lu]
 
 
 func _process(_d: float) -> bool:
@@ -266,6 +268,42 @@ func _xin_via_release() -> void:
 			story_dir.emit_signal(sig, 2)
 		_check(not CampusDetectors.via_held(), "xin_via: StoryDirector.%s releases it" % sig)
 		_check(nw.is_queued_for_deletion(), "xin_via: the watcher leaves after %s" % sig)
+
+
+## Only the bow that ticks the line holds (never on a locked page, never twice); with Linh's perk the total stays 1;
+## a load or a new story (StoryDirector's day or active changed without a signal) releases it.
+func _xin_via_rules() -> void:
+	print("  xin_via (rules)")
+	_fresh(false)
+	var d: CampusDetectors.XinVia = book.detector("xin_via")
+	tpc.teleport(d.toad() + Vector3(3.0, 0.0, 0.0), 0.0)
+	emotes.started.emit("cui_chao")
+	_check(not CampusDetectors.via_held() and not _done("xin_via"), "xin_via: a bow on a locked campus page holds nothing")
+	for id: String in BE6_IDS + STREET_IDS:
+		Progress.mark("prank", id)
+	Progress.unlock("ally.linh_1", true)
+	emotes.started.emit("cui_chao")
+	_check(_done("xin_via") and CampusDetectors.via_held(), "xin_via: the bow that ticks the line holds")
+	var was: bool = Perks.enabled
+	Perks.enabled = true
+	_check(is_equal_approx(Perks.add("class_free_miss"), 1.0), "xin_via + Linh: 1 free miss in all, the max (%.1f)" % Perks.add("class_free_miss"))
+	_check(StageShell.free_misses() == 1, "xin_via + Linh: StageShell.free_misses() 1 (%d)" % StageShell.free_misses())
+	CampusDetectors.release_via()
+	_check(is_equal_approx(Perks.add("class_free_miss"), 1.0), "Linh alone: 1")
+	Perks.enabled = was
+	emotes.started.emit("cui_chao")
+	_check(not CampusDetectors.via_held(), "xin_via: a later bow (the line done) holds nothing")
+	for what: String in ["day", "active"]:
+		Perks.hold(CampusDetectors.XIN_VIA, {"class_free_miss": 1.0})
+		var nw := CampusDetectors.XinViaWatch.new()
+		nw.remember(self)
+		root.get_node("StageManager").add_child(nw)
+		var keep: Variant = story_dir.get(what)
+		story_dir.set(what, int(keep) + 3 if what == "day" else not bool(keep))
+		nw.poll()
+		_check(not CampusDetectors.via_held(), "xin_via: StoryDirector.%s changed with no signal (a load, a new story): released" % what)
+		story_dir.set(what, keep)
+		nw.free()
 
 
 ## On foot in the lotus pond: one star; riding through or standing at the rim does not.
