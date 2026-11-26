@@ -6,12 +6,21 @@
 #   - the density sets: "phố thưa" shows 45 to 75 % of "phố đông", the market extras hide;
 #   - every cell mesh carries a visibility range; colliders at most MAX_COLLIDERS;
 #   - owns_poi: shop kinds in scope only, and as many POI signs as owned POIs; the atlas tables stay inside the atlas.
+#   - Wave 10: the scope reaches the campus ring roads, D1 / D2, the corridor side streets and Phước Thiện, never the
+#     FPT campus plot; the hard discs (the BE6 site disc of 60 m around BE6Site.center(), every keepout() disc, and two
+#     fake discs standing in for the Wave 10 scripts that do not exist yet) hold no ground prop, collider, mesh vertex or
+#     POI label; neither does the campus plot.
 # Run:  bash tools/gdtest.sh tests/test_street_layer.gd
 extends SceneTree
 
 var fails: Array[String] = []
 ## Keep-clear discs read from the data (not from the layer): [Vector2 centre, float radius].
 var keep: Array = []
+## Wave 10 hard discs of the build: the BE6 site disc, StreetLayer.keepouts(md) and FAKE_HARD.
+var hard: Array = []
+## Fake keep-out discs (the mechanism of keepouts(); BE6Home, HideSpots, RoamEvents, GagProps do not exist yet): one on
+## the Nguyễn Văn Tăng strip ("263"), one on Đường Số 17 (a corridor side street that Wave 10 brings in).
+const FAKE_HARD: Array = [[Vector2(1258.0, -14.0), 15.0], [Vector2(1400.0, -73.0), 12.0]]
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -27,7 +36,12 @@ func _initialize() -> void:
 	if not _check(md != null, "map data loads"):
 		_finish(null)
 		return
-	var layer: StreetLayer = StreetLayer.build(md)
+	var hard_in: Array = StreetLayer.keepouts(md)
+	hard_in.append_array(FAKE_HARD)
+	var layer: StreetLayer = StreetLayer.build(md, [], hard_in)
+	var be6: Vector3 = BE6Site.center()
+	hard = [[Vector2(be6.x, be6.z), 60.0]]
+	hard.append_array(hard_in)
 	print("  build_ms %.1f" % layer.build_ms)
 	print("  stats ", layer.stats)
 	var s: Dictionary = layer.stats
@@ -58,6 +72,10 @@ func _initialize() -> void:
 	var bad_bld: int = 0
 	var bad_water: int = 0
 	var bad_keep: int = 0
+	var bad_plot: int = 0
+	var plot_v: Variant = md.landmark("campus_plot")
+	plot = MapBuilder._open(MapData.poly(plot_v)) if plot_v is Array else PackedVector2Array()
+	_check(plot.size() >= 3, "the FPT campus plot is in the data")
 	var n_inst: int = 0
 	for key: String in layer._ground.keys():
 		var ge: Array = layer._ground[key]
@@ -90,11 +108,16 @@ func _initialize() -> void:
 				bad_water += 1
 			if kc:
 				bad_keep += 1
+				if bad_keep <= 5:
+					print("  prop in a keep-clear disc: ", key, " at ", pts[4])
+			if _in_plot(pts[4]):
+				bad_plot += 1
 	_check(n_inst > 400 and n_inst == layer.placed.size(), "ground props placed (%d instances, %d placed)" % [n_inst, layer.placed.size()])
 	_check(bad_road == 0, "no ground prop footprint on a carriageway (%d)" % bad_road)
 	_check(bad_bld == 0, "no ground prop footprint in a map building (%d)" % bad_bld)
 	_check(bad_water == 0, "no ground prop in water (%d)" % bad_water)
-	_check(bad_keep == 0, "no ground prop footprint in a keep-clear disc (%d)" % bad_keep)
+	_check(bad_keep == 0, "no ground prop footprint in a keep-clear or hard disc (BE6 site, keepout(), fakes) (%d)" % bad_keep)
+	_check(bad_plot == 0, "no ground prop in the FPT campus plot (%d)" % bad_plot)
 	# colliders, independent of the builder: every box footprint (0.5 m grid of the real shape) off every carriageway
 	# (MapBuilder's road index at margin 0) and outside every keep-clear disc of the data
 	var col_road: int = 0
@@ -124,6 +147,8 @@ func _initialize() -> void:
 	# every mesh vertex of the layer (cells, infill, market) clear of the cinematic stages; no low (< 2.4 m) overhead
 	# triangle 0.3 m inside a carriageway (you would ride through it)
 	var near_cine: int = 0
+	var in_hard_v: int = 0
+	var in_plot_v: int = 0
 	var low_on_road: int = 0
 	var meshes: Array = []
 	_collect(layer, meshes)
@@ -136,9 +161,16 @@ func _initialize() -> void:
 				var idx: PackedInt32Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] if mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 				for i: int in range(v.size()):
 					var w: Vector3 = xf * v[i]
+					var wq := Vector2(w.x, w.z)
 					for c: Vector2 in cine:
-						if Vector2(w.x, w.z).distance_to(c) < 45.0:
+						if wq.distance_to(c) < 45.0:
 							near_cine += 1
+					if _in_hard(wq):
+						in_hard_v += 1
+						if in_hard_v <= 3:
+							print("  vertex in a hard disc: ", n.name, " ", w)
+					if _in_plot(wq):
+						in_plot_v += 1
 				if n.name.begins_with("Cell_") and idx.is_empty():
 					for i: int in range(0, v.size() - 2, 3):
 						var ct: Vector3 = xf * ((v[i] + v[i + 1] + v[i + 2]) / 3.0)
@@ -150,6 +182,7 @@ func _initialize() -> void:
 	# POI sign labels: 45 m from every stage; the post-mounted boards (label below 3 m) off the carriageways and outside
 	# every map building
 	var lab_cine: int = 0
+	var lab_hard: int = 0
 	var post_bad: int = 0
 	var posts: int = 0
 	for n: Node in meshes:
@@ -159,6 +192,8 @@ func _initialize() -> void:
 			for c: Vector2 in cine:
 				if q.distance_to(c) < 45.0:
 					lab_cine += 1
+			if _in_hard(q) or _in_plot(q):
+				lab_hard += 1
 			if lp.y < 3.0:
 				posts += 1
 				var bad: bool = MapBuilder._near_carriageway(q, 0.3) or _building_at(q) != 0
@@ -168,6 +203,9 @@ func _initialize() -> void:
 	_check(lab_cine == 0, "no POI label within 45 m of a cinematic stage (%d)" % lab_cine)
 	_check(post_bad == 0, "post-mounted POI boards on clear ground (%d of %d)" % [post_bad, posts])
 	_check(near_cine == 0, "no overhead vertex within 45 m of a cinematic stage (%d)" % near_cine)
+	_check(in_hard_v == 0, "no mesh vertex in a hard disc (BE6 site, keepout(), fakes) (%d)" % in_hard_v)
+	_check(in_plot_v == 0, "no mesh vertex in the FPT campus plot (%d)" % in_plot_v)
+	_check(lab_hard == 0, "no POI label in a hard disc or the campus plot (%d)" % lab_hard)
 	# visibility ranges
 	var no_range: int = 0
 	var n_geo: int = 0
@@ -241,21 +279,39 @@ func _initialize() -> void:
 	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
 	# POIs
 	var owned: int = 0
+	var owned_faked: int = 0   # owned by owns_poi but inside a fake hard disc (+ the board reach): the layer signs it not
 	var wrong: int = 0
 	for p: Dictionary in md.pois():
 		if StreetLayer.owns_poi(p, md):
 			owned += 1
+			if StreetLayer._in_discs(Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))), FAKE_HARD, StreetLayer.POI_FRONT_M + 3.0):
+				owned_faked += 1
 			if not StreetLayer.SHOP_KINDS.has(str(p.get("kind", ""))):
 				wrong += 1
 		elif str(p.get("kind", "")) == "bus_stop" and StreetLayer.owns_poi(p, md):
 			wrong += 1
 	_check(owned >= 10 and wrong == 0, "owned POIs are shops in scope (%d owned)" % owned)
-	_check(int(s.get("poi_signs", 0)) == owned, "one sign per owned POI (%d signs, %d owned)" % [int(s.get("poi_signs", 0)), owned])
+	_check(int(s.get("poi_signs", 0)) == owned - owned_faked, "one sign per owned POI (%d signs, %d owned, %d inside a fake disc)" % [int(s.get("poi_signs", 0)), owned, owned_faked])
+	var be6_poi: int = 0
+	for p: Dictionary in md.pois():
+		if StreetLayer.owns_poi(p, md) and Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))).distance_to(hard[0][0]) < 60.0 + StreetLayer.POI_FRONT_M + 3.0:
+			be6_poi += 1
+	_check(be6_poi == 0, "no POI near the BE6 site disc is owned (its floating label stays; home's) (%d)" % be6_poi)
 	_check(not StreetLayer.owns_poi({"kind": "university", "x": 0.0, "z": 0.0, "display": "x"}, md), "a university is never owned")
 	# scope
 	_check(StreetLayer.in_scope(Vector2(3910.0, -409.0), md), "VGP centre in scope")
 	_check(StreetLayer.in_scope(Vector2(2034.0, -155.0), md), "NVT junction in scope")
 	_check(not StreetLayer.in_scope(Vector2(-2000.0, 2000.0), md), "far away out of scope")
+	# Wave 10: every primary, tertiary and residential way (points on the way's centre line, from the map data)
+	var wide: Dictionary = {"Đường D1 (campus ring)": Vector2(-483.0, -334.0), "Đường D2": Vector2(27.0, 386.0),
+		"Phước Thiện": Vector2(3728.0, -738.0), "Đường Nguyễn Văn Thạnh (corridor side street)": Vector2(1936.0, -249.0),
+		"Đường N3 (campus residential)": Vector2(296.0, -187.0), "Đường Số 17": Vector2(1400.0, -73.0)}
+	for nm: String in wide.keys():
+		_check(StreetLayer.in_scope(wide[nm], md), "%s in scope" % nm)
+	var plot_c: Vector2 = Vector2.ZERO
+	for q: Vector2 in plot:
+		plot_c += q / float(plot.size())
+	_check(plot.size() < 3 or not StreetLayer.in_scope(plot_c, md), "the FPT campus plot is out of scope")
 	# atlas tables
 	var tab_ok: bool = true
 	for t: Array in [StreetLayer.WORDS_NX, StreetLayer.WORDS_NVT, StreetLayer.WORDS_VGP]:
@@ -377,6 +433,21 @@ func _keep_discs(md: MapData, cine: PackedVector2Array) -> void:
 		var at: Variant = s.get("at")
 		if at is Vector3:
 			keep.append([Vector2((at as Vector3).x, (at as Vector3).z), 8.0])
+	keep.append_array(hard)
+
+
+var plot: PackedVector2Array = PackedVector2Array()
+
+
+func _in_hard(q: Vector2) -> bool:
+	for e: Array in hard:
+		if q.distance_to(e[0]) < float(e[1]):
+			return true
+	return false
+
+
+func _in_plot(q: Vector2) -> bool:
+	return plot.size() >= 3 and Geometry2D.is_point_in_polygon(q, plot)
 
 
 func _in_keep(q: Vector2) -> bool:

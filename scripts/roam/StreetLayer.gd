@@ -17,6 +17,10 @@
 # Rules: nothing within 45 m of a baked cinematic stage, 8 m of a story anchor, side-activity start or bus stop, 30 m of
 # the BE6 spawn; ground props never on a carriageway, in a building or in water; colliders only on carts, bike rows (at
 # most MAX_COLLIDERS) and the infill runs. Static only where noted; no autoload names (compiles in --script tests).
+# Wave 10 (plan docs/superpowers/plans/2026-11-26-w10-street.md): the scope is every primary, tertiary and residential
+# way of the map (WIDE_CLASSES) minus the FPT campus plot (FPTUCampusBuilder's); "hard" discs (the BE6 site disc of
+# BE6_CLEAR, home's, and every keepout() disc of KEEPOUT_SCRIPTS) hold no prop, front, collider, overhead triangle or
+# label.
 class_name StreetLayer
 extends Node3D
 
@@ -50,6 +54,17 @@ const MSFT_CLEAR: float = 1.0          # MapBuilder clips msft footprints KERB_W
 const CINE_CLEAR: float = 45.0
 const ANCHOR_CLEAR: float = 8.0
 const SPAWN_CLEAR: float = 30.0
+const BE6_CLEAR: float = 60.0          # Wave 10: the BE6 site disc around BE6Site.center() is home's (a hard disc)
+## Wave 10: every way of these classes is in scope, WIDE_REACH either side (the campus ring roads, the corridor side
+## streets, Phước Thiện, D1, the Vinhomes internal roads).
+const WIDE_CLASSES: Array[String] = ["primary", "primary_link", "tertiary", "tertiary_link", "residential", "living_street"]
+const WIDE_REACH: float = 30.0
+## Wave 10 contract: each of these provides `static func keepout(m: MapData) -> Array` of [Vector2 centre, float radius];
+## the ones that exist are hard discs (keepouts()).
+const KEEPOUT_SCRIPTS: Array[String] = ["res://scripts/home/BE6Home.gd", "res://scripts/roam/HideSpots.gd",
+	"res://scripts/roam/RoamEvents.gd", "res://scripts/mischief/GagProps.gd"]
+## FreeRoam.SKIP_BUILDING_IDS (FPTUCampusBuilder builds its own there): never a front on them.
+const SKIP_BUILDING_IDS: Array = [13698121, 605379726, 605379727, 605379728]
 const MAX_COLLIDERS: int = 80
 const PROP_KINDS: Array[String] = ["bike", "set", "stool", "cart", "bin", "pot", "aboard", "box", "tyres"]
 ## A nose-in motorbike's footprint radius (1.9 m long): its tail must stay off the carriageway.
@@ -138,6 +153,9 @@ static var _vin_c: Vector2 = Vector2.ZERO
 static var _vin_r: float = 0.0
 static var _scope_idx: SegIndex = null
 static var _cine_pts: PackedVector2Array = PackedVector2Array()
+static var _plot: PackedVector2Array = PackedVector2Array()   # the FPT campus plot (out of scope)
+static var _plot_bb: Rect2 = Rect2()
+static var _hard_s: Array = []                # the BE6 disc + keepouts() of _scope_md (owns_poi's view)
 
 var md: MapData = null
 var build_ms: float = 0.0
@@ -185,6 +203,9 @@ var _s_vin_c: Vector2 = Vector2.ZERO
 var _s_vin_r: float = 0.0
 var _s_cine: PackedVector2Array = PackedVector2Array()
 var _bld_scoped: Dictionary = {}              # id -> true: a building with a point in scope (it gets fronts)
+var _s_plot: PackedVector2Array = PackedVector2Array()
+var _s_plot_bb: Rect2 = Rect2()
+var _hard: Array = []                         # [Vector2 centre, float radius]: the hard discs of this build
                    # [Vector3 pos, Basis, float w, float h, String text]
 
 
@@ -217,22 +238,23 @@ static func attach(roam: Node3D) -> Node:
 	s.md = m
 	s._t0 = Time.get_ticks_usec()
 	_start_texture_load()
-	s._prep_main(extra)
+	s._prep_main(extra, keepouts(m))
 	s.main_ms = float(Time.get_ticks_usec() - s._t0) / 1000.0
 	s._task = WorkerThreadPool.add_task(s._build_data.bind(true))
 	return s
 
 
 ## Builds the whole layer for `m` (no scene tree needed; the test calls it headless). `extra_keep`: more
-## [Vector2 centre, float radius] discs to keep clear (the story anchors).
-static func build(m: MapData, extra_keep: Array = []) -> StreetLayer:
+## [Vector2 centre, float radius] discs to keep clear (the story anchors); `hard_keep`: more hard discs (attach passes
+## keepouts(m)), on top of the BE6 site disc.
+static func build(m: MapData, extra_keep: Array = [], hard_keep: Array = []) -> StreetLayer:
 	register_look_row()
 	var s := StreetLayer.new()
 	s.name = "StreetLayer"
 	s.md = m
 	s._t0 = Time.get_ticks_usec()
 	_start_texture_load()
-	s._prep_main(extra_keep)
+	s._prep_main(extra_keep, hard_keep)
 	s._build_data(false)
 	s._finish_build()
 	return s
@@ -250,10 +272,13 @@ func _notification(what: int) -> void:
 
 
 ## True when the map-plane point is in the street layer's scope: the vinhomes disc (+ VIN_MARGIN), within VGP_REACH of a
-## skinned VGP building, ROUTE_REACH of the route or NX_REACH of a Nguyễn Xiển way. Wave 10 widens it here.
+## skinned VGP building, ROUTE_REACH of the route, NX_REACH of a Nguyễn Xiển way or (Wave 10) WIDE_REACH of any way of
+## WIDE_CLASSES; never inside the FPT campus plot.
 static func in_scope(p: Vector2, m: MapData = null) -> bool:
 	_prep_scope(m)
 	if _scope_md == null:
+		return false
+	if _plot_bb.has_point(p) and Geometry2D.is_point_in_polygon(p, _plot):
 		return false
 	if p.distance_to(_vin_c) <= _vin_r:
 		return true
@@ -262,7 +287,50 @@ static func in_scope(p: Vector2, m: MapData = null) -> bool:
 
 ## in_scope on the snapshot (worker side; never prepares).
 func _scoped(p: Vector2) -> bool:
+	if _in_plot(p):
+		return false
 	return p.distance_to(_s_vin_c) <= _s_vin_r or _s_idx.within(p)
+
+
+## True inside the FPT campus plot (snapshot; FPTUCampusBuilder owns it).
+func _in_plot(p: Vector2) -> bool:
+	return _s_plot_bb.has_point(p) and Geometry2D.is_point_in_polygon(p, _s_plot)
+
+
+## The hard discs [Vector2 centre, float radius] of map m: the BE6 site disc (BE6Site.center(), BE6_CLEAR, home's) and
+## keepouts(m).
+static func hard_discs(m: MapData) -> Array:
+	var c: Vector3 = BE6Site.center()
+	var out: Array = [[Vector2(c.x, c.z), BE6_CLEAR]]
+	out.append_array(keepouts(m))
+	return out
+
+
+## Every keep-out disc of the Wave 10 scripts that exist (KEEPOUT_SCRIPTS, the Landmarks pattern): their
+## `static func keepout(m: MapData) -> Array` of [Vector2 centre, float radius]; malformed entries are skipped.
+static func keepouts(m: MapData) -> Array:
+	var out: Array = []
+	for path: String in KEEPOUT_SCRIPTS:
+		if not ResourceLoader.exists(path):
+			continue
+		var sc: Script = load(path) as Script
+		if sc == null:
+			continue
+		var got: Variant = sc.call("keepout", m)
+		if not (got is Array):
+			continue
+		for e: Variant in got:
+			if e is Array and (e as Array).size() >= 2 and (e as Array)[0] is Vector2:
+				out.append([(e as Array)[0], float((e as Array)[1])])
+	return out
+
+
+## True when q is within one of the discs [Vector2 centre, float radius] grown by `grow`.
+static func _in_discs(q: Vector2, discs: Array, grow: float) -> bool:
+	for e: Array in discs:
+		if q.distance_to(e[0]) < float(e[1]) + grow:
+			return true
+	return false
 
 
 ## owns_poi on the snapshot (worker side).
@@ -272,7 +340,7 @@ func _owns(p: Dictionary) -> bool:
 	if str(p.get("display", p.get("name", ""))) == "" and str(p.get("name", "")) == "":
 		return false
 	var q := Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0)))
-	return _scoped(q) and _cine_clear(q, POI_CINE_M)
+	return _scoped(q) and _cine_clear(q, POI_CINE_M) and not _in_discs(q, _hard, POI_FRONT_M + 3.0)
 
 
 ## True when the street layer puts this POI's name on a sign (MapBuilder._build_pois then builds no floating label):
@@ -289,7 +357,7 @@ static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
 	for c: Vector2 in _cine_pts:
 		if q.distance_to(c) < POI_CINE_M:
 			return false
-	return true
+	return not _in_discs(q, _hard_s, POI_FRONT_M + 3.0)
 
 
 ## The LookSwitch row "phố" ([Shift+F10] after "tòa"): phố đông / phố thưa, saved as look/street. Safe to repeat.
@@ -376,7 +444,7 @@ static func prop_material() -> StandardMaterial3D:
 
 ## Main thread: the shared caches (scope, MapBuilder's road and water indexes and shophouse material, the side-activity
 ## spots) and the keep-clear discs; everything after only reads them.
-func _prep_main(extra_keep: Array) -> void:
+func _prep_main(extra_keep: Array, hard_keep: Array = []) -> void:
 	_prep_scope(md)
 	# the worker reads this snapshot, never the statics (a main-thread in_scope / owns_poi call with another MapData
 	# during the build would rebuild them)
@@ -384,6 +452,13 @@ func _prep_main(extra_keep: Array) -> void:
 	_s_vin_c = _vin_c
 	_s_vin_r = _vin_r
 	_s_cine = _cine_pts
+	_s_plot = _plot
+	_s_plot_bb = _plot_bb
+	var be6: Vector3 = BE6Site.center()
+	_hard = [[Vector2(be6.x, be6.z), BE6_CLEAR]]
+	for e: Variant in hard_keep:
+		if e is Array and (e as Array).size() >= 2:
+			_hard.append([(e as Array)[0], float((e as Array)[1])])
 	MapBuilder._prepare_road_index(md)
 	MapBuilder._prepare_water_hash(md)
 	MapBuilder._mat_for_style("shophouse")
@@ -541,7 +616,20 @@ static func _prep_scope(m: MapData) -> void:
 		var o: PackedVector2Array = MapBuilder._open(MapData.poly(b.get("outer", [])))
 		for i: int in range(o.size()):
 			_scope_idx.add(o[i], o[(i + 1) % o.size()], VGP_REACH, 2)
+	for r: Dictionary in m.roads():
+		if not WIDE_CLASSES.has(str(r.get("class", ""))):
+			continue
+		var wp: PackedVector2Array = MapData.poly(r.get("points", []))
+		for i: int in range(wp.size() - 1):
+			_scope_idx.add(wp[i], wp[i + 1], WIDE_REACH, 3)
+	_plot = PackedVector2Array()
+	_plot_bb = Rect2()
+	if m.landmark("campus_plot") is Array:
+		_plot = MapBuilder._open(MapData.poly(m.landmark("campus_plot")))
+		if _plot.size() >= 3:
+			_plot_bb = MapBuilder._bbox(_plot)
 	_cine_pts = NightRoads.cine_clear_points()
+	_hard_s = hard_discs(m)
 
 
 # --- keep-clear -------------------------------------------------------------------------------------------------------
@@ -562,6 +650,8 @@ func _prep_keep(extra_keep: Array) -> void:
 	for e: Variant in extra_keep:
 		if e is Array and (e as Array).size() >= 2:
 			_keep.add((e as Array)[0], float((e as Array)[1]))
+	for e: Array in _hard:
+		_keep.add(e[0], float(e[1]))
 
 
 # --- buildings and areas ----------------------------------------------------------------------------------------------
@@ -610,6 +700,8 @@ func _prep_buildings() -> void:
 					_bld.add(q, id)
 		else:
 			_bld.add(o, id)
+		if SKIP_BUILDING_IDS.has(id):
+			continue
 		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
 			if _scoped(c):
 				_bld_scoped[id] = true
@@ -637,6 +729,8 @@ func _ground_ok(p: Vector2, r: float, own: int = 0) -> bool:
 	if _bld.inside(p, own):
 		return false
 	if MapBuilder._in_water(p):
+		return false
+	if _in_plot(p):
 		return false
 	return not _keep.hits(p, r)
 
@@ -2310,7 +2404,7 @@ func _build_poi_signs() -> void:
 				var bd2: float = INF
 				for f: Dictionary in _fronts:
 					var cp3: Vector2 = Geometry2D.get_closest_point_to_segment(q, f["a"], f["c"])
-					if cp3.distance_to(q) < bd2 and float(f["len"]) >= 3.0 and _cine_clear(cp3, CINE_CLEAR + 3.0):
+					if cp3.distance_to(q) < bd2 and float(f["len"]) >= 3.0 and _cine_clear(cp3, CINE_CLEAR + 3.0) and not _in_discs(cp3, _hard, 3.0):
 						bd2 = cp3.distance_to(q)
 						best = f
 		var pos: Vector3
@@ -2451,13 +2545,21 @@ static func _cell_dist(focus: Vector2, key: Vector2i, size: float) -> float:
 ## Worker (end of the data): drops the overhead triangles within CINE_CLEAR of a baked cinematic stage.
 func _clip_cells() -> void:
 	var dropped: int = 0
+	var hard: int = 0
 	for key: Vector2i in _geo.keys():
 		var cell_c := Vector2((float(key.x) + 0.5) * CELL_M, (float(key.y) + 0.5) * CELL_M)
+		var geo: Geo = _geo[key]
 		for q: Vector2 in _s_cine:
 			if q.distance_to(cell_c) < CINE_CLEAR + CELL_M:
-				dropped += (_geo[key] as Geo).clear_discs(_s_cine, CINE_CLEAR + 0.5)
+				dropped += geo.clear_discs(_s_cine, CINE_CLEAR + 0.5)
 				break
+		for e: Array in _hard:   # Wave 10: the hard discs (BE6 site, keepout()) and the campus plot
+			if (e[0] as Vector2).distance_to(cell_c) < float(e[1]) + CELL_M:
+				hard += geo.clear_discs(PackedVector2Array([e[0]]), float(e[1]) + 0.5)
+		if _s_plot.size() >= 3 and _s_plot_bb.grow(CELL_M).has_point(cell_c):
+			hard += geo.clear_poly(_s_plot)
 	stats["cine_tris_dropped"] = dropped
+	stats["hard_tris_dropped"] = hard
 
 
 func _commit_holders() -> void:
@@ -2731,6 +2833,33 @@ class Geo:
 				for c: Vector2 in pts:
 					if q.distance_to(c) < rad:
 						bad = true
+			if bad:
+				dropped += 1
+				continue
+			for k: int in range(3):
+				nv.append(v[i + k])
+				nn.append(nm[i + k])
+				nu.append(uv[i + k])
+				if col_on:
+					nc.append(cl[i + k])
+		v = nv
+		nm = nn
+		uv = nu
+		cl = nc
+		return dropped
+
+	## Drops every triangle with a vertex inside the polygon (Wave 10: the FPT campus plot); returns how many.
+	func clear_poly(poly: PackedVector2Array) -> int:
+		var nv := PackedVector3Array()
+		var nn := PackedVector3Array()
+		var nu := PackedVector2Array()
+		var nc := PackedColorArray()
+		var dropped: int = 0
+		for i: int in range(0, v.size(), 3):
+			var bad: bool = false
+			for k: int in range(3):
+				if Geometry2D.is_point_in_polygon(Vector2(v[i + k].x, v[i + k].z), poly):
+					bad = true
 			if bad:
 				dropped += 1
 				continue
