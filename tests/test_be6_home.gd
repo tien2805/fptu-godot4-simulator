@@ -1,17 +1,23 @@
 # File: res://tests/test_be6_home.gd
 # Headless test of BE6 as home (Wave 10 stream home, spec 13.1, 13.2) on the real FreeRoam world:
-#   A. the build: BE6Home attached by RoamExtras, its build under BUILD_MS, the podium, the glow (vice_neon, hidden by
+#   A. the build: BE6Home attached by RoamExtras, its build (without the regulars' character builds, which run in attach
+#      when the player starts near BE6) under BUILD_MS, the podium, the glow (vice_neon, hidden by
 #      day), the labels, the red light; the moved playground and the booth stand on the forecourt (y 0, not the road);
 #      the notice board row of BE6Site and the board on the wall behind its point.
 #   B. the cinematics: nothing of BE6Home (every mesh, the night glow included, every collider, the regulars) is clutter
 #      or a body inside any baked stage box near BE6 (FreeRoam's own scan rule), every such stage still passes
 #      cine_stage_ok; nothing inside a Landmarks keep-out disc (the Beverly island) or a BE6Site keep-clear circle.
-#   C. the regulars: five, every day and night post (and the jogger's loop) on the forecourt floor, clear of bodies, out of
-#      every baked stage box near BE6 and every keep-clear circle, 3 m or more from the stalls; the line within SAY_R;
-#      hidden during a cinematic.
+#   C. the regulars: five, built in attach; every day and night post (and the jogger's loop) on the floor, clear of
+#      bodies, out of every baked stage box near BE6 and every keep-clear circle; the stall ladies 1.5-3 m from their own
+#      ShopHost cart (outside its [E] radius), everyone else 3 m or more from both carts; the jogger's loop sampled once
+#      (one lerp a frame); the line within SAY_R; hidden while blocked.
 #   D. Phòng 0611: the second car's [E] (LiftPanel's stays on the first), refused while seen, the faded trip up (metas,
-#      in_room_decay, the room shown, mayhem off, [F] eaten), the fixtures' [E], the bed through a stub director (bed beat
-#      -> complete_step, no beat -> "Chưa buồn ngủ"), the fridge once a day, the trip down, leaving by teleport clears.
+#      in_room_decay, the room shown, mayhem off, [F] eaten), the fixtures' [E] and the bed's label, the bed through a stub
+#      director (bed beat -> complete_step, a used free beat ends, an unused one asks and the confirm holds anywhere in the
+#      room, no beat -> "Chưa buồn ngủ", refused while wanted), the fridge once a story day (in the story's flags) and once
+#      a launch in KHÁM PHÁ CAMPUS, the trip down, leaving by teleport clears; a real play_cinematic during a trip (the
+#      tree paused: the regulars and the room hide, the trip is cut short, nothing else runs; all back after it); a spawn
+#      in the room without the trip (a save) sets in_room; the frame time in the room and on the forecourt (printed).
 #   F. keepout(): pure and cheap, every BE6Home collider corner and every regular's post on the forecourt inside a disc,
 #      the jogger's loop too, no disc over the island.
 #   E. RoomDecor: a temp profile (Progress.path): no slot on a fresh one, one slot per earned decor id (known places,
@@ -21,7 +27,7 @@ extends SceneTree
 
 const WATCHDOG_FRAMES: int = 6000
 const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
-const BUILD_MS: float = 250.0
+const BUILD_MS: float = 30.0
 
 var fails: Array[String] = []
 var frames: int = 0
@@ -62,7 +68,9 @@ func _process(_d: float) -> bool:
 			if not _check(home != null, "BE6Home is attached by RoamExtras"):
 				return _finish()
 			_build()
-			(home.get("regulars") as BE6Regulars).build_all()
+			var rg0: BE6Regulars = home.get("regulars")
+			_check(rg0 != null and rg0.people.size() == 5, "the regulars are built in attach when the player starts near BE6 (%d)" % (rg0.people.size() if rg0 else -1))
+			rg0.build_all()
 			_cinematics()
 			_regulars()
 			_decor()
@@ -86,7 +94,7 @@ func _fr(p: Vector3) -> Vector2:
 func _build() -> void:
 	print("-- A. build")
 	var ms: float = float(home.get("build_ms"))
-	print("  build %.1f ms" % ms)
+	print("  build %.1f ms (the regulars' character builds %.1f ms more)" % [ms, float(home.get("people_ms"))])
 	_check(ms > 0.0 and ms < BUILD_MS, "the build takes under %d ms (%.1f)" % [int(BUILD_MS), ms])
 	var podium: MeshInstance3D = home.get("podium")
 	_check(podium != null and podium.mesh != null and podium.mesh.get_surface_count() == 2, "the podium mesh: skin and solid surfaces")
@@ -112,7 +120,8 @@ func _build() -> void:
 		_check(absf(y) < 0.02, "%s stands on the forecourt at y 0 (%.2f; the road is 0.05)" % [nm, y])
 	var pad: Vector2 = _fr(BE6Site.playground(roam))
 	_check(pad.y + BE6Site.PLAYGROUND_SIZE.y * 0.5 < 13.0, "the playground pad ends before the kerb (f %.1f)" % (pad.y + BE6Site.PLAYGROUND_SIZE.y * 0.5))
-	# the playground centre stays free (the lost card and the regulars stand there), the bench faces +fwd
+	# the playground centre stays free (nothing of home stands on the pad; Collectibles' "be6_playground" card keeps its own
+	# stage clearance and lands about 41 m away, not here), the bench faces +fwd
 	var bx: Transform3D = BE6Builder.playground_bench_xf()
 	_check((-bx.basis.z).dot(BE6Site.fwd()) > 0.99 and bx.origin.distance_to(BE6Site.playground() - BE6Site.fwd() * 4.0) < 0.01,
 		"the playground bench at playground() - fwd * 4, facing +fwd")
@@ -329,7 +338,7 @@ func _decor() -> void:
 	_check(dc.slots.has("decor.ao_khoac_moi") and not bool(dc.slots["decor.ao_khoac_moi"]["known"]) and dc.find_child("Label_ao_khoac_moi", false, false) != null,
 		"an unknown id gets a generic shelf slot with its label")
 	var lab: Label3D = dc.find_child("Label_ao_khoac_moi", false, false) as Label3D
-	_check(lab != null and lab.text == "ao khoac moi", "the generic label is the id (%s)" % (lab.text if lab else "-"))
+	_check(lab != null and lab.text == RoomDecor.T_GENERIC, "the generic label reads Kỷ vật, never the raw id (%s)" % (lab.text if lab else "-"))
 	_check((dc.slots["decor.vovinam_2"]["pos"] as Vector3) == RoomDecor.KNOWN["decor.vovinam_2"][1] and String(dc.slots["decor.vovinam_2"]["name"]) == "poster \"Đai vàng\"",
 		"the Đai vàng poster takes its own place and name")
 	var pos: Array[Vector3] = []
@@ -366,13 +375,18 @@ class StubDirector extends Node:
 	var kind: String = "bed"
 	var completed: String = ""
 	var day: int = 3
+	var used: bool = true
+	var step: String = "d3_free"
+	var flags: Dictionary = {}
 	func beat() -> Dictionary:
 		return {"id": "d3_bed", "kind": kind}
 	func complete_step(id: String) -> bool:
 		completed = id
 		return true
 	func slot_used() -> bool:
-		return true
+		return used
+	func in_free_beat() -> bool:
+		return kind == "free"
 	func end_free_beat() -> bool:
 		completed = "end_free_beat"
 		return true
@@ -392,6 +406,14 @@ var room: HomeRoom
 var stub_w: StubWanted
 var real_w: Variant
 var d_step: int = 0
+var cine: Node = null
+var t_step: int = 0
+var clock0: float = 0.0
+var samples: Array[float] = []
+var where_at: String = "room"
+const FRAME_N: int = 120
+const SETTLE_N: int = 30
+var settle: int = 0
 
 
 func _room_sync() -> void:
@@ -421,21 +443,45 @@ func _room_sync() -> void:
 
 
 func _room_async() -> bool:
-	if frames > 600:
+	if frames > 3000:
 		fails.append("room step %d timed out" % d_step)
 		return _finish()
 	if room == null:
 		return _finish()
-	if room.busy:
-		return false
 	match d_step:
 		0:
+			if room.busy:
+				return false
 			_room_inside()
 			d_step = 1
 			_check(room.go_down() and room.busy, "the trip down starts")
 		1:
+			if room.busy:
+				return false
 			_room_down()
-			return _finish()
+			_cine_start()
+			d_step = 2
+		2:
+			if Time.get_ticks_msec() - t_step < 700:   # about three paused ticks
+				return false
+			_cine_paused()
+			d_step = 3
+		3:
+			if Time.get_ticks_msec() - t_step < 600:   # unpaused ticks again
+				return false
+			_cine_after()
+			where_at = "room"
+			d_step = 4
+		4:
+			if _sample():
+				pl0().call("teleport", BE6Site.spawn().origin, HomeRoom.yaw())
+				room.tick()
+				where_at = "forecourt"
+				d_step = 5
+		5:
+			if _sample():
+				_check(not room.in_room, "back on the forecourt")
+				return _finish()
 	return false
 
 
@@ -447,7 +493,7 @@ func _room_inside() -> void:
 	_check(bool(roam.call("mayhem_blocked")), "mayhem_blocked() inside")
 	var lp: Vector3 = room.local_player()
 	_check(absf(lp.y) < 0.3, "the player stands on the room floor (%.2f)" % lp.y)
-	var want: Dictionary = {"door": HomeRoom.T_DOWN, "bed": HomeRoom.T_BED, "wardrobe": HomeRoom.T_WARDROBE, "laptop": HomeRoom.T_DESK,
+	var want: Dictionary = {"door": HomeRoom.T_DOWN, "bed": HomeRoom.T_NOT_SLEEPY, "wardrobe": HomeRoom.T_WARDROBE, "laptop": HomeRoom.T_DESK,
 		"folder": HomeRoom.T_PROFILE, "shelf": HomeRoom.T_SHELF, "fridge": HomeRoom.T_FRIDGE}
 	for n: String in want.keys():
 		var b: Dictionary = Interact.best(RoomBuilder.fixture_point(n) + Vector3(0.0, 0.05, 0.0), false, roam)
@@ -468,28 +514,67 @@ func _room_inside() -> void:
 	st.director = dir
 	var old_sr: Variant = roam.get("story_roam")
 	roam.set("story_roam", st)
+	var bed_p: Vector3 = RoomBuilder.fixture_point("bed") + Vector3(0.0, 0.05, 0.0)
+	_check(String(Interact.best(bed_p, false, roam).get("label", "")) == HomeRoom.T_BED, "a bed beat: the bed reads Đi ngủ (kết thúc ngày)")
+	# S2: wanted, the bed refuses the way the pink marker does
+	stub_w.stars = 1
+	roam.set("_hint_flash", "")
+	room.use_bed()
+	_check(dir.completed == "" and String(roam.get("_hint_flash")) == StoryRoam.BLOCKED_HINT, "wanted: the bed refuses with the marker's hint (%s)" % dir.completed)
+	stub_w.stars = 0
 	room.use_bed()
 	_check(dir.completed == "d3_bed" and dir.spawn == null, "the bed completes the bed beat (%s)" % dir.completed)
 	dir.kind = "free"
 	dir.completed = ""
+	var fl: String = String(Interact.best(bed_p, false, roam).get("label", ""))
+	_check(fl == StoryRoam.bed_label(dir.beat()), "a free beat: the bed reads the marker's bed_label (%s)" % fl)
 	room.use_bed()
 	_check(dir.completed == "end_free_beat", "the bed ends a used free beat (%s)" % dir.completed)
+	# an unused free beat: the bed asks; the confirm holds anywhere in the room (the in_room meta), then sleeps the slot
+	dir.completed = ""
+	dir.used = false
+	st.ui = CanvasLayer.new()
+	room.use_bed()
+	_check(st.sleep_confirm_open() and dir.completed == "", "an unused free beat: the bed opens the sleep confirm")
+	var o: Transform3D = RoomBuilder.origin_xf()
+	var far_p: Vector3 = o * Vector3(0.0, 0.05, 0.0)
+	for c: Vector3 in [Vector3(2.4, 0.05, 1.8), Vector3(-2.4, 0.05, 1.8), Vector3(2.4, 0.05, -1.8), Vector3(-2.4, 0.05, -1.8)]:
+		if (o * c).distance_to(bed_p) > far_p.distance_to(bed_p):
+			far_p = o * c
+	pl0().call("teleport", far_p, HomeRoom.yaw())
+	var away: float = Vector2(far_p.x, far_p.z).distance_to(Vector2(bed_p.x, bed_p.z))
+	_check(st.sleep_still_valid(), "the confirm still holds across the room (%.1f m from the bed, marker radius %.1f)" % [away, StoryRoam.MARKER_RADIUS])
+	_check(st.confirm_sleep() and dir.completed == "end_free_beat", "[Enter] sleeps the free beat away (%s)" % dir.completed)
+	dir.used = true
 	dir.kind = "stage"
 	roam.set("_hint_flash", "")
+	_check(String(Interact.best(bed_p, false, roam).get("label", "")) == HomeRoom.T_NOT_SLEEPY, "no bed beat: the bed reads Chưa buồn ngủ")
 	room.use_bed()
 	_check(String(roam.get("_hint_flash")) == HomeRoom.T_NOT_SLEEPY, "no bed beat: Chưa buồn ngủ")
-	# the fridge: once a story day
-	_check(room.fridge_key() == "day_3", "the fridge counts story days (%s)" % room.fridge_key())
+	# the fridge: once a story day, kept in the story's flags (the director outlives the free-roam scene)
+	_check(room.fridge_key() == "day_3_0", "the fridge counts story days (%s)" % room.fridge_key())
 	room.use_fridge()
 	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK, "the first trà đá of the day is free")
+	_check(String(dir.flags.get("fridge_day", "")) == "day_3_0", "the day of the free trà đá is in the story's flags")
 	room.use_fridge()
 	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_EMPTY, "the second one is not")
+	dir.flags["free_days"] = 2
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK, "a free day after the ending is a new day")
 	dir.day = 4
 	room.use_fridge()
 	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK, "a new day, a new trà đá")
 	roam.set("story_roam", old_sr)
+	st.ui.free()
 	st.free()
 	dir.free()
+	# KHÁM PHÁ CAMPUS: once a game launch (a static)
+	HomeRoom.fridge_free = false
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_OK and HomeRoom.fridge_free, "free roam: the first trà đá is free")
+	room.use_fridge()
+	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_EMPTY, "free roam: once a launch")
+	HomeRoom.fridge_free = false
 	# the wardrobe calls change_clothes, then the phone's wardrobe page
 	room.use_wardrobe()
 	_check(stub_w.changed == 1, "the wardrobe calls wanted.change_clothes()")
@@ -515,6 +600,75 @@ func _room_down() -> void:
 	stub_w.free()
 
 
+func pl0() -> Node3D:
+	return roam.get("player") as Node3D
+
+
+## B1 / M1: a real cinematic (FreeRoam.play_cinematic pauses the tree) starts during the trip down.
+func _cine_start() -> void:
+	print("-- D2. a cinematic during the trip")
+	var rg: BE6Regulars = home.get("regulars")
+	room.enter_room()
+	rg.tick(0.25)
+	_check(rg.shown and room.room_root.visible, "before it: the regulars and the room show")
+	_check((home.get("tick_timer") as Timer).process_mode == Node.PROCESS_MODE_ALWAYS, "the 4 Hz tick runs while the tree is paused")
+	_check(room.go_down() and room.busy, "a trip down starts")
+	cine = roam.call("play_cinematic", CineTimeline.load_slot("cine_d4_stare"), {"manual": true, "music": false, "fade": false, "xf": BE6Site.spawn()})
+	_check(cine != null and paused, "a real cinematic pauses the tree during the trip")
+	clock0 = rg._clock
+	t_step = Time.get_ticks_msec()
+
+
+func _cine_paused() -> void:
+	var rg: BE6Regulars = home.get("regulars")
+	var vis: Array[String] = []
+	for id: String in rg.people.keys():
+		if (rg.people[id] as Node3D).visible:
+			vis.append(id)
+	_check(not rg.shown and vis.is_empty() and not rg.bubble.visible, "paused in a cinematic: every regular hides (%s)" % ", ".join(vis))
+	_check(not room.room_root.visible, "paused in a cinematic: the room hides")
+	_check(not room.busy and not room._fade.visible and room._fade.modulate.a == 0.0, "the trip is cut short, no black overlay over the cinematic")
+	_check(rg._clock == clock0, "the paused tick does nothing else (the regulars' clock stands: %.2f)" % rg._clock)
+	if cine != null and is_instance_valid(cine):
+		cine.call("_finish", true)
+	_check(not paused, "the cinematic ends, the tree runs")
+	t_step = Time.get_ticks_msec()
+
+
+func _cine_after() -> void:
+	var rg: BE6Regulars = home.get("regulars")
+	_check(roam.get("cine_player") == null and rg.shown, "after the cinematic the regulars show again")
+	_check(room.in_room == room.player_inside() and room.room_root.visible == room.in_room, "after it the room shows exactly while the player is in it (%s)" % room.in_room)
+	# M4: a spawn in the room without the trip (a saved spot) -> the tick sets in_room, the door [E] works
+	room.leave_room()
+	_check(not room.in_room, "out again")
+	pl0().call("teleport", RoomBuilder.origin_xf() * Vector3(0.6, 0.05, 0.6), HomeRoom.yaw())
+	room.tick()
+	_check(room.in_room and bool(roam.get_meta(&"in_room", false)) and room.room_root.visible, "spawned in the room: the tick sets in_room and shows the room")
+	var b: Dictionary = Interact.best(RoomBuilder.fixture_point("door") + Vector3(0.0, 0.05, 0.0), false, roam)
+	_check(String(b.get("label", "")) == HomeRoom.T_DOWN, "spawned in the room: the door [E] reads Xuống sảnh (%s)" % b.get("label", ""))
+
+
+## Plan task 7: the mean process and physics frame times over FRAME_N frames (true once printed).
+func _sample() -> bool:
+	settle += 1
+	if settle <= SETTLE_N:
+		return false   # the first frames after a move (the teleport, the room showing) are not the steady frame
+	samples.append(float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0)
+	samples.append(float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
+	if samples.size() < FRAME_N * 2:
+		return false
+	var pr: float = 0.0
+	var ph: float = 0.0
+	for i: int in FRAME_N:
+		pr += samples[i * 2]
+		ph += samples[i * 2 + 1]
+	samples.clear()
+	settle = 0
+	print("  frame time %s: process %.2f ms, physics %.2f ms (mean of %d frames)" % [where_at, pr / FRAME_N, ph / FRAME_N, FRAME_N])
+	return true
+
+
 # ---------------------------------------------------------------------------
 # C. the regulars
 # ---------------------------------------------------------------------------
@@ -530,13 +684,33 @@ func _regulars() -> void:
 	print("  build ms: ", ", ".join(ms_line))
 	var space: PhysicsDirectSpaceState3D = roam.get_world_3d().direct_space_state
 	var boxes: Array = _stage_boxes()
-	var stalls: Array[Vector3] = [BE6Site.stall_banh_mi(roam), BE6Site.stall_tra_da(roam)]
+	# the stall ladies at their real carts (ShopHost.place_all, the carts players buy from)
+	var placed: Dictionary = ShopHost.place_all(roam)
+	var lady_cart: Dictionary = {"co_o_bu": "banh_mi", "co_sau_hong": "tra_da"}
+	var carts: Dictionary = {}   # place id -> its pos
+	for cid: String in lady_cart.values():
+		if _check(placed.has(cid), "ShopHost placed the %s cart" % cid):
+			carts[cid] = placed[cid]["pos"]
+	for lid: String in lady_cart.keys():
+		var cid2: String = lady_cart[lid]
+		if not placed.has(cid2):
+			continue
+		_check(rg.carts.has(lid), "%s stands at her %s cart (not the fallback post)" % [lid, cid2])
+		var cpos: Vector3 = placed[cid2]["pos"]
+		var cfr: Vector3 = placed[cid2]["front"]
+		for nt2: bool in [false, true]:
+			var lp2: Vector3 = rg.post_of(lid, nt2)
+			var dc: float = Vector2(lp2.x, lp2.z).distance_to(Vector2(cpos.x, cpos.z))
+			var dfr: float = Vector2(lp2.x, lp2.z).distance_to(Vector2(cfr.x, cfr.z))
+			print("  %s %s: %.2f m from the %s cart, %.2f m from its [E] point" % [lid, "night" if nt2 else "day", dc, cid2, dfr])
+			_check(dc >= 1.5 and dc <= 3.0 and dfr > ShopHost.USE_M, "%s %s: %.2f m from her cart (1.5-3), %.2f m from its [E] point (over %.1f)" % [lid, "night" if nt2 else "day", dc, dfr, ShopHost.USE_M])
+	_check((rg.people["co_o_bu"] as Node3D).global_position.distance_to(rg.post_of("co_o_bu", false)) < 0.01, "cô Ổ Bự is placed at her cart post")
 	var pts: Array = []   # [label, point]
 	for id: String in BE6Regulars.ids():
 		if id == "jogger":
 			continue
 		for nt: bool in [false, true]:
-			pts.append(["%s %s" % [id, "night" if nt else "day"], BE6Regulars.post(id, nt)])
+			pts.append(["%s %s" % [id, "night" if nt else "day"], rg.post_of(id, nt)])
 	var n_jog: int = 48
 	var pad_c: Vector2 = _fr(BE6Site.playground(roam))
 	var half: Vector2 = BE6Site.PLAYGROUND_SIZE * 0.5
@@ -550,6 +724,14 @@ func _regulars() -> void:
 	_check(on_pad == 0, "the jogger's loop stays off the playground pad (%d points)" % on_pad)
 	var c0: Vector3 = BE6Regulars.jog_point(0.0)
 	_check(c0.distance_to(BE6Regulars.jog_point(BE6Regulars.jog_length())) < 0.01, "the jogger's loop closes")
+	# the jogger: the loop sampled once in setup, the model cached; a frame is one lerp along it
+	_check(rg._jog_pts.size() == BE6Regulars.JOG_SAMPLES + 1 and rg._jog_yaw.size() == BE6Regulars.JOG_SAMPLES and rg._jog_model != null
+		and rg._jog_root == rg.people["jogger"], "the jogger's loop is sampled once and his model cached")
+	var s0: float = rg.jog_s
+	rg._process(0.5)
+	var ds: float = fposmod(rg.jog_s - s0, rg._jog_len)
+	var off: float = rg._jog_root.global_position.distance_to(BE6Regulars.jog_point(rg.jog_s))
+	_check(absf(ds - BE6Regulars.JOG_SPEED * 0.5) < 0.001 and off < 0.05, "a frame moves the jogger JOG_SPEED * dt along the loop (%.3f m, %.3f m off)" % [ds, off])
 	var bad: Array[String] = []
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.3
@@ -557,8 +739,8 @@ func _regulars() -> void:
 		var p: Vector3 = e[1]
 		var lab: String = e[0]
 		var y: float = _floor_y(space, p, false)
-		if absf(y) > 0.03:
-			bad.append("%s: floor y %.2f" % [lab, y])
+		if absf(y - p.y) > 0.03:
+			bad.append("%s: floor y %.2f (post %.2f)" % [lab, y, p.y])
 		var sq := PhysicsShapeQueryParameters3D.new()
 		sq.shape = sphere
 		sq.transform = Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.9, 0.0))
@@ -572,10 +754,12 @@ func _regulars() -> void:
 			var sz: Vector2 = bx[2]
 			if absf(loc.x) < sz.x * 0.5 + 0.6 and absf(loc.z) < sz.y * 0.5 + 0.6:
 				bad.append("%s: in the stage box of %s" % [lab, bx[0]])
-		for st: Vector3 in stalls:
-			if Vector2(p.x, p.z).distance_to(Vector2(st.x, st.z)) < 3.0:
-				bad.append("%s: within 3 m of a stall" % lab)
-	_check(bad.is_empty(), "every post and the loop: forecourt floor, no body, no stage box, no keep-clear, 3 m from stalls (%s)" % "; ".join(bad.slice(0, 6)))
+		var own: String = String(lady_cart.get(lab.get_slice(" ", 0), ""))
+		for cid3: String in carts.keys():
+			var cp3: Vector3 = carts[cid3]
+			if cid3 != own and Vector2(p.x, p.z).distance_to(Vector2(cp3.x, cp3.z)) < 3.0:
+				bad.append("%s: within 3 m of the %s cart" % [lab, cid3])
+	_check(bad.is_empty(), "every post and the loop: on the floor, no body, no stage box, no keep-clear, 3 m from other carts (%s)" % "; ".join(bad.slice(0, 6)))
 	print("  %d posts and loop points checked" % pts.size())
 	# the line: walk up to chú Tám
 	var pl: Node3D = roam.get("player")
