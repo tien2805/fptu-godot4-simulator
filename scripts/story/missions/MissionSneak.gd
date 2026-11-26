@@ -24,7 +24,7 @@ func _start() -> void:
 	var wave: Array = []
 	var i: int = 0
 	for p: Array in pts.get("patrols", []):
-		wave.append(guard(i, p[0], p[1], {"sight_m": HorrorStalker.SIGHT, "fov_deg": FOV_DEG, "alerted": false}))
+		wave.append(guard(i, p[0], p[1], {"sight_m": patrol_sight(), "fov_deg": FOV_DEG, "alerted": false}))
 		i += 1
 	fight.add_wave(wave)
 	fight.spotted.connect(_on_spotted)
@@ -36,6 +36,16 @@ func _start() -> void:
 		radio("A loop camera hầm r, e đi stealth qua mấy con guard, đừng để aggro nhé.", "Đi nhẹ thôi, đừng để bảo vệ thấy.")
 	else:
 		radio("A mute camera bến r, e lách qua mấy con guard, target là cái container giữa bãi.", "Lẻn tới container giữa bãi, đừng để bị thấy.")
+
+
+## The patrol's sight (HorrorStalker.SIGHT): w9-allies, 15 % shorter with Lớp học 5 (Perks stealth_detect).
+static func patrol_sight(m: float = HorrorStalker.SIGHT) -> float:
+	return m * Perks.mul("stealth_detect")
+
+
+## Trace (w9-allies): the patrol still standing.
+func stealth_guards() -> Array:
+	return fight.alive() if fight != null and not spotted else []
 
 
 func _reset_state() -> void:

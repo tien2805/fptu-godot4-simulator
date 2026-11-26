@@ -133,8 +133,15 @@ func start(p: ThirdPersonController, roam_node: Node, md: MapData, campus: bool,
 	_sfx.bus = WeaponAudio.bus()
 	add_child(_sfx)
 	_build_hud()
+	total = start_bags()   # w9-allies: Biên bản gọn (Coi thi 3) shortens the chore
 	_place_round(total)
 	supervisor.say("Lao động công ích! Nhặt %d bao rác bỏ vô thùng nha em." % total)
+
+
+## The bags of a first round: BAGS, 15 % fewer with Perks service_time (spec 7.4 reads it at the chore's size, not its
+## clock: a shorter clock would make the chore harder, not shorter).
+static func start_bags() -> int:
+	return maxi(MIN_BAGS, roundi(float(BAGS) * Perks.mul("service_time")))
 
 
 func _spot(q: Vector3, r: int) -> Vector3:

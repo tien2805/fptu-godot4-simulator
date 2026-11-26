@@ -135,7 +135,7 @@ static func centre_deg() -> float:
 
 
 static func steady_s() -> float:
-	return float(Difficulty.pick(0.8, 0.5))
+	return float(Difficulty.pick(0.8, 0.5)) * Perks.mul("photo_steady")   # w9-allies: Coi thi 1
 
 
 ## In the middle of every moment he turns his face side-on for this long (the only time a photo is clear).
@@ -662,9 +662,12 @@ func seen_by(eye: Vector3, fwd: Vector3, range_m: float, half_deg: float) -> int
 	return 1 if ducking else 2
 
 
+func stealth_guards() -> Array: return [courier, guard].filter(func(n: Variant) -> bool: return n != null and is_instance_valid(n))   # w9-allies: Trace
+
+
 func add_suspicion(v: float) -> void:
 	var before: float = suspicion
-	suspicion = clampf(suspicion + v, 0.0, 100.0)
+	suspicion = clampf(suspicion + (v * Perks.mul("stealth_detect") if v > 0.0 else v), 0.0, 100.0)   # w9-allies: Lớp học 5
 	set_meter(suspicion)
 	if v > 0.0 and before < 1.0 and suspicion >= 1.0:
 		seen_count += 1

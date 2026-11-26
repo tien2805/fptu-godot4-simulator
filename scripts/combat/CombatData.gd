@@ -200,7 +200,7 @@ static func heavy_chance(base: float) -> float:
 
 ## The perfect-block window of the current difficulty (Thường 0.3 s, Dễ 0.4 s).
 static func perfect_block_s() -> float:
-	return float(Difficulty.pick(PERFECT_BLOCK_S, PERFECT_BLOCK_EASY_S))
+	return float(Difficulty.pick(PERFECT_BLOCK_S, PERFECT_BLOCK_EASY_S)) + minf(Perks.add("counter_window"), PERFECT_BLOCK_S * Perks.CAP)   # w9-allies: Vovinam 3
 
 
 static func archetype(id: String) -> Dictionary:

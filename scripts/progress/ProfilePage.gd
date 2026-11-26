@@ -356,7 +356,7 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 	if not perks.is_empty():
 		list.add_child(_label(T_PERKS, 16, PINK))
 		for p: String in perks:
-			list.add_child(_label("  " + p, 14, TEXT))
+			list.add_child(_label("  " + Perks.describe(p), 14, TEXT))   # w9-allies: the row's name, source and line
 	list.add_child(_label(T_STATS, 16, PINK))
 	list.add_child(_label(stats_line(), 14, TEXT))
 

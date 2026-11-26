@@ -9,6 +9,9 @@
 # ("Hôm nay", "Việc phụ", "Sổ tay", "Hồ sơ"); the order is PhonePages.ORDER, the number keys [1] to [8] open the page with
 # that number, the tab row scrolls when it does not fit. `mode` "story" / "free" picks the pages ("" = story while the
 # director's story is active); set_tab(i) keeps the old indices (0 Tin nhắn, 1 Bằng chứng, 2 Nhiệm vụ, 3 Tủ đồ).
+# w9-allies: the hangouts (StoryAllies, PhoneChat): a chat plays inside the ally's thread (start_hangout(id)), the hero's own
+# bubbles stand on the right ("me": true), an ally's thread ends with "RỦ <tên> ĐI CHƠI" when a hangout can start, the
+# morning invitation is asked for on every step change (StoryAllies.maybe_invite), Linh and Chú Bảy have their colours.
 # While open, player movement / camera input are blocked (block_target.controls_enabled, like the map) and the mouse is
 # free; the game is not paused. [P] or [Esc] closes it (handled in _input, before StageManager's pause key).
 # Built in code; texts are already formatted ({name}) by StoryDirector.add_text.
@@ -25,7 +28,10 @@ const LEGACY_IDS: Array[String] = ["messages", "evidence", "missions", "wardrobe
 const PINK := Color("#FF4FA3")
 const CYAN := Color("#3FF2FF")
 const INK := Color("#1B0F33")
-const SENDER_COLORS: Dictionary = {"Mr.T": Color("#B98CFF"), "Phúc": Color("#FF9A3C"), "Anh Duy": Color("#5BD38A"), "Số lạ": Color("#FF5F7E")}
+const SENDER_COLORS: Dictionary = {"Mr.T": Color("#B98CFF"), "Phúc": Color("#FF9A3C"), "Anh Duy": Color("#5BD38A"), "Số lạ": Color("#FF5F7E"),
+	"Linh": Color("#6EC6FF"), "Chú Bảy": Color("#E0B341")}
+## w9-allies: the hero's own bubbles (a hangout's replies).
+const ME_COLOR := Color("#3FF2FF")
 const WIDTH: float = 380.0
 
 var director: Node
@@ -51,6 +57,12 @@ var _mouse_was: int = Input.MOUSE_MODE_VISIBLE
 var roam: Node = null
 ## w7-travel: StoryTravel (set by its setup): the "Nhiệm vụ" tab offers the xe ôm.
 var travel: StoryTravel = null
+## w9-allies: the hangout playing in this phone (null = none).
+var chat: PhoneChat = null
+## w9-allies: the last bubble of the thread view (PhoneChat types into it).
+var last_bubble: Label = null
+## w9-allies: why the last hangout could not start (shown once in the ally's thread).
+var refusal: String = ""
 
 
 func setup(sd: Node, block: Object = null, roam_node: Node = null) -> void:
@@ -63,6 +75,73 @@ func setup(sd: Node, block: Object = null, roam_node: Node = null) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 	_build()
+	StoryAllies.wire_today()   # w9-allies: stream week's Hôm nay page fills [2] NHẮN BẠN from StoryAllies
+	if director != null and director.has_signal("step_changed") and not director.is_connected("step_changed", _on_step):
+		director.connect("step_changed", _on_step)   # w9-allies: the morning invitation of a free beat
+	_on_step.call_deferred("")
+
+
+func _exit_tree() -> void:
+	if director != null and is_instance_valid(director) and director.has_signal("step_changed") and director.is_connected("step_changed", _on_step):
+		director.disconnect("step_changed", _on_step)
+
+
+## w9-allies: on a free beat the ally with the lowest rank invites the hero (once per beat).
+func _on_step(_id: String) -> void:
+	if director != null and is_instance_valid(director) and in_story():
+		StoryAllies.maybe_invite(director)
+
+
+## w9-allies: starts a hangout with ally `id` (StoryAllies.start commits it) and plays it in that ally's thread. When it
+## cannot start, the reason shows once at the end of the thread. true = started.
+func start_hangout(id: String, opts: Dictionary = {}) -> bool:
+	if chat != null and is_instance_valid(chat):
+		return false
+	var res: Dictionary = StoryAllies.start(id, director, roam, bool(opts.get("force", false)), self)
+	if not bool(res.get("ok", false)):
+		refusal = String(res.get("reason", ""))
+		select_thread(StoryAllies.name_of(id))
+		return false
+	refusal = ""
+	chat = PhoneChat.new()
+	chat.setup(self, res, opts)
+	thread = StoryAllies.name_of(id)
+	page = "messages"
+	add_child(chat)
+	if not _open:
+		open()
+	select_thread(thread)
+	return true
+
+
+## w9-allies: PhoneChat is done (its card closed).
+func end_chat(c: PhoneChat) -> void:
+	if chat == c:
+		chat = null
+	refresh()
+
+
+## w9-allies: the thread scrolled to its newest bubble (after this frame's layout).
+func scroll_to_end() -> void:
+	if scroll != null and scroll.is_inside_tree():
+		_scroll_end.call_deferred()
+
+
+## Waits one frame: the list lays the new bubble or card out first, or the bar's max_value is still the old one.
+func _scroll_end() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if scroll != null and is_instance_valid(scroll) and scroll.is_inside_tree():
+		var bar: VScrollBar = scroll.get_v_scroll_bar()
+		scroll.scroll_vertical = int(bar.max_value) if bar else 1000000
+
+
+func _on_scroll_input(event: InputEvent) -> void:
+	if chat != null and is_instance_valid(chat) and event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			chat.advance()
 
 
 func _build() -> void:
@@ -112,6 +191,7 @@ func _build() -> void:
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.gui_input.connect(_on_scroll_input)   # w9-allies: a click on the thread advances a chat
 	col.add_child(scroll)
 	list = VBoxContainer.new()
 	list.name = "List"
@@ -149,7 +229,10 @@ func open() -> void:
 		block_target.set("controls_enabled", false)
 	_mouse_was = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if director != null and (thread == "" or int(director.call("unread_count")) > 0):
+	if chat != null and is_instance_valid(chat):
+		thread = chat.sender   # w9-allies: back to the hangout
+		page = "messages"
+	elif director != null and (thread == "" or int(director.call("unread_count")) > 0):
 		thread = _default_thread()
 	refresh()
 	opened_changed.emit(true)
@@ -256,6 +339,8 @@ func thread_names() -> PackedStringArray:
 	for m2: Dictionary in texts:
 		if not out.has(String(m2["from"])):
 			out.append(String(m2["from"]))
+	if chat != null and is_instance_valid(chat) and not out.has(chat.sender):
+		out.append(chat.sender)   # w9-allies: a hangout with an ally who never texted before has its thread at once
 	return out
 
 
@@ -391,6 +476,7 @@ func _fill_messages() -> void:
 	director.call("mark_read", thread)
 	var col: Color = SENDER_COLORS.get(thread, Color.WHITE)
 	list.add_child(_label(thread, 18, col, true))
+	last_bubble = null
 	var last_day: int = -1
 	for m: Dictionary in director.get("texts"):
 		if String(m["from"]) != thread:
@@ -401,10 +487,12 @@ func _fill_messages() -> void:
 			var hdr: Label = _label("Ngày %d" % md, 14, Color("#FF7AC8"), true)
 			hdr.name = "DayHeader%d" % md
 			list.add_child(hdr)
+		var me: bool = bool(m.get("me", false))   # w9-allies: the hero's own bubble, on the right in the hero's colour
+		var bc: Color = ME_COLOR if me else col
 		var bubble := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(col.r * 0.25, col.g * 0.2, col.b * 0.3, 0.95)
-		sb.border_color = col
+		sb.bg_color = Color(bc.r * 0.25, bc.g * 0.2, bc.b * 0.3, 0.95)
+		sb.border_color = bc
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(12)
 		sb.content_margin_left = 10
@@ -412,8 +500,51 @@ func _fill_messages() -> void:
 		sb.content_margin_top = 6
 		sb.content_margin_bottom = 6
 		bubble.add_theme_stylebox_override("panel", sb)
-		bubble.add_child(_label(String(m["text"]), 15, Color("#F4F1FF"), false))
-		list.add_child(bubble)
+		last_bubble = _label(String(m["text"]), 15, Color("#F4F1FF"), false)
+		bubble.add_child(last_bubble)
+		if me:
+			var mc := MarginContainer.new()
+			mc.name = "MeBubble"
+			mc.add_theme_constant_override("margin_left", 56)
+			mc.add_child(bubble)
+			list.add_child(mc)
+		else:
+			list.add_child(bubble)
+	_fill_ally_end()
+
+
+## w9-allies: the end of an ally's thread: the chat's widgets while it plays, else the hangout button (when one can
+## start), "Phúc đã xem." (reported), or why not when today is a free beat.
+func _fill_ally_end() -> void:
+	if chat != null and is_instance_valid(chat) and chat.sender == thread:
+		chat.decorate(list, last_bubble)
+		return
+	var id: String = StoryAllies.id_of(thread)
+	if id == "" or director == null:
+		return
+	var why: String = StoryAllies.available(id, director, roam, self)
+	if refusal != "":
+		why = refusal
+		refusal = ""
+	if why == "":
+		var b := Button.new()
+		b.name = "HangoutButton"
+		b.text = StoryAllies.T_BUTTON % StoryAllies.name_of(id).to_upper()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0.0, 40.0)
+		b.add_theme_font_size_override("font_size", 15)
+		b.add_theme_color_override("font_color", CYAN)
+		b.pressed.connect(func() -> void: start_hangout(id))
+		list.add_child(b)
+		list.add_child(_label(StoryAllies.state_text(id, director), 13, Color("#B8A9D9"), false))
+	elif why == StoryAllies.T_SEEN:
+		var seen: Label = _label(StoryAllies.T_SEEN, 13, Color("#8F84A8"), true)
+		seen.name = "SeenLine"
+		list.add_child(seen)
+	elif StoryAllies.in_free_beat(director) and why != StoryAllies.T_MAX:
+		var w: Label = _label(why, 13, Color("#B8A9D9"), false)
+		w.name = "HangoutWhy"
+		list.add_child(w)
 
 
 ## Tab captions after the list is filled (the shown thread is read by then: no stale count).
@@ -468,6 +599,9 @@ func _input(event: InputEvent) -> void:
 	if not _open or not (event is InputEventKey):
 		return
 	var k: InputEventKey = event
+	if chat != null and is_instance_valid(chat) and chat.handle_key(k):   # w9-allies: the hangout's keys first
+		get_viewport().set_input_as_handled()
+		return
 	if k.pressed and not k.echo and (k.physical_keycode == KEY_ESCAPE or k.physical_keycode == KEY_P):
 		close()
 	elif k.pressed and not k.echo and k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_8:

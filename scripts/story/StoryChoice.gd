@@ -40,6 +40,8 @@ var manual: bool = false
 var result: String = ""
 var timed_out: bool = false
 var t: float = 0.0
+## The countdown of this choice: TIMEOUT, +5 s with Linh 2 (Perks choice_time).
+var timeout: float = TIMEOUT
 var phase: int = 0                     # 0 choosing, 1 picked (highlight hold), 2 timed out (comic line), 3 closed
 var focus_i: int = 0
 var dim: ColorRect
@@ -73,6 +75,7 @@ static func open(parent: Node, d: Dictionary, is_manual: bool = false) -> StoryC
 func _ready() -> void:
 	layer = 120
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	timeout = TIMEOUT + Perks.add("choice_time")   # w9-allies: Linh 2
 	_build()
 	var tree: SceneTree = get_tree()
 	_was_paused = tree.paused
@@ -207,7 +210,7 @@ func line_hold() -> float:
 
 
 func remaining() -> float:
-	return maxf(TIMEOUT - t, 0.0)
+	return maxf(timeout - t, 0.0)
 
 
 func _process(_d: float) -> void:
@@ -226,8 +229,8 @@ func step(dt: float) -> void:
 	match phase:
 		0:
 			t += dt
-			if t >= TIMEOUT - 1e-6:
-				t = TIMEOUT
+			if t >= timeout - 1e-6:
+				t = timeout
 				timed_out = true
 				_take(honest())
 				phase = 2
@@ -291,7 +294,7 @@ func _set_focus(i: int) -> void:
 func _refresh() -> void:
 	if bar_fill == null:
 		return
-	var k: float = remaining() / TIMEOUT
+	var k: float = remaining() / timeout
 	bar_fill.size = Vector2(BAR_W * k, 12.0)
 	bar_fill.color = RED if remaining() < 3.0 else ORANGE
 	secs_label.text = str(int(ceil(remaining() - 1e-6)))

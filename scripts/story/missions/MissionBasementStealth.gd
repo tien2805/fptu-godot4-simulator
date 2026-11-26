@@ -204,7 +204,7 @@ func _dress_guards() -> void:
 
 ## A guard in the dark: he sees only in his torch cone.
 func _darken(g: Gunman) -> void:
-	g.patrol_sight_m = dark_sight_m
+	g.patrol_sight_m = patrol_sight(dark_sight_m)   # w9-allies: Lớp học 5
 	g.patrol_fov_deg = dark_fov_deg
 
 

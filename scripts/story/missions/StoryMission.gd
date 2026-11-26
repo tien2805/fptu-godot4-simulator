@@ -24,6 +24,11 @@
 # T8: finish(info) on a ranked beat (StoryRank.MISSIONS) evaluates the run (rank, rank_eval; info gains "rank") and shows
 # the StoryRankCard (unless StoryRankCard.skip_all); `done` waits for the card to close, except in `manual` /
 # `manual_replay` runs (tests), where the card shows without holding `done`.
+# w9-allies (spec 6.2, 7.4): "Chí cốt" (Phúc rank 3, Perks revive_per_day): the first knock-out of a story day in a
+# mission does not end it: Phúc pulls the hero up with REVIVE_HP; the rank still counts it as one fail (spec 6.2;
+# stats["revives"] is extra information only), once per story day
+# (StoryAllies.revive_left / use_revive), and never in a sim (Perks are off there). "Trace" (Anh Duy 1): a stealth
+# mission lists its guards in stealth_guards() and StealthTrace puts them on the radar.
 class_name StoryMission
 extends Node3D
 
@@ -42,6 +47,9 @@ const WARN := Color("#FF5C7A")
 const TOP_W: float = 520.0
 const PROMPT_W: float = 620.0
 const RADIO_W: float = 420.0
+const REVIVE_HP: float = 40.0
+const REVIVE_INVULN_S: float = 1.5
+const T_REVIVE: String = "CHÍ CỐT! Phúc kéo bạn dậy"
 
 var roam: Node3D
 var player: ThirdPersonController
@@ -84,6 +92,8 @@ var rank_card: StoryRankCard = null
 var _card_ctl: bool = true               # the player's controls_enabled before the card froze them
 var _card_bike: PlayerBike = null        # the ridden bike the card locked, and its lock before
 var _card_bike_was: bool = false
+var revives: int = 0                     # w9-allies: Chí cốt revives in this mission (tests)
+var _revive_combat: PlayerCombat = null
 
 
 func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
@@ -111,6 +121,8 @@ func begin() -> void:
 	_radio_script = StoryRadio.lines(String(beat.get("id", "")))
 	_radio_i = 0
 	_start()
+	_hook_revive()
+	StealthTrace.attach(self)   # w9-allies: Trace
 
 
 ## THỬ LẠI after a fail: back to the beat's checkpoint.
@@ -219,6 +231,9 @@ func _freeze_under_card(on: bool) -> void:
 
 func _end() -> void:
 	HudSlots.drop(self)
+	if _revive_combat != null and is_instance_valid(_revive_combat) and _revive_combat.down.is_connected(_on_player_down):
+		_revive_combat.down.disconnect(_on_player_down)
+	_revive_combat = null
 	_lock_weapons(false)
 	if player and is_instance_valid(player):
 		player.combat_speed_cap = INF
@@ -301,6 +316,43 @@ func _sample_hp() -> void:
 # ----- virtuals -----
 func _start() -> void:
 	pass
+
+
+## The guards of a stealth mission (Trace puts them on the radar); [] for every other mission.
+func stealth_guards() -> Array:
+	return []
+
+
+# ----- w9-allies: Chí cốt -----
+func _director() -> Node:
+	if opts.has("director"):
+		return opts["director"]           # tests: a stand-in director
+	return get_node_or_null("/root/StoryDirector") if is_inside_tree() else null
+
+
+func _hook_revive() -> void:
+	var c: Variant = roam.get("combat") if roam and is_instance_valid(roam) and "combat" in roam else null
+	if c is PlayerCombat and not (c as PlayerCombat).down.is_connected(_on_player_down):
+		_revive_combat = c
+		_revive_combat.down.connect(_on_player_down)
+
+
+## PlayerCombat.down is sent inside the hit, before any fight polls is_down(): a revive here is never seen as a loss.
+func _on_player_down() -> void:
+	if state != "running" or _revive_combat == null or not is_instance_valid(_revive_combat):
+		return
+	var sd: Node = _director()
+	if StoryAllies.revive_left(sd) <= 0:
+		return
+	StoryAllies.use_revive(sd)
+	_revive_combat.revive(REVIVE_HP)
+	_revive_combat.invuln_left = REVIVE_INVULN_S
+	revives += 1
+	fails += 1                               # spec 6.2: the rank still counts it as one fail
+	stats["fails"] = fails
+	stats["revives"] = revives
+	popup(T_REVIVE, 2.5, PINK)
+	radio_as("phuc", "Ê dậy! Tao đỡ mày rồi, hôm nay hết lượt nha.", "", 3.5)
 
 
 func _reset() -> void:

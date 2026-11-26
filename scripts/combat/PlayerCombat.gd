@@ -71,6 +71,8 @@ var enabled: bool = true
 var fight_active: bool = false
 var hp: float = CombatData.PLAYER_HP
 var max_hp: float = CombatData.PLAYER_HP
+var _perk_rev: int = -1                    # w9-allies: Perks.revision / Progress.unlock_revision at the last refresh_max_hp
+var _unlock_rev: int = -1
 var state: int = St.IDLE
 var state_t: float = 0.0
 var move: Dictionary = {}
@@ -354,7 +356,8 @@ func can_be_attacked() -> bool:
 
 
 ## Back on the feet with full (or the given) HP: state, queue, block and slow motion cleared.
-func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
+func revive(hp_v: float = INF) -> void:
+	refresh_max_hp()
 	hp = clampf(hp_v, 1.0, max_hp)
 	state = St.IDLE
 	state_t = 0.0
@@ -375,12 +378,41 @@ func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
 	hp_changed.emit(hp)
 
 
+## w9-allies (review S5): max_hp from the perks, now; hp clamped to it. revive() calls it, and _physics_process does when
+## the perks changed (Perks.revision: a food buff held or released; Progress.unlock_revision: an unlock), so Cơm tấm
+## eaten in free roam or a buff ending mid-fight applies at once.
+func refresh_max_hp() -> void:
+	_perk_rev = Perks.revision
+	_unlock_rev = Progress.unlock_revision
+	var m: float = CombatData.PLAYER_HP + minf(Perks.add("max_hp"), CombatData.PLAYER_HP * Perks.CAP)   # w9-allies: Căn tin 5, Cơm tấm
+	if is_equal_approx(m, max_hp):
+		return
+	max_hp = m
+	if hp > max_hp:
+		hp = max_hp
+		hp_changed.emit(hp)
+
+
+## w9-allies (review S1): the factor on damage taken: dmg_taken (Bún bò), raised so that max_hp / factor, the effective
+## HP, stays at or under 115 % of the base (Bụng thép's 115 HP takes full damage; Bún bò alone takes 90 %).
+func dmg_factor() -> float:
+	return maxf(Perks.mul("dmg_taken"), max_hp / (CombatData.PLAYER_HP * (1.0 + Perks.CAP)))
+
+
+## The damage a full bar soaks up, in base damage (100 with no perk, at most 115): a fight counted in hits
+## (MissionBossDark) scales its hit by effective_hp() / PLAYER_HP so its count holds with any perk.
+func effective_hp() -> float:
+	return max_hp / dmg_factor()
+
+
 # ---------------------------------------------------------------------------
 # FRAME
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_dt = delta
+	if _perk_rev != Perks.revision or _unlock_rev != Progress.unlock_revision:
+		refresh_max_hp()                       # w9-allies: the perks changed (two int compares a frame)
 	if player == null or not is_instance_valid(player):
 		roll_ready = false
 		return
@@ -389,7 +421,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
-		hp = minf(max_hp, hp + CombatData.REGEN_RATE * delta)
+		hp = minf(max_hp, hp + CombatData.REGEN_RATE * Perks.mul("regen_rate") * delta)   # w9-allies: Bánh mì
 		hp_changed.emit(hp)
 	var blocked: bool = blocked_fn.is_valid() and bool(blocked_fn.call())   # once per frame
 	var can: bool = _can_act(blocked)
@@ -609,7 +641,7 @@ func _move_pose(m: Dictionary) -> void:
 ## Hit frame: enemies first (the heavy kick hits every one in its arc; a light move the strike target if it is still in
 ## reach, else the nearest in front), else the nearest pedestrian / officer in the Phase W unarmed cone, else a swish.
 func _resolve_hit() -> void:
-	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]), "stagger": float(move["stagger"]),
+	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]) * Perks.mul("melee_dmg"), "stagger": float(move["stagger"]),
 		"push": float(move.get("push", 0.3)), "breaks_block": bool(move.get("breaks_block", false)), "from": player.global_position}
 	var pp: Vector3 = player.global_position
 	var fwd: Vector3 = player.facing_dir()
@@ -868,7 +900,7 @@ func _counter(attacker: Node3D) -> void:
 
 func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = false) -> void:
 	if not god:
-		hp = maxf(0.0, hp - dmg)
+		hp = maxf(0.0, hp - dmg * dmg_factor())   # w9-allies: Bún bò, the effective HP capped at +15 % (review S1)
 	since_damage = 0.0
 	hp_changed.emit(hp)
 	queued = ""
@@ -1001,7 +1033,7 @@ func _start_finisher(e: Node3D) -> void:
 	blocking = false
 	hit_done = false
 	_fin_target = e
-	_fin_kind = "throw" if finishers % 2 == 0 else "sweep"
+	_fin_kind = "21" if Perks.on("finisher_21") and is_last(e) else ("throw" if finishers % 2 == 0 else "sweep")   # w9-allies: Vovinam 5, the leg scissor 21 (a kick clip)
 	finishers += 1
 	_face(e)
 	_chase_left = CombatData.LUNGE_MAX
@@ -1021,6 +1053,7 @@ func _finishing() -> void:
 		hit_done = true
 		if _fin_target != null and is_instance_valid(_fin_target):
 			var r: String = String(_fin_target.call("take_finisher", _fin_kind, player.global_position))
+			if r == "knockdown" and Perks.add("finisher_dmg") > 0.0 and "hp" in _fin_target: _fin_target.set("hp", maxf(1.0, float(_fin_target.get("hp")) - minf(Perks.add("finisher_dmg"), CombatData.FINISHER_DMG * Perks.CAP)))   # w9-allies: Vovinam 1
 			_log("finisher", _fin_target, r)
 			var at: Vector3 = _fin_target.global_position + Vector3(0.0, 1.0, 0.0)
 			_cue("impact_heavy", at, 2.0)
@@ -1034,7 +1067,7 @@ func _finishing() -> void:
 			else:
 				_slowmo()
 			if hud:
-				hud.popup(CombatData.T_FINISHED, CombatHUD.GOLD)
+				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else CombatData.T_FINISHED, CombatHUD.GOLD)
 	if state_t >= CombatData.FINISHER_S:
 		_fin_target = null
 		_last_end = _t
@@ -1109,6 +1142,7 @@ func _throwing() -> void:
 			if d.length_squared() < 0.01:
 				d = player.facing_dir()
 			var r: String = String(_throw_target.call("take_throw", d, player.global_position))
+			if r == "thrown" and Perks.add("throw_dmg") > 0.0 and "hp" in _throw_target: _throw_target.set("hp", maxf(1.0, float(_throw_target.get("hp")) - minf(Perks.add("throw_dmg"), CombatData.THROW_DMG * Perks.CAP)))   # w9-allies: Vovinam 5
 			_log("throw", _throw_target, r)
 			var at: Vector3 = _throw_target.global_position + Vector3(0.0, 1.1, 0.0)
 			_cue("impact_heavy", at, 0.0)

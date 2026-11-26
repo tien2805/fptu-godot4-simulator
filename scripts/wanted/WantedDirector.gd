@@ -14,6 +14,9 @@
 # Hot path (performance gate): `target` is computed once per tick and read by the officers; the officers live in a typed
 # list; the line-of-sight rays reuse one query whose exclusion list is rebuilt only when bodies change (and at most once
 # per maintain); with no heat and no officers tick returns at once; spawns are spread one per physics frame.
+# w9-allies (spec 7.4): Perks wanted_lose (Camera phường) and wanted_search (Coi thi 5) scale LOSE_S and SEARCH_R;
+# wanted_radar shows the pursuers on the radar (blips(), joined to roam.blip_sources); campus_star1_safe (Người nhà): on
+# campus the first star is a telling-off, no guard comes and nobody grabs, and it fades twice as fast.
 class_name WantedDirector
 extends Node3D
 
@@ -52,6 +55,8 @@ const CATCH_S: float = 1.5
 const STUCK_REPLACE_S: float = 3.0       # an officer pinned this long out of view is replaced ...
 const STUCK_FORCE_S: float = 8.0         # ... and after this long even in view
 const BUSTED_TIMELINE: String = "res://scripts/cine/timelines/wanted_busted.gd"
+const T_TOLD_OFF: String = "Chú Bảy nói giùm: bảo vệ chỉ nhắc nhở thôi"
+const RADAR_RED := Color("#FF3B3B")
 
 var heat: float = 0.0
 var stars: int = 0
@@ -128,6 +133,9 @@ func setup(opts: Dictionary) -> void:
 	_rq.collide_with_areas = false
 	target = target_pos()
 	refresh_hud()
+	var bs: Variant = roam.get("blip_sources") if roam else null
+	if bs is Array and not (bs as Array).has(self):
+		(bs as Array).append(self)        # w9-allies: wanted_radar blips
 
 
 func _exit_tree() -> void:
@@ -218,9 +226,9 @@ func tick(delta: float) -> void:
 		last_seen = target
 	else:
 		seen_t += delta
-		if seen_t >= LOSE_S[stars - 1]:
+		if seen_t >= lose_s():
 			_drop_star()
-	if stars > 0:
+	if stars > 0 and not star1_safe():
 		_check_catch(delta)
 	_update_search()
 
@@ -308,8 +316,31 @@ func _drop_star() -> void:
 		cleared.emit()
 
 
+## The seconds unseen before a star drops (LOSE_S with Perks wanted_lose; halved by Người nhà's telling-off).
+func lose_s() -> float:
+	return LOSE_S[clampi(stars, 1, 3) - 1] * Perks.mul("wanted_lose") * (0.5 if star1_safe() else 1.0)
+
+
+## Người nhà (campus_star1_safe): one star on campus is only a telling-off.
+func star1_safe() -> bool:
+	return stars == 1 and Perks.on("campus_star1_safe") and is_campus(target)
+
+
+## Camera phường (wanted_radar): the pursuers on the radar while wanted (FreeRoam asks every blip source at the radar's rate).
+func blips() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if stars == 0 or state != "free" or not Perks.on("wanted_radar"):
+		return out
+	for o: Officer in _officers:
+		if is_instance_valid(o) and not o.is_down():
+			out.append({"pos": Vector2(o.global_position.x, o.global_position.z), "color": RADAR_RED, "shape": "circle"})
+	return out
+
+
 func _on_stars_changed() -> void:
 	peak_stars = maxi(peak_stars, stars)
+	if stars == 1 and star1_safe() and roam and roam.has_method("flash_hint"):
+		roam.call("flash_hint", T_TOLD_OFF)
 	if stars == 0:
 		three_star_t = 0.0
 		second_wave = false
@@ -337,7 +368,7 @@ func refresh_hud() -> void:
 ## The search circle (x, z, radius) while nobody has seen the player for CIRCLE_AFTER_S; ZERO otherwise.
 func search_area() -> Vector3:
 	if state == "free" and stars > 0 and not seen and seen_t >= CIRCLE_AFTER_S:
-		return Vector3(last_seen.x, last_seen.z, SEARCH_R[stars - 1])
+		return Vector3(last_seen.x, last_seen.z, search_radius())
 	return Vector3.ZERO
 
 
@@ -408,7 +439,7 @@ func count_role(role: String) -> int:
 
 
 func search_radius() -> float:
-	return SEARCH_R[clampi(stars, 1, 3) - 1]
+	return SEARCH_R[clampi(stars, 1, 3) - 1] * Perks.mul("wanted_search")
 
 
 ## Spawn an officer (role "guard" | "mr_t" | "police") at `at` or at a free spot 25-45 m from the player, out of view when
@@ -485,7 +516,7 @@ func _maintain() -> void:
 	var campus: int = 1 if is_campus(p) else 0
 	if campus != _was_campus:
 		refresh_hud()
-	if spawning:
+	if spawning and not star1_safe():
 		_spawn_budget = SPAWNS_PER_MAINTAIN
 
 

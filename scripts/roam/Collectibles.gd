@@ -538,9 +538,11 @@ func blips() -> Array[Dictionary]:
 	var p: Vector3 = roam.call("roam_position")
 	var q := Vector2(p.x, p.z)
 	var pos: Array[Vector3] = positions(roam)
+	var reach: float = Perks.add("collect_radar_m")   # w9-allies: Hóng hớt (Phúc 2) says how far
+	reach = reach if reach > 0.0 else RADAR_M
 	for i: int in pos.size():
 		var c := Vector2(pos[i].x, pos[i].z)
-		if not found(i) and q.distance_to(c) <= RADAR_M:
+		if not found(i) and q.distance_to(c) <= reach:
 			out.append({"pos": c, "color": GOLD, "shape": "diamond"})
 	return out
 
