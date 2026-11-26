@@ -290,8 +290,7 @@ func _depot() -> void:
 		return
 	print("  depot: %d buses, office %s, fence %.0f m" % [int(f.get_meta("buses", 0)), str(f.get_meta("office", null)), float(lm.get_node("DepotFence").get_meta("metres", 0.0)) if lm.has_node("DepotFence") else 0.0])
 	_check(int(f.get_meta("buses", 0)) == 8, "eight buses in the bays")
-	var mm: MultiMeshInstance3D = lm.get_node_or_null("Buses") as MultiMeshInstance3D
-	_check(mm != null and mm.multimesh.instance_count == 8, "the buses are one MultiMesh")
+	_check(lm.get_node_or_null("Buses") == null and f.get_node_or_null("Body") != null, "the buses are part of the depot's one Body mesh")
 	_check(f.has_meta("office"), "the depot office stands in the yard")
 	_check(lm.has_node("DepotFence") and float(lm.get_node("DepotFence").get_meta("metres", 0.0)) >= 80.0, "80 m or more of hedge and fence")
 

@@ -71,9 +71,24 @@ the test checks every shape.
   Done: island 16 m from the route start (no collider), pharmacy fascia and awning on the road face of 9000000606, the
   pink tower and board on the wall of 9000001810 (no ground room off the apron), the mast 14 m off its key (the key is
   against walls), the gantry posts outside D1's apron with 5 m under the board. Kit appends are now push_back.
-- [ ] **L6. Shots, numbers, regression**: before/after shots, draw calls and build time against the limits; the named
+- [x] **L6. Shots, numbers, regression**: before/after shots, draw calls and build time against the limits; the named
   tests.
 
 ## Results
 
-(filled in at the end)
+- Build (Landmarks.build, headless, the shipped map): about 82 ms cold and 58 ms warm with five other Godot runs on the
+  machine (index 12, mall 22 cold with the atlas load, gate 11, depot 11); up to 200 to 390 ms when ten or more Godot
+  runs share the machine. Limit +150 ms.
+- Colliders 30 of 40; TextMesh texts 5 of 5 (VINHOMES GRAND PARK, VinMall Grand Park, GOLDEN EAGLE, The Oasis,
+  LUMIÈRE BOULEVARD); Glory Heights and every shop sign are atlas quads. 46 day mesh instances on the whole map; only
+  the big structures cast shadows, groves and small pieces do not; water, jets and rainbow strips move on shader TIME.
+- Draw calls (shot_ops PERF_BARE, the same views with Landmarks off via a local switch vs on): gate +5 / night +7,
+  mall +21 / night +25, eagle +23 / night +25, oasis +10, depot +18, Lumière +17, D2A route +16, N2 route +7,
+  NVT junction +9, D1 +5, Beverly +3, Rainbow ride +3, forecourt 0. Limit +40.
+- Shots: docs/shots/rs-landmarks in the main checkout (17 rs rows; before: docs/shots/rs-before).
+- Green: --check, smoke_all_stages, test_landmarks, test_mapbuilder, test_roam_extras, test_free_roam, test_world_free,
+  test_story_travel, test_no_real_brands, test_cine_transition.
+- Changes against the plan: the gate slid 22 m along Cầu Vồng 5 (its key put the north pylon in footprint 9000002303);
+  the mall pieces follow the new D2A-side mall_entrance / mall_plaza (40 x 15 m, canopy 8 m); the Rainbow gym plaza is
+  16 m (20 m does not fit); the eight buses are kit boxes in the depot mesh, not the traffic model (the traffic model
+  cost 8 to 10 surfaces per view and 30 ms cold); the pink tower is wall-mounted (no ground off the apron).

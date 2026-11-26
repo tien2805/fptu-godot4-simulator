@@ -361,13 +361,13 @@ func _mesh_node(parent: Node3D, node_name: String, mesh: Mesh, range_m: float, s
 
 
 ## Commits the kits of a landmark: Body (solid), Atlas, Glow, GlowAtlas, Water kits by name; empty kits are skipped.
-func _commit(parent: Node3D, kits: Dictionary, range_m: float) -> void:
+func _commit(parent: Node3D, kits: Dictionary, range_m: float, shadows: bool = true) -> void:
 	var body: Kit = kits.get("body")
 	if body != null and not body.empty():
-		_mesh_node(parent, "Body", body.mesh(_mat_solid()), range_m, true)
+		_mesh_node(parent, "Body", body.mesh(_mat_solid()), range_m, shadows)
 	var atlas: Kit = kits.get("atlas")
 	if atlas != null and not atlas.empty():
-		_mesh_node(parent, "Atlas", atlas.mesh(_mat_atlas()), range_m, true)
+		_mesh_node(parent, "Atlas", atlas.mesh(_mat_atlas()), range_m, false)
 		var ge: MeshInstance3D = _mesh_node(parent, "GlowAtlas", atlas.mesh(_mat_glow_atlas(_energy)), range_m, false)
 		_night(ge)
 	var glow: Kit = kits.get("glow")
@@ -397,7 +397,7 @@ func _text(parent: Node3D, node_name: String, s: String, h: float, col: Color, x
 		tm.depth = TEXT_DEPTH
 		tm.curve_step = 2.0
 		texts.append(s)
-	var day: MeshInstance3D = _mesh_node(parent, node_name, tm, range_m, true)
+	var day: MeshInstance3D = _mesh_node(parent, node_name, tm, range_m, false)
 	day.transform = xf
 	day.material_override = _mat_text(col)
 	var nt: MeshInstance3D = _mesh_node(parent, node_name + "Glow", tm, range_m, false)
@@ -1131,7 +1131,7 @@ func _build_hoarding() -> void:
 			_col_box(f, Vector3(mid.x, IVY_H * 0.5, mid.y), Vector3(0.3, IVY_H, dd.length()), yaw_of(dd.normalized()))
 	f.set_meta("runs", runs.size())
 	f.set_meta("metres", metres)
-	_commit(f, {"body": body}, VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
 
 
 # =====================================================================================================================
@@ -1166,7 +1166,7 @@ func _build_glory() -> void:
 		body.prism(Transform3D.IDENTITY, p, 0.22, 0.12, rng.randf_range(0.25, 0.45), 5,
 			Color("#E85A9A") if pink else Color("#3E7030"), rng.randf() * PI)
 	_col_box(f, Vector3(0.0, size.y * 0.5, 0.0), size)
-	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR)
+	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR, false)
 
 
 ## The open outer ring of the water body or area with OSM id `id` (empty when absent).
@@ -1290,6 +1290,7 @@ const EAGLE_JETS: int = 8
 const EAGLE_JET_R: float = 6.5
 const EAGLE_PALMS: int = 100
 const EAGLE_TEXT_H: float = 1.0
+const EAGLE_VIEW_COS: float = 0.766        # cos 40 degrees
 const STONE: Color = Color("#C9C2B5")
 
 
@@ -1334,8 +1335,8 @@ func _build_eagle() -> void:
 	f.set_meta("jets", jets)
 	_col_cyl(f, Vector3(0, y0, 0), 3.2, EAGLE_PLINTH_H + 0.35 - y0)
 	_commit(f, {"body": body, "glow": glow, "water": wet}, VIS_FAR)
-	_eagle_text(p, water)
-	_eagle_palms(p, water)
+	var view: Vector2 = _eagle_text(p, water)
+	_eagle_palms(p, water, view)
 
 
 ## The eagle: a gold body, head and beak, two raised wings (about 7 m span) and a tail, facing -Z.
@@ -1359,9 +1360,10 @@ static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
 	body.prism(Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), c + Vector3(0, 2.6, -0.9)), Vector3.ZERO, 0.14, 0.0, 0.45, 4, Color("#B8862A"))
 
 
-func _eagle_text(p: Vector2, water: PackedVector2Array) -> void:
+## Puts the name on the first clear bank south of the column; returns the bearing to it (zero when none).
+func _eagle_text(p: Vector2, water: PackedVector2Array) -> Vector2:
 	if water.size() < 3:
-		return
+		return Vector2.ZERO
 	for deg: float in [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0]:
 		var d := Vector2(sin(deg_to_rad(deg)), cos(deg_to_rad(deg)))      # +z is south
 		var t: float = 2.0
@@ -1378,11 +1380,13 @@ func _eagle_text(p: Vector2, water: PackedVector2Array) -> void:
 		var body := Kit.new()
 		body.box(Transform3D.IDENTITY, Vector3(0, 0.3, 0), Vector3(8.4, 0.6, 0.7), STONE)
 		_text(f, "Text", "GOLDEN EAGLE", EAGLE_TEXT_H, EAGLE_GOLD, Transform3D(Basis.IDENTITY, Vector3(0, 0.6 + EAGLE_TEXT_H * 0.55, 0.0)), VIS_NEAR)
-		_commit(f, {"body": body}, VIS_NEAR)
-		return
+		_commit(f, {"body": body}, VIS_NEAR, false)
+		return d
+	return Vector2.ZERO
 
 
-func _eagle_palms(p: Vector2, water: PackedVector2Array) -> void:
+## The grove keeps 14 m round the column and a 80-degree view lane open toward the name, so the column shows.
+func _eagle_palms(p: Vector2, water: PackedVector2Array, view: Vector2) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2207
 	var placed: Array[Vector2] = []
@@ -1390,8 +1394,10 @@ func _eagle_palms(p: Vector2, water: PackedVector2Array) -> void:
 	while placed.size() < EAGLE_PALMS and tries < EAGLE_PALMS * 12:
 		tries += 1
 		var a: float = rng.randf() * TAU
-		var r: float = sqrt(rng.randf_range(64.0, 1600.0))      # 8 to 40 m, even over the area
+		var r: float = sqrt(rng.randf_range(196.0, 2025.0))     # 14 to 45 m, even over the area
 		var q: Vector2 = p + Vector2(cos(a), sin(a)) * r
+		if view != Vector2.ZERO and Vector2(cos(a), sin(a)).dot(view) > EAGLE_VIEW_COS:
+			continue
 		if water.size() >= 3 and Geometry2D.is_point_in_polygon(q, water):
 			continue
 		if road_gap(q, 3.0) < 1.0 or building_gap(q, 3.0) < 2.0 or cine_gap(q) < CINE_CLEAR_M or anchor_gap(q) < 3.0:
@@ -1413,24 +1419,24 @@ func _palm_grove(node_name: String, pts: Array[Vector2], seed_v: int, range_m: f
 	var f: Node3D = _frame(node_name, Vector2.ZERO, 0.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
-	var by_h: Dictionary = {6.0: [], 7.0: [], 8.0: []}
+	var xf: Array = []
 	var glow := Kit.new()
 	for q: Vector2 in pts:
-		var h: float = [6.0, 7.0, 8.0][rng.randi() % 3]
-		(by_h[h] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(q.x, GROUND_Y, q.y)))
+		var s: float = rng.randf_range(0.85, 1.15)      # one mesh, heights 6 to 8 m by scale (one draw per grove)
+		var h: float = 7.0 * s
+		xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(q.x, GROUND_Y, q.y)))
 		if lights:
 			var base := Vector3(q.x, 0.02, q.y)
 			for a: float in [0.0, PI * 0.5]:
-				var s := Vector3(cos(a), 0.0, sin(a)) * 0.7
-				glow.tri_c(base - s, base + Vector3(0, 4.5, 0) - s * 0.2, base + Vector3(0, 4.5, 0) + s * 0.2,
+				var sv := Vector3(cos(a), 0.0, sin(a)) * 0.7
+				glow.tri_c(base - sv, base + Vector3(0, h * 0.65, 0) - sv * 0.2, base + Vector3(0, h * 0.65, 0) + sv * 0.2,
 					Color("#FFC860").darkened(0.35), Color.BLACK, Color.BLACK)
-				glow.tri_c(base - s, base + Vector3(0, 4.5, 0) + s * 0.2, base + s, Color("#FFC860").darkened(0.35), Color.BLACK,
+				glow.tri_c(base - sv, base + Vector3(0, h * 0.65, 0) + sv * 0.2, base + sv, Color("#FFC860").darkened(0.35), Color.BLACK,
 					Color("#FFC860").darkened(0.35))
-	for h: float in by_h:
-		if (by_h[h] as Array).is_empty():
-			continue
-		var mmi: MultiMeshInstance3D = CityProps.multimesh(f, CityProps.date_palm_mesh(h), by_h[h], range_m)
-		mmi.name = "Palms%d" % int(h)
+	var mmi: MultiMeshInstance3D = CityProps.multimesh(f, CityProps.date_palm_mesh(7.0), xf, range_m)
+	mmi.name = "Palms"
+	if pts.size() > 4:       # a grove: its shadows would cost a draw per cascade for little
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.set_meta("count", pts.size())
 	_commit(f, {"glow": glow}, range_m)
 
@@ -1539,7 +1545,7 @@ func _kiosk(parent: Node3D, q: Vector2, yaw: float, idx: int) -> void:
 	var n := Node3D.new()
 	n.name = "Kiosk%d" % idx
 	parent.add_child(n)
-	_commit(n, {"body": b}, VIS_NEAR)
+	_commit(n, {"body": b}, VIS_NEAR, false)
 
 
 func _oasis_sign() -> void:
@@ -1558,13 +1564,13 @@ func _oasis_sign() -> void:
 	for k: int in range(16):
 		var q := Vector3(rng.randf_range(-3.3, 3.3), 0.03, rng.randf_range(-1.6, -0.6))
 		body.prism(Transform3D.IDENTITY, q, 0.3, 0.12, rng.randf_range(0.35, 0.6), 5, CROTON[k % CROTON.size()], rng.randf() * PI)
-	_text(f, "Text", "The Oasis", 0.75, Color("#FFFFFF"), Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.78, -0.42)), VIS_NEAR)
+	_text(f, "Text", "The Oasis", 0.75, Color("#6B4A1E"), Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.78, -0.42)), VIS_NEAR)
 	_col_box(f, Vector3(0, 0.8, 0), Vector3(7.3, 1.6, 0.95))
-	_commit(f, {"body": body}, VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
 
 
 # =====================================================================================================================
-# 7. The VèoBus depot (vinbus_depot area, SV3.1): eight buses in 60-degree bays under a green shelter, the office,
+# 7. The VèoBus depot (the mapped depot area, SV3.1): eight buses in 60-degree bays under a green shelter, the office,
 #    the hedge and fence round the yard with the gate at the bus stop
 # =====================================================================================================================
 const DEPOT_AREA: int = 1223412806
@@ -1630,21 +1636,14 @@ func _build_depot() -> void:
 	f.set_meta("buses", slots.size())
 	var body := Kit.new()
 	var atlas := Kit.new()
-	var xforms: Array = []
 	for sx: float in slots:
-		var bt := Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), Vector3(sx, 0.0, row_z))
-		xforms.append(f.transform * bt)
+		_kit_bus(body, Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), Vector3(sx, 0.0, row_z)))
 		_col_box(f, Vector3(sx, 1.6, row_z), Vector3(BUS_HALF.x * 2.0, 3.2, BUS_HALF.y * 2.0), deg_to_rad(-30.0))
 		var lc := Vector2(sx + BUS_PITCH * 0.5, row_z)          # the bay line beside the bus
 		var la := Vector2(0.5, -0.866) * 4.6
 		body.flat(Transform3D.IDENTITY, PackedVector2Array([lc - la, lc - la + Vector2(0.14, 0), lc + la + Vector2(0.14, 0), lc + la]),
 			0.06, Color("#F2F2EE"))
 	if not slots.is_empty():
-		var bus_mesh: Mesh = _bus_mesh()
-		if bus_mesh != null:
-			var mmi: MultiMeshInstance3D = CityProps.multimesh(null, bus_mesh, xforms, VIS_NEAR)
-			mmi.name = "Buses"
-			add_child(mmi)
 		# the shelter over the bays: green roof on posts in front of and behind the buses
 		var x0: float = slots[0] - 3.0
 		var x1: float = slots[slots.size() - 1] + 3.0
@@ -1672,17 +1671,21 @@ func _bay_ok(f: Node3D, ring: PackedVector2Array, x: float, z: float, stop: Vect
 	return true
 
 
-static var _bus: Mesh = null
-
-
-static func _bus_mesh() -> Mesh:
-	if _bus == null:
-		var tmp := Node3D.new()
-		var mi: MeshInstance3D = PropBuilder.build_bus(tmp, false, true) as MeshInstance3D
-		if mi != null:
-			_bus = mi.mesh
-		tmp.free()
-	return _bus
+## A parked VèoBus in the kit (part of the depot's one Body mesh, so the eight cost no draw call): green body, white
+## roof, dark window band and glass ends, a white side stripe, six black wheels; the front faces -Z of t.
+static func _kit_bus(k: Kit, t: Transform3D) -> void:
+	var w: float = BUS_HALF.x * 2.0 - 0.1
+	var l: float = BUS_HALF.y * 2.0 - 0.2
+	k.box(t, Vector3(0, 1.75, 0), Vector3(w, 2.5, l), DEPOT_GREEN.darkened(0.05))
+	k.box(t, Vector3(0, 3.08, 0), Vector3(w - 0.1, 0.16, l - 0.3), Color("#F2F4F5"))
+	k.box(t, Vector3(0, 2.25, 0), Vector3(w + 0.02, 0.95, l - 1.2), Color("#1F2A33"))
+	k.box(t, Vector3(0, 1.2, 0), Vector3(w + 0.03, 0.18, l - 0.6), Color("#F2F4F5"))
+	k.box(t, Vector3(0, 2.0, -l * 0.5), Vector3(w - 0.3, 1.5, 0.06), Color("#2B3F4C"))
+	k.box(t, Vector3(0, 2.3, l * 0.5), Vector3(w - 0.4, 0.8, 0.06), Color("#2B3F4C"))
+	for z: float in [-l * 0.5 + 1.6, l * 0.5 - 1.9, l * 0.5 - 2.9]:
+		for s: float in [-1.0, 1.0]:
+			k.prism(Transform3D(t.basis * Basis(Vector3.FORWARD, PI * 0.5), t * Vector3(s * (w * 0.5 - 0.1), 0.5, z)), Vector3(0, -0.15, 0),
+				0.5, 0.5, 0.3, 10, Color("#1A1A1C"))
 
 
 ## The 12 x 8 x 4 m office on the far side of the shelter from the row (or the near side), its sign facing the yard.
@@ -1747,7 +1750,7 @@ func _depot_fence(ring: PackedVector2Array, stop: Vector2) -> void:
 		body.box(t, Vector3(0.6, 1.85, 0), Vector3(0.04, 0.05, d.length()), Color("#5C6166"))
 		metres += d.length()
 	f.set_meta("metres", metres)
-	_commit(f, {"body": body}, VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
 
 
 # =====================================================================================================================
@@ -1978,7 +1981,7 @@ func _gym_plaza(park: PackedVector2Array, pond: PackedVector2Array, near: Vector
 		var gx: float = -size * 0.5 + size * (float(k % 4) + 0.5) / 4.0
 		var gz: float = -size * 0.25 if k < 4 else size * 0.25
 		_gym(body, Vector3(gx, 0.05, gz), k)
-	_commit(f, {"body": body}, VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
 
 
 func _plaza_square_ok(q: Vector2, size: float, park: PackedVector2Array, pond: PackedVector2Array) -> bool:
@@ -2063,7 +2066,7 @@ func _build_island() -> void:
 	for k: int in range(10):
 		var q := Vector3(rng.randf_range(-rx * 0.45, rx * 0.45), 0.2, rng.randf_range(-rz * 0.6, rz * 0.6))
 		body.prism(Transform3D.IDENTITY, q, 0.5, 0.05, 0.9, 7, AGAVE, rng.randf() * PI)
-	_commit(f, {"body": body}, VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
 	var palms: Array[Vector2] = [map_point(f, Vector3(0, 0, -rz * 0.5)), map_point(f, Vector3(0, 0, 0)), map_point(f, Vector3(0, 0, rz * 0.5))]
 	_palm_grove("BeverlyIslandPalms", palms, 1302, VIS_NEAR, true)
 
@@ -2154,7 +2157,7 @@ func _build_nvt() -> void:
 					var bm: Vector2 = (a + b) * 0.5 + o * 0.1 + (d if near_end == b else -d) * 1.0
 					_wall_quad(atlas, bm, d, o, bw, 2.9, 2.9 + bw / 4.0, "pink_board")
 				f.set_meta("pink_tower", "wall")
-	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR)
+	_commit(f, {"body": body, "atlas": atlas}, VIS_NEAR, false)
 
 
 func _bld_by_id(id: int) -> Array:
