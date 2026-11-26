@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_part_c()
 	_part_d()
 	_part_e()
+	_part_f()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -166,6 +167,18 @@ func _part_e() -> void:
 	_all_free("ride_post", 0.8)
 	var vw: Node = pl.get_node_or_null("VinWonders")
 	_check(vw is MeshInstance3D and is_equal_approx((vw as MeshInstance3D).visibility_range_end, 900.0), "VinWonders visible to 900 m")
+
+
+func _part_f() -> void:
+	_check(_pts("bay").size() == 36, "36 golf bays (got %d)" % _pts("bay").size())
+	_check(_pts("golf_shed").size() == 1, "the golf shed")
+	var poles: int = _pts("net_pole").size()
+	_check(poles >= 10 and poles <= 16, "net poles every 30 m round three sides (got %d)" % poles)
+	for p: Variant in _pts("net_pole"):
+		_check(pl.road_gap(_xz(p)) > 0.0, "net pole off every carriageway")
+	_all_free("golf_shed", 4.0)
+	var golf: Node = pl.get_node_or_null("Golf")
+	_check(golf is MeshInstance3D and (golf as MeshInstance3D).mesh.get_surface_count() == 2, "Golf mesh: vertex colour + net")
 
 
 func _part_g() -> void:

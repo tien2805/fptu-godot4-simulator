@@ -420,6 +420,7 @@ func build(m: MapData) -> void:
 	_build_lawn()
 	_build_beach()
 	_build_vinwonders()
+	_build_golf()
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
@@ -1317,6 +1318,133 @@ func _ride_line(g: Geo, start: Vector2, length: float) -> void:
 			_place("ride_post", Vector2(cur.x, cur.z))
 		prev = cur
 	placed["ride_len"] = [length]
+
+
+# --- the golf range (brief parks item 6, R5.19) -----------------------------------------------------------------------
+
+const GOLF_BAYS_PER_TIER: int = 18
+const GOLF_BAY_M: float = 4.0
+const GOLF_DEPTH: float = 10.0
+const GOLF_TIER_M: float = 3.5
+const GOLF_ROOF_M: float = 7.0
+const NET_POLE_M: float = 28.0
+const NET_GAP_M: float = 30.0
+const NET_INSET_M: float = 1.5
+const SHED_WHITE: Color = Color("#E6E4DE")
+const SHED_SLAB: Color = Color("#CFCBC2")
+const TURF: Color = Color("#3E7A3E")
+
+## The two-tier 36-bay shed (72 x 10 x 7 m) on the range's south short edge, facing up the 150 m field (the 76 m short
+## side holds the 72 m shed), net poles 28 m tall every 30 m or less round the other three sides with sparse green
+## netting (alpha scissor), four target greens with flags; warm lights under the slabs at night; one box collider.
+func _build_golf() -> void:
+	var poly := PackedVector2Array()
+	for a: Dictionary in md.areas("", "pitch"):
+		if String(a.get("tag", "")) == "golf_course":
+			poly = MapData.poly(a.get("outer", []))
+			break
+	if poly.size() > 3 and poly[0].distance_to(poly[poly.size() - 1]) < 0.01:
+		poly.remove_at(poly.size() - 1)
+	if poly.size() < 3:
+		return
+	var c: Vector2 = _centroid(poly)
+	# the shed edge: the shortest edges, the more southern of them
+	var e0: int = 0
+	var best: float = INF
+	for i: int in range(poly.size()):
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % poly.size()]
+		var score: float = a.distance_to(b) - 0.5 * (a.y + b.y) * 0.5
+		if score < best:
+			best = score
+			e0 = i
+	var pa: Vector2 = poly[e0]
+	var pb: Vector2 = poly[(e0 + 1) % poly.size()]
+	var g := Geo.new()
+	var net := Geo.new()
+	_golf_shed(g, pa, pb, c)
+	for k: int in range(1, poly.size()):
+		var i: int = (e0 + k) % poly.size()
+		_net_side(g, net, poly[i], poly[(i + 1) % poly.size()], c, k == 1, k == poly.size() - 1)
+	_mesh_node("Golf", [[g, material("vc")], [net, material("net")]], VW_RANGE_M, true)
+
+
+func _golf_shed(g: Geo, pa: Vector2, pb: Vector2, c: Vector2) -> void:
+	var u2: Vector2 = (pb - pa).normalized()
+	var n2 := Vector2(-u2.y, u2.x)
+	if n2.dot(c - (pa + pb) * 0.5) < 0.0:
+		n2 = -n2
+	var length: float = minf(GOLF_BAYS_PER_TIER * GOLF_BAY_M, pa.distance_to(pb) - 2.0)
+	var bays: int = int(length / GOLF_BAY_M)
+	length = float(bays) * GOLF_BAY_M
+	var mid2: Vector2 = (pa + pb) * 0.5 + n2 * (1.0 + GOLF_DEPTH * 0.5)
+	var o := Vector3(mid2.x, 0.0, mid2.y)
+	var n := Vector3(n2.x, 0.0, n2.y)
+	var basis := Basis.looking_at(-n, Vector3.UP)      # +z faces the field, x runs along the shed
+	var lp := func(lx: float, y: float, lz: float) -> Vector3:
+		return o + basis.x * lx + Vector3(0.0, y, 0.0) + basis.z * lz
+	var hd: float = GOLF_DEPTH * 0.5
+	g.box(lp.call(0.0, 0.15, 0.0), Vector3(length, 0.3, GOLF_DEPTH), SHED_SLAB, basis)
+	g.box(lp.call(0.0, GOLF_TIER_M + 0.15, 0.0), Vector3(length, 0.3, GOLF_DEPTH), SHED_SLAB, basis)
+	g.box(lp.call(0.0, GOLF_ROOF_M, 0.4), Vector3(length + 1.0, 0.35, GOLF_DEPTH + 1.6), Color("#5E6A64"), basis)
+	g.box(lp.call(0.0, GOLF_ROOF_M * 0.5, -hd), Vector3(length, GOLF_ROOF_M, 0.3), SHED_WHITE, basis)
+	for e: float in [-0.5, 0.5]:
+		g.box(lp.call(length * e, GOLF_ROOF_M * 0.5, 0.0), Vector3(0.3, GOLF_ROOF_M, GOLF_DEPTH), SHED_WHITE, basis)
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	for k: int in range(bays + 1):
+		var lx: float = -length * 0.5 + GOLF_BAY_M * float(k)
+		g.box(lp.call(lx, GOLF_ROOF_M * 0.5, hd - 0.2), Vector3(0.35, GOLF_ROOF_M, 0.35), SHED_SLAB, basis)
+		for y: float in [0.3, GOLF_TIER_M + 0.3]:
+			g.box(lp.call(lx, y + 1.3, 1.5), Vector3(0.1, 2.6, 3.0), SHED_WHITE, basis)
+		if k < bays:
+			for t: int in range(2):
+				var y: float = 0.32 + (GOLF_TIER_M + 0.0) * float(t)
+				g.box(lp.call(lx + GOLF_BAY_M * 0.5, y, 3.2), Vector3(2.6, 0.05, 2.2), TURF, basis)
+				_place("bay", Vector2(lp.call(lx + GOLF_BAY_M * 0.5, 0.0, 3.2).x, lp.call(lx + GOLF_BAY_M * 0.5, 0.0, 3.2).z))
+	g.box(lp.call(0.0, GOLF_TIER_M + 1.35, hd - 0.1), Vector3(length, 0.08, 0.08), Color("#3A3C40"), basis)
+	for y: float in [GOLF_TIER_M - 0.2, GOLF_ROOF_M - 0.25]:
+		_glow_geo.box(lp.call(0.0, y, hd - 0.6), Vector3(length - 1.0, 0.1, 0.2), GLOBE_WARM, basis)
+	# target greens with flags up the field
+	for k: int in range(4):
+		var lz: float = 35.0 + 30.0 * float(k)
+		var lx: float = (-12.0 if k % 2 == 0 else 10.0)
+		var p: Vector3 = lp.call(lx, 0.035, lz)
+		if spot_free(Vector2(p.x, p.z), 4.0):
+			g.disc(p, 4.0 + float(k), 20, Color("#7DB65A"))
+			g.prism(p, 3.0, 0.04, 0.04, 4, Color("#F2F2F0"))
+			g.quad(p + Vector3(0.0, 2.2, 0.0), p + Vector3(0.0, 3.0, 0.0), p + Vector3(0.9, 2.7, 0.0), p + Vector3(0.9, 2.5, 0.0), Color("#D7263D"), p + Vector3(0.4, 2.6, 1.0))
+			_place("target", Vector2(p.x, p.z))
+	_col_box(Transform3D(basis, lp.call(0.0, GOLF_ROOF_M * 0.5, 0.0)), Vector3(length, GOLF_ROOF_M, GOLF_DEPTH))
+	_place("golf_shed", mid2)
+
+
+## Net poles and netting along one side (inset NET_INSET_M toward the field); the poles at the shed's corners stand at
+## the corners too.
+func _net_side(g: Geo, net: Geo, a: Vector2, b: Vector2, c: Vector2, first: bool, last: bool) -> void:
+	var u: Vector2 = (b - a).normalized()
+	var nn := Vector2(-u.y, u.x)
+	if nn.dot(c - (a + b) * 0.5) < 0.0:
+		nn = -nn
+	a += nn * NET_INSET_M + u * (NET_INSET_M if first else 0.0)
+	b += nn * NET_INSET_M - u * (NET_INSET_M if last else 0.0)
+	var count: int = maxi(1, ceili(a.distance_to(b) / NET_GAP_M))
+	var prev := Vector2.INF
+	var along: float = 0.0
+	for k: int in range(count + 1):
+		var p: Vector2 = a.lerp(b, float(k) / count)
+		if k > 0 or first:
+			g.prism(Vector3(p.x, 0.0, p.y), NET_POLE_M, 0.25, 0.16, 6, Color("#8E9196"), true)
+			_place("net_pole", p)
+		if prev != Vector2.INF:
+			var l: float = prev.distance_to(p)
+			var p0 := Vector3(prev.x, 1.0, prev.y)
+			var p1 := Vector3(p.x, 1.0, p.y)
+			var top := Vector3(0.0, NET_POLE_M - 1.5, 0.0)
+			var vt: float = (NET_POLE_M - 2.5) / 2.0
+			net.quad(p0, p1, p1 + top, p0 + top, Color.WHITE, (p0 + p1) * 0.5 + top * 0.5 + Vector3(nn.x, 0.0, nn.y),
+					Vector2(along / 2.0, 0.0), Vector2((along + l) / 2.0, 0.0), Vector2((along + l) / 2.0, vt), Vector2(along / 2.0, vt))
+			along += l
+		prev = p
 
 
 ## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,
