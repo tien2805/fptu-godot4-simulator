@@ -66,6 +66,15 @@ const T_DISH_NOT: String = "  ??? (chưa ăn)"
 const HONG_COLOR := Color("#FF4FA3")
 const GARAGE_COLOR := Color("#3FF2FF")
 
+## The fronts' draw cost (review S7): the parts of a front merge into two meshes (one that casts shadows, one for the
+## small parts that do not), one surface per shared material; every mesh and sign fades out by VIS_END_M. Tests turn
+## merge_fronts off to count the unmerged draws.
+const VIS_END_M: float = 120.0
+const VIS_MARGIN_M: float = 10.0
+const SMALL_MAX_M: float = 0.5          # a part whose largest side is under this, or ...
+const THIN_M: float = 0.1               # ... whose thinnest side is under this, casts no shadow
+static var merge_fronts: bool = true
+static var _mats: Dictionary = {}       # "color|glow" -> the shared material
 static var _placed: Dictionary = {}       # roam instance id -> {place id -> {"pos": Vector3, "yaw": float, "front": Vector3}}
 static var _wired: bool = false
 
@@ -333,19 +342,92 @@ static func build_front(p: Dictionary, s: Dictionary) -> Node3D:
 			_build_counter(body, String(p["name"]), col)
 		_:
 			_build_cart(body, String(p["name"]), col)
+	if merge_fronts:
+		_merge(body)
 	return body
 
 
+## One material per colour and glow, shared by every front (the merge groups surfaces by material). A colour with
+## alpha below 1 is the glass: alpha-blended.
 static func _mat(col: Color, glow: float = 0.0) -> StandardMaterial3D:
+	var key: String = "%s|%.2f" % [col.to_html(true), glow]
+	var have: Variant = _mats.get(key)
+	if have is StandardMaterial3D:
+		return have
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = 0.7
+	if col.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if glow > 0.0:
 		m.emission_enabled = true
 		m.emission = col
 		m.emission_energy_multiplier = glow
 		m.set_meta("vice_done", true)
+	_mats[key] = m
 	return m
+
+
+## Merges the MeshInstance3D parts of a front (direct children, not in the tree yet) into "FrontMesh" (casts shadows)
+## and "FrontSmall" (no shadow), one surface per material, then gives every mesh and sign the visibility range.
+static func _merge(body: Node3D) -> void:
+	var groups: Dictionary = {"FrontMesh": {}, "FrontSmall": {}}
+	var parts: Array[MeshInstance3D] = []
+	for c: Node in body.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			parts.append(c as MeshInstance3D)
+	for mi: MeshInstance3D in parts:
+		var size: Vector3 = mi.mesh.get_aabb().size * mi.scale.abs()
+		var small: bool = maxf(size.x, maxf(size.y, size.z)) < SMALL_MAX_M or minf(size.x, minf(size.y, size.z)) < THIN_M 			or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat: Material = mi.material_override
+		var g: Dictionary = groups["FrontSmall" if small else "FrontMesh"]
+		if not g.has(mat):
+			g[mat] = []
+		(g[mat] as Array).append(mi)
+	for gname: String in groups:
+		var g2: Dictionary = groups[gname]
+		if g2.is_empty():
+			continue
+		var am := ArrayMesh.new()
+		for mat2: Variant in g2:
+			var st := SurfaceTool.new()
+			for mi2: MeshInstance3D in g2[mat2]:
+				for si: int in mi2.mesh.get_surface_count():
+					st.append_from(mi2.mesh, si, mi2.transform)
+			st.commit(am)
+			am.surface_set_material(am.get_surface_count() - 1, mat2 as Material)
+		var out := MeshInstance3D.new()
+		out.name = gname
+		out.mesh = am
+		out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if gname == "FrontMesh" 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(out)
+	for mi3: MeshInstance3D in parts:
+		body.remove_child(mi3)
+		mi3.free()
+	for c2: Node in body.get_children():
+		if c2 is GeometryInstance3D:
+			var gi := c2 as GeometryInstance3D
+			gi.visibility_range_end = VIS_END_M
+			gi.visibility_range_end_margin = VIS_MARGIN_M
+			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			if gi is Label3D:
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Draws of a front: {"draws": surfaces + signs, "shadow": surfaces that cast shadows, "nodes": geometry nodes,
+## "ranged": geometry nodes with a visibility range}.
+static func draw_stats(body: Node) -> Dictionary:
+	var out: Dictionary = {"draws": 0, "shadow": 0, "nodes": 0, "ranged": 0}
+	for c: Node in body.find_children("*", "GeometryInstance3D", true, false):
+		var gi := c as GeometryInstance3D
+		var n: int = (gi as MeshInstance3D).mesh.get_surface_count() if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null else 1
+		out["draws"] += n
+		out["nodes"] += 1
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			out["shadow"] += n
+		if gi.visibility_range_end > 0.0:
+			out["ranged"] += 1
+	return out
 
 
 static func _collide(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
@@ -381,7 +463,6 @@ static func _build_cart(body: StaticBody3D, title: String, col: Color) -> void:
 	var white: StandardMaterial3D = _mat(Color("#F4F1FF"))
 	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
 	var glass: StandardMaterial3D = _mat(Color(0.75, 0.9, 1.0, 0.5))
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	CharacterBuilder._box(body, Vector3(0.0, 0.6, 0.0), Vector3(1.9, 0.9, 0.9), paint).name = "Cart"
 	CharacterBuilder._box(body, Vector3(0.0, 1.07, 0.0), Vector3(2.0, 0.05, 1.0), white)
 	CharacterBuilder._box(body, Vector3(0.0, 1.33, 0.1), Vector3(1.6, 0.45, 0.55), glass).name = "Glass"

@@ -10,7 +10,9 @@
 #   - the world (KHÁM PHÁ CAMPUS): ShopHost attached, every place on dry floor, 45 m or more from every baked cinematic
 #     point, outside BE6's keep-clear, apart; the fronts with their signs; the [E] labels (food on foot, the garage also
 #     mounted); the panel blocks the controls; eating closes it and plays the eat clip; a wanted player is refused; the
-#     radar blips, the map pins, the buff chips; Trà đá's "Hóng chuyện" pin.
+#     radar blips, the map pins, the buff chips; Trà đá's "Hóng chuyện" pin;
+#   - the fronts' draws (review S7): every front built unmerged and merged, the draw calls and shadow draws before and
+#     after, each front in at most two meshes with a visibility range, the materials shared.
 # Run:  bash tools/gdtest.sh tests/test_shops.gd
 extends SceneTree
 
@@ -57,12 +59,51 @@ func _set_wallet(n: int) -> void:
 
 func _run() -> void:
 	_data()
+	_fronts()
 	_purchases()
 	await _world()
 	_finish()
 
 
 # ---------------------------------------------------------------------------
+func _fronts() -> void:
+	print("-- fronts")
+	var spot: Dictionary = {"pos": Vector3.ZERO, "yaw": 0.0}
+	var before: Dictionary = {"draws": 0, "shadow": 0, "nodes": 0}
+	var after: Dictionary = {"draws": 0, "shadow": 0, "nodes": 0, "ranged": 0}
+	var meshes_ok: bool = true
+	var mats: Dictionary = {}
+	for p: Dictionary in ShopData.PLACES:
+		ShopHost.merge_fronts = false
+		var a: Node3D = ShopHost.build_front(p, spot)
+		var sa: Dictionary = ShopHost.draw_stats(a)
+		a.free()
+		ShopHost.merge_fronts = true
+		var b: Node3D = ShopHost.build_front(p, spot)
+		var sb: Dictionary = ShopHost.draw_stats(b)
+		var n_mesh: int = 0
+		for c: Node in b.get_children():
+			if c is MeshInstance3D:
+				n_mesh += 1
+				var am: Mesh = (c as MeshInstance3D).mesh
+				for si: int in am.get_surface_count():
+					mats[am.surface_get_material(si)] = true
+		if n_mesh > 2 or b.find_child("Sign", true, false) == null or sb["ranged"] != sb["nodes"]:
+			meshes_ok = false
+		print("    %s: %d draws (%d with shadows) -> %d (%d)" % [p["id"], sa["draws"], sa["shadow"], sb["draws"], sb["shadow"]])
+		b.free()
+		for k: String in ["draws", "shadow", "nodes"]:
+			before[k] += sa[k]
+			after[k] += sb[k]
+		after["ranged"] += sb["ranged"]
+	print("  the 12 fronts: %d draw calls, %d shadow-casting, %d nodes before; %d, %d, %d after; %d shared materials" % [
+		before["draws"], before["shadow"], before["nodes"], after["draws"], after["shadow"], after["nodes"], mats.size()])
+	_check(after["draws"] * 3 <= before["draws"] and after["shadow"] * 4 <= before["shadow"],
+		"the fronts cost a third of the draws or less, a quarter of the shadow draws or less")
+	_check(meshes_ok and after["ranged"] == after["nodes"], "each front is at most two meshes plus its signs, all faded out by %.0f m" % ShopHost.VIS_END_M)
+	_check(ShopHost._mat(Color("#2A2233")) == ShopHost._mat(Color("#2A2233")), "the materials are shared")
+
+
 func _data() -> void:
 	print("-- data")
 	_check(ShopData.DISHES.size() == 13 and ShopData.DISH_ORDER.size() == 13, "thirteen dishes")
