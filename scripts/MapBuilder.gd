@@ -865,6 +865,7 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 		root.add_child(omi)
 	var pmi: MeshInstance3D = _commit(paint, m["kerb_paint"], "KerbPaint")
 	if pmi:
+		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # 10 cm of paint: not worth a shadow draw per cascade
 		root.add_child(pmi)
 		if colliders:
 			_add_trimesh_collider(pmi)

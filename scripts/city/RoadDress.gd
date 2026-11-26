@@ -34,7 +34,7 @@
 class_name RoadDress
 extends Node3D
 
-const CELL: float = 160.0
+const CELL: float = 320.0   # 320 m cells: at 160 m the trees in view cost about ten more draws (rs-roads R7 PERF_BARE)
 const TREE_RANGE: float = 450.0
 const PROP_RANGE: float = 250.0
 const MAX_BROADLEAF_PER_REGION: int = 1400
@@ -354,6 +354,17 @@ func _build_street_trees(md: MapData) -> void:
 	_cells("StreetTrees_shade", rain_tree_mesh(), by_kind["shade"], TREE_RANGE, true)
 
 
+## Small props cast no shadow (a shadow caster is drawn again in every shadow cascade it falls in): the node's own
+## shadow off and CityProps' "Shadow" child removed.
+static func _no_shadow(mmi: MultiMeshInstance3D) -> MultiMeshInstance3D:
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sh: Node = mmi.get_node_or_null("Shadow")
+	if sh:
+		mmi.remove_child(sh)
+		sh.free()
+	return mmi
+
+
 ## One MultiMeshInstance3D per CELL m cell of the transforms (named <prefix>_<cx>_<cz>), visibility `range_m`.
 func _cells(prefix: String, mesh: Mesh, xforms: Array, range_m: float, shadow: bool) -> int:
 	var cells: Dictionary = {}
@@ -368,11 +379,7 @@ func _cells(prefix: String, mesh: Mesh, xforms: Array, range_m: float, shadow: b
 		var mmi: MultiMeshInstance3D = CityProps.multimesh(self, mesh, cells[key], range_m)
 		mmi.name = "%s_%d_%d" % [prefix, key.x, key.y]
 		if not shadow:   # CityProps casts up to its SHADOW_MAX_M (the node itself, or its "Shadow" child for long ranges)
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var sh: Node = mmi.get_node_or_null("Shadow")
-			if sh:
-				mmi.remove_child(sh)
-				sh.free()
+			_no_shadow(mmi)
 		mmi.multimesh.set_meta("cine_xforms", cells[key])
 	return keys.size()
 
@@ -463,9 +470,9 @@ func _build_medians(md: MapData) -> void:
 			along += seg_len
 	var m: Dictionary = MapBuilder.materials()
 	_add_mesh(soil, CityProps.material(), "MedianSoil", false)
-	_add_mesh(hedge, CityProps.material(), "MedianHedges", true)
+	_add_mesh(hedge, CityProps.material(), "MedianHedges", false)
 	_add_mesh(lawn, m["park"], "MedianLawns", false)
-	var bmi: MeshInstance3D = _add_mesh(barrier, _chevron_material(), "MedianBarrier", true)
+	var bmi: MeshInstance3D = _add_mesh(barrier, _chevron_material(), "MedianBarrier", false)
 	if bmi and not shapes.is_empty():
 		barrier_body = StaticBody3D.new()
 		barrier_body.name = "MedianBarrierBody"
@@ -482,7 +489,7 @@ func _build_medians(md: MapData) -> void:
 	if not palms.is_empty():
 		CityProps.multimesh(self, CityProps.date_palm_mesh(5.0), palms, PROP_RANGE).name = "MedianPalms"
 	if not mounds.is_empty():
-		CityProps.multimesh(self, mound_mesh(), mounds, PROP_RANGE).name = "MedianMounds"
+		_no_shadow(CityProps.multimesh(self, mound_mesh(), mounds, PROP_RANGE)).name = "MedianMounds"
 	counts["median_pieces"] = median_quads.size()
 	counts["barrier_shapes"] = shapes.size()
 	counts["median_palms"] = palms.size()
@@ -832,7 +839,7 @@ func _build_signs(md: MapData) -> void:
 			MapBuilder.as_world_label(l)
 			add_child(l)
 	if not xfs.is_empty():
-		CityProps.multimesh(self, plate_mesh(), xfs, 120.0).name = "StreetPlates"
+		_no_shadow(CityProps.multimesh(self, plate_mesh(), xfs, 120.0)).name = "StreetPlates"
 	# "30" signs at the VGP entrances: VGP way ends that meet a bigger road
 	var big: Array = []
 	for r: Dictionary in md.roads():
@@ -884,7 +891,7 @@ func _build_signs(md: MapData) -> void:
 		l.visibility_range_end = 60.0
 		add_child(l)
 	if not sxf.is_empty():
-		CityProps.multimesh(self, speed_sign_mesh(), sxf, 160.0).name = "SpeedSigns"
+		_no_shadow(CityProps.multimesh(self, speed_sign_mesh(), sxf, 160.0)).name = "SpeedSigns"
 	counts["plates"] = plates.size()
 	counts["speed_signs"] = speed_signs.size()
 
@@ -913,8 +920,8 @@ func _build_ev_posts(md: MapData) -> void:
 	var placed_hd: int = _ev_row(hd, func(p: Vector2) -> bool: return p.x >= 3900.0 and p.x <= 4100.0, 1.0, EV_HAIDANG, Vector2(4000.0, -300.0), ctx, post_xf, marks)
 	var placed_d2a: int = _ev_row(d2a, func(p: Vector2) -> bool: return p.distance_to(light) < 260.0, 0.0, EV_D2A, light, ctx, post_xf, marks)
 	if not post_xf.is_empty():
-		CityProps.multimesh(self, ev_post_mesh(), post_xf, PROP_RANGE).name = "EVPosts"
-		var screens: MultiMeshInstance3D = CityProps.multimesh(self, ev_screen_mesh(), post_xf, PROP_RANGE)
+		_no_shadow(CityProps.multimesh(self, ev_post_mesh(), post_xf, PROP_RANGE)).name = "EVPosts"
+		var screens: MultiMeshInstance3D = _no_shadow(CityProps.multimesh(self, ev_screen_mesh(), post_xf, PROP_RANGE))
 		screens.name = "EVScreens"
 		screens.material_override = _glow_material(Color("#2F7BFF"))
 		screens.add_to_group(ViceStyle.NEON_GROUP)
