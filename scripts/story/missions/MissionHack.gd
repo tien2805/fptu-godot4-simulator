@@ -37,8 +37,9 @@ const FIRE_LEFT: Array[float] = [60.0, 30.0, 10.0]   # seconds left where stages
 ## outlasts the first breach), and StoryHack's pace (slower spawns and falls: a sloppy typist keeps up until the last wave).
 ## Wave 3 integration re-tune on the merged gun core (x2.0 accuracy, 16 HP a bullet): the breaches take longer to clear and
 ## hurt more, so Thường's load went 1.45 -> 1.15 (the gas stays the pressure without eating every run) and the breach
-## guards 4 -> 3 (four of them in the small room killed the sloppy bot on 7 tries out of 7).
-const TYPING_LOAD: float = 1.15
+## guards 4 -> 3 (four of them in the small room killed the sloppy bot on 7 tries out of 7). Wave 8 fix round (review B1,
+## after the breach checkpoint): Thường x1.1, more to type per try (0.62 fails a run over 16 seeds before).
+const TYPING_LOAD: float = 1.265
 const TYPING_LOAD_EASY: float = 1.15
 const PACE: float = 0.68
 const PACE_EASY: float = 0.55
