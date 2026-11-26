@@ -310,6 +310,7 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 	var steps: int = 0
 	var rounded: int = 0
 	var dormers: int = 0
+	var lumi: int = 0
 	for i: int in range(skinned.size()):
 		var b: Dictionary = skinned[i]
 		var mi: MeshInstance3D = built[i] as MeshInstance3D
@@ -348,6 +349,9 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 			for v: Vector3 in pv:
 				raised = raised or v.y > h + TowerKit.MALL_RAISED_H - 0.01
 			_check(raised, "%s: the raised parapet over the middle of the longest face" % tag)
+		if skin == "lumiere":
+			lumi += 1
+			_check_lumi(mi, b, tag)
 		if skin == "ginza":
 			var wv: PackedVector3Array = (mi.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			var above: int = 0
@@ -359,7 +363,46 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 	_check(steps >= 1, "at least one Origami step3 tower (got %d)" % steps)
 	_check(rounded >= 1, "at least one Beverly tower with rounded corners (got %d)" % rounded)
 	_check(dormers == 1, "the Ginza block has dormers (got %d)" % dormers)
+	_check(lumi >= 4, "the Lumière towers are skinned (got %d)" % lumi)
 	print("shapes: step3=%d rounded=%d ginza=%d" % [steps, rounded, dormers])
+
+
+## S2: the LED corner line (emission column 0) only on the first metres from a main corner, and on every main corner.
+func _check_lumi(mi: MeshInstance3D, b: Dictionary, tag: String) -> void:
+	var outer: PackedVector2Array = MapBuilder._open(MapData.poly(b["outer"]))
+	var flags: PackedByteArray = TowerKit._corner_flags(outer)
+	var corners: Array = []
+	for i: int in range(outer.size()):
+		if flags[i] == 1:
+			corners.append(outer[i])
+	var wa: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(0))
+	var wv: PackedVector3Array = wa[Mesh.ARRAY_VERTEX]
+	var wuv2: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV2]
+	var far: int = 0
+	var col0: int = 0
+	var hit: Dictionary = {}
+	for t: int in range(0, wv.size(), 3):
+		var xmax: float = maxf(wuv2[t].x, maxf(wuv2[t + 1].x, wuv2[t + 2].x))
+		var ymin: float = minf(wuv2[t].y, minf(wuv2[t + 1].y, wuv2[t + 2].y))
+		if xmax > 0.125 + 1e-4 or ymin >= 7.0 / 8.0 - 1e-4:
+			continue
+		var c3: Vector3 = (wv[t] + wv[t + 1] + wv[t + 2]) / 3.0
+		var c2 := Vector2(c3.x, c3.z)
+		var best: int = -1
+		var bd: float = INF
+		for ci: int in range(corners.size()):
+			var d: float = c2.distance_to(corners[ci])
+			if d < bd:
+				bd = d
+				best = ci
+		col0 += 1
+		if bd > 2.05:
+			far += 1
+		else:
+			hit[best] = true
+	_check(corners.size() >= 4, "%s: at least 4 main corners (got %d)" % [tag, corners.size()])
+	_check(col0 > 0 and far == 0, "%s: LED column-0 triangles only within 2 m of a main corner (%d of %d far)" % [tag, far, col0])
+	_check(hit.size() == corners.size(), "%s: an LED line on every main corner (%d of %d)" % [tag, hit.size(), corners.size()])
 
 
 ## T6 the Opus One site: no facade over the top SITE_OPEN_STOREYS storeys (slabs and columns only), two cranes (one

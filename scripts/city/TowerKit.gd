@@ -68,6 +68,10 @@ const CORNER_R: float = 3.0
 const CORNER_SEGS: int = 3
 const CORNER_MIN_EDGE_M: float = 8.0
 const CORNER_TOL_DEG: float = 20.0
+## Lumière LED corner line: the first LUMI_CORNER_M of a run from a main corner use emission column 0, the rest
+## LUMI_CHUNK_M chunks over columns 1-7
+const LUMI_CORNER_M: float = 3.0
+const LUMI_CHUNK_M: float = 21.0
 ## Origami "step3": the two longest faces step back STEP_M, 2 x STEP_M, 3 x STEP_M every two storeys over the top
 ## STEP_STOREYS storeys (terraces with a low rail in front of every step).
 const STEP_STOREYS: int = 6
@@ -213,6 +217,10 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 		var rr: Array = _round_corners(outer)
 		outer = rr[0]
 		sharp = rr[1]
+	elif skin == "lumiere":
+		# the LED corner lines: runs start only at the main corners (UV2 column 0 there, _emit_ring)
+		sharp = _corner_flags(outer)
+		ctx["lumi_corners"] = sharp.count(1) > 0
 	var base: Dictionary = _ring_data(outer, false, sharp)
 	var longest: float = 0.0
 	for sg: Dictionary in base["segs"]:
@@ -435,6 +443,7 @@ static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int, k
 		var short: bool = short_row >= 0 and float(sg["len"]) < short_len
 		var xa: float = (ua0 * 6.0 + xs + float(es_x)) / 8.0
 		var xc: float = (uc0 * 6.0 + xs + float(es_x)) / 8.0
+		var pieces: Array = _lumi_pieces(sg, bool(ctx.get("lumi_corners", false))) if lumi else []
 		for k: int in range(k_from, k_to):
 			var erow: int = 0 if k == levels - 1 else 1 + (k + ys_shift + es_y) % 6
 			if k < podium:
@@ -449,7 +458,54 @@ static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int, k
 			elif short and row != 0:
 				row = short_row
 			var sh: float = shifts[k]
+			if lumi:
+				_lumi_wall(W, sg, pieces, ys[k], ys[k + 1], rv0[row], rv1[row], ev0[erow], ev1[erow])
+				continue
 			W.wall(a, c, ys[k], ys[k + 1], ua0 + sh, uc0 + sh, rv0[row], rv1[row], xa, xc, ev0[erow], ev1[erow], out)
+
+
+## Lumière (R1.3): the LED corner line is the left edge of emission column 0, so UV2 x is laid per run in metres from
+## its start (u = 0, a main corner): the first LUMI_CORNER_M in column 0, then chunks of 7 bays (21 m) over columns 1-7.
+## Without a main corner the run starts in column 1. Returns [a, c, ua, uc, xa, xc] pieces of the segment.
+static func _lumi_pieces(sg: Dictionary, corners: bool) -> Array:
+	var ma: float = float(sg["ua"]) * TowerSkins.TILE_M
+	var mc: float = float(sg["uc"]) * TowerSkins.TILE_M
+	var off: float = 0.0 if corners else LUMI_CORNER_M
+	var lo: float = minf(ma, mc) + off
+	var hi: float = maxf(ma, mc) + off
+	var cuts: Array = [lo]
+	var b: float = LUMI_CORNER_M
+	while b < hi - 0.01:
+		if b > lo + 0.01:
+			cuts.append(b)
+		b += LUMI_CHUNK_M
+	cuts.append(hi)
+	var res: Array = []
+	var a: Vector2 = sg["a"]
+	var c: Vector2 = sg["c"]
+	for i: int in range(cuts.size() - 1):
+		var m0: float = cuts[i]
+		var m1: float = cuts[i + 1]
+		var mid: float = (m0 + m1) * 0.5
+		var x0: float
+		var x1: float
+		if mid < LUMI_CORNER_M:
+			x0 = m0 / LUMI_CORNER_M / 8.0
+			x1 = m1 / LUMI_CORNER_M / 8.0
+		else:
+			var base: float = LUMI_CORNER_M + floorf((mid - LUMI_CORNER_M) / LUMI_CHUNK_M) * LUMI_CHUNK_M
+			x0 = (1.0 + (m0 - base) / 3.0) / 8.0
+			x1 = (1.0 + (m1 - base) / 3.0) / 8.0
+		# back from run metres to the segment (ua may run down the segment on a flipped ring)
+		var t0: float = (m0 - off - ma) / (mc - ma)
+		var t1: float = (m1 - off - ma) / (mc - ma)
+		res.append([a.lerp(c, t0), a.lerp(c, t1), (m0 - off) / TowerSkins.TILE_M, (m1 - off) / TowerSkins.TILE_M, x0, x1])
+	return res
+
+
+static func _lumi_wall(W: Walls, sg: Dictionary, pieces: Array, y0: float, y1: float, v0: float, v1: float, e0: float, e1: float) -> void:
+	for pc: Array in pieces:
+		W.wall(pc[0], pc[1], y0, y1, pc[2], pc[3], v0, v1, pc[4], pc[5], e0, e1, sg["out"])
 
 
 static func _row_v0(row: int) -> float:
@@ -952,6 +1008,31 @@ static func _beam_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p
 			st.add_vertex(q)
 
 
+## 1 at the main corners of a ring: convex, both edges CORNER_MIN_EDGE_M or more, within CORNER_TOL_DEG of square (the
+## corners _round_corners rounds), else 0.
+static func _corner_flags(ring: PackedVector2Array) -> PackedByteArray:
+	var n: int = ring.size()
+	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
+	var cos_tol: float = sin(deg_to_rad(CORNER_TOL_DEG))
+	var res := PackedByteArray()
+	for i: int in range(n):
+		res.append(1 if _is_main_corner(ring, i, sgn, cos_tol) else 0)
+	return res
+
+
+static func _is_main_corner(ring: PackedVector2Array, i: int, sgn: float, cos_tol: float) -> bool:
+	var n: int = ring.size()
+	var e1: Vector2 = ring[i] - ring[(i - 1 + n) % n]
+	var e2: Vector2 = ring[(i + 1) % n] - ring[i]
+	var l1: float = e1.length()
+	var l2: float = e2.length()
+	if l1 < CORNER_MIN_EDGE_M or l2 < CORNER_MIN_EDGE_M:
+		return false
+	var d1: Vector2 = e1 / l1
+	var d2: Vector2 = e2 / l2
+	return absf(d1.dot(d2)) < cos_tol and d1.cross(d2) * sgn > 0.0
+
+
 ## [ring, sharp flags]: every convex corner of about 90 degrees between two long edges replaced by a CORNER_R arc
 ## (CORNER_SEGS segments, a quadratic curve through the corner's tangent points); arc vertices are not sharp, so the facade
 ## u runs on round the corner (header). Other vertices stay sharp.
@@ -969,12 +1050,7 @@ static func _round_corners(ring: PackedVector2Array) -> Array:
 		var e2: Vector2 = q - v
 		var l1: float = e1.length()
 		var l2: float = e2.length()
-		var ok: bool = l1 >= CORNER_MIN_EDGE_M and l2 >= CORNER_MIN_EDGE_M
-		if ok:
-			var d1: Vector2 = e1 / l1
-			var d2: Vector2 = e2 / l2
-			ok = absf(d1.dot(d2)) < cos_tol and d1.cross(d2) * sgn > 0.0
-		if not ok:
+		if not _is_main_corner(ring, i, sgn, cos_tol):
 			out.append(v)
 			sharp.append(1)
 			continue
