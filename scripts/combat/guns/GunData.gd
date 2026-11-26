@@ -101,6 +101,11 @@ const GUNMAN_DMG_TAKEN: Dictionary = {"bullet": 25.0, "pellet": 70.0, "punch": 1
 ## pallet still stops it from the front.
 const HEAD_Y: float = 1.45
 const HEAD_MULT: float = 2.4
+## Wave 8 fix round (review B1): a tough gunman (max_hp over TOUGH_HP_K x GUNMAN_HP: Lọ at 3.5x on Day 7) takes
+## HEAD_MULT_TOUGH from a headshot on Thường instead (with HEAD_MULT his bar fell x1.35 faster per hit of the bot that
+## lands 0.4 of its hits on the head, x1.13 with 1.5); Dễ keeps HEAD_MULT. head_mult() picks.
+const HEAD_MULT_TOUGH: Vector2 = Vector2(1.5, HEAD_MULT)   # Thường, Dễ
+const TOUGH_HP_K: float = 1.5
 const TRACER_S: float = 0.16
 const TRACER_W: float = 0.05
 const TRACER_COL := Color(1.0, 0.42, 0.22, 0.95)
@@ -265,6 +270,13 @@ static func regen_delay() -> float:
 ## Gun difficulty: hits on a shield guard's pallet that knock it away (Thường 4, Dễ 3).
 static func shield_hits() -> int:
 	return int(Difficulty.pick(SHIELD_HITS.x, SHIELD_HITS.y))
+
+
+## The headshot factor on a gunman with this max HP (see HEAD_MULT_TOUGH).
+static func head_mult(max_hp: float) -> float:
+	if max_hp > TOUGH_HP_K * GUNMAN_HP:
+		return float(Difficulty.pick(HEAD_MULT_TOUGH.x, HEAD_MULT_TOUGH.y))
+	return HEAD_MULT
 
 
 ## Gun difficulty: HP one gunman bullet takes from the player.

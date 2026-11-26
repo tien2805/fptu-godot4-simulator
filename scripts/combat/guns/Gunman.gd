@@ -746,7 +746,7 @@ func take_hit(info: Dictionary) -> String:
 		return _pallet_hit(hit_kind, from)
 	var dmg: float = float(GunData.GUNMAN_DMG_TAKEN[hit_kind])
 	if hit_kind == "bullet" and info.get("head") == true:
-		dmg *= GunData.HEAD_MULT             # Wave 8: a headshot; the caller reads info.headshot (tick, popup, count)
+		dmg *= GunData.head_mult(max_hp)     # Wave 8: a headshot (fix round: softer on a tough one); info.headshot (tick, popup, count)
 		info["headshot"] = true
 		headshots_taken += 1
 	hp -= dmg
