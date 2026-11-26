@@ -47,7 +47,7 @@ func _initialize() -> void:
 
 
 func _sections() -> Array[Callable]:
-	return [_rows, _refuse, _vo, _ket, _sau, _anva, _satnut]
+	return [_rows, _refuse, _vo, _ket, _sau, _anva, _satnut, _domino, _domino_hit, _cuop, _bus, _bus_lost]
 
 
 func _process(_d: float) -> bool:
@@ -127,6 +127,8 @@ func _fresh() -> void:
 	traffic.vehicles.clear()
 	emotes.active = false
 	emotes.emote_id = ""
+	wanted.heat = 0.0
+	wanted.stars = 0
 	tpc.teleport(_at(), 0.0)
 	fbike.global_position = _at()
 	book = MischiefBook.attach(roam) as MischiefBook
@@ -177,7 +179,7 @@ func _rows() -> void:
 		pay += int(p["pay"])
 		bad += _symbols(String(p["title"])) + _symbols(String(p["line"]))
 		_check(book.detector(String(p["id"])) != null, "a detector for %s" % String(p["id"]))
-	_check(street.size() == 5 and pay == 480, "the street page so far: 5 lines, 480 CV (%d, %d)" % [street.size(), pay])
+	_check(street.size() == 8 and pay == 850, "the street page: 8 lines, 850 CV (%d, %d)" % [street.size(), pay])
 	_check(bad == "", "no emoji in the street lines: %s" % bad)
 	_check(book.detectors.size() == MischiefBook.PRANKS.size(), "a detector per line (%d of %d)" % [book.detectors.size(), MischiefBook.PRANKS.size()])
 
@@ -328,6 +330,200 @@ func _satnut() -> void:
 	_check(String(book.cards[-1]["headline"]) == "TAY LÁI LỤA", "sat_nut_10: the card's headline is TAY LÁI LỤA")
 	roam.mounted = false
 
+
+func _steps(secs: float, dt: float = 0.05) -> void:
+	var n: int = int(ceil(secs / dt))
+	for k: int in n:
+		book.advance(dt)
+
+
+func _cine_gap(q: Vector2) -> float:
+	var best: float = INF
+	for c: Vector2 in NightRoads.cine_clear_points():
+		best = minf(best, c.distance_to(q))
+	return best
+
+
+## Four rows (both BE6 rows, Chợ Gò Công, the FPTU gate) of eight; [E] kicks an end bike: they fall one by one, two
+## stars, the line; refused inside the room; a fallen row stands up again once the player is away.
+func _domino() -> void:
+	print("  domino")
+	var d: StreetDetectors.Domino = book.detector("domino")
+	var rows: DominoRows = d.rows if d else null
+	if not _check(rows != null and rows.rows.size() == 4, "domino: four rows (%d)" % (rows.rows.size() if rows else -1)):
+		return
+	for r: int in rows.rows.size():
+		var c: Vector3 = rows.rows[r]["centre"]
+		_check((rows.rows[r]["stand"] as Array).size() == DominoRows.BIKES, "domino: eight bikes in row %d" % r)
+		_check(_cine_gap(Vector2(c.x, c.z)) >= DominoRows.MIN_CINE_M, "domino: row %s keeps %.0f m from the stages (%.1f)" % [String(rows.rows[r]["name"]), DominoRows.MIN_CINE_M, _cine_gap(Vector2(c.x, c.z))])
+	var be6: Array[Vector3] = BE6Site.bike_rows()
+	_check(MischiefBook.flat(rows.rows[0]["centre"], be6[0]) < 0.01 and MischiefBook.flat(rows.rows[1]["centre"], be6[1]) < 0.01, "domino: the BE6 rows stand at BE6Site.bike_rows()")
+	_check(MischiefBook.flat(rows.rows[2]["centre"], Vector3(1962.7, 0.0, -83.0)) < 25.0, "domino: a row by the Chợ Gò Công stop")
+	_check(MischiefBook.flat(rows.rows[3]["centre"], Vector3(16.1, 0.0, 99.5)) < 25.0, "domino: a row by the FPTU main gate")
+	var axis: Vector3 = rows.rows[2]["axis"]
+	var end0: Vector3 = rows.bike_pos(2, 0)
+	tpc.teleport(end0 - axis * 0.9, 0.0)
+	roam.set_meta(&"in_room", true)
+	_check(not Interact.press(tpc.global_position, false, roam) and rows.topples == 0, "domino: no kick inside the room")
+	roam.remove_meta(&"in_room")
+	roam.blocked = true
+	_check(not Interact.press(tpc.global_position, false, roam) and rows.topples == 0, "domino: no kick under mayhem_blocked()")
+	roam.blocked = false
+	var b: Dictionary = Interact.best(tpc.global_position, false, roam)
+	_check(String(b.get("label", "")) == DominoRows.KICK_LABEL, "domino: [E] offers the kick at the end bike (%s)" % String(b.get("label", "")))
+	_check(Interact.press(tpc.global_position, false, roam), "domino: [E] kicks")
+	_steps(0.3)
+	var lean0: float = rows.bike_xform(2, 0).basis.y.y
+	var lean7: float = rows.bike_xform(2, DominoRows.BIKES - 1).basis.y.y
+	_check(lean0 < 0.95 and lean7 > 0.999, "domino: the kicked end falls first (%.2f, %.2f)" % [lean0, lean7])
+	_steps(2.5)
+	_check(rows.fallen(2), "domino: all eight down after 2.8 s")
+	_check(rows.bike_xform(2, DominoRows.BIKES - 1).basis.y.y < 0.3, "domino: the last one lies on its side")
+	_check(rows.bike_xform(2, 3).basis.y.dot(axis) > 0.5, "domino: they fall away from the kicker")
+	_check(_done("domino"), "domino: the line is done")
+	_check(wanted.stars >= 2, "domino: two stars (%d)" % wanted.stars)
+	_check(String(Interact.best(tpc.global_position, false, roam).get("label", "")) != DominoRows.KICK_LABEL, "domino: a fallen row offers no kick")
+	tpc.teleport(_at(), 0.0)
+	_steps(DominoRows.RESET_S + 1.0, 0.25)
+	_check(not rows.fallen(2) and rows.bike_xform(2, 0).basis.y.y > 0.999, "domino: the row stands up again with the player away")
+
+
+## The bike through a row at 30 km/h or more topples it; slower does not.
+func _domino_hit() -> void:
+	print("  domino (hit)")
+	var rows: DominoRows = (book.detector("domino") as StreetDetectors.Domino).rows
+	var bs: Basis = rows.rows[3]["basis"]
+	var end0: Vector3 = rows.bike_pos(3, 0)
+	roam.mounted = true
+	fbike.global_position = end0 + bs.z * 4.0
+	fbike.current_speed_ms = 20.0 / 3.6
+	_steps(0.3)
+	fbike.global_position = end0 - bs.z * 4.0
+	_steps(0.3)
+	_check(rows.topples == 0, "domino: 20 km/h through the row is not a hit")
+	fbike.global_position = end0 + bs.z * 4.0
+	fbike.current_speed_ms = 35.0 / 3.6
+	_steps(0.3)
+	fbike.global_position = end0 - bs.z * 4.0
+	_steps(0.3)
+	_check(rows.topples == 1 and String(rows.rows[3]["state"]) != "stand", "domino: 35 km/h through the end bike topples the row")
+	_steps(3.0)
+	_check(_done("domino") and rows.fallen(3), "domino: the hit row falls, the line is done")
+	roam.mounted = false
+	fbike.current_speed_ms = 0.0
+
+
+## The sweeping aunty: built near her spot, [E] takes the broom (gold rim), she chases; the canal ticks the line; being
+## caught or riding off does not.
+func _cuop() -> void:
+	print("  cuop_choi")
+	var d: StreetDetectors.CuopChoi = book.detector("cuop_choi")
+	var home: Vector3 = d.aunts[0]["home"]
+	_ticks(1)
+	_check(d.aunts[0]["node"] == null, "cuop_choi: nobody sweeps while the player is far")
+	tpc.teleport(home + Vector3(1.0, 0.0, 0.0), 0.0)
+	_ticks(1)
+	if not _check(is_instance_valid(d.aunts[0]["node"]) and is_instance_valid(d.aunts[0]["broom"]), "cuop_choi: the aunty sweeps with her broom"):
+		return
+	_check(String(Interact.best(tpc.global_position, false, roam).get("label", "")) == d.LABEL, "cuop_choi: [E] Giật chổi")
+	_check(Interact.press(tpc.global_position, false, roam) and d.chasing == 0 and is_instance_valid(d.held), "cuop_choi: [E] takes the broom, she chases")
+	_check(d.held != null and d.held.get_parent() == tpc, "cuop_choi: the player holds the broom")
+	if not _check(not (d.segs[0] as Array).is_empty(), "cuop_choi: a canal near her spot"):
+		return
+	var w: Vector2 = StreetDetectors.seg_nearest(d.segs[0], Vector2(home.x, home.z))
+	var dir: Vector2 = (Vector2(home.x, home.z) - w).normalized()
+	var run: float = StreetDetectors.seg_dist(d.segs[0], Vector2(home.x, home.z))
+	_check(run > d.WATER_M + 20.0, "cuop_choi: her spot is a run from the canal (%.0f m)" % run)
+	var far: Vector2 = w + dir * 25.0
+	tpc.teleport(Vector3(far.x, 0.0, far.y), 0.0)
+	_ticks(1)
+	_check(not _done("cuop_choi") and d.chasing == 0, "cuop_choi: 25 m from the canal is not there yet")
+	var near: Vector2 = w + dir * 6.0
+	tpc.teleport(Vector3(near.x, 0.0, near.y), 0.0)
+	_ticks(1)
+	_check(_done("cuop_choi") and d.chasing < 0, "cuop_choi: at the canal before she catches you: done")
+	_check(not is_instance_valid(d.held), "cuop_choi: the broom floats away")
+	# caught: standing still, she reaches him
+	_fresh()
+	d = book.detector("cuop_choi")
+	home = d.aunts[0]["home"]
+	tpc.teleport(home + Vector3(1.5, 0.0, 0.0), 0.0)
+	_ticks(1)
+	Interact.press(tpc.global_position, false, roam)
+	_steps(1.5)
+	_check(d.chasing < 0 and not _done("cuop_choi"), "cuop_choi: caught, the line is not done")
+	# riding off ends it
+	_fresh()
+	d = book.detector("cuop_choi")
+	home = d.aunts[0]["home"]
+	tpc.teleport(home + Vector3(1.0, 0.0, 0.0), 0.0)
+	_ticks(1)
+	Interact.press(tpc.global_position, false, roam)
+	roam.mounted = true
+	fbike.global_position = home + Vector3(30.0, 0.0, 0.0)
+	_ticks(1)
+	_check(d.chasing < 0 and not _done("cuop_choi"), "cuop_choi: riding off ends the chase")
+	roam.mounted = false
+	tpc.teleport(_at(), 0.0)
+	_ticks(1)
+	_check(d.aunts[0]["node"] == null, "cuop_choi: she is gone once the player is far")
+
+
+## Stands the player by the stop Trạm Tòa nhà S6.01 until the scripted bus pulls in.
+func _bus_start(d: StreetDetectors.DuaXeBuyt) -> bool:
+	for s: Dictionary in d.stops:
+		if String(s["id"]) == "s16":
+			var q: Vector2 = s["pos"]
+			tpc.teleport(Vector3(q.x + 3.0, 0.0, q.y), 0.0)
+			_ticks(3)
+			return d.state == "wait"
+	return false
+
+
+func _bus() -> void:
+	print("  dua_xe_buyt")
+	var d: StreetDetectors.DuaXeBuyt = book.detector("dua_xe_buyt")
+	var n_traffic: int = traffic.vehicles.size()
+	_check(d.stops.size() >= 20, "dua_xe_buyt: stops away from the stages (%d)" % d.stops.size())
+	if not _check(_bus_start(d) and is_instance_valid(d.bus), "dua_xe_buyt: by a stop, a bus pulls in"):
+		return
+	_check(traffic.vehicles.size() == n_traffic, "dua_xe_buyt: its own bus, not a RoamTraffic vehicle")
+	var tq: Vector2 = d.target["pos"]
+	var gap: float = tq.distance_to(d.from_stop["pos"])
+	_check(gap >= d.TARGET_MIN and gap <= d.TARGET_MAX and d.route_len >= gap * 0.9, "dua_xe_buyt: the next stop %.0f m on, %.0f m of road" % [gap, d.route_len])
+	_check(is_instance_valid(d.marker) and d.marker.text.contains(String(d.target["name"])), "dua_xe_buyt: the goal is marked")
+	_check(_symbols(d.marker.text) == "", "dua_xe_buyt: no emoji on the goal")
+	_steps(d.DOOR_S + 0.6)
+	_check(d.state == "race", "dua_xe_buyt: the bus leaves, the race is on")
+	var b0: Vector3 = d.bus.global_position
+	_steps(1.0)
+	_check(MischiefBook.flat(b0, d.bus.global_position) > 8.0, "dua_xe_buyt: the bus drives (%.1f m in 1 s)" % MischiefBook.flat(b0, d.bus.global_position))
+	tpc.teleport(Vector3(tq.x + 5.0, 0.0, tq.y), 0.0)
+	_ticks(1)
+	_check(_done("dua_xe_buyt") and d.result == "won", "dua_xe_buyt: at the next stop first: done")
+	_steps(d.route_len / d.BUS_V + d.AFTER_S + 1.0, 0.25)
+	_check(d.state == "idle" and d.bus == null, "dua_xe_buyt: the bus is gone after the race")
+
+
+func _bus_lost() -> void:
+	print("  dua_xe_buyt (lost, cut)")
+	var d: StreetDetectors.DuaXeBuyt = book.detector("dua_xe_buyt")
+	if not _check(_bus_start(d), "dua_xe_buyt: a second bus pulls in"):
+		return
+	_steps(d.DOOR_S + d.route_len / d.BUS_V + 1.0, 0.25)
+	_check(d.result == "lost" and not _done("dua_xe_buyt"), "dua_xe_buyt: the bus there first: lost (%s)" % d.result)
+	_steps(d.AFTER_S + 1.0, 0.25)
+	_check(d.state == "idle" and d.bus == null, "dua_xe_buyt: the lost bus is gone")
+	_ticks(4)
+	_check(d.state == "idle", "dua_xe_buyt: no new bus inside the cool-down")
+	_fresh()
+	d = book.detector("dua_xe_buyt")
+	_bus_start(d)
+	roam.cine_player = Node.new()
+	_ticks(1)
+	_check(d.state == "idle" and d.bus == null, "dua_xe_buyt: a cinematic takes the bus away")
+	(roam.cine_player as Node).free()
+	roam.cine_player = null
 
 # ---------------------------------------------------------------------------
 func _finish() -> void:

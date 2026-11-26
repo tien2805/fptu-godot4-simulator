@@ -56,6 +56,12 @@ const PRANKS: Array[Dictionary] = [
 		"line": "Nằm ăn vạ trước một xe chạy chậm cho 5 người quay clip"},
 	{"id": "sat_nut_10", "page": "street", "title": "Sát nút x10", "pay": 120, "detector": "SatNut10",
 		"line": "Chuỗi sát nút x10 ngoài phố"},
+	{"id": "domino", "page": "street", "title": "Domino xe máy", "pay": 150, "detector": "Domino",
+		"line": "Xô đổ cả hàng xe đỗ như domino (được 2 sao)"},
+	{"id": "cuop_choi", "page": "street", "title": "Cướp chổi", "pay": 120, "detector": "CuopChoi",
+		"line": "Giật chổi của cô lao công rồi chạy tới bờ kênh"},
+	{"id": "dua_xe_buyt", "page": "street", "title": "Đua với xe buýt", "pay": 100, "detector": "DuaXeBuyt",
+		"line": "Tới trạm kế trước chiếc VèoBus"},
 ]
 const PAGES: Array[String] = ["be6", "street", "campus"]
 const PAGE_TITLES: Dictionary = {"be6": "Trang BE6", "street": "Trang đường phố", "campus": "Trang campus"}
@@ -115,6 +121,8 @@ var _bubble_left: PackedFloat32Array = PackedFloat32Array()
 var _bubble_follow: Array = []           # Node3D or null per bubble
 var _vin_polys: Array = []
 var _vin_rects: Array[Rect2] = []
+## Objects with advance(dt) the book drives every step (DominoRows, GagProps, the race bus); idle ones return at once.
+var extras: Array = []
 
 
 ## RoamExtras entry point: one book per FreeRoam (null without a player: the bare-world perf tests).
@@ -898,6 +906,9 @@ func advance(dt: float) -> void:
 		_tick_movers(dt)
 	if not _actors.is_empty():
 		_tick_actors()
+	for x: Variant in extras:
+		if is_instance_valid(x):
+			(x as Object).call("advance", dt)
 	_tick_bubbles(dt)
 	_tick_card(dt)
 
