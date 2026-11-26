@@ -258,7 +258,32 @@ func _initialize() -> void:
 	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
 	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
 	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
-	_finish(layer)
+	layer.free()
+	# the attach path: the data on a worker, the commit sliced over frames from the layer's own _process (then off)
+	sliced = StreetLayer.attach(null) as StreetLayer
+	root.add_child(sliced)
+
+
+var sliced: StreetLayer = null
+var frames: int = 0
+
+
+func _process(_delta: float) -> bool:
+	if sliced == null:
+		return false
+	frames += 1
+	if not sliced.is_built() and frames < 3000:
+		return false
+	var st: Dictionary = sliced.stats
+	print("  attach: build_ms %s main_ms %s commit_frames %s commit_worst_ms %s" % [st.get("build_ms"), st.get("main_ms"), st.get("commit_frames"), st.get("commit_worst_ms")])
+	_check(sliced.is_built(), "attach builds the layer")
+	_check(int(st.get("commit_frames", 0)) > 3, "the commit is sliced over frames (%d)" % int(st.get("commit_frames", 0)))
+	_check(float(st.get("commit_worst_ms", 99.0)) < 16.0, "no commit frame over 16 ms headless (worst %.2f ms, target 8)" % float(st.get("commit_worst_ms", 99.0)))
+	_check(not sliced.is_processing(), "the layer stops processing once committed")
+	_check(sliced.get_node_or_null("StreetCols") != null and sliced.get_node("Overhead").get_child_count() == int(st.get("cells", -1)), "every cell committed")
+	_finish(sliced)
+	sliced = null
+	return true
 
 
 ## True when n and every parent below `top` are visible (the market itself is night only, so it is not asked).

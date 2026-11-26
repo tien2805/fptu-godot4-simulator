@@ -27,6 +27,8 @@ const CELL_M: float = 128.0
 const GROUND_CELL_M: float = 160.0
 const VIS_M: float = 300.0
 const VIS_MARGIN: float = 30.0
+## Main-thread work per frame of the sliced commit (attach); a step that starts under it may run past it.
+const COMMIT_SLICE_MS: float = 5.0
 const GROUND_VIS_M: float = 220.0
 const INFILL_VIS_M: float = 450.0
 const LABEL_VIS_M: float = 70.0
@@ -138,6 +140,13 @@ var _task: int = -1
 var _built: bool = false
 var _market_geo: Array = []
 var _labels: Array = []
+var _steps: Array = []                        # the commit steps [distance, Callable] (see _commit_steps)
+var _step_i: int = 0
+var _commit_frames: int = 0
+var _commit_worst: float = 0.0
+var _overhead: Node3D = null
+var _infill: Node3D = null
+var _ground_holder: Node3D = null
 ## Counts for the report and the test: fronts, boards, lightboxes, awnings, poles, spans, lots, sets, bikes, colliders...
 var stats: Dictionary = {}
 ## Every ground prop placed: [Vector2 map point, String kind, float radius, int own building id] (the test checks them).
@@ -373,24 +382,77 @@ func _build_data(threaded: bool) -> void:
 	t = _lap(ms, "_build_market", t)
 	_build_poi_signs()
 	t = _lap(ms, "_build_poi_signs", t)
+	_clip_cells()
+	t = _lap(ms, "_clip_cells", t)
 	stats["phase_ms"] = ms
 	if threaded:
 		call_deferred("_finish_build")
 
 
-## Main thread: the nodes (cell meshes, infill, ground MultiMeshes, colliders, the market, the POI labels).
+## Main thread: the nodes (cell meshes, infill, ground MultiMeshes, colliders, the market, the POI labels), as a list of
+## steps nearest the player first. Under attach (in the tree) the steps run COMMIT_SLICE_MS a frame from _process, which
+## is switched off again after the last step (a one-off sequence of frames after load, not per-frame work); under
+## build() all at once.
 func _finish_build() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+	PerfOverlay.mark("street layer commit")
+	var focus := Vector2(INF, INF)
+	if is_inside_tree() and get_viewport() != null and get_viewport().get_camera_3d() != null:
+		var c: Vector3 = get_viewport().get_camera_3d().global_position
+		focus = Vector2(c.x, c.z)
+	elif md != null:
+		var sp: Transform3D = md.spawn_transform()
+		focus = Vector2(sp.origin.x, sp.origin.z)
+	_steps = _commit_steps(focus)
+	_step_i = 0
+	_live.append(weakref(self))
+	if is_inside_tree():
+		set_process(true)
+		_process(0.0)
+	else:
+		while _step_i < _steps.size():
+			_run_step()
+		_commit_done()
+
+
+func _ready() -> void:
+	set_process(not _steps.is_empty() and _step_i < _steps.size())
+
+
+func _process(_delta: float) -> void:
+	if _steps.is_empty():
+		set_process(false)
+		return
 	var t: int = Time.get_ticks_usec()
-	_commit_all()
+	while _step_i < _steps.size():
+		_run_step()
+		if float(Time.get_ticks_usec() - t) / 1000.0 >= COMMIT_SLICE_MS:
+			break
+	_commit_frames += 1
+	_commit_worst = maxf(_commit_worst, float(Time.get_ticks_usec() - t) / 1000.0)
+	if _step_i >= _steps.size():
+		set_process(false)
+		_commit_done()
+
+
+func _run_step() -> void:
+	var t: int = Time.get_ticks_usec()
+	(_steps[_step_i][1] as Callable).call()
+	_step_i += 1
 	main_ms += float(Time.get_ticks_usec() - t) / 1000.0
+
+
+func _commit_done() -> void:
+	_steps = []
 	build_ms = float(Time.get_ticks_usec() - _t0) / 1000.0
 	stats["build_ms"] = snappedf(build_ms, 0.1)
 	stats["main_ms"] = snappedf(main_ms, 0.1)
+	stats["commit_frames"] = _commit_frames
+	stats["commit_worst_ms"] = snappedf(_commit_worst, 0.01)
+	stats["cells"] = _overhead.get_child_count() if _overhead != null else 0
 	_built = true
-	_live.append(weakref(self))
 	apply_density()
 
 
@@ -2190,6 +2252,7 @@ func _commit_market() -> void:
 	# the extra stalls and their string lights under one node the density set hides
 	market_extra = Node3D.new()
 	market_extra.name = "MarketExtra"
+	market_extra.visible = density_set != "thưa"
 	market.add_child(market_extra)
 	var me: MeshInstance3D = _mesh_node(_market_geo[1], atlas_material(), "MarketExtraStalls", VIS_M)
 	if me:
@@ -2202,35 +2265,33 @@ func _commit_market() -> void:
 	_market_geo = []
 
 
-func _commit_labels() -> void:
-	for e: Array in _labels:
-		var text: String = e[0]
-		var hw: float = e[1]
-		var nrm: Vector2 = e[2]
-		var pos: Vector3 = e[3]
-		var l := Label3D.new()
-		l.name = "PoiSign"
-		l.text = text
-		l.font_size = 48
-		l.outline_size = 6
-		l.modulate = Color(1.0, 1.0, 0.94)
-		l.outline_modulate = Color(0.0, 0.0, 0.0, 0.6)
-		l.shaded = false
-		l.double_sided = false
-		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		var chars: float = maxf(4.0, float(text.length()))
-		l.pixel_size = clampf((hw * 2.0 - 0.3) / (chars * 0.58 * 48.0), 0.004, 0.012)
-		var n3: Vector3 = _v3(nrm)
-		var right := Vector3(n3.z, 0.0, -n3.x)
-		l.transform = Transform3D(Basis(right, Vector3.UP, n3), pos + Vector3(0.0, 0.45, 0.0))
-		l.visibility_range_end = LABEL_VIS_M
-		l.visibility_range_end_margin = 10.0
-		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		add_child(l)
-	_labels = []
+func _commit_label(i: int) -> void:
+	var e: Array = _labels[i]
+	var text: String = e[0]
+	var hw: float = e[1]
+	var nrm: Vector2 = e[2]
+	var pos: Vector3 = e[3]
+	var l := Label3D.new()
+	l.name = "PoiSign"
+	l.text = text
+	l.font_size = 48
+	l.outline_size = 6
+	l.modulate = Color(1.0, 1.0, 0.94)
+	l.outline_modulate = Color(0.0, 0.0, 0.0, 0.6)
+	l.shaded = false
+	l.double_sided = false
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	var chars: float = maxf(4.0, float(text.length()))
+	l.pixel_size = clampf((hw * 2.0 - 0.3) / (chars * 0.58 * 48.0), 0.004, 0.012)
+	var n3: Vector3 = _v3(nrm)
+	var right := Vector3(n3.z, 0.0, -n3.x)
+	l.transform = Transform3D(Basis(right, Vector3.UP, n3), pos + Vector3(0.0, 0.45, 0.0))
+	l.visibility_range_end = LABEL_VIS_M
+	l.visibility_range_end_margin = 10.0
+	l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	add_child(l)
 
 
-## The facing of a freestanding POI board: towards the nearest carriageway (or south).
 ## True when p is at least `m` from every baked cinematic stage.
 static func _cine_clear(p: Vector2, m: float) -> bool:
 	for c: Vector2 in _cine_pts:
@@ -2239,6 +2300,7 @@ static func _cine_clear(p: Vector2, m: float) -> bool:
 	return true
 
 
+## The facing of a freestanding POI board: towards the nearest carriageway (or south).
 func _ray_any(q: Vector2) -> Array:
 	var best: float = INF
 	var nrm := Vector2(0.0, 1.0)
@@ -2253,13 +2315,36 @@ func _ray_any(q: Vector2) -> Array:
 
 # --- commit -----------------------------------------------------------------------------------------------------------
 
-func _commit_all() -> void:
-	_commit_market()
-	_commit_labels()
-	var holder := Node3D.new()
-	holder.name = "Overhead"
-	add_child(holder)
-	var mat: StandardMaterial3D = atlas_material()
+## The commit steps [distance from focus, Callable], sorted: the materials (texture upload), the holders and every
+## collider first, then every cell (overhead, infill, ground kind), the market and each label by distance.
+func _commit_steps(focus: Vector2) -> Array:
+	var steps: Array = [[-3.0, _commit_holders], [-2.0, _commit_colliders]]
+	for key: Vector2i in _geo.keys():
+		steps.append([_cell_dist(focus, key, CELL_M), _commit_cell.bind(key)])
+	for key: Vector2i in _infill_batches.keys():
+		steps.append([_cell_dist(focus, key, CELL_M), _commit_infill_cell.bind(key)])
+	for key: String in _ground.keys():
+		var gk := Vector2i(int(key.get_slice("|", 1)), int(key.get_slice("|", 2)))
+		steps.append([_cell_dist(focus, gk, GROUND_CELL_M), _commit_ground.bind(key)])
+	if not _market_geo.is_empty():
+		var rect: Variant = md.landmark("night_market")
+		var mc := Vector2.ZERO
+		if rect is Array:
+			mc = Vector2(float(rect[0]) + float(rect[2]), float(rect[1]) + float(rect[3])) * 0.5
+		steps.append([mc.distance_to(focus), _commit_market])
+	for i: int in range(_labels.size()):
+		var pos: Vector3 = _labels[i][3]
+		steps.append([Vector2(pos.x, pos.z).distance_to(focus), _commit_label.bind(i)])
+	steps.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+	return steps
+
+
+static func _cell_dist(focus: Vector2, key: Vector2i, size: float) -> float:
+	return Vector2((float(key.x) + 0.5) * size, (float(key.y) + 0.5) * size).distance_to(focus)
+
+
+## Worker (end of the data): drops the overhead triangles within CINE_CLEAR of a baked cinematic stage.
+func _clip_cells() -> void:
 	var dropped: int = 0
 	for key: Vector2i in _geo.keys():
 		var cell_c := Vector2((float(key.x) + 0.5) * CELL_M, (float(key.y) + 0.5) * CELL_M)
@@ -2267,28 +2352,24 @@ func _commit_all() -> void:
 			if q.distance_to(cell_c) < CINE_CLEAR + CELL_M:
 				dropped += (_geo[key] as Geo).clear_discs(_cine_pts, CINE_CLEAR + 0.5)
 				break
-		var mi: MeshInstance3D = _mesh_node(_geo[key], mat, "Cell_%d_%d" % [key.x, key.y], VIS_M)
-		if mi:
-			holder.add_child(mi)
-	stats["cells"] = holder.get_child_count()
 	stats["cine_tris_dropped"] = dropped
-	# infill
-	var inf := Node3D.new()
-	inf.name = "Infill"
-	add_child(inf)
-	var m: Dictionary = MapBuilder.materials()
-	var wm: Material = MapBuilder._mat_for_style("shophouse")
-	for key: Vector2i in _infill_batches.keys():
-		var bs: Array = _infill_batches[key]
-		var names: Array[String] = ["Walls", "Roof", "Parapet"]
-		var mats: Array = [wm, m["roof"], m["parapet"]]
-		for k: int in range(3):
-			var mi: MeshInstance3D = MapBuilder._commit(bs[k], mats[k], "Lot%s_%d_%d" % [names[k], key.x, key.y])
-			if mi:
-				mi.visibility_range_end = INFILL_VIS_M
-				mi.visibility_range_end_margin = 40.0
-				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				inf.add_child(mi)
+
+
+func _commit_holders() -> void:
+	atlas_material()
+	prop_material()
+	_overhead = Node3D.new()
+	_overhead.name = "Overhead"
+	add_child(_overhead)
+	_infill = Node3D.new()
+	_infill.name = "Infill"
+	add_child(_infill)
+	_ground_holder = Node3D.new()
+	_ground_holder.name = "Ground"
+	add_child(_ground_holder)
+
+
+func _commit_colliders() -> void:
 	if not _infill_cols.is_empty():
 		var sb := StaticBody3D.new()
 		sb.name = "InfillCols"
@@ -2299,34 +2380,8 @@ func _commit_all() -> void:
 			cs.shape = box
 			cs.transform = e[0]
 			sb.add_child(cs)
-		inf.add_child(sb)
-	# ground props
-	var gh := Node3D.new()
-	gh.name = "Ground"
-	add_child(gh)
-	for key: String in _ground.keys():
-		var e: Array = _ground[key]
-		var kind: String = key.get_slice("|", 0)
-		var xs: Array = (e[0] as Array) + (e[2] as Array)
-		var cs2: Array = (e[1] as Array) + (e[3] as Array)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = _prop_mesh(kind)
-		mm.instance_count = xs.size()
-		for i: int in range(xs.size()):
-			mm.set_instance_transform(i, xs[i])
-			mm.set_instance_color(i, cs2[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "G_" + key.replace("|", "_")
-		mmi.multimesh = mm
-		mmi.visibility_range_end = GROUND_VIS_M
-		mmi.visibility_range_end_margin = 20.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gh.add_child(mmi)
-		density_nodes.append([mmi, (e[0] as Array).size()])
-	# colliders: route first, at most MAX_COLLIDERS
+		_infill.add_child(sb)
+	# route first, at most MAX_COLLIDERS
 	_cols.sort_custom(func(x: Array, y: Array) -> bool: return float(x[2]) < float(y[2]))
 	var body := StaticBody3D.new()
 	body.name = "StreetCols"
@@ -2341,6 +2396,54 @@ func _commit_all() -> void:
 	stats["colliders"] = body.get_child_count()
 	stats["colliders_wanted"] = _cols.size()
 	stats["infill_colliders"] = _infill_cols.size()
+
+
+func _commit_cell(key: Vector2i) -> void:
+	var mi: MeshInstance3D = _mesh_node(_geo[key], atlas_material(), "Cell_%d_%d" % [key.x, key.y], VIS_M)
+	if mi:
+		_overhead.add_child(mi)
+	_geo.erase(key)
+
+
+func _commit_infill_cell(key: Vector2i) -> void:
+	var m: Dictionary = MapBuilder.materials()
+	var bs: Array = _infill_batches[key]
+	var names: Array[String] = ["Walls", "Roof", "Parapet"]
+	var mats: Array = [MapBuilder._mat_for_style("shophouse"), m["roof"], m["parapet"]]
+	for k: int in range(3):
+		var mi: MeshInstance3D = MapBuilder._commit(bs[k], mats[k], "Lot%s_%d_%d" % [names[k], key.x, key.y])
+		if mi:
+			mi.visibility_range_end = INFILL_VIS_M
+			mi.visibility_range_end_margin = 40.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			_infill.add_child(mi)
+	_infill_batches.erase(key)
+
+
+func _commit_ground(key: String) -> void:
+	var e: Array = _ground[key]
+	var kind: String = key.get_slice("|", 0)
+	var xs: Array = (e[0] as Array) + (e[2] as Array)
+	var cs2: Array = (e[1] as Array) + (e[3] as Array)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _prop_mesh(kind)
+	mm.instance_count = xs.size()
+	for i: int in range(xs.size()):
+		mm.set_instance_transform(i, xs[i])
+		mm.set_instance_color(i, cs2[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "G_" + key.replace("|", "_")
+	mmi.multimesh = mm
+	mmi.visibility_range_end = GROUND_VIS_M
+	mmi.visibility_range_end_margin = 20.0
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_holder.add_child(mmi)
+	var base_n: int = (e[0] as Array).size()
+	density_nodes.append([mmi, base_n])
+	mm.visible_instance_count = -1 if density_set != "thưa" else base_n
 
 
 static func _mesh_node(g: Geo, mat: Material, nm: String, vis: float) -> MeshInstance3D:
