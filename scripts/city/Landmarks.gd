@@ -1400,7 +1400,7 @@ static func _mat_water() -> ShaderMaterial:
 const EAGLE_WATER: int = 1503809268
 const EAGLE_PLINTH_ID: int = 1503809270      # the tiny mapped "building" in the lake: the statue's plinth
 const EAGLE_PLINTH_H: float = 7.6
-const EAGLE_COLUMN_H: float = 13.0
+const EAGLE_COLUMN_H: float = 3.0         # the eagle tops out at about 15 m (SV5.3: 12-15 m); the drum must hide the 7.2 m mapped box
 const EAGLE_GOLD: Color = Color("#D4AF37")
 const EAGLE_JETS: int = 8
 const EAGLE_JET_R: float = 6.5

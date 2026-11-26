@@ -334,6 +334,11 @@ func _eagle() -> void:
 		return
 	print("  eagle: %d jets, %d palms" % [int(f.get_meta("jets", 0)), int(lm.get_node("EaglePalms").get_meta("count", 0)) if lm.has_node("EaglePalms") else 0])
 	_check(int(f.get_meta("jets", 0)) >= 6, "at least 6 of the 8 jets stand in the lake")
+	var b: MeshInstance3D = f.get_node_or_null("Body") as MeshInstance3D
+	if b != null:
+		var top: float = b.mesh.get_aabb().end.y
+		print("  eagle tops out at %.1f m" % top)
+		_check(top >= 13.0 and top <= 16.0, "the eagle tops out at about 15 m (SV5.3 12-15 m): %.1f m" % top)
 	var w: MeshInstance3D = f.get_node_or_null("Water") as MeshInstance3D
 	_check(w != null and w.mesh.surface_get_material(0) is ShaderMaterial and ((w.mesh.surface_get_material(0) as ShaderMaterial).shader.code.contains("TIME")), "the jets move on the shader clock")
 	_check(lm.has_node("EaglePalms") and int(lm.get_node("EaglePalms").get_meta("count", 0)) >= 80, "80 or more date palms round the lake")

@@ -149,3 +149,7 @@ the test checks every shape.
     grid and no site filter. It checks every collider sample (off roads, footways and footprints), the gate pylons, the
     mast and the gantry posts, and that the index gives the same gap as the checker at every collider sample.
     `unindexed_queries` must stay 0.
+- [x] **S5. The eagle's height.** `EAGLE_COLUMN_H` 13 -> 3 m, so the eagle tops out at 15.2 m (SV5.3: 12-15 m; it was
+  about 25 m). The data is unchanged. The 7.6 m stone drum stays, because it must hide the mapped 7.2 m "shophouse"
+  1503809270 in the lake. So the look is a tall drum, a short fluted column and the eagle, and not the brief's
+  3 m plinth with a 13 m column. test_landmarks checks a top of 13-16 m.
