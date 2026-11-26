@@ -323,7 +323,11 @@ static func derived_snapshot(id: String) -> Dictionary:
 		var w: Dictionary = d["week"]
 		var n: int = int(d["day"])
 		if w.get("slots") is Dictionary:
-			(w["slots"] as Dictionary).erase(n)
+			var slots: Dictionary = w["slots"]
+			var use: String = String(slots.get(n, "")) if slots.get(n, "") is String else ""
+			slots.erase(n)
+			if use.begins_with("ally:") and w.get("hangouts") is Array and not slots.values().has(use):
+				(w["hangouts"] as Array).erase(use.trim_prefix("ally:"))   # (that day's hangout, unless another day had it too)
 		if w.get("classes") is Array:
 			var keep: Array = []
 			for c: Variant in w["classes"]:

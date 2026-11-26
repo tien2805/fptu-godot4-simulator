@@ -241,7 +241,7 @@ func _build_ui() -> void:
 	btn_chapters.pressed.connect(_on_chapters_pressed)
 	btn_chapters.visible = false
 	col.add_child(btn_chapters)
-	btn_roam = _menu_button("KHÁM PHÁ CAMPUS  (chơi tự do · BE6 → FPTU)", Color("#1ABC9C"))
+	btn_roam = _menu_button("KHÁM PHÁ CAMPUS  (chơi tự do · lớp học · việc phụ · nghịch)", Color("#1ABC9C"))
 	btn_roam.pressed.connect(_on_roam_pressed)
 	col.add_child(btn_roam)
 	profile_line = GameFX.make_label(ProfilePage.menu_line(), 12, Color("#B8A9D9"), HORIZONTAL_ALIGNMENT_LEFT)
