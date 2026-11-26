@@ -10,7 +10,7 @@
 #     Cóc Vàng". A ride: refused in a mission (a HUD hold, a story mission, a cinematic) and at two stars or more; at one
 #     star, boarding unseen clears the star (seen: refused). The fare (ShopData.BUS_FARE) is spent first; a CARD_S card
 #     "VèoBus: A đi B · chậm mà chắc" with a driver line; under the card, FreeRoam.travel_to puts the player at the
-#     target stop with the bike parked beside it (when the bike was out), and the clock moves on by the trip (story:
+#     target stop with the bike parked behind or beside (when the bike was out; FreeRoam.travel_spot), and the clock moves on by the trip (story:
 #     StoryTravel.add_clock; free play: clock_offset_min).
 # No autoload identifiers here. Work runs at 4 Hz (discovery) or while a ride's card shows.
 class_name BusStops
@@ -37,6 +37,7 @@ const T_MISSION: String = "Đang làm nhiệm vụ, không đi xe buýt được
 const T_STARS: String = "Đang bị truy nã gắt quá, tài xế không dám chở!"
 const T_SEEN: String = "Bị nhìn thấy rồi, lên xe là bị tóm. Trốn đã!"
 const T_REASON: String = "Vé VèoBus"
+const T_BLOCKED: String = "Trạm bên kia đang kẹt xe, chưa đi được."
 const PIN_COLOR := Color("#7CFF4F")
 
 static var _stops: Array[Dictionary] = []
@@ -50,6 +51,7 @@ var ride_to: String = ""
 var travelled: bool = false
 var rides: int = 0                   # tests
 var last_card: String = ""           # tests: the card's text
+var ride_plan: Dictionary = {}
 var card: CanvasLayer
 var _card_title: Label
 var _card_line: Label
@@ -229,6 +231,19 @@ func _rows(from_id: String, ui: ShopUI) -> Array[Dictionary]:
 	return out
 
 
+## Where a ride would put the player and the bike (FreeRoam.travel_spot, the w7 trip skip: a dry spot near the stop
+## and, when the bike is out, a spot for it behind or beside, probed with the bike's capsule). {} or ok false = no spot.
+func plan_for(from_id: String, to_id: String) -> Dictionary:
+	var a: Dictionary = stop(md(), from_id)
+	var b: Dictionary = stop(md(), to_id)
+	if b.is_empty() or roam == null or not roam.has_method("travel_spot"):
+		return {}
+	var bp: Vector2 = b["pos"]
+	var dir: Vector2 = (bp - (a["pos"] as Vector2)).normalized() if not a.is_empty() else Vector2(0.0, -1.0)
+	var yaw: float = atan2(-dir.x, -dir.y)
+	return roam.call("travel_spot", Transform3D(Basis(Vector3.UP, yaw), Vector3(bp.x, 0.0, bp.y)))
+
+
 static func trip_minutes(dist_m: float) -> int:
 	return maxi(MIN_TRIP_MIN, int(round(dist_m / BUS_MPM)))
 
@@ -244,8 +259,14 @@ func ride(from_id: String, to_id: String) -> String:
 	var b: Dictionary = stop(md(), to_id)
 	if a.is_empty() or b.is_empty() or not found(to_id) or from_id == to_id:
 		return T_NONE
+	if Progress.wallet() < ShopData.BUS_FARE:
+		return ShopUI.T_SHORT
+	var plan: Dictionary = plan_for(from_id, to_id)
+	if not bool(plan.get("ok", false)):
+		return T_BLOCKED                      # nowhere to stand at the other stop: nothing spent
 	if not Progress.spend(ShopData.BUS_FARE, T_REASON):
 		return ShopUI.T_SHORT
+	ride_plan = plan
 	var w: Variant = roam.get("wanted")
 	if w is Object and is_instance_valid(w) and int(w.get("stars")) == 1:
 		w.call("clear")                       # boarding unseen at one star: the bus loses them
@@ -316,17 +337,9 @@ func _arrive() -> void:
 	if b.is_empty():
 		return
 	var bp: Vector2 = b["pos"]
-	var target := Vector3(bp.x, 0.0, bp.y)
-	var spot: Variant = roam.call("find_free_spot", target, 0.0, 12)
-	var pos: Vector3 = spot if spot is Vector3 else target
-	var dir: Vector2 = (bp - (a["pos"] as Vector2)).normalized() if not a.is_empty() else Vector2(0.0, -1.0)
-	var yaw: float = atan2(-dir.x, -dir.y)
-	var side := Vector3(cos(yaw), 0.0, -sin(yaw))
-	var bspot: Variant = roam.call("find_free_spot", pos + side * 2.2, pos.y, 6)
-	var plan: Dictionary = {"ok": true, "pos": pos, "yaw": yaw}
-	if bspot is Vector3:
-		plan["bike"] = bspot
-	roam.call("travel_to", plan)
+	var plan: Dictionary = ride_plan if not ride_plan.is_empty() else plan_for(ride_from, ride_to)
+	if bool(plan.get("ok", false)):
+		roam.call("travel_to", plan)
 	var mins: int = trip_minutes((bp - (a["pos"] as Vector2)).length() if not a.is_empty() else 0.0)
 	var sr: Variant = roam.get("story_roam")
 	var tr: Variant = (sr as Object).get("travel") if sr is Object and is_instance_valid(sr) else null
@@ -341,6 +354,7 @@ func _arrive() -> void:
 
 func _end_ride() -> void:
 	riding = false
+	ride_plan = {}
 	if card != null:
 		HudSlots.curtain(card, false)
 		card.visible = false
