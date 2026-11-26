@@ -38,7 +38,14 @@ func _initialize() -> void:
 	_check(int(s.get("poles", 0)) > 60 and int(s.get("spans", 0)) > 50, "poles and spans (%d, %d)" % [int(s.get("poles", 0)), int(s.get("spans", 0))])
 	_check(int(s.get("lots", 0)) > 20, "NVT infill lots (%d)" % int(s.get("lots", 0)))
 	_check(int(s.get("market_stalls", 0)) == 60 and int(s.get("market_base", 0)) == 40, "night market 60 / 40 stalls")
-	_check(int(s.get("nx_stalls", 0)) >= 8, "Nguyễn Xiển east stalls (%d)" % int(s.get("nx_stalls", 0)))
+	# brief item 5, the Nguyễn Xiển east side: 6 umbrella stalls (more than one north of the bridge), a bánh mì cart, the
+	# kiosk with its stools, two lottery stands, the shipper's bike
+	var nx_want: Dictionary = {"nx_stall": 6, "nx_cart": 1, "nx_kiosk": 1, "nx_lottery": 2, "nx_bike": 1}
+	for k: String in nx_want.keys():
+		_check(int(s.get(k, 0)) == int(nx_want[k]), "NX east %s: %d (brief %d)" % [k, int(s.get(k, 0)), int(nx_want[k])])
+	_check(int(s.get("nx_north_stalls", 0)) >= 2, "NX east stalls north of the bridge (%d)" % int(s.get("nx_north_stalls", 0)))
+	_check(int(s.get("nx_kiosk_stools", 0)) >= 2, "plastic stools at the kiosk (%d)" % int(s.get("nx_kiosk_stools", 0)))
+	_check(not s.has("nx_dropped"), "no NX east item dropped for want of room")
 	_check(int(s.get("colliders", 0)) <= StreetLayer.MAX_COLLIDERS and int(s.get("colliders", 0)) > 10, "colliders within the cap (%d)" % int(s.get("colliders", 0)))
 	_check(int(s.get("corners", 0)) >= 3, "NVT junction corners (%d)" % int(s.get("corners", 0)))
 	# ground props

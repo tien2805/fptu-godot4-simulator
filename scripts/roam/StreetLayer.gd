@@ -70,6 +70,8 @@ const NVT_NAME: String = "Nguyễn Văn Tăng"
 const SO12_ID: int = 561802037
 const HANG_TRE_ID: int = 32576616
 const NX_BRIDGE_Z: float = 134.0       # Nguyễn Xiển north of the Rạch Hầm bridge: z below this
+## The NX east stalls north of the bridge run from here (map z) to the bridge gap.
+const NX_EAST_NORTH_Z: float = -150.0
 const SO12_CORNER: Vector2 = Vector2(841.0, -376.0)
 const NET_REACH: float = 220.0
 const INFILL_ID0: int = 8000000000
@@ -1519,9 +1521,14 @@ func _billboard(g: Geo, p: Vector2, face: Vector2) -> void:
 
 ## Roadside stalls on the Nguyễn Xiển east side: north of the bridge gap and between it and the gate.
 func _build_nx_east() -> void:
-	var order: Array[String] = ["stall", "stall", "cart", "lottery", "stall", "kiosk", "stall", "bike", "stall",
-		"lottery", "stall", "cart"]
-	var done: Dictionary = {}
+	# brief item 5: 6 umbrella stalls, a bánh mì cart, the lit coffee kiosk with plastic stools, two lottery stands and a
+	# shipper's bike (no rider: this wave has no seated people), north of the bridge gap and between it and the gate.
+	# North of the bridge the east side is a shophouse strip, so a stall may stand at the kerb before a front when the
+	# pavement behind it stays open (2 m to the wall) and no front prop is within 1 m.
+	var props := DiscIndex.new(HASH_M)
+	for e: Array in placed:
+		props.add(e[0], float(e[2]))
+	var spots: Array = [[], []]           # 0 north of the bridge, 1 bridge to gate: [p, d, nrm, si, side, s]
 	for si: int in range(_streets.size()):
 		var st: Dictionary = _streets[si]
 		if st["zone"] != "nx":
@@ -1530,24 +1537,51 @@ func _build_nx_east() -> void:
 		var w: float = st["w"]
 		var ln: float = st["len"]
 		var s: float = 2.0
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 7700 + int(st["id"]) % 100000
 		while s < ln - 2.0:
 			var at: Array = _at(si, s)
-			var p0: Vector2 = at[0]
 			var d: Vector2 = at[1]
 			var nrm: Vector2 = _left(d) * float(side)
-			var p: Vector2 = p0 + nrm * (w * 0.5 + KERB_W + 1.8)
-			var zone_ok: bool = (p.y < 90.0 and p.y > -80.0) or (p.y > 185.0 and p.y < 255.0)
-			var key: int = 0 if p.y < 134.0 else 1
-			if zone_ok and int(done.get(key, 0)) < order.size() and _ground_ok(p, 1.2) and not _occ_hit(si, side, s, 2.0):
-				var what: String = order[int(done.get(key, 0))]
-				_stall_item(what, p, d, nrm, rng)
-				done[key] = int(done.get(key, 0)) + 1
-				_mark(si, side, s - 2.0, s + 2.0)
-				s += rng.randf_range(4.0, 6.5)
+			var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + 1.8)
+			var key: int = -1
+			if p.y > NX_EAST_NORTH_Z and p.y < 90.0:
+				key = 0
+			elif p.y > 185.0 and p.y < 255.0:
+				key = 1
+			var ok: bool = key >= 0 and _ground_ok(p, 1.2) and not props.hits(p, 1.0) and not _bld.inside(p + nrm * 2.0, 0)
+			if ok and key == 1 and _occ_hit(si, side, s, 2.0):
+				ok = false
+			if ok:
+				(spots[key] as Array).append([p, d, nrm, si, side, s])
+				s += 5.0
 			else:
 				s += 2.0
+	# the one-off items first (the gate stretch first), then the stalls alternating from the north; a stretch that runs
+	# out of spots hands the rest to the other
+	var items: Array = [["kiosk", 1], ["cart", 1], ["lottery", 1], ["lottery", 0], ["bike", 1]]
+	for k: int in range(6):
+		items.append(["stall", 0 if k % 2 == 0 else 1])
+	var plan: Array = [[], []]
+	for it: Array in items:
+		var want: int = int(it[1])
+		if (plan[want] as Array).size() < (spots[want] as Array).size():
+			(plan[want] as Array).append(it[0])
+		elif (plan[1 - want] as Array).size() < (spots[1 - want] as Array).size():
+			(plan[1 - want] as Array).append(it[0])
+		else:
+			stats["nx_dropped"] = int(stats.get("nx_dropped", 0)) + 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700
+	for key: int in [0, 1]:
+		var sp: Array = spots[key]
+		var n: int = (plan[key] as Array).size()
+		for j: int in range(n):
+			# spread the items over the stretch's spots
+			var e: Array = sp[mini(sp.size() - 1, int((float(j) + 0.5) * float(sp.size()) / float(n)))]
+			var what: String = plan[key][j]
+			_stall_item(what, e[0], e[1], e[2], rng)
+			_mark(int(e[3]), int(e[4]), float(e[5]) - 2.0, float(e[5]) + 2.0)
+			if what == "stall" and key == 0:
+				stats["nx_north_stalls"] = int(stats.get("nx_north_stalls", 0)) + 1
 
 
 func _occ_hit(si: int, side: int, s: float, r: float) -> bool:
@@ -1575,7 +1609,12 @@ func _stall_item(what: String, p: Vector2, d: Vector2, nrm: Vector2, rng: Random
 			g.obox(_v3(p), n3, 1.0, 0.75, 0.0, 2.4, _sw(SW_CREAM), _sw(SW_BROWN))
 			g.obox(_v3(p - nrm * 0.2), n3, 1.1, 0.95, 2.4, 2.5, _sw(SW_DGREY), _sw(SW_DGREY))
 			g.obox(_v3(p - nrm * 0.82), n3, 1.0, 0.05, 2.55, 3.05, _stl(14), _sw(SW_BLACK))
-			_put("set", p - nrm * 2.0 + d * 0.8, yaw, _stool_col(rng), true, 1.2)
+			# plastic stools beside the kiosk, on the kerb side of its counter
+			var stools: int = 0
+			for o: Vector2 in [d * 1.5, -d * 1.5, d * 1.5 - nrm * 0.7, -d * 1.5 - nrm * 0.7, d * 2.2, -d * 2.2]:
+				if stools < 3 and _put("stool", p + o, yaw + rng.randf_range(-0.4, 0.4), _stool_col(rng), true, 0.25):
+					stools += 1
+			stats["nx_kiosk_stools"] = stools
 			_add_col(p, d, Vector3(2.0, 2.4, 1.5), 0.0)
 		"lottery":
 			var n3b: Vector3 = _v3(-nrm)
@@ -1583,9 +1622,10 @@ func _stall_item(what: String, p: Vector2, d: Vector2, nrm: Vector2, rng: Random
 			g.obox(_v3(p - nrm * 0.05), n3b, 0.42, 0.04, 1.3, 1.62, _stl(15), _sw(SW_RED))
 			_put("stool", p - nrm * 0.6, yaw, _stool_col(rng), true, 0.25)
 		"bike":   # a shipper's bike parked on the apron (the rider is for the crowd work of 14.7)
-			_put("bike", p, yaw, Color(0.2, 0.6, 0.3), true, 0.5)
+			_put("bike", p, yaw, Color(0.2, 0.6, 0.3), true, BIKE_R)
 			_put("box", p + d * 0.55 + Vector2(0.0, 0.0), yaw, Color(0.9, 0.5, 0.12), true, 0.3)
 	stats["nx_stalls"] = int(stats.get("nx_stalls", 0)) + 1
+	stats["nx_" + what] = int(stats.get("nx_" + what, 0)) + 1
 
 
 ## An umbrella stall: table, umbrella, sign board facing the road.
