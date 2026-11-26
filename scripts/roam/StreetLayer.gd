@@ -1138,9 +1138,10 @@ func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
 	var n: Vector2 = f["n"]
 	var ln: float = f["len"]
 	var st: Dictionary = _streets[int(f["si"])]
-	# bikes: one run of 20 to 40 m, 0.8 m per bike, 70 % filled, 1.4 m back from the kerb, noses to the tower
-	if free - float(f["t"]) * 0.0 <= 25.0 + 3.0 and ln >= 12.0:
-		var run: float = minf(ln - 4.0, rng.randf_range(20.0, 40.0))
+	# bikes: one run of 8 to 20 m on half the fronts, 0.8 m per bike, 60 % filled, 1.4 m back from the kerb, noses to the
+	# tower (a whole podium lined with bikes read as a wall of boxes)
+	if ln >= 12.0 and rng.randf() < 0.5:
+		var run: float = minf(ln - 4.0, rng.randf_range(8.0, 20.0))
 		var u0: float = rng.randf_range(2.0, maxf(2.0, ln - run - 2.0))
 		var off: float = free - 1.4
 		var yaw: float = atan2(-n.x, -n.y)
@@ -1148,7 +1149,7 @@ func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
 		var base_cut: int = int(float(cnt) * BASE_SHARE)
 		var got: int = 0
 		for k: int in range(cnt):
-			if rng.randf() > 0.7:
+			if rng.randf() > 0.6:
 				continue
 			var q: Vector2 = a + dir * (u0 + 0.8 * float(k)) + n * off
 			if _put("bike", q, yaw + rng.randf_range(-0.1, 0.1), _paint(rng), k < base_cut, 0.45, int(f["bid"])):
@@ -1156,14 +1157,17 @@ func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
 		if got > 0:
 			_add_col(a + dir * (u0 + run * 0.5) + n * off, dir, Vector3(run, 1.1, 1.9), 0.0)
 			stats["bike_rows"] = int(stats.get("bike_rows", 0)) + 1
-	# café sets before one drinks / food podium bay in two (3 m bays from the edge start, PodiumPlan contract)
-	var bays: int = int(ln / 3.0)
-	for b: int in range(0, bays, 2):
-		var kind: String = PodiumPlan.bay_kind(int(f["bid"]), int(f["edge"]), b)
-		if kind != "drinks" and kind != "food":
-			continue
-		var p: Vector2 = a + dir * (3.0 * float(b) + 1.5) + n * 2.2
-		_put("set", p, atan2(dir.x, dir.y), _stool_col(rng), rng.randf() < BASE_SHARE, 1.3, int(f["bid"]))
+	# café sets before the drinks and food podium bays (PodiumPlan's bays on the stored ring, moved with the front)
+	var bl: Array = PodiumPlan.bays(_bld_by_id[int(f["bid"])])
+	if int(f["edge"]) < bl.size():
+		var be: Dictionary = bl[int(f["edge"])]
+		var sh: Vector2 = a - (be["a"] as Vector2)
+		for b: int in range(int(be["count"])):
+			var kind: String = PodiumPlan.bay_kind(int(f["bid"]), int(f["edge"]), b)
+			if kind != "drinks" and kind != "food":
+				continue
+			var p: Vector2 = PodiumPlan.bay_mid(be, b) + sh + n * 2.2
+			_put("set", p, atan2(dir.x, dir.y), _stool_col(rng), rng.randf() < BASE_SHARE, 1.3, int(f["bid"]))
 	if st["zone"] == "vgp" and rng.randf() < 0.3:
 		_put("aboard", a + dir * (ln * 0.5) + n * 1.2, atan2(dir.x, dir.y), Color.WHITE, true, 0.4, int(f["bid"]))
 
