@@ -83,10 +83,17 @@ var contacts: int = 0
 var regroups: int = 0
 var hops: int = 0
 var _hop_t: float = 0.0
+## w10-world2 (spec 11.1 "dua_cau balance"): a route's rivals ride this much faster on Thường only (Dễ, the pars and the
+## roster stay as they were), x the player's Pô độ (Perks.mul("bike_top_speed")), and their nitro bursts last as long
+## as his bottle makes his (the bike's nitro_time_mult): the 13 s sprint is all top speed and nitro, so the rivals'
+## tuners keep up with his. Before: 0.00 fails before a first place over 16 seeds, perks off and on (sim_side_race);
+## x1.15 alone gave 7.13 fails perks off and 0.25 on, x1.12 with the Pô độ term 3.00 and 0.75 (8 seeds).
+const ROUTE_PACE_NORMAL: Dictionary = {"dua_cau": 1.115}
 ## Difficulty-picked (setup).
 var side_pace: float = 1.0
 var band_far: float = 0.88
 var band_lead: float = 1.06
+var _route_k: bool = false              # a ROUTE_PACE_NORMAL route on Thường (setup)
 var _contact_cd: PackedFloat32Array = PackedFloat32Array()
 var _rows: Array[Dictionary] = []
 
@@ -100,10 +107,13 @@ func setup(c: DriftCourse, opts: Dictionary = {}) -> void:
 	course = c
 	name = "SideRaceRivals"
 	bike = opts.get("bike", null)
-	side_pace = float(Difficulty.pick(1.0, 0.9))
+	var rid: String = String(opts.get("route", "dua_cau"))
+	var rk: float = float(ROUTE_PACE_NORMAL[rid]) * Perks.mul("bike_top_speed") if ROUTE_PACE_NORMAL.has(rid) else 1.0
+	side_pace = float(Difficulty.pick(rk, 0.9))
+	_route_k = ROUTE_PACE_NORMAL.has(rid) and not Difficulty.easy
 	band_far = float(Difficulty.pick(0.9, 0.78))
 	band_lead = float(Difficulty.pick(1.06, 1.03))
-	var ro: Array = roster(String(opts.get("route", "dua_cau")))
+	var ro: Array = roster(rid)
 	var n: int = mini(int(opts.get("count", ro.size())), ro.size())
 	var lanes: Array = LANES.get(n, [0.0, 0.0, 0.0])
 	for i: int in n:
@@ -146,6 +156,8 @@ func place_grid() -> void:
 func _tune(r: DriftRival) -> void:
 	r.refresh_tuning()
 	r.pace *= side_pace * float(r.get_meta("pace_k", 1.0))
+	if _route_k and bike != null and "nitro_time_mult" in bike:
+		r.nitro_s = DriftRival.NITRO_S * maxf(1.0, float(bike.get("nitro_time_mult")))
 	r.lead_cap = LEAD_CAP_M
 
 
