@@ -1,159 +1,297 @@
 # File: res://tests/test_stage4_vovinam.gd
-# Test headless Màn 4: bot đánh ~85% nốt đúng nhịp, cố tình miss 3 nốt liên tiếp một lần để kiểm tra
-# hít đất, rồi thực hiện chuỗi finisher 5 bước (có 1 lần cố tình sai bước 3 để kiểm tra ngã + làm lại).
-# Kỳ vọng: không lỗi script, kết thúc THẮNG ("ĐIỂM 10").
-# H-D8 (không còn nhạc code): mỗi vòng có lưới trống đúng BPM của vòng (2 tiếng đếm vào + 1 tiếng mỗi nốt, trùng thời điểm
-# nốt), trống thật sự được đánh, nhạc nền là slot của chủ game stage4_vovinam (có file thì phát, không thì im lặng).
-# Chạy:  godot --headless --path . --script tests/test_stage4_vovinam.gd
+# Màn 4, the dojo (Wave 9 stream dojo, spec 2026-11-17-waves-8-9-master-design.md 8.4): five drill levels on the real
+# PlayerCombat against a padded partner, driven by Drill (scripts/stage/Drill.gd).
+#   1. Drill on its own (ticked by hand): a call shows (the demonstration), opens, is answered by its events; a missed
+#      call comes again once, then counts as a miss; "then" needs a second stage; a "fed" call has no latency; skip().
+#   2. The levels: five, every call id known, the pass counts reachable, level 5 is the spar + the tells.
+#   3. The statics: pct() (first try, repeat, forgiven, hits, latency), rank_of(), exam_pct(), home_for() (the partner
+#      re-homes in front of the hero, on the mat).
+#   4. Level 1 with a clean bot on the real combat (punches, the kick, the finisher on a dazed partner): a pass, A or S.
+#   5. A skipped drill fails (C); shell_retry() starts the level again.
+#   6. Level 5: the spar (the three partners knocked out here), the examiner, the tells (a wrong key loses a tell, the
+#      repeat answered), the #21 cinematic, then done and won.
+# Run: bash tools/gdtest.sh tests/test_stage4_vovinam.gd <log>
 extends SceneTree
 
-var stage: Node3D
-var frames: int = 0
-var started: bool = false
-var note_counter: int = 0
-var judged_ids: Dictionary = {}
-var alt_frame: int = 0
-var alt_next: int = KEY_LEFT
-var forced_fail_done: bool = false
-var w_pressed: bool = false
-var last_state: int = -1
-var drum_grids: Dictionary = {}   # "round|first drum" -> true (each round's grid checked once)
-var drum_fails: Array[String] = []
-const MAX_FRAMES: int = 60 * 60 * 4
+const STAGE_PATH: String = "res://scenes/Stage4_Vovinam.tscn"
+const DT: float = 1.0 / 60.0
+var failures: Array[String] = []
+## The stage (untyped: a Stage4_Vovinam type here would compile it before the autoloads).
+var st: Node3D
+var K: Dictionary = {}
+var _key: String = ""
+var _atk_t: float = 0.0
+
 
 func _initialize() -> void:
-	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
-		if not root.has_node(pair[0]):
-			var s: Script = load(pair[1])
-			var n: Node = s.new()
-			n.name = pair[0]
-			root.add_child(n)
-	var packed: PackedScene = load("res://scenes/Stage4_Vovinam.tscn")
-	stage = packed.instantiate()
-	root.add_child(stage)
-	Engine.time_scale = 2.5
-	print("--- TEST MÀN 4: RHYTHM 3 VÒNG + FINISHER 5 BƯỚC ---")
-	started = true
+	_run.call_deferred()
 
-func _press_w(down: bool) -> void:
-	if w_pressed == down:
-		return
-	w_pressed = down
-	var ev := InputEventKey.new()
-	ev.physical_keycode = KEY_W
-	ev.keycode = KEY_W
-	ev.pressed = down
-	Input.parse_input_event(ev)
 
-## H-D8: the round's drum grid follows its BPM and lands on every note.
-func _check_drums() -> void:
-	var dts: PackedFloat32Array = stage.get("drum_times")
-	var notes: Array = stage.get("notes")
-	if dts.is_empty() or notes.is_empty():
-		return
-	var ri: int = stage.get("round_idx")
-	var key: String = "%d|%.3f" % [ri, dts[0]]
-	if drum_grids.has(key):
-		return
-	drum_grids[key] = true
-	var bpm: float = float((stage.get("ROUNDS") as Array)[ri]["bpm"])
-	var beat: float = 60.0 / bpm
-	if dts.size() != notes.size() + 2:
-		drum_fails.append("round %d: %d drums for %d notes (want notes + 2 count-in)" % [ri + 1, dts.size(), notes.size()])
-	for i: int in range(1, dts.size()):
-		if absf(dts[i] - dts[i - 1] - beat) > 1e-3:
-			drum_fails.append("round %d: drum %d is %.3f s after the last, want %.3f (%d BPM)" % [ri + 1, i, dts[i] - dts[i - 1], beat, int(bpm)])
-			break
-	for n: Dictionary in notes:
-		var on_beat: bool = false
-		for t: float in dts:
-			on_beat = on_beat or absf(t - float(n["time"])) < 1e-3
-		if not on_beat:
-			drum_fails.append("round %d: a note at %.3f has no drum" % [ri + 1, float(n["time"])])
-			break
-	print("  round %d drum grid: %d hits at %d BPM" % [ri + 1, dts.size(), int(bpm)])
+func _check(ok: bool, what: String) -> bool:
+	print("  %s %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures.append(what)
+	return ok
 
-func _bot_rhythm() -> void:
-	_check_drums()
-	var song_time: float = stage.get("song_time")
-	var notes: Array = stage.get("notes")
-	for n: Dictionary in notes:
-		if n["judged"]:
-			continue
-		var id: int = n["node"].get_instance_id()
-		if judged_ids.has(id):
-			continue
-		var dt: float = float(n["time"]) - song_time
-		if absf(dt) < 0.05:
-			judged_ids[id] = true
-			note_counter += 1
-			# Vòng 1: cố tình bỏ nốt 2,3,4 để dính hít đất; các vòng sau miss ~1/7
-			var skip: bool = (note_counter >= 2 and note_counter <= 4) or (note_counter > 4 and note_counter % 7 == 3)
-			if not skip:
-				stage.call("_judge_press", int(n["key"]))
-		break
 
-func _bot_finisher() -> void:
-	var step: int = stage.get("fin_step")
-	var ring: Control = stage.get("fin_ring")
-	match step:
-		1:
-			_press_w(true)
-		2, 4:
-			_press_w(false)
-			var ratio: float = ring.get("ratio")
-			var target: float = stage.get("ring_target")
-			if absf(ratio - target) < 0.04:
-				stage.call("_finisher_key", KEY_SPACE)
-		3:
-			if not forced_fail_done:
-				forced_fail_done = true
-				stage.call("_finisher_key", KEY_LEFT)
-				stage.call("_finisher_key", KEY_LEFT) # trùng phím -> ngã, làm lại từ bước 1
-				return
-			if frames - alt_frame >= 3:
-				alt_frame = frames
-				stage.call("_finisher_key", alt_next)
-				alt_next = KEY_RIGHT if alt_next == KEY_LEFT else KEY_LEFT
-		5:
-			stage.call("_finisher_key", KEY_DOWN)
+func _frames(n: int) -> void:
+	for i: int in n:
+		await physics_frame
 
-func _process(_delta: float) -> bool:
-	if not started or stage == null:
-		return false
-	frames += 1
-	var state: int = stage.get("state")
-	if state != last_state:
-		last_state = state
-		print("  frame %d: state -> %d (score %d, misses %d, pushups %d, fin_fails %d)" % [frames, state, stage.get("score"), stage.get("misses"), stage.get("pushups_done"), stage.get("fin_fails")])
-	match state:
-		1: _bot_rhythm()          # RHYTHM
-		2:                        # PUSHUP
-			if frames % 2 == 0:
-				stage.call("_pushup_press")
-		4: _bot_finisher()        # FINISHER
-	if state == 6: # DONE
-		_press_w(false)
-		var title: String = (stage.get("modal_title") as Label).text
-		print("  Kết thúc sau %d frame: %s" % [frames, title])
-		print("  perfect=%d good=%d miss=%d pushups=%d fin_fails=%d score=%d" % [stage.get("perfects"), stage.get("goods"), stage.get("misses"), stage.get("pushups_done"), stage.get("fin_fails"), stage.get("score")])
-		var md: Node = (root.get_node("GameFX") as Node).get("music")
-		if md == null or String(md.get("slot")) != "stage4_vovinam":
-			drum_fails.append("the stage music slot is %s, want stage4_vovinam" % (String(md.get("slot")) if md else "none"))
-		if int(stage.get("drums_played")) < 30 or drum_grids.size() < 3:
-			drum_fails.append("only %d drum hits over %d rounds" % [int(stage.get("drums_played")), drum_grids.size()])
-		for f: String in drum_fails:
-			print("  ✗ ", f)
-		print("  drums played %d over %d round grids" % [int(stage.get("drums_played")), drum_grids.size()])
-		if drum_fails.is_empty() and title.begins_with("ĐIỂM 10") and int(stage.get("pushups_done")) >= 1 and int(stage.get("fin_fails")) >= 1:
-			print("✅ SUCCESS: RHYTHM + PUSHUP + FINISHER CHAIN ALL EXERCISED, STAGE WON")
-			quit(0)
-		else:
-			print("❌ FAILED: unexpected ending")
-			quit(1)
-		return true
-	if frames >= MAX_FRAMES:
-		print("❌ FAILED: timeout in state %d" % state)
+
+func _run() -> void:
+	print("--- TEST MÀN 4: VÕ ĐƯỜNG (THE DRILL LEVELS) ---")
+	Perks.enabled = false
+	_part_drill()
+	K = (load("res://scripts/Stage4_Vovinam.gd") as GDScript).get_script_constant_map()
+	_part_levels()
+	StageShell.force_level = 1
+	st = (load(STAGE_PATH) as PackedScene).instantiate()
+	st.set("sim", true)
+	st.set("rng_seed", 7)
+	root.add_child(st)
+	await _frames(20)
+	_part_statics()
+	await _part_level1()
+	await _part_retry()
+	await _part_exam()
+	StageShell.force_level = 0
+	Perks.enabled = true
+	Engine.time_scale = 1.0
+	st.queue_free()
+	await _frames(3)
+	if failures.is_empty():
+		print("SUCCESS: Màn 4 dojo checks passed")
+		quit(0)
+	else:
+		print("FAILED: %d checks: %s" % [failures.size(), str(failures)])
 		quit(1)
-		return true
-	return false
+
+
+# --- 1. Drill on its own ------------------------------------------------------------------------------------------
+func _part_drill() -> void:
+	var d := Drill.new()
+	d.auto_tick = false
+	root.add_child(d)
+	var seen: Array[String] = []
+	d.shown.connect(func(c: Dictionary, again: bool) -> void: seen.append("shown %s%s" % [c["id"], " again" if again else ""]))
+	d.opened.connect(func(c: Dictionary) -> void: seen.append("open %s" % c["id"]))
+	d.answered.connect(func(c: Dictionary) -> void: seen.append("ok %s" % c["id"]))
+	d.missed.connect(func(c: Dictionary, final: bool) -> void: seen.append("miss %s%s" % [c["id"], " final" if final else ""]))
+	var fin: Array = []
+	d.finished.connect(func(t: Dictionary) -> void: fin.append(t))
+	d.setup({"calls": [
+		{"id": "p", "need": {"light": 3}, "beats": 2},
+		{"id": "k", "need": {"guard_break": 1}, "beats": 2},
+		{"id": "q", "need": {"dodge": 1}, "then": {"throw": 1}, "beats": 4},
+		{"id": "f", "need": {"counter": 1}, "beats": 4, "fed": true}],
+		"bpm": 120.0, "demo_beats": 2, "gap_s": 0.4, "repeat": true})
+	d.start()
+	_check(d.phase == Drill.Phase.DEMO and seen == ["shown p"], "a call shows first (the master's demonstration)")
+	d.note("light", 3)
+	_check(not d.is_open() and d.n_answered == 0, "events during the demonstration do not count")
+	_tick(d, 1.05)
+	_check(d.is_open() and absf(d.time_left() - 0.95) < 0.06, "it opens after two beats, the window is its beats")
+	d.note("light", 2)
+	d.note("kick")
+	_check(d.is_open(), "two punches of three and an unknown event leave it open")
+	_tick(d, 0.25)
+	d.note("light")
+	_check(not d.is_open() and d.n_answered == 1 and d.n_first == 1 and absf(d.latency - 0.3) < 0.06,
+		"the third punch answers it (first try, latency 0.3 of the window)")
+	_tick(d, 0.45 + 1.05 + 1.05)
+	_check(seen.has("miss k") and not seen.has("miss k final"), "an unanswered window misses (it will come again)")
+	_tick(d, 0.45 + 1.05)
+	_check(seen.has("shown k again") and d.again and d.is_open(), "the missed call comes again once")
+	_tick(d, 1.05)
+	_check(seen.has("miss k final") and d.n_missed == 1, "missed on its repeat: a miss")
+	_tick(d, 0.45 + 1.05)
+	d.note("throw")
+	_check(d.is_open(), "Né rồi quật: the throw before the roll does not count")
+	d.note("dodge")
+	_check(d.is_open() and d.left() == {"throw": 1}, "the roll opens the second stage")
+	d.note("throw")
+	_check(not d.is_open() and d.n_answered == 2, "then the throw answers it")
+	_tick(d, 0.45 + 1.05 + 1.5)
+	d.note("counter")
+	_check(d.n_answered == 3 and fin.is_empty(), "the fed call answered late in its window")
+	_tick(d, 0.5)
+	_check(fin.size() == 1, "the last call done: finished")
+	var t: Dictionary = fin[0] if not fin.is_empty() else {}
+	_check(int(t.get("calls", 0)) == 4 and int(t.get("answered", 0)) == 3 and int(t.get("missed", 0)) == 1
+		and int(t.get("first_try", 0)) == 3, "the tally: 4 calls, 3 answered first try, 1 missed")
+	var q: float = float(t.get("latency", 0.0))
+	_check(absf(q - 1.5) < 0.1, "a fed call adds no latency (%.2f = the punch's 0.3 + the miss's 1.0 + the roll's 0.2)" % q)
+	_check((t.get("by_id", {}) as Dictionary).get("k", []) == [0, 1], "by_id: [answered, total] per id")
+	d.setup({"calls": [{"id": "x", "need": {"aim": 1}, "beats": 0}], "demo_beats": 0})
+	fin.clear()
+	seen.clear()
+	d.start()
+	_check(d.is_open() and seen == ["open x"], "demo_beats 0: opens at once, no demonstration")
+	_tick(d, 30.0)
+	_check(d.is_open() and d.time_left() < 0.0, "beats 0: untimed, open until answered")
+	d.skip()
+	_check(fin.size() == 1 and bool((fin[0] as Dictionary)["skipped"]), "skip(): finished, skipped")
+	d.queue_free()
+
+
+func _tick(d: Drill, secs: float) -> void:
+	var n: int = int(round(secs / 0.05))
+	for i: int in n:
+		d.advance(0.05)
+
+
+# --- 2. The levels --------------------------------------------------------------------------------------------------
+func _part_levels() -> void:
+	var levels: Array = K["LEVELS"]
+	var calls: Dictionary = K["CALLS"]
+	_check(levels.size() == 5, "five dojo levels")
+	for i: int in levels.size():
+		var lv: Dictionary = levels[i]
+		if bool(lv.get("spar", false)):
+			var tells: Array = lv.get("tells", [])
+			_check(i == 4 and tells.size() == 5 and int(lv["pass"]) <= tells.size(), "level 5: the spar, then five tells")
+			for id: Variant in tells:
+				_check((K["TELLS"] as Dictionary).has(String(id)), "tell %s known" % String(id))
+			continue
+		var ok: bool = true
+		for id: Variant in lv["calls"]:
+			ok = ok and calls.has(String(id))
+		_check(ok and int(lv["pass"]) < (lv["calls"] as Array).size(), "level %d: every call known, the pass reachable with misses" % (i + 1))
+	_check(String((levels[1] as Dictionary).get("pass_id", {}).keys()[0]) == "counter", "level 2 passes on the counters")
+
+
+# --- 3. The statics -------------------------------------------------------------------------------------------------
+func _part_statics() -> void:
+	var clean: Dictionary = {"calls": 8, "answered": 8, "first_try": 8, "hits_taken": 0, "latency": 2.0}
+	var p0: float = float(st.call("pct", clean))
+	_check(is_equal_approx(p0, 100.0 - float(K["SLOW_PCT"]) * 2.0 / 8.0), "pct: all first try, less the answer time")
+	var rep: Dictionary = {"calls": 8, "answered": 8, "first_try": 6, "hits_taken": 2, "latency": 2.0}
+	var p1: float = float(st.call("pct", rep))
+	_check(is_equal_approx(p1, p0 - 2.0 * 100.0 / 8.0 * (1.0 - float(K["REPEAT_CREDIT"])) - 2.0 * float(K["HIT_PCT"])),
+		"pct: a repeat counts REPEAT_CREDIT, each hit HIT_PCT")
+	var miss: Dictionary = {"calls": 8, "answered": 7, "first_try": 7, "hits_taken": 0, "latency": 2.0}
+	_check(float(st.call("pct", miss, 1)) > float(st.call("pct", miss, 0)), "pct: a forgiven miss earns FREE_CREDIT")
+	var many: Dictionary = {"calls": 8, "answered": 8, "first_try": 8, "hits_taken": 40, "latency": 0.0}
+	_check(is_equal_approx(float(st.call("pct", many)), 100.0 - float(K["HIT_PCT_MAX"])), "pct: the hits cap at HIT_PCT_MAX")
+	_check(st.call("rank_of", 95.0) == "S" and st.call("rank_of", 80.0) == "A" and st.call("rank_of", 61.0) == "B"
+		and st.call("rank_of", 40.0) == "C", "rank_of: S / A / B / C")
+	var tells: Dictionary = {"calls": 5, "answered": 5, "first_try": 5, "latency": 0.0}
+	_check(is_equal_approx(float(st.call("exam_pct", tells, 0, 0, 5.0)), 100.0), "exam_pct: clean tells, no hits, fast = 100")
+	_check(float(st.call("exam_pct", tells, 0, 6, 30.0)) < 70.0, "exam_pct: six hits and a slow spar cost 30 % + most of 20 %")
+	var pa: Vector3 = K["PARTNER_AT"]
+	_check(st.call("home_for", pa + Vector3(0.0, 0.0, 1.7)) == pa, "home_for: the hero near: the partner's own mark")
+	var far: Vector3 = st.call("home_for", Vector3(-12.0, 0.12, 9.0))
+	var mn: Vector2 = K["MAT_MIN"]
+	var mx: Vector2 = K["MAT_MAX"]
+	_check(far.x >= mn.x and far.x <= mx.x and far.z >= mn.y and far.z <= mx.y, "home_for: the hero far: in front of him, on the mat")
+
+
+# --- 4. Level 1, the clean bot --------------------------------------------------------------------------------------
+func _bot() -> void:
+	var d: Drill = st.get("drill")
+	var p: MeleeEnemy = st.get("partner")
+	var c: PlayerCombat = st.get("combat")
+	var pl: ThirdPersonController = st.get("player")
+	if d == null or p == null or c == null or pl == null or not is_instance_valid(p):
+		return
+	if not d.is_open():
+		_key = ""
+		return
+	var key: String = "%d/%s" % [d.index, str(d.again)]
+	if key != _key:
+		_key = key
+		_atk_t = 0.3
+	var to := Vector3(p.global_position.x - pl.global_position.x, 0.0, p.global_position.z - pl.global_position.z)
+	var dist: float = to.length()
+	if c.state == PlayerCombat.St.IDLE and dist > 1.3:
+		pl.teleport(pl.global_position + to.normalized() * minf(3.5 * DT, dist - 1.3), StoryMission.yaw_of(to))
+	elif dist > 0.05:
+		pl.rotation.y = StoryMission.yaw_of(to)
+	_atk_t -= DT
+	if _atk_t > 0.0 or dist > 2.2:
+		return
+	_atk_t = 0.4
+	match String(d.current().get("id", "")):
+		"punch3":
+			c.light_override = true
+		"kick":
+			c.heavy_override = true
+		"finish":
+			if p.is_dazed():
+				c.finisher_override = true
+
+
+func _part_level1() -> void:
+	st.call("start_session")
+	await _frames(2)
+	_check(String(st.get("phase")) == "drill" and st.get("drill") != null, "level 1 opens on the drill")
+	var n: int = 0
+	while not bool(st.get("done")) and n < 60 * 90:
+		await _frames(1)
+		_bot()
+		n += 1
+	var r: Dictionary = st.get("last_result")
+	print("    level 1 clean: %s %.0f %% %s in %.0f s, tally %s" % [str(r.get("won", false)), float(r.get("pct", 0.0)),
+		String(r.get("rank", "")), float(n) / 60.0, str(r.get("tally", {}))])
+	_check(bool(r.get("won", false)) and String(r.get("rank", "")) in ["A", "S"],
+		"level 1 on the real combat: the clean bot passes with A or S")
+
+
+# --- 5. A failed drill, the retry -----------------------------------------------------------------------------------
+func _part_retry() -> void:
+	st.call("shell_retry")
+	await _frames(3)
+	_check(not bool(st.get("done")) and String(st.get("phase")) == "drill", "shell_retry(): the level again")
+	var d: Drill = st.get("drill")
+	d.skip()
+	await _frames(2)
+	var r: Dictionary = st.get("last_result")
+	_check(bool(st.get("done")) and not bool(r.get("won", true)) and String(r.get("rank", "")) == "C", "a skipped drill fails (C)")
+
+
+# --- 6. Level 5, the belt exam --------------------------------------------------------------------------------------
+func _part_exam() -> void:
+	StageShell.force_level = 5
+	st.call("shell_retry")
+	await _frames(3)
+	_check(String(st.get("phase")) == "spar", "level 5 opens on the spar")
+	var f: MeleeFight = st.get("fight")
+	_check(f != null and f.alive().size() == 3, "three partners in the spar")
+	var n: int = 0
+	while String(st.get("phase")) == "spar" and n < 60 * 30:
+		for e: Variant in f.alive():
+			var m: MeleeEnemy = e as MeleeEnemy
+			if m != null and is_instance_valid(m) and m.is_hostile() and n % 20 == 0:
+				m.take_hit({"kind": "blast", "from": m.global_position + Vector3(0.0, 0.0, 1.0)})
+		await _frames(1)
+		n += 1
+	_check(String(st.get("phase")) == "tells" and st.get("examiner") != null, "the spar won: the examiner, the tells")
+	var pl: ThirdPersonController = st.get("player")
+	var c: PlayerCombat = st.get("combat")
+	_check(not pl.controls_enabled and not c.enabled, "the controls lock for the tells")
+	var wrong_done: bool = false
+	n = 0
+	while String(st.get("phase")) == "tells" and n < 60 * 40:
+		var d: Drill = st.get("drill")
+		if d != null and d.is_open() and d.t > 0.3:
+			var need: String = String((d.current().get("need", {}) as Dictionary).keys()[0])
+			if not wrong_done:
+				wrong_done = true
+				st.call("tell_key", "key_e" if need != "key_e" else "key_q")
+				_check(not d.is_open() and d.n_answered == 0, "a wrong key loses the tell")
+			else:
+				st.call("tell_key", need)
+		await _frames(1)
+		n += 1
+	var r: Dictionary = st.get("last_result")
+	print("    exam: %s %.0f %% %s, tally %s" % [str(r.get("won", false)), float(r.get("pct", 0.0)), String(r.get("rank", "")),
+		str(r.get("tally", {}))])
+	_check(int((r.get("tally", {}) as Dictionary).get("answered", 0)) == 5 and bool(r.get("won", false)),
+		"five tells answered (one on its repeat): the exam is passed")
+	_check(String(st.get("phase")) == "cine" or bool(st.get("done")), "the #21 cinematic plays")
+	n = 0
+	while not bool(st.get("done")) and n < 60 * 20:
+		await _frames(1)
+		n += 1
+	_check(bool(st.get("done")) and bool(st.get("won")), "after the cinematic: done, won")
