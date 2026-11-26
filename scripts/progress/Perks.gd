@@ -26,26 +26,47 @@ const CAP: float = 0.15
 ## source id -> {key: value}. Empty in Wave 8; Wave 9 fills it (class perks 7.3, ally abilities 6.2, garage 12.2,
 ## outfits 12.4, food buffs 12.1).
 const TABLE: Dictionary = {
-	# --- W9 shops (spec 12.1, 12.2): the garage lines (unlocks "bike.<line>_<tier>", each tier adds its step) and the food
-	# buffs (runtime sources "buff.<id>", held by Buffs while they last; +10 % at most, spec 12.1). "line" is the
-	# completion page's sentence ("Năng lực đang có").
-	"bike.po_1": {"bike_top_speed": 1.025, "line": "Pô độ cấp 1: tốc độ tối đa của xe +2,5 %"},
-	"bike.po_2": {"bike_top_speed": 1.05 / 1.025, "line": "Pô độ cấp 2: tốc độ tối đa của xe +5 %"},
-	"bike.po_3": {"bike_top_speed": 1.075 / 1.05, "line": "Pô độ cấp 3: tốc độ tối đa của xe +7,5 %"},
-	"bike.nitro_1": {"nitro_time": 0.15, "line": "Bình nitro cấp 1: nitro cháy lâu hơn 15 %"},
-	"bike.nitro_2": {"nitro_time": 0.15, "line": "Bình nitro cấp 2: nitro cháy lâu hơn 30 %"},
-	"bike.nitro_3": {"nitro_time": 0.15, "line": "Bình nitro cấp 3: nitro cháy lâu hơn 45 %"},
-	"bike.lop_1": {"drift_charge": 0.15, "line": "Lốp bám cấp 1: drift nạp nitro nhanh hơn 15 %"},
-	"bike.lop_2": {"drift_charge": 0.15, "line": "Lốp bám cấp 2: drift nạp nitro nhanh hơn 30 %"},
-	"bike.lop_3": {"drift_charge": 0.15, "line": "Lốp bám cấp 3: drift nạp nitro nhanh hơn 45 %"},
-	"buff.mat_nguoi": {"stamina_regen": 1.1, "line": "Mát người (nước mía): thể lực hồi nhanh hơn 10 %"},
-	"buff.tinh_tao": {"nitro_charge": 1.1, "line": "Tỉnh táo (cà phê sữa đá): nitro nạp nhanh hơn 10 %"},
-	"buff.no_bung": {"regen_rate": 1.1, "line": "No bụng (bánh mì): máu hồi nhanh hơn 10 % ngoài trận"},
-	"buff.chich_dien": {"focus_refill": 1.1, "line": "Chích điện (Chích Dâu): thanh tập trung đầy nhanh hơn 10 %"},
-	"buff.hang_mau": {"melee_dmg": 1.1, "line": "Hăng máu (Quái Thú): đòn tay chân mạnh hơn 10 %"},
-	"buff.tang_dong": {"sprint_time": 1.1, "line": "Tăng động (trà sữa): chạy nước rút lâu hơn 10 %"},
-	"buff.suon_bi_cha": {"max_hp": 10.0, "line": "Sườn bì chả (cơm tấm): máu tối đa +10"},
-	"buff.chac_bung": {"dmg_taken": 0.9, "line": "Chắc bụng (bún bò): bị đánh đau ít hơn 10 %"},
+	# --- W9 shops (spec 12.1, 12.2), one block to lift into allies' TABLE. Allies' row format: the keys, then "name",
+	# "from" and "line" (Perks.META; describe() prints "name (from): line"). The garage lines are unlocks
+	# "bike.<line>_<tier>", each tier adds its step; the food buffs are runtime sources "buff.<id>", held by Buffs while
+	# they last (+10 % at most, spec 12.1). Exceptions to the 15 % rule like choice_time: nitro_time and drift_charge are
+	# additive, +0.15 a tier (+45 % stacked), on the free-roam bike only (spec 12.2; the races swap the profile out).
+	# Keys for allies' test_perks: MUL_KEYS bike_top_speed, nitro_charge, stamina_regen, regen_rate, melee_dmg, dmg_taken
+	# (focus_refill, sprint_time already there); EXEMPT_ADD nitro_time, drift_charge; ADD_KEYS max_hp (10 of 100).
+	"bike.po_1": {"bike_top_speed": 1.025,
+		"name": "Pô độ cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +2,5 %"},
+	"bike.po_2": {"bike_top_speed": 1.05 / 1.025,
+		"name": "Pô độ cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +5 % (cả hai cấp)"},
+	"bike.po_3": {"bike_top_speed": 1.075 / 1.05,
+		"name": "Pô độ cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +7,5 % (cả ba cấp)"},
+	"bike.nitro_1": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 15 %"},
+	"bike.nitro_2": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 30 % (cả hai cấp)"},
+	"bike.nitro_3": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 45 % (cả ba cấp)"},
+	"bike.lop_1": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 15 %"},
+	"bike.lop_2": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 30 % (cả hai cấp)"},
+	"bike.lop_3": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 45 % (cả ba cấp)"},
+	"buff.mat_nguoi": {"stamina_regen": 1.1,
+		"name": "Mát người", "from": "Nước mía", "line": "thể lực hồi nhanh hơn 10 %"},
+	"buff.tinh_tao": {"nitro_charge": 1.1,
+		"name": "Tỉnh táo", "from": "Cà phê sữa đá", "line": "nitro nạp nhanh hơn 10 %"},
+	"buff.no_bung": {"regen_rate": 1.1,
+		"name": "No bụng", "from": "Bánh mì", "line": "máu hồi nhanh hơn 10 % ngoài trận"},
+	"buff.chich_dien": {"focus_refill": 1.1,
+		"name": "Chích điện", "from": "Chích Dâu", "line": "thanh tập trung đầy nhanh hơn 10 %"},
+	"buff.hang_mau": {"melee_dmg": 1.1,
+		"name": "Hăng máu", "from": "Quái Thú", "line": "đòn tay chân mạnh hơn 10 %"},
+	"buff.tang_dong": {"sprint_time": 1.1,
+		"name": "Tăng động", "from": "Trà sữa", "line": "chạy nước rút lâu hơn 10 %"},
+	"buff.suon_bi_cha": {"max_hp": 10.0,
+		"name": "Sườn bì chả", "from": "Cơm tấm", "line": "máu tối đa +10"},
+	"buff.chac_bung": {"dmg_taken": 0.9,
+		"name": "Chắc bụng", "from": "Bún bò", "line": "bị đánh đau ít hơn 10 %"},
 	# --- end W9 shops
 }
 
