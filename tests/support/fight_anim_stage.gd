@@ -6,6 +6,8 @@
 #   jab / cross / hook  the three lights of the unarmed combo at their hit frame (PlayerCombat._start_light)
 #   react_light         the enemy 0.1 s after a jab lands (Hit_Head / Hit_Chest; before: flinch / hit_b)
 #   react_heavy         the enemy 0.17 s after the heavy kick lands on a staggered enemy (Hit_Knockback; before: the fall)
+#   tech                (fix round, review nit) the player knocked down by a heavy hit, [Space] a little after the roll opens,
+#                       TECH_HOLD frames into the roll: the 0.12 s blend from the lying Hit_Knockback pose into the Roll
 #   reload              the pistol reload at 45 % (Pistol_Reload; before: the code pose)
 #   headshot            the player's own camera aiming at a gunman's head, 8 frames after the shot (the row shows the HUD:
 #                       the hit marker and "TRÚNG ĐẦU")
@@ -17,6 +19,7 @@ const ENEMY_AT: Vector3 = Vector3(0.0, 0.0, -1.25)
 const GUNMAN_AT: Vector3 = Vector3(0.0, 0.0, -7.0)
 const LIGHT_K: Dictionary = {"jab": 0, "cross": 1, "hook": 2, "react_light": 0}
 const AFTER_HIT: Dictionary = {"react_light": 6, "react_heavy": 10}   # physics frames held after the hit frame
+const TECH_HOLD: int = 2                     # physics frames into the tech roll (early in the blend: the lying pose shows)
 
 
 ## What a Gunman without AI asks of its fight.
@@ -164,6 +167,18 @@ func _melee(view: String, female: bool, run: int) -> void:
 	combat.add_enemy(e)
 	await _phys(30)
 	if not _live(run):
+		return
+	if view == "tech":
+		combat.receive_attack(e, {"damage": 10.0, "heavy": true})
+		var k: int = 0
+		while _live(run) and not player.can_tech() and k < 120:
+			await get_tree().physics_frame
+			k += 1
+		await _phys(4)                          # a press a little after "[Space] lăn dậy" shows
+		if not _live(run):
+			return
+		combat.try_dodge()
+		await _phys(TECH_HOLD)
 		return
 	combat.lock = e
 	if LIGHT_K.has(view):

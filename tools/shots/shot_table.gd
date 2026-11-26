@@ -635,6 +635,13 @@ const SHOTS: Array = [
 	{"id": "fight_headshot_f_after", "group": "w8-fight", "scene": "file", "session": "w8fight", "path": "res://tests/support/fight_anim_stage.tscn", "cam": "game", "hud": true, "settle": 330,
 		"steps": [["call", "", "pose", ["headshot", true, true]]],
 		"place": "Fight animation yard (tests/support/fight_anim_stage.tscn)", "desc": "A woman: the player's camera, a pistol headshot on a gunman 8 frames after the shot, the baked library clips (Wave 8)"},
+	# fix round (review nit): the tech roll blends from the lying Hit_Knockback pose into the roll over 0.12 s
+	{"id": "fight_tech_m_after", "group": "w8-fight", "scene": "file", "session": "w8fight", "path": "res://tests/support/fight_anim_stage.tscn", "cam": "free", "pos": Vector3(3.4, 1.3, 1.0), "look": Vector3(0.0, 0.45, 0.6), "fov": 55.0, "settle": 300,
+		"steps": [["call", "", "pose", ["tech", false, true]]],
+		"place": "Fight animation yard (tests/support/fight_anim_stage.tscn)", "desc": "A man: the tech roll 2 frames after [Space] on the floor, the lying knock-back blending into the roll (Wave 8)"},
+	{"id": "fight_tech_f_after", "group": "w8-fight", "scene": "file", "session": "w8fight", "path": "res://tests/support/fight_anim_stage.tscn", "cam": "free", "pos": Vector3(3.4, 1.3, 1.0), "look": Vector3(0.0, 0.45, 0.6), "fov": 55.0, "settle": 300,
+		"steps": [["call", "", "pose", ["tech", true, true]]],
+		"place": "Fight animation yard (tests/support/fight_anim_stage.tscn)", "desc": "A woman: the tech roll 2 frames after [Space] on the floor, the lying knock-back blending into the roll (Wave 8)"},
 	# W8 brands (group "w8-brands"): the parody shop sign of the campus (back wing, parking side), the Màn 5 shop front,
 	# the Màn 1 city bus from the side (spec 18.2: Cóc Mart 24h, VèoBus)
 	{"id": "coc_sign_campus", "group": "w8-brands", "tod": "noon", "cam": "free", "hide_player": true, "tp": ["campus", 109.5, 0, 106],
