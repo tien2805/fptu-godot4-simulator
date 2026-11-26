@@ -7,7 +7,7 @@
 #     Cóc Vàng statue), decor.the_sinh_vien_vang (the golden card, 30 cards), world2's decor.po_do (the "pô độ" sticker)
 #     and decor.ve_xe_buyt (the bus ticket on the card board).
 #   - Any other id gets a generic slot on the shelf's two lower boards (GENERIC_X across, then the next board, then the
-#     floor in front of the shelf) with its label (Label3D, the id without "decor.").
+#     floor in front of the shelf) with its label (Label3D "Kỷ vật": the raw id has no diacritics, so it never shows).
 #   - refresh() rebuilds only when the set of ids changed (Progress "changed", and HomeRoom on every entry).
 #   - One merged mesh for every slot, plus a Label3D per generic slot.
 # No autoload identifiers (compiled before the autoloads in tests).
@@ -18,6 +18,7 @@ const PREFIX: String = "decor."
 const T_EMPTY: String = "Kệ còn trống. Học lớp, nhặt thẻ, kỷ vật sẽ về đây."
 const T_SHELF: String = "Kỷ vật trong phòng: %d món · %s"
 const SHOW_NAMES: int = 3
+const T_GENERIC: String = "Kỷ vật"
 const GENERIC_X: Array[float] = [-1.5, -1.16, -0.82, -0.48, -0.14]
 const GENERIC_Y: Array[float] = [0.68, 0.13]
 const GOLD := Color("#E8B923")
@@ -62,7 +63,7 @@ func _on_changed(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> 
 		refresh.call_deferred()
 
 
-## The display name of an id: KNOWN's, a class reward's (StoryClasses), else the id without the prefix.
+## The display name of an id: KNOWN's, a class reward's (StoryClasses), else T_GENERIC.
 static func display_name(id: String) -> String:
 	if KNOWN.has(id) and String(KNOWN[id][3]) != "":
 		return String(KNOWN[id][3])
@@ -72,7 +73,7 @@ static func display_name(id: String) -> String:
 		var nm: String = StoryClasses.reward_name(rest.substr(0, us), int(rest.substr(us + 1)))
 		if nm != "":
 			return nm
-	return rest.replace("_", " ")
+	return T_GENERIC
 
 
 func count() -> int:
