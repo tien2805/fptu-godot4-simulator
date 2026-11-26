@@ -59,6 +59,8 @@
 #   code-drawn city_ground_vice.png (8 m tile) tinted by the ground set (GROUND_SETS; LookSwitch picks it); classic
 #   keeps the old lawn. Parks of PARK_CLUMP_M2 and more get their trees in clumps (same count), except a park within
 #   PARK_CINE_KEEP_M of a baked cinematic stage (NightRoads.cine_clear_points), which keeps the old uniform points.
+#   The open central lawn (landmark central_lawn [x, z, radius], stream parks dresses it: path ring, palms, big top)
+#   gets no generic park trees: the park containing its centre is left bare and no tree point falls within its radius.
 #   UV2 (Wave 8 city, spec 14.2): the walls of WINDOW_GRID_STYLES (tower, beverly) also carry uv2 = (uv + offset) /
 #   WINDOW_GRID, the offset a whole number of tiles per building and edge (_window_grid_base): their night emission map
 #   is a WINDOW_GRID x WINDOW_GRID grid of window tiles with about a third lit, sampled on UV2 (ViceStyle sets
@@ -693,6 +695,7 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	var lod: int = int(o["lod"])
 	var skip_areas: Array = o["skip_area_ids"]
 	var cine_pts: PackedVector2Array = NightRoads.cine_clear_points()
+	var lawn: Vector3 = open_lawn(md)
 	for a: Dictionary in md.areas(region):
 		if skip_areas.has(int(a.get("id", 0))):
 			continue
@@ -716,6 +719,8 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 			_emit_area_lines(lines, kind, poly, y)
 		if bool(o["trees"]) and lod == 0:
 			var density: float = _tree_density(kind, tag)
+			if lawn.z > 0.0 and _bbox(poly).has_point(Vector2(lawn.x, lawn.y)) and Geometry2D.is_point_in_polygon(Vector2(lawn.x, lawn.y), poly):
+				density = 0.0   # the open central lawn
 			if density > 0.0:
 				if kind == "park" and tag != "forest" and area_m2 >= PARK_CLUMP_M2 and not _near_cine_stage(poly, cine_pts):
 					_sample_tree_clumps(poly, pieces, area_m2 / density, int(a.get("id", 1)), tree_pts)
@@ -730,6 +735,12 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	if lmi:
 		lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(lmi)
+	if lawn.z > 0.0:
+		var kept := PackedVector2Array()
+		for tp: Vector2 in tree_pts:
+			if tp.distance_to(Vector2(lawn.x, lawn.y)) > lawn.z:
+				kept.append(tp)
+		tree_pts = kept
 	if tree_pts.size() > MAX_TREES_PER_REGION:
 		var keep := PackedVector2Array()
 		var step: float = float(tree_pts.size()) / float(MAX_TREES_PER_REGION)
@@ -739,6 +750,14 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	if tree_pts.size() > 0:
 		_build_trees(root, tree_pts, o)
 	o["_tree_pts"] = tree_pts   # palms keep clear of these canopies (build_region's private copy of the opts)
+
+
+## The open central lawn: Vector3(x, z, radius) from the landmark central_lawn, radius 0 when the map has none.
+static func open_lawn(md: MapData) -> Vector3:
+	var v: Variant = md.landmark("central_lawn")
+	if v is Array and (v as Array).size() >= 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return Vector3.ZERO
 
 
 static func _emit_area_lines(lines: Batch, kind: String, poly: PackedVector2Array, y: float) -> void:

@@ -150,6 +150,21 @@ func _run() -> String:
 	_check_shop_walls(md, vin, "vinhomes")
 	_check_aprons(md, vin, "vinhomes")
 	_check_kerb_paint(md, vin, "vinhomes")
+	# the open central lawn (stream parks dresses it): no generic park tree inside its radius
+	var lawn: Vector3 = MapBuilder.open_lawn(md)
+	var trees_node: Node = vin.get_node_or_null("Trees")
+	if lawn.z > 0.0 and trees_node != null:
+		var on_lawn: int = 0
+		var n_trees: int = 0
+		for mmi: Node in trees_node.find_children("*", "MultiMeshInstance3D", true, false):
+			var mm: MultiMesh = (mmi as MultiMeshInstance3D).multimesh
+			for i: int in range(mm.instance_count):
+				var o3: Vector3 = (mmi as Node3D).transform * mm.get_instance_transform(i).origin   # the region root and Trees sit at the origin
+				n_trees += 1
+				if Vector2(o3.x, o3.z).distance_to(Vector2(lawn.x, lawn.y)) <= lawn.z:
+					on_lawn += 1
+		print("  vinhomes park trees: %d, %d on the central lawn" % [n_trees, on_lawn])
+		_check(n_trees > 0 and on_lawn == 0, "vinhomes: %d park trees on the open central lawn" % on_lawn)
 
 	# --- corridor -----------------------------------------------------------------------
 	t0 = Time.get_ticks_msec()
