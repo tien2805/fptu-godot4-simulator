@@ -8,8 +8,9 @@
 #   - Cuối cùng gõ "git push origin main" để nộp đồ án. 2 thành viên gục hoặc hết giờ 23:59 = thua.
 # Wave 9 (spec 8.6 interim): the level (StageShell.level(): 1 outside a class) scales the spawn gap (x1.0 / 0.93 /
 #   0.86 / 0.8 / 0.74) and raises the rank thresholds 8 % per level (2 600 / 1 900 / 1 200 at level 1); Dễ spawns 25 %
-#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does), and the boss has 25 % less HP so the
-#   fewer words still reach the Git phase in time (boss_max_hp). Typing "git push origin main" always submits (wins).
+#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does), the 23:59 clock runs 25 % slower
+#   (time_k: 112.5 s instead of 90, the waves and the on-screen clock follow it) and the boss has 25 % less HP
+#   (boss_max_hp). Typing "git push origin main" always submits (wins).
 #   Tuned with the 45 wpm / 5 % typo bot of tests/test_stage6_capstone.gd. The result goes through StageShell.finish.
 class_name Stage6_CapstoneBoss
 extends Node3D
@@ -53,6 +54,7 @@ const LEVEL_GAP: Array[float] = [1.0, 0.93, 0.86, 0.8, 0.74]
 const LEVEL_RANK_STEP: float = 0.08
 const EASY_GAP_K: float = 1.25
 const EASY_FALL_K: float = 1.25
+const EASY_TIME_K: float = 1.25
 
 const CONFLICT_POOL: Array = [
 	{"hint": "Bản nào gọi đúng hàm submitCapstone() với ĐỦ 2 tham số?", "head": "submitCapstone(team);", "theirs": "submitCapstone(team, deadline);", "correct": KEY_RIGHT},
@@ -67,6 +69,8 @@ const CONFLICT_POOL: Array = [
 var state: int = State.INTRO
 var intro_timer: float = 2.0
 var time_left: float = BATTLE_TIME
+## The shift's real length (BATTLE_TIME x time_k()); _elapsed() is in clock seconds (0 to BATTLE_TIME).
+var battle_len: float = BATTLE_TIME
 var boss_hp: float = BOSS_MAX_HP
 ## This shift's boss HP (boss_max_hp(): Dễ spawns fewer words, so the boss has that much less HP).
 var boss_max: float = BOSS_MAX_HP
@@ -121,6 +125,12 @@ static func boss_max_hp() -> float:
 	return BOSS_MAX_HP / float(Difficulty.pick(1.0, EASY_GAP_K))
 
 
+## Clock factor (Dễ: the shift lasts 25 % longer, in real seconds; the clock on screen still ends at 23:59). Tuning
+## bot, fix round S10: with the same 90 s, Dễ lost up to 2 of 3 level 1 shifts in the Git phase / final push.
+static func time_k() -> float:
+	return float(Difficulty.pick(1.0, EASY_TIME_K))
+
+
 ## Fall time factor (Dễ: words fall slower).
 static func fall_k() -> float:
 	return float(Difficulty.pick(1.0, EASY_FALL_K))
@@ -138,6 +148,8 @@ func _ready() -> void:
 	resolve_btn.visible = false
 	boss_max = boss_max_hp()
 	boss_hp = boss_max
+	battle_len = BATTLE_TIME * time_k()
+	time_left = battle_len
 
 	_apply_laptop_texture()
 	_init_members()
@@ -550,8 +562,12 @@ func _process(delta: float) -> void:
 				_lose("DEADLINE 23:59 ĐÃ QUA KHI ĐANG RESOLVE CONFLICT! Cổng nộp đã đóng.")
 	_update_clock()
 
+## Clock seconds since 23:57:30 (Dễ's longer shift shows the same 90 clock seconds).
+func _elapsed() -> float:
+	return (battle_len - time_left) / time_k()
+
 func _update_clock() -> void:
-	var elapsed: float = BATTLE_TIME - time_left
+	var elapsed: float = _elapsed()
 	var total_sec: int = 57 * 60 + 30 + int(elapsed)
 	clock_label.text = "23:%02d:%02d · còn %ds" % [total_sec / 60, total_sec % 60, int(ceil(maxf(0.0, time_left)))]
 	if time_left < 15.0:
@@ -559,7 +575,7 @@ func _update_clock() -> void:
 		clock_label.modulate = Color(1.0, 0.3 + pulse * 0.3, 0.3)
 
 func _wave() -> int:
-	var elapsed: float = BATTLE_TIME - time_left
+	var elapsed: float = _elapsed()
 	if elapsed < 30.0:
 		return 1
 	if elapsed < 60.0:
@@ -988,11 +1004,11 @@ func _win() -> void:
 	tw.tween_callback(_show_win_modal)
 
 func _show_win_modal() -> void:
-	var time_bonus: int = int(maxf(0.0, time_left) * 15.0)
+	var time_bonus: int = int(maxf(0.0, time_left) / time_k() * 15.0)
 	score += time_bonus
 	var th: Vector3 = rank_thresholds()
 	var rank: String = GameFX.rank_for(float(score), th.x, th.y, th.z)
-	var done_sec: int = 57 * 60 + 30 + int(BATTLE_TIME - time_left)
+	var done_sec: int = 57 * 60 + 30 + int(_elapsed())
 	var next_need: String = ""
 	var i: int = StageShell.LETTERS.find(rank)
 	if i > 0:

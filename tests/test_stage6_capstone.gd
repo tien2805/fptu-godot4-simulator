@@ -277,6 +277,7 @@ func _sims() -> void:
 			Difficulty.set_easy(easy)
 			var wins: int = 0
 			var score_sum: float = 0.0
+			var left_sum: float = 0.0
 			var ranks: Dictionary = {"S": 0, "A": 0, "B": 0, "C": 0, "fail": 0}
 			var why: Dictionary = {}
 			var th: Vector3 = Vector3.ZERO
@@ -302,22 +303,26 @@ func _sims() -> void:
 				Engine.time_scale = 1.0           # the win's slow motion
 				if state == 4:
 					wins += 1
-					var final: int = int(stage.get("score")) + int(maxf(0.0, float(stage.get("time_left"))) * 15.0)
+					var final: int = int(stage.get("score")) + int(maxf(0.0, float(stage.get("time_left"))) / float(stage.call("time_k")) * 15.0)
 					score_sum += float(final)
+					left_sum += float(stage.get("time_left"))
 					ranks[root.get_node("GameFX").call("rank_for", float(final), th.x, th.y, th.z)] += 1
 				else:
 					ranks["fail"] += 1
 					var reason: String = "deadline" if float(stage.get("time_left")) <= 0.0 else ("down" if int(stage.call("_down_count")) >= 2 else "timeout")
 					why[reason] = int(why.get(reason, 0)) + 1
+					print("SIM6   fail: %s, boss HP %d/%d, git reached %s" % [reason, int(stage.get("boss_hp")), int(stage.get("boss_max")), str(bot.git_idx >= 0)])
 			var key: String = "%s/%d" % ["de" if easy else "thuong", lv]
 			win_rate[key] = float(wins) / float(SIM_RUNS)
-			print("SIM6 %s level %d: won %d/%d, mean score %d, ranks %s (S %d, A %d, B %d), fails %s" % ["Dễ" if easy else "Thường", lv,
-				wins, SIM_RUNS, int(score_sum / maxf(1.0, float(wins))), str(ranks), int(th.x), int(th.y), int(th.z), str(why)])
+			print("SIM6 %s level %d: won %d/%d, mean score %d, mean time left %.1f s, ranks %s (S %d, A %d, B %d), fails %s" % ["Dễ" if easy else "Thường", lv,
+				wins, SIM_RUNS, int(score_sum / maxf(1.0, float(wins))), left_sum / maxf(1.0, float(wins)), str(ranks), int(th.x), int(th.y), int(th.z), str(why)])
 	StageShell.force_level = 0
 	Difficulty.set_easy(false)
 	if is_instance_valid(stage):
 		stage.queue_free()
-	# Dễ no harder over the five levels (three shifts a level is noisy: one shift of slack in the total)
+	# Dễ no harder over the five levels. Three shifts a level are noisy and the runs are not bit-repeatable (other nodes
+	# draw from the global RNG between frames): one shift of slack in the 15. Before Dễ's 25 % longer clock (time_k) the
+	# Dễ losses were all deadlines in the Git phase / final push (14, 13 and 12 of 15 against Thường 15).
 	var de_sum: float = 0.0
 	var th_sum: float = 0.0
 	for lv: int in range(1, 6):
