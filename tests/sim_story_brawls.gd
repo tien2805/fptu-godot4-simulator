@@ -15,7 +15,7 @@
 #     the finisher [E] on a dazed one after its reaction; d4's food throwers: the red "!" read 65 % of the time, a guard
 #     250-400 ms late held until the bun lands (15 % nothing); it never picks up the improvised weapons or flips tables
 #     (the sloppy player does not read the props);
-#   - Wave 8: knocked down, it presses [Space] for the tech roll half the time, a reaction after the roll opens;
+#   - Wave 8: knocked down, it presses [Space] for the tech roll on TECH_P (0.8, fix round) of them, a reaction after the roll opens;
 #   - walker: walks the path at 85-100 % of the allowed pace, stops 1-2.5 s now and then (15 % per 3 s), looks back
 #     once in a while (a 180 degree turn for 0.6 s), waits while the controls are off (the corridor blackout).
 extends SceneTree
