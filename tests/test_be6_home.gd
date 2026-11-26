@@ -6,6 +6,9 @@
 #   B. the cinematics: nothing of BE6Home (every mesh, the night glow included, every collider, the regulars) is clutter
 #      or a body inside any baked stage box near BE6 (FreeRoam's own scan rule), every such stage still passes
 #      cine_stage_ok; nothing inside a Landmarks keep-out disc (the Beverly island) or a BE6Site keep-clear circle.
+#   C. the regulars: five, every day and night post (and the jogger's loop) on the forecourt floor, clear of bodies, out of
+#      every baked stage box near BE6 and every keep-clear circle, 3 m or more from the stalls; the line within SAY_R;
+#      hidden during a cinematic.
 # Run:  bash tools/gdtest.sh tests/test_be6_home.gd
 extends SceneTree
 
@@ -49,7 +52,9 @@ func _process(_d: float) -> bool:
 			if not _check(home != null, "BE6Home is attached by RoamExtras"):
 				return _finish()
 			_build()
+			(home.get("regulars") as BE6Regulars).build_all()
 			_cinematics()
+			_regulars()
 			return _finish()
 	return false
 
@@ -225,6 +230,108 @@ func _meshes() -> Array[MeshInstance3D]:
 		var mi: MeshInstance3D = n
 		if mi.mesh != null:
 			out.append(mi)
+	return out
+
+
+# ---------------------------------------------------------------------------
+# C. the regulars
+# ---------------------------------------------------------------------------
+func _regulars() -> void:
+	print("-- C. regulars")
+	var rg: BE6Regulars = home.get("regulars")
+	_check(rg != null and rg.people.size() == 5, "five regulars built (%d)" % (rg.people.size() if rg else -1))
+	if rg == null:
+		return
+	var ms_line: PackedStringArray = []
+	for id: String in rg.build_ms.keys():
+		ms_line.append("%s %.1f" % [id, float(rg.build_ms[id])])
+	print("  build ms: ", ", ".join(ms_line))
+	var space: PhysicsDirectSpaceState3D = roam.get_world_3d().direct_space_state
+	var boxes: Array = _stage_boxes()
+	var stalls: Array[Vector3] = [BE6Site.stall_banh_mi(roam), BE6Site.stall_tra_da(roam)]
+	var pts: Array = []   # [label, point]
+	for id: String in BE6Regulars.ids():
+		if id == "jogger":
+			continue
+		for nt: bool in [false, true]:
+			pts.append(["%s %s" % [id, "night" if nt else "day"], BE6Regulars.post(id, nt)])
+	var n_jog: int = 48
+	var pad_c: Vector2 = _fr(BE6Site.playground(roam))
+	var half: Vector2 = BE6Site.PLAYGROUND_SIZE * 0.5
+	var on_pad: int = 0
+	for i: int in n_jog:
+		var jp: Vector3 = BE6Regulars.jog_point(BE6Regulars.jog_length() * float(i) / float(n_jog))
+		pts.append(["jogger %d" % i, jp])
+		var jf: Vector2 = _fr(jp) - pad_c
+		if absf(jf.x) < half.x + 0.3 and absf(jf.y) < half.y + 0.3:
+			on_pad += 1
+	_check(on_pad == 0, "the jogger's loop stays off the playground pad (%d points)" % on_pad)
+	var c0: Vector3 = BE6Regulars.jog_point(0.0)
+	_check(c0.distance_to(BE6Regulars.jog_point(BE6Regulars.jog_length())) < 0.01, "the jogger's loop closes")
+	var bad: Array[String] = []
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.3
+	for e: Array in pts:
+		var p: Vector3 = e[1]
+		var lab: String = e[0]
+		var y: float = _floor_y(space, p, false)
+		if absf(y) > 0.03:
+			bad.append("%s: floor y %.2f" % [lab, y])
+		var sq := PhysicsShapeQueryParameters3D.new()
+		sq.shape = sphere
+		sq.transform = Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.9, 0.0))
+		var hits: Array[Dictionary] = space.intersect_shape(sq, 4)
+		if not hits.is_empty():
+			bad.append("%s: in a body (%s)" % [lab, (hits[0]["collider"] as Node).name])
+		if BE6Site.in_keep_clear(p):
+			bad.append("%s: in a keep-clear circle" % lab)
+		for bx: Array in boxes:
+			var loc: Vector3 = (bx[1] as Transform3D).affine_inverse() * p
+			var sz: Vector2 = bx[2]
+			if absf(loc.x) < sz.x * 0.5 + 0.6 and absf(loc.z) < sz.y * 0.5 + 0.6:
+				bad.append("%s: in the stage box of %s" % [lab, bx[0]])
+		for st: Vector3 in stalls:
+			if Vector2(p.x, p.z).distance_to(Vector2(st.x, st.z)) < 3.0:
+				bad.append("%s: within 3 m of a stall" % lab)
+	_check(bad.is_empty(), "every post and the loop: forecourt floor, no body, no stage box, no keep-clear, 3 m from stalls (%s)" % "; ".join(bad.slice(0, 6)))
+	print("  %d posts and loop points checked" % pts.size())
+	# the line: walk up to chú Tám
+	var pl: Node3D = roam.get("player")
+	pl.global_position = rg.people["chu_tam"].global_position - BE6Site.fwd() * 1.2
+	rg.said["chu_tam"] = 0.0
+	rg.tick(0.25)
+	_check(rg.speaker == "chu_tam" and rg.bubble.visible and rg.bubble.text.contains("Xe dắt bộ nha con"), "chú Tám says his line within SAY_R (%s, %s)" % [rg.speaker, rg.bubble.text])
+	for e2: Dictionary in BE6Regulars.REGULARS:
+		_check(String(e2["line"]) != "" and String(e2["preset"]) != "", "%s has a line and a preset" % e2["id"])
+	# the night posts are taken when tod_preset is night
+	roam.set("tod_preset", "night")
+	rg.tick(0.25)
+	_check(rg.night and rg.people["chu_tam"].global_position.distance_to(BE6Regulars.post("chu_tam", true)) < 0.01, "the night posts at night")
+	roam.set("tod_preset", "")
+	# hidden in a cinematic
+	var cp := CinePlayer.new()
+	roam.set("cine_player", cp)
+	rg.tick(0.25)
+	_check(not rg.shown and not (rg.people["co_o_bu"] as Node3D).visible and not rg.bubble.visible, "the regulars hide during a cinematic")
+	roam.set("cine_player", null)
+	cp.free()
+	rg.tick(0.25)
+	_check(rg.shown, "the regulars come back after the cinematic")
+
+
+## Every baked stage box within 100 m of the door: [label, xf, size].
+func _stage_boxes() -> Array:
+	var out: Array = []
+	var st := StoryRoam.new()
+	st.roam = roam
+	st._compute_anchors()
+	for rq: Dictionary in CineStage.requests(st):
+		var bk: Dictionary = CineStage.baked(rq["stage"])
+		if bk.is_empty() or bk.has("none"):
+			continue
+		var xf: Transform3D = bk["xf"]
+		if xf.origin.distance_to(BE6Site.door()) <= 100.0:
+			out.append([rq["label"], xf, (rq["stage"] as Dictionary).get("size", Vector2(14.0, 10.0))])
 	return out
 
 

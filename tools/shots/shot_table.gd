@@ -1101,4 +1101,8 @@ const SHOTS: Array = [
 		"place": "BE6 lobby door", "desc": "Under the canopy: the BE6 plaque, the notice board and the lift sign, night"},
 	{"id": "home_playground_day", "group": "w10-home", "tod": "morning", "cam": "free", "tp": ["be6_door", -24, 0, 4], "pos": ["be6_door", -19, 3.2, 9], "look": ["be6_door", -30, 0.6, 0], "fov": 65.0,
 		"place": "BE6 playground", "desc": "The BE6 playground: swings, slide, seesaw and the bench, morning"},
+	{"id": "home_regulars_day", "group": "w10-home", "tod": "morning", "cam": "player", "hud": true, "tp": ["be6_door", -5, 0, 7], "face": ["be6_door", -10, 0, 3],
+		"place": "BE6 guard booth", "desc": "Chu Tam at the booth and co Sau Hong by the tra da stall, one line in a bubble, morning"},
+	{"id": "home_regulars_night", "group": "w10-home", "tod": "night", "cam": "free", "tp": ["be6_door", 6, 0, 2], "pos": ["be6_door", 19, 2.0, 8], "look": ["be6_door", 11, 1.0, -1.5], "fov": 60.0,
+		"place": "BE6 forecourt, east", "desc": "Co O Bu by the banh mi cart and the lift repairman by the annex, night"},
 ]
