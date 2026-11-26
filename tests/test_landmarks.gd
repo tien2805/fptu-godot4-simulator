@@ -487,10 +487,11 @@ func _keepout(md: MapData) -> void:
 				inside += 1
 				break
 	_check(inside == 0, "free roam: no palm inside a landmark keep-out disc (%d)" % inside)
-	var m1: Dictionary = {"labels": false, "lod": 1, "palms": true, "palm_verge": 7.5}
-	var m1b: Dictionary = m1.duplicate()
-	m1b["landmarks"] = true
-	_check(MapBuilder.palm_points(md, "corridor", m1) != MapBuilder.palm_points(md, "corridor", m1b), "the keep-out reaches palms only through opts landmarks (Màn 1's RoadManager passes none, its palms stay)")
+	var fr_off: Dictionary = fr.duplicate()
+	fr_off["landmarks"] = false
+	_check(MapBuilder.palm_points(md, "vinhomes", fr) != MapBuilder.palm_points(md, "vinhomes", fr_off), "opts landmarks takes palms out of the discs")
+	var rm: String = FileAccess.get_file_as_string("res://scripts/RoadManager.gd")
+	_check(rm != "" and not rm.contains("\"landmarks\""), "Màn 1's RoadManager never passes opts landmarks: its palms stay as they were")
 	var en: Node3D = lm.get_node_or_null("EagleName")
 	if en != null:          # the view disc on the road edge in front of the name, toward the column
 		var view: bool = false

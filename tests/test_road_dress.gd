@@ -145,8 +145,11 @@ func _run() -> String:
 			gate_hits += 1
 	var moved: Vector2 = (gate[0] + gate[1] + gate[2] + gate[3]) * 0.25 if gate.size() == 4 else Vector2.ZERO
 	print("gate box: centre %s, %d dress points inside" % [str(moved), gate_hits])
-	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(Vector2(2177.82, 254.52), gate), "the gate box covers the vgp_gate key")
-	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(Vector2(2177.82, 254.52) + Vector2(-sin(deg_to_rad(-69.9)), -cos(deg_to_rad(-69.9))) * 22.0, gate), "the gate box covers the gate's moved spot (22 m along Cau Vong 5)")
+	var gk: Array = md.landmark("vgp_gate")   # the key moved with rs-landmarks B2 (the gate stands on it now)
+	var gkey := Vector2(float(gk[0]), float(gk[1]))
+	var gfwd := Vector2(-sin(deg_to_rad(float(gk[2]))), -cos(deg_to_rad(float(gk[2]))))
+	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(gkey, gate), "the gate box covers the vgp_gate key %s" % str(gkey))
+	_check(gate.size() == 4 and Geometry2D.is_point_in_polygon(gkey + gfwd * 22.0, gate), "the gate box covers the forecourt 22 m along Cau Vong 5")
 	_check(gate_hits == 0, "%d trees / plates / signs / posts in the diamond gate box" % gate_hits)
 	var n_broad: int = 0
 	for reg: String in broad_per_region.keys():
