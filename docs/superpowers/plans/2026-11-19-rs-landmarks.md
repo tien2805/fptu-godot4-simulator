@@ -167,3 +167,41 @@ the test checks every shape.
   from the base mall façade (its lit floor bands) after the rs-base merge, not from Landmarks. Getting to 80 or below
   needs the mall skin (towers stream, or MapBuilder's facade night energy). Shots: `docs/shots/rs-landmarks-fix` (and
   `off/`) in the main checkout.
+- [x] **S4. The mall name.** No change here. The canopy letters stay, and towers is asked to skip its floating label
+  for the mall. The sale poster now says "KHUYẾN MÃI 50%", so it no longer repeats the towers band's "GIẢM GIÁ".
+- [x] **S2 (perf gates).** Skipped as asked: the coordinator runs `test_mayhem_perf` and `test_bike_perf` at integration.
+- [x] **Nits.**
+  - Done:
+    - The palm groves free CityProps' shadow-only "Shadow" child, so they really cast no shadows. This lowers draw calls
+      a little; the plan's earlier numbers included that child.
+    - The Rainbow strips are night-only (`vice_neon`, hidden at build) and run at the sign energy.
+    - The stale comment in `_offset_ring` is gone.
+    - Brief colours: eagle gold #D4A537, Oasis deck #F2EFE6, Oasis stone #D8C9B0, depot green #4E9A3A (roof and
+      buses), waterfall stone #8C8478. The eagle's wing span is 5 m (was about 7.2 m).
+    - Story anchors: `attach()` adds the live `story_roam.anchors`. `story_anchor_points` adds
+      `StorySideActivities.spots()`. The copied StoryRoam anchors stay only as the headless fallback.
+    - Tests: the "nothing ticks" check now greps the script for `_process` / `_physics_process` / `set_process(true`.
+      The cinematic-clearance check also covers MultiMeshInstance3D (the groves).
+    - The generator stops with an error when Arial Bold or Segoe UI Bold is missing. It no longer falls back to
+      Pillow's default font, which has no Vietnamese letters.
+  - Recorded, not changed:
+    - **Lumière monolith.** It is 3.2 x 4.5 x 0.9 m #2B2B2E; the brief has 1.2 x 3 x 0.6 #4A4A4A. The wider face
+      carries the two-line name at 0.34 m, which is small. A 1.2 m face cannot carry the name.
+    - **"GOLDEN EAGLE" letters.** 1.0 m, brief 1.2. At 1.2 m the name is wider than its 8.4 m stone base.
+    - **Eagle palms.** On a 14-45 m disc round the column, with the view lane to the name kept open. The brief has a
+      ring 8-40 m from the water edge.
+    - **The Oasis sign.**
+      - The letters are bronze #6B4A1E, not gold, for contrast on the light stone.
+      - The wall is 7 x 1.5 x 0.8 m, brief 6 x 1 x 1. The 0.75 m name needs the height.
+    - **Depot roof.** About 37 x 9.8 m over the eight 60-degree bays, brief 30 x 8.
+    - **Fonts.** The TextMeshes use the project's fallback font. That is the same face the HUD uses, because the
+      project ships no HUD font file.
+    - **The D2A arch** spans no path: its posts stand along D2A's footway at the key's yaw. A side road through it is
+      a data question for rs-data.
+    - **The gate's cap overhang.** The pylon clearance (2.6 m) is smaller than the cap radius (4.0 m). Today the caps
+      clear the 7.2 m roof by 3.6 m, and the key is now fixed in the data.
+    - **Glow energy is read once at build.** ViceStyle.set_night_energies (LookSwitch) updates only MapBuilder's facade
+      materials. A look-set change leaves the landmark glow at the energy it was built with. Fixing this needs a
+      registration hook in ViceStyle, which is not this stream's file.
+    - **The depot buses** are kit boxes, not the traffic model: draw calls and 30 ms cold. The owner will see two bus
+      looks.

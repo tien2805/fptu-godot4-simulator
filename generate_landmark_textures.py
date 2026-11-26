@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Textures of the wave "phố thật", stream landmarks (plan docs/superpowers/plans/2026-11-19-rs-landmarks.md).
 Drawn entirely by code (Pillow + numpy): no photo, no Street View image, no AI image. Every word is a real place name
-(Glory Heights, VèoBus is the game's own bus), a generic sign word (GIẢM GIÁ) or a parody name
+(Glory Heights, VèoBus is the game's own bus), a generic sign word (KHUYẾN MÃI) or a parody name
 from scripts/roam/StreetNames.gd; no chain name, no copy of a real logo.
 
   landmark_atlas.png     1024 x 1024  the textured pieces of scripts/city/Landmarks.gd, one shared material:
@@ -50,7 +50,8 @@ def font(size, bold=True):
             return ImageFont.truetype(name, size)
         except Exception:
             pass
-    return ImageFont.load_default()
+    # Pillow's default font has no Vietnamese letters and a different face would change the atlas: stop instead
+    raise SystemExit("generate_landmark_textures.py: needs Arial Bold or Segoe UI Bold (Windows fonts)")
 
 
 def fit_font(draw, text, max_w, max_h, bold=True):
@@ -103,11 +104,11 @@ def poster(atlas, em, cell, kind):
         centred(d, (x + 200, y + 110, 176, 40), "Sườn Khổng Lồ", hexc("#FFFFFF"), 34)
         centred(d, (x + 200, y + 170, 176, 50), "35K", hexc("#FFD400"), 48)
         lit = [(x + 200, y + 40, 176, 190)]
-    elif kind == 1:   # sale: GIẢM GIÁ 50%, Shop Đồ Si Tuyển
+    elif kind == 1:   # sale: KHUYẾN MÃI 50%, Shop Đồ Si Tuyển (the towers band says GIẢM GIÁ)
         d.rectangle((x, y, x + w - 1, y + h - 1), fill=hexc("#F2C230"))
         for i in range(-h, w, 36):
             d.polygon([(x + i, y + h), (x + i + 18, y + h), (x + i + 18 + h, y), (x + i + h, y)], fill=hexc("#F5CF52"))
-        centred(d, (x + 16, y + 20, w - 32, 70), "GIẢM GIÁ", hexc("#C8282D"), 66)
+        centred(d, (x + 16, y + 20, w - 32, 70), "KHUYẾN MÃI", hexc("#C8282D"), 66)
         centred(d, (x + 16, y + 90, w - 32, 100), "50%", hexc("#1E1E24"), 100)
         centred(d, (x + 16, y + 200, w - 32, 40), "Shop Đồ Si Tuyển", hexc("#C8282D"), 34)
         lit = [(x + 16, y + 20, w - 32, 220)]

@@ -100,8 +100,6 @@ func _rules() -> void:
 		var n: Node = stack.pop_back()
 		for ch: Node in n.get_children():
 			stack.append(ch)
-		if n.is_processing() or n.is_physics_processing():
-			ticking.append(str(n.get_path()))
 		if n is CollisionShape3D:
 			shapes += 1
 			var cs := n as CollisionShape3D
@@ -132,8 +130,13 @@ func _rules() -> void:
 			var gi := n as GeometryInstance3D
 			if gi.visibility_range_end <= 0.0:
 				bad_vis.append(str(lm.get_path_to(gi)))
+			var lb := AABB()
 			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
-				var bb: AABB = _wx(gi) * (gi as MeshInstance3D).mesh.get_aabb()
+				lb = (gi as MeshInstance3D).mesh.get_aabb()
+			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+				lb = (gi as MultiMeshInstance3D).multimesh.get_aabb()     # the palm groves
+			if lb.size != Vector3.ZERO:
+				var bb: AABB = _wx(gi) * lb
 				var rect := Rect2(Vector2(bb.position.x, bb.position.z), Vector2(bb.size.x, bb.size.z))
 				for q: Vector2 in NightRoads.cine_clear_points():
 					var cl := Vector2(clampf(q.x, rect.position.x, rect.end.x), clampf(q.y, rect.position.y, rect.end.y))
@@ -150,7 +153,11 @@ func _rules() -> void:
 	_check(bad_vis.is_empty(), "every mesh has a visibility range: %s" % str(bad_vis))
 	_check(bad_cine.is_empty(), "no mesh within 45 m of a baked cinematic stage: %s" % str(bad_cine))
 	_check(bad_glow.is_empty(), "night overlays are in vice_neon and hidden at build: %s" % str(bad_glow))
-	_check(ticking.is_empty(), "nothing processes per frame: %s" % str(ticking))
+	var src: String = FileAccess.get_file_as_string("res://scripts/city/Landmarks.gd")
+	for fn: String in ["func _process(", "func _physics_process(", "set_process(true", "set_physics_process(true"]:
+		if src.contains(fn):
+			ticking.append(fn)
+	_check(not src.is_empty() and ticking.is_empty(), "nothing processes per frame (no _process / _physics_process in the script): %s" % str(ticking))
 
 
 # The independent checker: plain distances over every road and building of MapData (no grid, no site filter).
@@ -390,6 +397,7 @@ func _rainbow() -> void:
 			continue
 		var r: MeshInstance3D = f.get_node_or_null("Rainbow") as MeshInstance3D
 		_check(r != null and (r.mesh.surface_get_material(0) as ShaderMaterial).shader.code.contains("TIME"), "%s: the rainbow strips run on the shader clock" % n)
+		_check(r != null and r.is_in_group(&"vice_neon") and not r.visible, "%s: the rainbow strips light at night only" % n)
 		_check(f.get_node_or_null("Water") != null, "%s: a water sheet falls into the pond" % n)
 	var a: Node3D = lm.get_node_or_null("Falls0")
 	var b: Node3D = lm.get_node_or_null("Falls1")

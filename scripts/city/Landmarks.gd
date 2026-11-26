@@ -106,17 +106,27 @@ static func attach(roam: Node3D) -> Node:
 		m = MapData.load_default()
 	if m == null:
 		return null
-	return build(m)
+	var extra := PackedVector2Array()
+	var sr: Variant = roam.get("story_roam") if roam != null else null
+	if sr is Object and is_instance_valid(sr):
+		var anchors: Variant = (sr as Object).get("anchors")
+		if anchors is Dictionary:
+			for a: Variant in (anchors as Dictionary).values():
+				if a is Dictionary and (a as Dictionary).get("pos") is Vector3:
+					var p: Vector3 = (a as Dictionary)["pos"]
+					extra.append(Vector2(p.x, p.z))
+	return build(m, extra)
 
 
 ## Builds every landmark of `m` into a new, parentless "Landmarks" node.
-static func build(m: MapData) -> Landmarks:
+static func build(m: MapData, extra_anchors: PackedVector2Array = PackedVector2Array()) -> Landmarks:
 	var t0: int = Time.get_ticks_usec()
 	var n := Landmarks.new()
 	n.name = "Landmarks"
 	n.md = m
 	n._energy = ViceStyle.sign_energy
 	n._index()
+	n._anchors.append_array(extra_anchors)
 	n._build_gate()
 	n._build_mall()
 	n._build_arch()
@@ -181,11 +191,16 @@ func _index() -> void:
 	_anchors = story_anchor_points(md)
 
 
-## The story anchors of StoryRoam that lie on the map outside BE6 and the campus (the bridge, the shop, the yard), the
-## spawn, the campus gates and every bus stop: no landmark collider within ANCHOR_CLEAR_M of them.
+## The spots no landmark collider may stand within ANCHOR_CLEAR_M of: the side-activity spots, the spawn, the campus
+## gates and every bus stop, plus (headless, where no StoryRoam exists) a copy of StoryRoam's anchors on the map outside
+## BE6 and the campus (the bridge, the shop, the yard). attach() adds the live StoryRoam anchors on top.
 static func story_anchor_points(m: MapData) -> PackedVector2Array:
 	var out := PackedVector2Array([Vector2(2133.0, 184.0), Vector2(2145.0, 150.0), Vector2(2140.0, 156.0),
 		Vector2(2151.0, 160.0), Vector2(2122.3, 118.5), LairYard.CENTER])
+	for sp: Dictionary in StorySideActivities.spots():
+		var at: Variant = sp.get("at")
+		if at is Vector3:
+			out.append(Vector2((at as Vector3).x, (at as Vector3).z))
 	var sp: Transform3D = m.spawn_transform()
 	out.append(Vector2(sp.origin.x, sp.origin.z))
 	for k: String in ["campus_main_gate", "campus_west_gate", "bus_stop_fpt", "bus_stop_hutech"]:
@@ -1326,7 +1341,6 @@ static func _offset_ring(ring: PackedVector2Array, d: float) -> PackedVector2Arr
 		var m: Vector2 = (n0 + n1).normalized()
 		var k: float = clampf(1.0 / maxf(m.dot(n1), 0.01), 1.0, 2.0)
 		out.append(b - m * d * k)
-	# the sign above is checked once: the offset ring must enclose the centroid farther than the ring does
 	return out
 
 
@@ -1403,7 +1417,7 @@ const EAGLE_WATER: int = 1503809268
 const EAGLE_PLINTH_ID: int = 1503809270      # the tiny mapped "building" in the lake: the statue's plinth
 const EAGLE_PLINTH_H: float = 7.6
 const EAGLE_COLUMN_H: float = 3.0         # the eagle tops out at about 15 m (SV5.3: 12-15 m); the drum must hide the 7.2 m mapped box
-const EAGLE_GOLD: Color = Color("#D4AF37")
+const EAGLE_GOLD: Color = Color("#D4A537")
 const EAGLE_JETS: int = 8
 const EAGLE_JET_R: float = 6.5
 const EAGLE_PALMS: int = 100
@@ -1462,7 +1476,7 @@ func _eagle_spot(g: Array) -> Vector2:
 	return Vector2(float(g[0]), float(g[1]))
 
 
-## The eagle: a gold body, head and beak, two raised wings (about 7 m span) and a tail, facing -Z.
+## The eagle: a gold body, head and beak, two raised wings (5 m span) and a tail, facing -Z.
 static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
 	var gold: Color = EAGLE_GOLD
 	var t := Transform3D(Basis(Vector3.RIGHT, -0.35), c)       # leaning forward
@@ -1473,9 +1487,9 @@ static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
 		k2.prism(t, Vector3(0, 2.2, -0.15), 0.42, 0.3, 0.55, 8, col)
 		for s: float in [-1.0, 1.0]:
 			var root := Vector3(s * 0.6, 1.6, 0.1)
-			var tip := Vector3(s * 3.6, 3.4, 0.6)
-			var mid := Vector3(s * 2.2, 2.0, 0.9)
-			var low := Vector3(s * 3.0, 1.7, 0.7)
+			var tip := Vector3(s * 2.5, 3.2, 0.6)      # a 5 m span (brief)
+			var mid := Vector3(s * 1.6, 2.0, 0.9)
+			var low := Vector3(s * 2.1, 1.7, 0.7)
 			k2.plate(t * root, t * tip, t * low, t * (root + Vector3(0, -0.6, 0.2)), col)
 			k2.plate(t * root, t * mid, t * tip, t * (root + Vector3(0, 0.2, 0.3)), col.lightened(0.08) if k2 == body else col)
 		k2.plate(t * Vector3(-0.4, 0.2, 0.5), t * Vector3(0.4, 0.2, 0.5), t * Vector3(0.7, -0.4, 1.6), t * Vector3(-0.7, -0.4, 1.6), col)
@@ -1570,6 +1584,10 @@ func _palm_grove(node_name: String, pts: Array[Vector2], seed_v: int, range_m: f
 	mmi.name = "Palms"
 	if pts.size() > 4:       # a grove: its shadows would cost a draw per cascade for little
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh: Node = mmi.get_node_or_null("Shadow")     # CityProps' shadow-only child (ranges over 120 m)
+		if sh != null:
+			mmi.remove_child(sh)
+			sh.free()
 	f.set_meta("count", pts.size())
 	_commit(f, {"glow": glow}, range_m)
 
@@ -1580,12 +1598,12 @@ func _palm_grove(node_name: String, pts: Array[Vector2], seed_v: int, range_m: f
 # =====================================================================================================================
 const OASIS_POOL: int = 1237946034
 const OASIS_DECK_W: float = 3.0
-const OASIS_DECK: Color = Color("#DCCFB4")
+const OASIS_DECK: Color = Color("#F2EFE6")
 const OASIS_TOWER_H: float = 10.0
 const OASIS_PALMS: int = 12
 const THATCH: Color = Color("#A07A42")
 const WOOD: Color = Color("#6B4A2E")
-const SAND: Color = Color("#B9AE98")
+const SAND: Color = Color("#D8C9B0")
 
 
 func _build_oasis() -> void:
@@ -1710,7 +1728,7 @@ const DEPOT_AREA: int = 1223412806
 const DEPOT_BUSES: int = 8
 const BUS_HALF: Vector2 = Vector2(1.35, 4.4)       # half width, half length
 const BUS_PITCH: float = 4.4
-const DEPOT_GREEN: Color = Color("#2E9E4F")
+const DEPOT_GREEN: Color = Color("#4E9A3A")
 const HEDGE: Color = Color("#3F6B35")
 
 
@@ -1944,7 +1962,7 @@ func _build_lumiere() -> void:
 const RAINBOW_POND: int = 1125159115
 const RAINBOW_PARK: int = 1331225473
 const FALL_WALL: Vector3 = Vector3(12.0, 2.5, 1.4)
-const FALL_STONE: Color = Color("#7D756B")
+const FALL_STONE: Color = Color("#8C8478")
 const GYM_BLUE: Color = Color("#2F6FB5")
 const GYM_YELLOW: Color = Color("#F2C230")
 
@@ -1988,12 +2006,14 @@ func _lumiere_spot() -> Array:
 	return [base, yaw]
 
 
-static func _mat_rainbow() -> ShaderMaterial:
-	if not _mats.has("rainbow"):
+static func _mat_rainbow(energy: float) -> ShaderMaterial:
+	var key: String = "rainbow_%.2f" % energy
+	if not _mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = _shader("rainbow", RAINBOW_CODE)
-		_mats["rainbow"] = m
-	return _mats["rainbow"]
+		m.set_shader_parameter("energy", energy)
+		_mats[key] = m
+	return _mats[key]
 
 
 func _build_rainbow() -> void:
@@ -2087,7 +2107,7 @@ func _fall_wall(node_name: String, q: Vector2, yaw: float) -> void:
 			Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
 	_col_box(f, Vector3(0, h * 0.5, 0), Vector3(w, h, dz))
 	_commit(f, {"body": body, "water": wet}, VIS_MID)
-	_mesh_node(f, "Rainbow", rain.mesh(_mat_rainbow()), VIS_MID, false)
+	_night(_mesh_node(f, "Rainbow", rain.mesh(_mat_rainbow(_energy)), VIS_MID, false))     # the seven-colour strips: night only
 
 
 ## The 20 x 20 m plaza (two-tone 2 m tiles) nearest the first waterfall on clear park ground, eight gym machines on it.
