@@ -145,7 +145,7 @@ const SCENES: Dictionary = {
 		"options": ["Đẹp quá chú", "Chú che ống kính rồi"],
 		"answers": ["LU DEP NHAT PHUONG. CHU BIET MA", "CHU CHE DAU. LU NO DUNG SAU NGON TAY"],
 		"after": [
-			[ALLY, "CON CU CHAY TRONG TRUONG. CHU DAN ANH EM ROI"],
+			[ALLY, "TRONG TRUONG CON CHAY THOAI MAI. CHU DAN ANH EM ROI"],
 			[ALLY, "LAN DAU THI CHI NHAC THOI. KHONG AI BAT CON"]]},
 	"bay_2": {"title": "Lu đi học",
 		"before": [
@@ -162,7 +162,7 @@ const SCENES: Dictionary = {
 	"bay_3": {"title": "Thời của chú",
 		"before": [
 			[ALLY, "CHAU BIET KHONG. HOI XUA CHU CHAY XE NHANH NHAT PHUONG"],
-			[ALLY, "CO LAN CHU CHO MAM CO DAM CUOI KIP GIO LANH"],
+			[ALLY, "CO LAN CHU CHO MAM CO TIEC CUOI KIP GIO LANH"],
 			[ME, "Xe gì vậy chú?"],
 			[ALLY, "XE DO CON 11 KY TRA GOP"],
 			[ALLY, "XE THI DO HET RUOT. TRA GOP THI CHUA XONG"]],

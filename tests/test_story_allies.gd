@@ -111,13 +111,32 @@ func _scenes() -> void:
 				_check(String(line[0]) == AllyScenes.ALLY or String(line[0]) == AllyScenes.ME, "%s: speaker ally or me" % k)
 				if id == "bay" and String(line[0]) == AllyScenes.ALLY and not String(line[1]).begins_with("[hình:"):
 					_check(_plain_caps(String(line[1])), "%s: Chú Bảy texts in capitals without accents: %s" % [k, line[1]])
+					_check(_clean_unaccented(String(line[1])), "%s: no word reads crude without its accents: %s" % [k, line[1]])
 			if id == "bay":
 				for a: Variant in s["answers"]:
-					_check(_plain_caps(String(a)), "%s: Chú Bảy's answers in capitals without accents: %s" % [k, a])
+					_check(_plain_caps(String(a)) and _clean_unaccented(String(a)), "%s: Chú Bảy's answers in clean capitals without accents: %s" % [k, a])
 	for id2: String in StoryAllies.IDS:
 		for tbl: Dictionary in [AllyScenes.GREETINGS, AllyScenes.INVITES]:
 			var t2: String = String(tbl.get(id2, ""))
 			_check(t2 != "" and AllyScenes.shown_len(t2) <= 60 and not _has_emoji(t2), "%s: greeting and invitation written, short" % id2)
+			_check(_clean_unaccented(t2.to_upper()), "%s: greeting and invitation: no crude reading" % id2)
+
+
+## Review S3: an unaccented word that reads as a crude one ("CON CU", "DAM") is never written without its accents.
+const CRUDE: Array[String] = ["CU", "LON", "BUOI", "DIT", "DICH", "DEO", "DU", "CAC", "DAI", "BU", "DAM", "CUT", "IA", "DUME", "VL", "VCL", "CL"]
+
+
+static func _clean_unaccented(s: String) -> bool:
+	var w: String = ""
+	for i: int in s.length() + 1:
+		var ch: String = s[i] if i < s.length() else " "
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			w += ch
+			continue
+		if w in CRUDE:
+			return false
+		w = ""
+	return true
 
 
 func _availability() -> void:
