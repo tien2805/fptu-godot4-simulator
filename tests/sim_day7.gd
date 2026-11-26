@@ -2,7 +2,8 @@
 # W4 Day 7 T5 (plan 2026-11-01-w4-day7.md): sloppy-bot tuning harness of the tower missions in the StoryTower scene (no
 # story running), on the missions' manual clocks, one advance per physics frame. Not a regression test. Run with
 # --fixed-fps 60:
-#   godot --headless --fixed-fps 60 --path . --script tests/sim_day7.gd -- <normal|easy> <seed> <runs> [mission|all] [--verbose] [--careful]
+#   godot --headless --fixed-fps 60 --path . --script tests/sim_day7.gd -- <normal|easy> <seed> <runs> [mission|all] [--verbose] [--careful] [--bribe]
+#   --bribe: the story took Thị Lọ's suitcase (choices.bribe = "take"): the parking deck's tracker (StoryVariants.tracked)
 #   missions: typing dark saber katana guns lasers mannequins warehouse parking
 # Each run plays a mission until it is won (THỬ LẠI after every fail, at most MAX_TRIES) and prints
 #   SIM d7 <mission> <difficulty> seed <s>: fails F time T dmg D rank R
@@ -142,6 +143,8 @@ func _run(mission: String, s: int) -> Dictionary:
 		var flags: Dictionary = sd.get("flags")
 		for k: String in CARD_FLAGS:
 			flags[k] = true
+		if OS.get_cmdline_user_args().has("--bribe"):
+			(sd.get("choices") as Dictionary)["bribe"] = "take"
 		Day7Clock.set_remaining(sd, 99999.0)
 	tw.combat.revive()
 	if not tw.start_mission(StoryMissions.beat(String(MISSIONS[mission]))):

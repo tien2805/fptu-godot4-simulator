@@ -66,14 +66,16 @@ var player: AudioStreamPlayer
 
 ## The radio lines of a beat (copy; [] when it has none). Day 7 lines: CastD7 (w4-day7), Anh Duy's kept on retry.
 static func lines(beat_id: String) -> Array:
+	var out: Array
 	if SCRIPTS.has(beat_id):
-		return (SCRIPTS[beat_id] as Array).duplicate(true)
-	var out: Array = (CastD7.RADIO.get(beat_id, []) as Array).duplicate(true)
-	for row: Variant in out:
-		var r: Array = row
-		if r.size() == 4:
-			r.append(String(r[1]) == "anh_duy")
-	return out
+		out = (SCRIPTS[beat_id] as Array).duplicate(true)
+	else:
+		out = (CastD7.RADIO.get(beat_id, []) as Array).duplicate(true)   # Day 7 lines: CastD7 (w4-day7)
+		for row: Variant in out:
+			var r: Array = row
+			if r.size() == 4:
+				r.append(String(r[1]) == "anh_duy")
+	return StoryVariants.radio_lines(beat_id, out)   # w9-hearing: the choice variants (spec 17.6); the keep flag rides along
 
 
 ## Wave 8 (spec 17.1): a line that plays again after THỬ LẠI (its fifth field; rows without one do not).

@@ -73,6 +73,7 @@ Chưa có file thì chỗ đó im lặng. Tải xong thì đặt tên như cột
 | [ ] | Phát lại: Lọ và sáu bảo vệ gục trong phòng bình cổ (Ngày 7) | `seg_d7_phase1_` | *In the Hall of the Mountain King*, Edvard Grieg |
 | [ ] | Có điện lại: cú gõ đèn pin, lính cừu lao đầu vỡ bình, chụp bình cổ lên đầu, đánh nhau 14 s (Ngày 7) | `seg_d7_phase2_` | *The Power of Love*, Jennifer Rush |
 | [ ] | Sân thượng dưới mưa: đòn chân kẹp cổ số 21, "Xin vĩnh biệt cụ." (Ngày 7, 25 s) | `seg_d7_finisher_` | *What a Wonderful World*, Louis Armstrong |
+| [ ] | Mở đầu: sân thượng dưới mưa, dừng hình giữa cú nhảy, "7 NGÀY TRƯỚC" (Ngày 0, 19.5 s; không có file thì dùng bài của `seg_d7_finisher`) | `cold_open_` | *O Fortuna*, Carl Orff |
 
 **Nhiệm vụ và trùm**
 

@@ -253,7 +253,7 @@ Chép file `.ogv` vào `video\`, chạy công cụ kiểm tra, rồi chơi tới
 
 ---
 
-## 2. Nhạc: toàn bộ 101 slot
+## 2. Nhạc: toàn bộ 102 slot
 
 Mỗi dòng là một file `music\<slot>.ogg` hoặc `music\<slot>.mp3`. Trạng thái là lần kiểm tra ngày 2026-11-03.
 
@@ -265,10 +265,11 @@ Mỗi dòng là một file `music\<slot>.ogg` hoặc `music\<slot>.mp3`. Trạng
 - Tải bài về `Downloads`, đặt tên bắt đầu bằng tên slot (ví dụ `boss_d2_Hungry Like the Wolf.mp3`) rồi báo Claude cắt và
   đưa vào `music\` là nhanh nhất.
 
-### 2.1 Còn thiếu (cần tải 28 bài)
+### 2.1 Còn thiếu (cần tải 29 bài)
 
 | | Slot | Phát khi | Bài gợi ý | Độ dài / cắt |
 |---|---|---|---|---|
+| [ ] | `cold_open` | mở đầu cốt truyện: sân thượng dưới mưa, dừng hình giữa cú nhảy, "7 NGÀY TRƯỚC" (Ngày 0; không có thì bài của `seg_d7_finisher`) | *O Fortuna*, Carl Orff | 19,5 s |
 | [ ] | `mission_bike_chase_b` | đợt 3 của cuộc rượt xe Ngày 2, sau khi Sói Xám vượt mặt (không có thì *Tokyo Drift* chạy tiếp) | *Gas Gas Gas*, Manuel | nền, lặp |
 | [ ] | `boss_d2` | đấu tay đôi Sói Xám dưới cầu Rạch Hầm (Ngày 2) | *Hungry Like the Wolf*, Duran Duran | nền, lặp |
 | [ ] | `cine_d2_intro` | Anh Duy dò đường Bầy Sói trên ba laptop (Ngày 2) | *Who Let the Dogs Out*, Baha Men | 14 s |

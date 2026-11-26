@@ -124,7 +124,7 @@ func _registry() -> void:
 	while cur != "" and chain.size() < 200:   # wave4: the whole story is 83 beats
 		chain.append(cur)
 		cur = String(StoryMissions.beat(cur).get("next", ""))
-	var want: Array[String] = ["d0_wake", "d0_race", "d0_exam", "d0_exam_end", "d0_bed", "d0_midnight", "d0_call", "d0_intro", "d1_start", "d1_morning", "d1_free",
+	var want: Array[String] = ["d0_cold", "d0_wake", "d0_race", "d0_exam", "d0_exam_end", "d0_bed", "d0_midnight", "d0_call", "d0_intro", "d1_start", "d1_morning", "d1_free",
 		"d1_stakeout", "d1_chase", "d1_brawl", "d1_corridor", "d1_choice", "d1_choice_tail", "d1_end", "d1_bed", "d1_call",
 		"d2_start", "d2_morning", "d2_free", "d2_chase", "d2_drift", "d2_bridge", "d2_duel", "d2_end", "d2_bed", "d2_call",
 		"d3_start", "d3_morning", "d3_free", "d3_sneak", "d3_mannequins", "d3_gunfight", "d3_crates", "d3_boss", "d3_end", "d3_bed", "d3_call",
@@ -180,7 +180,7 @@ func _state() -> void:
 	var p0: Dictionary = sd.call("protagonist_opts")
 	_check(String(p0["preset"]) == "player" and bool(p0["rigged"]) and not p0.has("female"), "default opts = the roam player")
 	sd.call("new_story", {"female": true, "name": "  Hoa Mai  ", "variant": 2, "hair_style": "ponytail", "hair_color": 3, "skin": 1})
-	_check(bool(sd.get("active")) and String(sd.get("step")) == "d0_wake" and int(sd.get("day")) == 0, "new story at d0_wake, Day 0")
+	_check(bool(sd.get("active")) and String(sd.get("step")) == "d0_cold" and int(sd.get("day")) == 0, "new story at d0_cold (the cold open), Day 0")
 	_check(String(sd.call("display_name")) == "Hoa Mai", "name trimmed")
 	_check(int(sd.get("saves")) == 1 and FileAccess.file_exists(TMP), "autosave on creator confirm")
 	var po: Dictionary = sd.call("protagonist_opts")
@@ -188,6 +188,7 @@ func _state() -> void:
 		and int(po["skin"]) == 1 and String(po["preset"]) == "player" and bool(po["backpack"]), "protagonist opts carry the creator picks")
 	_check(String(sd.call("day_chip_text")) == "NGÀY 0 · THI EOS", "Day 0 chip")
 	_check(String(sd.get("objective")).contains("Hoa Mai"), "objective substitutes {name}: %s" % String(sd.get("objective")))
+	_check(bool(sd.call("complete_step", "d0_cold")) and String(sd.get("step")) == "d0_wake", "the cold open hands over to d0_wake")
 	var c0: Dictionary = counts.duplicate()
 	_check(not bool(sd.call("complete_step", "d0_race")), "completing a beat that is not current is ignored")
 	_check(bool(sd.call("complete_step", "d0_wake")), "complete d0_wake")

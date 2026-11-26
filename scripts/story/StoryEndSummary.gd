@@ -1,10 +1,11 @@
 # File: res://scripts/story/StoryEndSummary.gd
 # End summary screen (plan 2026-11-01-w4-endings.md T2): after an ending's cinematics, before the main menu. One full-screen
 # card drawn in code, plain Vietnamese, no emoji or decorative symbols:
-#   the ending title and its one line;
+#   the ending title, the "Vì sao" line (StoryEndings.why, spec 17.4) and the ending's one line;
 #   LỰA CHỌN: the three story choices (Phúc, Za Mẫn's offer, Thị Lọ's bribe) and what was picked ("Chưa tới" if never asked);
 #   BẰNG CHỨNG x/7: E1-E7 with their names, a missing one reads "E3 · Chưa tìm thấy" in a muted colour;
-#   HẠNG NHIỆM VỤ: the best rank of each ranked mission ("-" when none).
+#   HẠNG NHIỆM VỤ: the best rank of each ranked mission ("-" when none);
+#   ending A only: the HỌC BỔNG block under the evidence (StoryEndings.scholarship, how far the run was from F).
 # One button VỀ MENU CHÍNH ([Enter] / [Esc] / [E] too). closed fires once. Processes while the tree is paused (layer 118,
 # above the story result card).
 # show_for(x, state, ranks): state = StoryDirector.ending_state() (evidence, choices), ranks = StoryDirector.ranks.
@@ -87,6 +88,8 @@ func _build() -> void:
 	title.add_theme_font_override("font", GameFXScript.vice_font(0.9, 0.2))
 	title.add_theme_constant_override("outline_size", 8)
 	title.add_theme_color_override("font_outline_color", Color("#2A0E3A"))
+	var why: Label = _label(col, String(data.get("why", "")), 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER)   # w9-hearing: spec 17.4
+	why.name = "Why"
 	_label(col, String(data.get("line", "")), 16, Color("#BDC3C7"), HORIZONTAL_ALIGNMENT_CENTER)
 	var prof: Label = _label(col, ProfilePage.summary_line(), 15, CYAN, HORIZONTAL_ALIGNMENT_CENTER)   # w8-world (spec 4.2)
 	prof.name = "Profile"
@@ -109,6 +112,9 @@ func _build() -> void:
 		var l: Label = _label(ev, "%s · %s" % [String(e[0]), String(e[1]) if found else StoryEndings.MISSING_LINE], 15,
 			FOUND if found else MUTED)
 		l.name = "Ev_" + String(e[0])
+	if String(data.get("scholarship", "")) != "":   # w9-hearing: ending A, how far from the scholarship (spec 17.4)
+		var sch: Label = _label(left, String(data["scholarship"]), 16, Color("#F1C40F"))
+		sch.name = "Scholarship"
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

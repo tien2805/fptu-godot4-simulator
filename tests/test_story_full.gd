@@ -6,7 +6,7 @@
 # on_horror_result for the Night Building escape; the choice beats write StoryDirector.choices like StoryChoice; the side
 # markers are taken with grant_side when the path collects them. Checked per path: the days 0..7 in order (day_changed),
 # each call's N (= days left), the autosave after every beat (the save's step = the director's), the evidence, every beat
-# of the chain visited once (89 on the full chain: Wave 9 adds the six daytime slots), a Continue round trip at the start of Day 4 (a fresh director loads
+# of the chain visited once (90 on the full chain: Wave 9 adds the six daytime slots and the cold open), a Continue round trip at the start of Day 4 (a fresh director loads
 # the same state and continue_story enters roam), and the ending: A, B, D, E by resolve_ending on d7_ending, C on Day 5
 # (d5_end_c); the save is marked finished and Continue refuses it. Temp save, temp chapter files, no navigation.
 # Wave 9: the bot sleeps through every daytime slot (complete_step on dN_free records "sleep"); a second pass of path A
@@ -54,9 +54,9 @@ func _run() -> void:
 	keep_ctx = sm.get("story_context") if sm else null
 	var ok: Dictionary = {"phuc": "cover", "zaman_offer": "refuse", "bribe": "refuse"}
 	var all7: Array = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
-	_path("A", ok, true, 0, all7, 89)
+	_path("A", ok, true, 0, all7, 90)   # w9-hearing: + d0_cold
 	use_slots = true
-	_path("F", ok, true, 0, all7, 89)   # Wave 9: every slot a class at S: GPA 4,0, Ending F
+	_path("F", ok, true, 0, all7, 90)   # Wave 9: every slot a class at S: GPA 4,0, Ending F
 	use_slots = false
 	_path("B", {"phuc": "report", "zaman_offer": "refuse", "bribe": "refuse"}, true, 0, all7, -1)
 	_path("D", {"phuc": "cover", "zaman_offer": "refuse", "bribe": "take"}, true, 0, all7, -1)

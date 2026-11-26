@@ -29,7 +29,7 @@ static var _sfx_cache: Dictionary = {}
 const SLOT_FALLBACK: Dictionary = {"cine_d1_choice_cover": "cine_d1_choice", "cine_d1_choice_report": "cine_d1_choice",
 	"cine_d5_choice_accept": "cine_d5_choice", "cine_d5_choice_refuse": "cine_d5_choice",
 	"cine_d6_choice_take": "cine_d6_choice", "cine_d6_choice_refuse": "cine_d6_choice",
-	"ai_true_end": "end_a"}   # w4-endings: ending A's AI clip fallback keeps the true ending's song
+	"ai_true_end": "end_a", "cold_open": "seg_d7_finisher"}   # w4-endings: ending A's AI clip fallback keeps the true ending's song
 ## Wave 6 (plan 2026-11-05-w6-cines T7): the choice tails that borrow their parent's song pick it up where the parent's
 ## scene stopped (music_offset), so the song carries on through the pick instead of restarting.
 const CHOICE_TAILS: Array[String] = ["cine_d1_choice_cover", "cine_d1_choice_report", "cine_d5_choice_accept",

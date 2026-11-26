@@ -35,11 +35,12 @@ const KEEP_DATED: int = 30
 const REPLAY_KINDS: Array[String] = ["cine", "video", "stage", "mission", "fight", "horror", "lair", "free"]
 const NEED_PLAY_LINE: String = "Chơi tới cảnh này một lần để mở"
 ## Beat -> the beat right after it, for beats inserted into the chain after release (old unlock files never saw them).
-## Wave 9: the six daytime slots came before each day's first mission.
+## Wave 9: the six daytime slots came before each day's first mission; w9-hearing: the cold open before d0_wake.
 const INSERTED: Dictionary = {"d2_drift": "d2_bridge", "d1_free": "d1_stakeout", "d2_free": "d2_chase",
-	"d3_free": "d3_sneak", "d4_free": "d4_canteen", "d5_free": "d5_stealth", "d6_free": "d6_shop"}
+	"d3_free": "d3_sneak", "d4_free": "d4_canteen", "d5_free": "d5_stealth", "d6_free": "d6_shop", "d0_cold": "d0_wake"}
 ## Story cinematics of the gallery, in story order: [slot, day, title].
 const GALLERY: Array = [
+	["cold_open", 0, "7 ngày trước"],   # w9-hearing: the cold open (spec 17.3)
 	["cine_d0_wake", 0, "Tôi là ai, đây là đâu?"],
 	["cine_d0_brief", 0, "Mr.T nhờ coi thi"],
 	["cine_d0_exam", 0, "Bằng chứng đầu tiên"],
@@ -542,6 +543,8 @@ static func ensure_seeded(save: Dictionary) -> bool:
 	var choices: Dictionary = save.get("choices", {}) if save.get("choices", {}) is Dictionary else {}
 	var cines: Array = []
 	for i: int in idx:
+		if ch[i] == "d0_cold":
+			continue   # w9-hearing: an old save never saw the cold open; its gallery row stays locked (as for an unlock file)
 		for s: String in _beat_cines(StoryMissions.beat(ch[i]), choices):
 			if not (s in cines):
 				cines.append(s)

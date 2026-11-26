@@ -16,7 +16,8 @@
 # Run:  godot --headless --path . --script tests/test_story_cines.gd
 extends SceneTree
 
-const SLOTS: Dictionary = {"cine_d0_wake": 8.0, "cine_d0_exam": 15.6, "cine_d0_midnight": 22.0, "ai_intro": 20.0,
+const SLOTS: Dictionary = {"cold_open": 19.5, "cine_d0_wake": 8.0,   # w9-hearing: the cold open (tests/test_cold_open.gd)
+	"cine_d0_exam": 15.6, "cine_d0_midnight": 22.0, "ai_intro": 20.0,
 	"cine_d0_brief": 12.0, "cine_day_start": 9.0,   # A2-D17: mission intro + day start
 	# Phase B (B-D8 / B-D10): Day 1 and Day 4 intros, discovery beats, the choice scene and its tails, end cinematics, the brawl
 	"cine_d1_intro": 14.0, "cine_d1_corridor": 7.5, "cine_d1_choice": 12.0, "cine_d1_choice_cover": 4.0,
@@ -159,7 +160,7 @@ func _timelines() -> void:
 	_check(int(ds3.get("days")) == 3 and int(ds3.get("left")) == 5 and ds3.validate().is_empty(), "the same template serves a later day (N 3, M 5)")
 	sd.set("day", 0)
 	sd.call("set_step", "d0_wake")
-	for id: String in ["d0_wake", "d0_exam_end", "d0_midnight", "d0_intro", "d1_morning"]:
+	for id: String in ["d0_cold", "d0_wake", "d0_exam_end", "d0_midnight", "d0_intro", "d1_morning"]:
 		_check(SLOTS.has(String(StoryMissions.beat(id)["slot"])), "beat %s plays a Day-0 slot" % id)
 	for gone: String in ["Thầy Toàn", "ToanHLM"]:
 		for s2: String in SLOTS.keys():
