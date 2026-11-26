@@ -7,8 +7,10 @@
 #       by code, bark #8F8578 with darker rings), and 16 arching fronds #4E7A3E (8 rising, 8 drooping), double-sided.
 #       Base at y = 0, the crown top at `height`. Meshes are cached per height (0.1 m steps), the material is shared.
 #   multimesh(parent, mesh, xforms, range_m) -> MultiMeshInstance3D: one instance node for every transform, visibility
-#       range end range_m (fading over the last 10 %), shadows only for fields seen from at most SHADOW_MAX_M (a
-#       GeometryInstance3D cannot switch its shadow off by distance, so a longer field casts none). No collider.
+#       range end range_m (fading over the last 10 %). Shadows up to SHADOW_MAX_M: a field with range_m <= SHADOW_MAX_M
+#       casts from the node itself; a longer one casts none from the node but gets a child "Shadow" that shares the
+#       same MultiMesh, SHADOWS_ONLY, visible up to SHADOW_MAX_M (one shadow-pass draw, only up close; review rs-data
+#       S7). No collider. Every node is named "CityProps": give it your own name when you add several under one parent.
 # Static only, no node lookups, no autoload names (class_name scripts compile before the autoloads in --script tests).
 class_name CityProps
 extends RefCounted
@@ -35,6 +37,7 @@ static func material() -> StandardMaterial3D:
 	if _mat == null:
 		_mat = StandardMaterial3D.new()
 		_mat.vertex_color_use_as_albedo = true
+		_mat.vertex_color_is_srgb = true   # the BARK / FROND colours are sRGB; without it the palms read pale mint
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mat.roughness = 0.9
 	return _mat
@@ -75,7 +78,17 @@ static func multimesh(parent: Node3D, mesh: Mesh, xforms: Array, range_m: float)
 	mmi.visibility_range_end = range_m
 	mmi.visibility_range_end_margin = range_m * 0.1
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if range_m <= SHADOW_MAX_M else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if range_m <= SHADOW_MAX_M:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	else:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh := MultiMeshInstance3D.new()
+		sh.name = "Shadow"
+		sh.multimesh = mm
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		sh.visibility_range_end = SHADOW_MAX_M
+		sh.visibility_range_end_margin = SHADOW_MAX_M * 0.1
+		mmi.add_child(sh)
 	if parent != null:
 		parent.add_child(mmi)
 	return mmi
