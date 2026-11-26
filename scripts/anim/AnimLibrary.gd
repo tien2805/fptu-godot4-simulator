@@ -12,7 +12,9 @@
 # Cache: the baked libraries are saved to CACHE_PATH (user://cache/anim_lib_v1.res) only where SaveFile.user_files_ok()
 # (the game itself, a sandboxed windowed script); headless runs and hand-started scripts keep them in memory. Tests point
 # cache_path at a temp file. A cache whose version or clip table differs is rebaked. Budget: under 1.5 s for the first
-# bake, under 0.1 s from the cache (last_bake_ms / last_load_ms).
+# bake, under 0.1 s from the cache (last_bake_ms / last_load_ms). The file keeps the spec's name "anim_lib_v1.res" while
+# VERSION is 2: the key inside it (clips_key(): VERSION and the clip table) decides whether a cache is used, never the
+# file name, so a VERSION bump needs no rename (fix round, review nit).
 # Load time (fix round, review S3): prewarm(parent) bakes (or loads) the men's and the women's skeleton while a stage
 # loads (ThirdPersonController._build calls it before the player's own ensure) and saves the cache once, so a fighter
 # spawned at a wave start neither bakes (about 40 ms) nor writes the file. ensure() stays the lazy fallback; after a
