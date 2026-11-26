@@ -48,39 +48,55 @@ func _initialize() -> void:
 	_check(not s.has("nx_dropped"), "no NX east item dropped for want of room")
 	_check(int(s.get("colliders", 0)) <= StreetLayer.MAX_COLLIDERS and int(s.get("colliders", 0)) > 10, "colliders within the cap (%d)" % int(s.get("colliders", 0)))
 	_check(int(s.get("corners", 0)) >= 3, "NVT junction corners (%d)" % int(s.get("corners", 0)))
-	# ground props
+	# ground props, independent of the builder: every instance's real footprint (its prop mesh box under the transform
+	# handed to the MultiMesh: corners and centre; a headless MultiMesh does not keep its transforms) off every carriageway (MapBuilder's road index, margin 0), outside every map building
+	# polygon (all of md.buildings, not the layer's scope-filtered index), out of water, out of every keep-clear disc
 	var cine: PackedVector2Array = NightRoads.cine_clear_points()
-	var stops: Array[Vector2] = []
-	for p: Dictionary in md.pois():
-		if str(p.get("kind", "")) == "bus_stop":
-			stops.append(Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))))
+	_keep_discs(md, cine)
+	_index_buildings(md)
 	var bad_road: int = 0
 	var bad_bld: int = 0
 	var bad_water: int = 0
 	var bad_keep: int = 0
-	for e: Array in layer.placed:
-		var p: Vector2 = e[0]
-		var r: float = e[2]
-		if MapBuilder._near_carriageway(p, r * 0.5):
-			bad_road += 1
-		if layer._bld.inside(p, int(e[3])):
-			bad_bld += 1
-		if MapBuilder._in_water(p):
-			bad_water += 1
-		for c: Vector2 in cine:
-			if p.distance_to(c) < 45.0:
+	var n_inst: int = 0
+	for key: String in layer._ground.keys():
+		var ge: Array = layer._ground[key]
+		var bb: AABB = StreetLayer._prop_mesh(key.get_slice("|", 0)).get_aabb()
+		var lo: Vector3 = bb.position + Vector3(0.05, 0.0, 0.05)
+		var hi: Vector3 = bb.end - Vector3(0.05, 0.0, 0.05)
+		for xf: Transform3D in (ge[0] as Array) + (ge[2] as Array):
+			n_inst += 1
+			var pts: Array = []
+			for lp: Vector3 in [Vector3(lo.x, 0.0, lo.z), Vector3(hi.x, 0.0, lo.z), Vector3(lo.x, 0.0, hi.z), Vector3(hi.x, 0.0, hi.z), Vector3((lo.x + hi.x) * 0.5, 0.0, (lo.z + hi.z) * 0.5)]:
+				var w: Vector3 = xf * lp
+				pts.append(Vector2(w.x, w.z))
+			var road: bool = false
+			var bld: int = 0
+			var kc: bool = false
+			for q: Vector2 in pts:
+				road = road or MapBuilder._near_carriageway(q, 0.0)
+				if bld == 0:
+					bld = _building_at(q)
+				kc = kc or _in_keep(q)
+			if road:
+				bad_road += 1
+				if bad_road <= 5:
+					print("  prop on a carriageway: ", key, " at ", pts[4])
+			if bld != 0:
+				bad_bld += 1
+				if bad_bld <= 5:
+					print("  prop in building ", bld, ": ", key, " at ", pts[4])
+			if MapBuilder._in_water(pts[4]):
+				bad_water += 1
+			if kc:
 				bad_keep += 1
-		for c: Vector2 in stops:
-			if p.distance_to(c) < 8.0:
-				bad_keep += 1
-	_check(layer.placed.size() > 400, "ground props placed (%d)" % layer.placed.size())
-	_check(bad_road == 0, "no ground prop on a carriageway (%d)" % bad_road)
-	_check(bad_bld == 0, "no ground prop in a building (%d)" % bad_bld)
+	_check(n_inst > 400 and n_inst == layer.placed.size(), "ground props placed (%d instances, %d placed)" % [n_inst, layer.placed.size()])
+	_check(bad_road == 0, "no ground prop footprint on a carriageway (%d)" % bad_road)
+	_check(bad_bld == 0, "no ground prop footprint in a map building (%d)" % bad_bld)
 	_check(bad_water == 0, "no ground prop in water (%d)" % bad_water)
-	_check(bad_keep == 0, "no ground prop in a keep-clear disc (%d)" % bad_keep)
+	_check(bad_keep == 0, "no ground prop footprint in a keep-clear disc (%d)" % bad_keep)
 	# colliders, independent of the builder: every box footprint (0.5 m grid of the real shape) off every carriageway
 	# (MapBuilder's road index at margin 0) and outside every keep-clear disc of the data
-	_keep_discs(md, cine)
 	var col_road: int = 0
 	var col_keep: int = 0
 	var n_boxes: int = 0
@@ -136,11 +152,6 @@ func _initialize() -> void:
 	var lab_cine: int = 0
 	var post_bad: int = 0
 	var posts: int = 0
-	var all_b: Array = []
-	for b: Dictionary in md.buildings():
-		var o: PackedVector2Array = MapBuilder._open(MapData.poly(b.get("outer", [])))
-		if o.size() >= 3:
-			all_b.append([MapBuilder._bbox(o).grow(0.01), o])
 	for n: Node in meshes:
 		if n is Label3D:
 			var lp: Vector3 = (n as Label3D).position
@@ -150,10 +161,7 @@ func _initialize() -> void:
 					lab_cine += 1
 			if lp.y < 3.0:
 				posts += 1
-				var bad: bool = MapBuilder._near_carriageway(q, 0.3)
-				for e: Array in all_b:
-					if (e[0] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, e[1]):
-						bad = true
+				var bad: bool = MapBuilder._near_carriageway(q, 0.3) or _building_at(q) != 0
 				if bad:
 					post_bad += 1
 					print("  post-mounted POI board on a road or in a building: ", (n as Label3D).text, " ", q)
@@ -305,6 +313,47 @@ func _visible_bulb_verts(layer: StreetLayer) -> int:
 		if m is MeshInstance3D and m.name.contains("Bulbs") and _shown(m, layer.market):
 			n += ((m as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 	return n
+
+
+var bld_polys: Array = []          # [Rect2, PackedVector2Array, int id]
+var bld_hash: Dictionary = {}      # Vector2i (32 m) -> Array[int]
+
+
+## Every map building as MapBuilder builds its walls, hashed by 32 m cell: OSM outlines as stored, Microsoft footprints
+## as MapBuilder.msft_footprints clips them (off the roads and footways; the raw outline reaches over the pavement).
+func _index_buildings(md: MapData) -> void:
+	var msft_regions: Dictionary = {}
+	for b: Dictionary in md.buildings():
+		if MapBuilder.is_msft(b):
+			msft_regions[str(b.get("region", ""))] = true
+			continue
+		_add_bld(MapBuilder._open(MapData.poly(b.get("outer", []))), int(b.get("id", 0)))
+	for region: String in msft_regions.keys():
+		for e: Array in MapBuilder.msft_footprints(md, region):
+			for piece: PackedVector2Array in e[1]:
+				_add_bld(piece, int((e[0] as Dictionary).get("id", 0)))
+
+
+func _add_bld(o: PackedVector2Array, id: int) -> void:
+	if o.size() < 3:
+		return
+	var bb: Rect2 = MapBuilder._bbox(o)
+	var i: int = bld_polys.size()
+	bld_polys.append([bb.grow(0.01), o, id])
+	for gx: int in range(floori(bb.position.x / 32.0), floori(bb.end.x / 32.0) + 1):
+		for gy: int in range(floori(bb.position.y / 32.0), floori(bb.end.y / 32.0) + 1):
+			var k := Vector2i(gx, gy)
+			if not bld_hash.has(k):
+				bld_hash[k] = []
+			(bld_hash[k] as Array).append(i)
+
+
+## The id of the map building whose polygon holds q, 0 for none.
+func _building_at(q: Vector2) -> int:
+	for i: int in bld_hash.get(Vector2i(floori(q.x / 32.0), floori(q.y / 32.0)), []):
+		if (bld_polys[i][0] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, bld_polys[i][1]):
+			return int(bld_polys[i][2])
+	return 0
 
 
 ## The keep-clear discs of the data: the baked cinematic stages 45 m, bus stops 8 m, the spawn 30 m, the side-activity

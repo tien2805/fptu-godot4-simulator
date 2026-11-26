@@ -42,11 +42,14 @@ const FRONT_MIN_M: float = 2.5
 const FRONT_PARALLEL: float = 0.88
 const BAY_M: float = 4.0
 const KERB_W: float = 0.3
+## An msft front whose wall would have to move back further than this to clear a footway is not dressed.
+const MSFT_SHIFT_MAX: float = 2.0
 const MSFT_CLEAR: float = 1.0          # MapBuilder clips msft footprints KERB_W + MSFT_ROAD_CLEAR off the carriageway
 const CINE_CLEAR: float = 45.0
 const ANCHOR_CLEAR: float = 8.0
 const SPAWN_CLEAR: float = 30.0
 const MAX_COLLIDERS: int = 80
+const PROP_KINDS: Array[String] = ["bike", "set", "stool", "cart", "bin", "pot", "aboard", "box", "tyres"]
 ## A nose-in motorbike's footprint radius (1.9 m long): its tail must stay off the carriageway.
 const BIKE_R: float = 0.95
 ## A bike row's collider splits where two parked bikes are this far apart or more (two empty 0.8 m slots; one empty
@@ -122,6 +125,7 @@ static var _atlas_mat: StandardMaterial3D = null
 static var _prop_mat: StandardMaterial3D = null
 static var _bulb_mat: StandardMaterial3D = null
 static var _prop_meshes: Dictionary = {}
+static var _prop_boxes: Dictionary = {}       # kind -> AABB of its prop mesh (filled on the main thread)
 static var _tex_task: int = -1
 static var _tex_imgs: Array = [null, null]
 # scope caches (per MapData)
@@ -171,6 +175,7 @@ var _infill_batches: Dictionary = {}          # Vector2i cell -> [walls, roof, p
 var _infill_n: int = 0
 var _route_idx: SegIndex = null
 var _bld_by_id: Dictionary = {}
+var _bld_scoped: Dictionary = {}              # id -> true: a building with a point in scope (it gets fronts)
                    # [Vector3 pos, Basis, float w, float h, String text]
 
 
@@ -339,6 +344,9 @@ func _prep_main(extra_keep: Array) -> void:
 	MapBuilder._prepare_road_index(md)
 	MapBuilder._prepare_water_hash(md)
 	MapBuilder._mat_for_style("shophouse")
+	for k: String in PROP_KINDS:
+		if not _prop_boxes.has(k):
+			_prop_boxes[k] = _prop_mesh(k).get_aabb()   # the worker reads the footprints, never builds a mesh
 	_prep_keep(extra_keep)
 
 
@@ -529,26 +537,40 @@ func _prep_buildings() -> void:
 			lo = lo.min(v)
 			hi = hi.max(v)
 		var bb := Rect2(lo, hi - lo)
-		var near: bool = false
-		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
-			if c.distance_to(_vin_c) <= _vin_r + 120.0 or _scope_idx.dist(c) <= 90.0:
-				near = true
+		# every building that touches a cell of the scope index (segments hashed with their reach) goes in the index,
+		# so a prop never stands in a neighbour; only those with a point in scope get fronts
+		var near: bool = bb.get_center().distance_to(_vin_c) <= _vin_r + 120.0
+		var cs: float = _scope_idx.cell
+		for gx: int in range(floori(lo.x / cs), floori(hi.x / cs) + 1):
+			if near:
 				break
+			for gy: int in range(floori(lo.y / cs), floori(hi.y / cs) + 1):
+				if _scope_idx.hash.has(Vector2i(gx, gy)):
+					near = true
+					break
 		if not near:
 			continue
 		var o: PackedVector2Array = MapBuilder._open(MapData.poly(raw))
 		if o.size() < 3:
 			continue
-		var inside: bool = false
-		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
-			if in_scope(c, md):
-				inside = true
-				break
-		if not inside:
-			continue
 		var id: int = int(b.get("id", 0))
 		_bld_by_id[id] = b
-		_bld.add(o, id)
+		if MapBuilder.is_msft(b):
+			# the wall MapBuilder builds: the footprint clipped off the carriageways and footways (its OSM, water and
+			# earlier-piece cuts only remove more, so this is the same piece or a little larger)
+			var cut: Array = MapBuilder._road_cutters(bb)
+			cut.append_array(MapBuilder._footway_cutters(bb))
+			var pieces: Array = [o] if cut.is_empty() else MapBuilder._subtract([o], cut)
+			for pc: PackedVector2Array in pieces:
+				var q: PackedVector2Array = MapBuilder._open(pc)
+				if q.size() >= 3 and MapBuilder._abs_area(q) >= MapBuilder.MSFT_MIN_PIECE_M2:
+					_bld.add(q, id)
+		else:
+			_bld.add(o, id)
+		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
+			if in_scope(c, md):
+				_bld_scoped[id] = true
+				break
 
 
 func _prep_areas() -> void:
@@ -728,6 +750,8 @@ func _find_fronts() -> void:
 		var style: String = str(b.get("style", ""))
 		if style == "mall" or style == "industrial":
 			continue
+		if not _bld_scoped.has(id):
+			continue
 		var o: PackedVector2Array = _bld.polys[i]
 		if Geometry2D.is_point_in_polygon(be6_c, o):
 			continue
@@ -755,7 +779,12 @@ func _find_fronts() -> void:
 			if msft:
 				# MapBuilder clips msft footprints KERB_W + 0.7 m off the carriageway and 0.3 m off the footway ribbons
 				var sh: float = maxf(0.0, clip - t)
-				var fsh: float = _footway_shift(mid - outward * sh, outward)
+				# at both ends and the middle: an edge not parallel to the footway meets MapBuilder's clip at one end first
+				var fsh: float = 0.0
+				for q: Vector2 in [a, mid, c]:
+					fsh = maxf(fsh, _footway_shift(q - outward * sh, outward))
+				if fsh > MSFT_SHIFT_MAX:
+					continue   # a footway runs through the outline: MapBuilder's piece is not where this edge says
 				sh += fsh
 				if sh > 0.0:
 					a -= outward * sh
@@ -1043,7 +1072,7 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 			elif r < 0.66:
 				_put("set", p + n * 1.3, atan2(dir.x, dir.y), _stool_col(rng), base, 1.3, int(f["bid"]))
 			elif r < 0.72 and free >= 3.0:
-				_cart(p + n * 1.0, dir, n, base, int(f["bid"]), rng)
+				_cart(p + n * 1.4, dir, n, base, int(f["bid"]), rng)
 			elif r < 0.82:
 				_put("pot", p + n * 0.45, 0.0, Color.WHITE, base, 0.4, int(f["bid"]))
 			elif r < 0.9:
@@ -1098,6 +1127,8 @@ func _cart(p: Vector2, dir: Vector2, n: Vector2, base: bool, own: int, rng: Rand
 func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float, own: int = 0) -> bool:
 	if not _ground_ok(p, r, own):
 		return false
+	if not _footprint_ok(kind, p, yaw, own):
+		return false
 	var key: String = "%s|%d|%d" % [kind, floori(p.x / GROUND_CELL_M), floori(p.y / GROUND_CELL_M)]
 	if not _ground.has(key):
 		_ground[key] = [[], [], [], []]
@@ -1111,6 +1142,22 @@ func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float
 		(e[3] as Array).append(col)
 	placed.append([p, kind, r, own])
 	stats[kind] = int(stats.get(kind, 0)) + 1
+	return true
+
+
+## The prop's real footprint (its mesh box turned by yaw): no corner on a carriageway or inside any building wall, its
+## own included (msft walls are the clipped pieces, see _prep_buildings).
+func _footprint_ok(kind: String, p: Vector2, yaw: float, _own: int) -> bool:
+	if not _prop_boxes.has(kind):
+		return true
+	var bb: AABB = _prop_boxes[kind]
+	var bs := Basis(Vector3.UP, yaw)
+	for lp: Vector3 in [Vector3(bb.position.x, 0.0, bb.position.z), Vector3(bb.end.x, 0.0, bb.position.z),
+			Vector3(bb.position.x, 0.0, bb.end.z), Vector3(bb.end.x, 0.0, bb.end.z)]:
+		var w: Vector3 = bs * lp
+		var q := Vector2(p.x + w.x, p.y + w.z)
+		if MapBuilder._near_carriageway(q, 0.05) or _bld.inside(q, 0):
+			return false
 	return true
 
 
