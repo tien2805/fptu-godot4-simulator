@@ -163,6 +163,8 @@ func _check_card_on_top(banner: Node, tag: String) -> void:
 func _check_shell_card(card: StoryRankCard, tag: String, win: bool) -> void:
 	var want: String = "QUA MÔN!" if win else "TRƯỢT MÔN"
 	var texts: Array[String] = card.texts()
+	if texts.has("PRESENT!" if win else "ABSENT!"):
+		want = "PRESENT!" if win else "ABSENT!"     # Màn 1's own headline (StageShell info "headline")
 	if not texts.has(want) or (win and not str(texts).contains("Cóc Vàng")):
 		failures.append("%s: shell card texts %s (want %s + coins on a win)" % [tag, str(texts), want])
 	var panel: Control = card.get_node_or_null("Centre/Panel") as Control

@@ -582,20 +582,43 @@ func _on_stage_select_pressed() -> void:
 # .tscn but is no longer shown.
 # ===========================================================================
 func _shell_absent() -> void:
+	var lines: Array = [["Sát nút", "%d" % near_miss_count, ""], ["Drift boost", "%d" % drift_boosts, ""],
+		["Va chạm", "%d" % crashes, ""], ["Phạt", "%s giây" % StageShell.num_vi(snappedf(penalty_total, 0.1)), ""]]
+	# Wave 8 ride's legs, read guarded so this runs without ride
+	var legs_v: Variant = get("legs") if "legs" in self else null
+	if legs_v is Object and is_instance_valid(legs_v):
+		var restarts: int = int(get("leg_restarts")) if "leg_restarts" in self else 0
+		lines.append(["Chặng", "%d/%d · chạy lại %d lần" % [int((legs_v as Object).get("leg")) + 1, int((legs_v as Object).call("count")), restarts], ""])
 	StageShell.finish(StageManager.StageID.STAGE_1_RACE, {"won": false, "score": 0, "detail": "absent", "host": get_parent(),
-		"title": "Đường tới lớp",
+		"title": "Đường tới lớp", "headline": "ABSENT!",
 		"tip": "Bạn đã bị đánh ABSENT. Né xe, ăn chuỗi sát nút, đừng leo lề.",
-		"lines": [["Sát nút", "%d" % near_miss_count, ""], ["Drift boost", "%d" % drift_boosts, ""],
-			["Va chạm", "%d" % crashes, ""], ["Phạt", "%s giây" % StageShell.num_vi(snappedf(penalty_total, 0.1)), ""]]})
+		"lines": lines})
 
 
+## The PRESENT card. The next letter needs the next threshold's points (the rank is a score threshold only). Wave 8
+## ride's members (RANK_S / A / B, pass_late, medal, gold_paid, leg_restarts) are read guarded, so this runs without
+## ride and shows ride's medal, gold and leg lines after the merge with the same signature.
 func _shell_present(score: int, rank: String, time_left: float, longest_chain: int) -> void:
+	var cm: Dictionary = (get_script() as Script).get_script_constant_map()
+	var th: Array = [float(cm.get("RANK_S", 700.0)), float(cm.get("RANK_A", 380.0)), float(cm.get("RANK_B", 180.0))]
+	var late: bool = bool(get("pass_late")) if "pass_late" in self else false
+	var restarts: int = int(get("leg_restarts")) if "leg_restarts" in self else 0
+	var medal_txt: String = String(get("medal")) if "medal" in self else ""
+	var gold: int = int(get("gold_paid")) if "gold_paid" in self else 0
+	var i: int = StageShell.LETTERS.find(rank)
+	var need: String = ("%d điểm" % int(th[i - 1])) if i > 0 and not late else ""
+	var lines: Array = [["Còn dư", "%d giây" % int(time_left), ""],
+		["Sát nút", "%d (chuỗi dài nhất x%d)" % [near_miss_count, longest_chain], ""],
+		["Drift boost", "%d" % drift_boosts, ""], ["Va chạm", "%d" % crashes, ""]]
+	if "leg_restarts" in self:
+		lines.append(["Chạy lại", "%d chặng" % restarts, "không chạy lại chặng nào" if restarts > 0 and i > 0 else ""])
+	lines.append(["Điểm", "%d" % score, need])
+	if medal_txt != "":
+		lines.append(["Huy chương", medal_txt + ((" · +%d Cóc Vàng · áo \"Tay lái lụa\"" % gold) if gold > 0 else ""), ""])
+	if late:
+		lines.append(["Phúc", "Trễ thì trễ, tới là được!", ""])
 	StageShell.finish(StageManager.StageID.STAGE_1_RACE, {"won": true, "score": score, "rank": rank, "host": get_parent(),
-		"title": "Đường tới lớp · PRESENT",
-		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes],
-		"lines": [["Còn dư", "%d giây" % int(time_left), ""],
-			["Sát nút", "%d (chuỗi dài nhất x%d)" % [near_miss_count, longest_chain], "một chuỗi sát nút 3" if longest_chain < 3 and rank != "S" else ""],
-			["Drift boost", "%d" % drift_boosts, ""],
-			["Va chạm", "%d" % crashes, "ít va chạm hơn" if crashes > 0 and rank != "S" else ""],
-			["Điểm", "%d" % score, ""]],
+		"title": "Đường tới lớp", "headline": "PRESENT!",
+		"detail": "left=%.1f nearmiss=%d chain=%d drift=%d crash=%d restarts=%d%s" % [time_left, near_miss_count, longest_chain, drift_boosts, crashes, restarts, " late" if late else ""],
+		"lines": lines,
 		"next": func() -> void: _on_next_stage_pressed()})
