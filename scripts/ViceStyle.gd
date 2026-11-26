@@ -388,7 +388,7 @@ static func window_emission_texture(style: String, _mat: BaseMaterial3D = null) 
 		return _window_tex[style]
 	var tex: Texture2D = null
 	if style.begins_with(SKIN_PREFIX):   # wave "phố thật" tower skins: city_skin_<skin>_e.png (TowerKit header)
-		tex = FPTUCampusBuilder.load_texture("city_skin_%s_e.png" % style.substr(SKIN_PREFIX.length()))
+		tex = TowerSkins.load_compressed("city_skin_%s_e.png" % style.substr(SKIN_PREFIX.length()))   # DXT1
 	elif style in WINDOW_STYLES:
 		tex = FPTUCampusBuilder.load_texture("city_%s_facade_e.png" % style)
 	_window_tex[style] = tex

@@ -74,7 +74,19 @@ func _run() -> String:
 	MapBuilder.materials()
 	for skin: String in TowerSkins.SKINS.keys():
 		TowerSkins.material(skin)
+	for skin: String in TowerSkins.SKINS.keys():
+		ViceStyle.window_emission_texture(ViceStyle.SKIN_PREFIX + skin)
 	var ms_tex: int = Time.get_ticks_msec() - tl
+	# B2: the skin atlases and emission maps load VRAM-compressed (TowerSkins.load_compressed): S3TC, with mipmaps
+	var tex_bytes: int = 0
+	for skin: String in TowerSkins.SKINS.keys():
+		for t: Texture2D in [TowerSkins.material(skin).albedo_texture, ViceStyle.window_emission_texture(ViceStyle.SKIN_PREFIX + skin)]:
+			if not _check(t != null, "%s: atlas and emission map load" % skin):
+				continue
+			var img: Image = t.get_image()
+			_check(img.get_format() in [Image.FORMAT_DXT1, Image.FORMAT_DXT5] and img.has_mipmaps(), "%s: texture S3TC with mipmaps (format %d)" % [skin, img.get_format()])
+			tex_bytes += img.get_data_size()
+	_check(tex_bytes <= 5 * 1024 * 1024, "skin textures %.2f MB in memory <= 5 MB" % (tex_bytes / 1048576.0))
 	var t0: int = Time.get_ticks_msec()
 	var built: Array = []
 	for b: Dictionary in skinned:
@@ -114,7 +126,7 @@ func _run() -> String:
 	_check_shapes(skinned, built)
 	_check_site(world, skinned, built)
 	_check_night()
-	return "skinned=%d build=%dms atlases=%dms wall_tris=%d fronts=%d canopies=%d clear_checked=%d" % [skinned.size(), ms, ms_tex, tris, fronts, canopies, clear_n]
+	return "skinned=%d build=%dms atlases=%dms wall_tris=%d fronts=%d canopies=%d clear_checked=%d tex_mb=%.2f" % [skinned.size(), ms, ms_tex, tris, fronts, canopies, clear_n, tex_bytes / 1048576.0]
 
 
 ## B1: every low trim vertex outside the footprint (canopies, the entrance slab and posts, the hoarding) stays clear of

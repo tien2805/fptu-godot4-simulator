@@ -139,7 +139,7 @@ static func material(skin: String) -> StandardMaterial3D:
 		return _mats[skin]
 	LookSwitch.ensure_loaded()   # the saved "tòa" set before the first material
 	var m := StandardMaterial3D.new()
-	var t: Texture2D = FPTUCampusBuilder.load_texture("city_skin_%s.png" % skin)
+	var t: Texture2D = load_compressed("city_skin_%s.png" % skin)
 	if t:
 		m.albedo_texture = t
 	else:
@@ -152,6 +152,30 @@ static func material(skin: String) -> StandardMaterial3D:
 	_mats[skin] = m
 	_apply_look(m)
 	return m
+
+
+## A code-drawn texture of assets/textures as a VRAM-compressed ImageTexture: mipmaps, then S3TC from sRGB (DXT1
+## for an opaque image, DXT5 with alpha), so a 512 x 768 atlas takes 0.26 MB instead of 2.1 MB (RGBA8). Falls back to
+## RGBA8 with mipmaps when the compressor is missing (an export template without it) or fails. null when the file is
+## missing. For any stream's runtime-loaded colour textures (albedo, emission); not for normal or data maps.
+static func load_compressed(file_name: String) -> Texture2D:
+	var img: Image = FPTUCampusBuilder._load_image_file(FPTUCampusBuilder.TEX_DIR + file_name)
+	if img == null:
+		return null
+	return compress_tex(img)
+
+
+## The same for an Image in hand (it is changed in place).
+static func compress_tex(img: Image) -> Texture2D:
+	if img.is_compressed():
+		return ImageTexture.create_from_image(img)
+	img.convert(Image.FORMAT_RGB8 if img.detect_alpha() == Image.ALPHA_NONE else Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	if img.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB) != OK:
+		img.convert(Image.FORMAT_RGBA8)
+		if not img.has_mipmaps():
+			img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 ## The shared trim material of every skinned building's third surface (parapets, crowns, canopies, plant rooms,
