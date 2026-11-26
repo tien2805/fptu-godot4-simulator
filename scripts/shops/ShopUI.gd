@@ -77,10 +77,28 @@ static func price(base: int, kind: String) -> int:
 	return maxi(1, int(round(float(base) * Perks.mul(key))))
 
 
+## Tests only: writable() says yes even with Progress.fail_writes on, so a write that fails after the check (a file
+## locked by a sync client, a full disk) runs the rollback path.
+static var assume_writable: bool = false
+
+
 ## The profile is kept on disk (not the guard's memory run, not a locked, unsaved or newer file, no failed-write test).
 static func writable() -> bool:
+	if assume_writable:
+		return true
 	return not Progress.fail_writes and not Progress.guarded() \
 		and Progress.load_now() in ["ok", "recovered", "missing", "corrupt"]
+
+
+## Undoes an unlock that did not reach the disk: Progress.unlock keeps the key in memory when its write fails, and the
+## next good write of anything would save it for free. Progress has no lock(): the key goes from its ConfigFile, then
+## one more write (best effort) so the disk agrees.
+static func undo_unlock(id: String) -> void:
+	var cfg: ConfigFile = Progress._data()
+	if cfg != null and cfg.has_section_key("unlock", id):
+		cfg.erase_section_key("unlock", id)
+		Progress._write()
+		Progress._emit("", [])
 
 
 ## true when the profile on disk holds the unlock (read back after the write).

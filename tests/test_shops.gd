@@ -153,6 +153,14 @@ func _purchases() -> void:
 	_check(ShopHost.purchase_dish("banh_bao", true, null) == ShopUI.T_NOSAVE and _wallet() == w2 and Buffs.bag_free() == 3,
 		"a profile that cannot be written: nothing carried, nothing spent")
 	Progress.fail_writes = false
+	# a write that fails after the check (writable() said yes): the bag in memory is put back too
+	ShopUI.assume_writable = true
+	Progress.fail_writes = true
+	_check(ShopHost.purchase_dish("banh_bao", true, null) == ShopUI.T_NOSAVE and _wallet() == w2 and Buffs.bag_free() == 3
+		and Progress.equipped(Buffs.bag_slot(0)) == "", "the bag write fails after the check: rolled back, nothing spent")
+	Progress.fail_writes = false
+	ShopUI.assume_writable = false
+	_check(Buffs.bag_free() == 3 and Progress.equipped(Buffs.bag_slot(0)) == "", "and the next good write saves no free dish")
 	for d: String in ["banh_bao", "banh_mi", "quai_thu"]:
 		ShopHost.purchase_dish(d, true, null)
 	_check(Buffs.bag_free() == 0 and w2 - _wallet() == 15 + 30 + 35 and Buffs.active.is_empty(),
@@ -168,6 +176,14 @@ func _purchases() -> void:
 	_check(Garage.buy(ShopData.garage_item("bike.po_1")) == ShopUI.T_NOSAVE and _wallet() == w4 and not Progress.has("bike.po_1"),
 		"a failed write: no money moves, nothing unlocked")
 	Progress.fail_writes = false
+	ShopUI.assume_writable = true
+	Progress.fail_writes = true
+	_check(Garage.buy(ShopData.garage_item("bike.po_1")) == ShopUI.T_NOSAVE and _wallet() == w4 and not Progress.has("bike.po_1")
+		and Progress.level("bike.po") == 0, "the unlock write fails after the check: rolled back, no tier, nothing spent")
+	Progress.fail_writes = false
+	ShopUI.assume_writable = false
+	Progress.mark("stall", "test_write")      # the next good write of anything
+	_check(not Progress.has("bike.po_1") and not ShopUI.kept("bike.po_1"), "and the next good write does not save the tier for free")
 	var tier_ok: bool = true
 	for line: String in ["po", "nitro", "lop"]:
 		for n: int in [1, 2, 3]:

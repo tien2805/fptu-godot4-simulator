@@ -77,7 +77,8 @@ static func buy(item: Dictionary) -> String:
 	if not ShopUI.writable():
 		return ShopUI.T_NOSAVE
 	if not Progress.unlock(id) or not ShopUI.kept(id):
-		return ShopUI.T_NOSAVE                      # not remembered on disk: no money moves
+		ShopUI.undo_unlock(id)                      # not remembered on disk: no money moves, and not owned either
+		return ShopUI.T_NOSAVE
 	if String(item["kind"]) == "tier":
 		register_levels()
 		Progress.set_level(String(ShopData.LINES[String(item["line"])][0]), int(item["tier"]))

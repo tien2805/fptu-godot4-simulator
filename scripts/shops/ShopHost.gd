@@ -573,7 +573,9 @@ static func purchase_dish(did: String, carry: bool, r: Node) -> String:
 		if not ShopUI.writable():
 			return ShopUI.T_NOSAVE
 		var before: int = Buffs.bag_free()
+		var slots0: PackedStringArray = Buffs.bag()
 		if not Buffs.bag_add(did) or not _bag_kept(did, before):
+			Buffs.bag_undo(slots0)                  # the dish leaves the bag in memory too: nothing carried for free
 			return ShopUI.T_NOSAVE
 		Progress.spend(price, String(d["name"]))
 		return ""

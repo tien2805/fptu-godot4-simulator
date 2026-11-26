@@ -296,6 +296,15 @@ static func bag_add(dish_id: String) -> bool:
 	return false
 
 
+## Puts the bag back as it was (slots0 = bag() before a bag_add whose write did not reach the disk).
+static func bag_undo(slots0: PackedStringArray) -> void:
+	var now: PackedStringArray = bag()
+	for i: int in BAG_SLOTS:
+		if i < slots0.size() and now[i] != slots0[i]:
+			Progress.equip(bag_slot(i), slots0[i])
+			revision += 1
+
+
 ## Why the bag cannot be used now ("" = it can): never inside a mission (any HUD hold, a story mission) or a cinematic.
 static func bag_refusal(roam: Node) -> String:
 	if HudSlots.quiet():
