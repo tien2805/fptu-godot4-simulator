@@ -296,7 +296,7 @@ func _tick_lo(dt: float) -> void:
 		"stalk":
 			_face(dir)
 			lo.global_position += dir * (STALK_MS_GENTLE if gentle else STALK_MS * _rate()) * dt
-			CharacterBuilder.set_speed(lo, STALK_MS)
+			CharacterBuilder.set_speed(lo, STALK_MS * _rate())   # fix round (review nit): the walk cycle keeps up after a breaker
 			if _lit(dt):
 				_stagger()
 			elif dist <= LUNGE_M:
