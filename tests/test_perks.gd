@@ -222,7 +222,7 @@ func _read_mission() -> void:
 	r.add_child(m2)
 	m2.begin()
 	c.down.emit()
-	_check(m2.revives == 1 and not c.is_down() and is_equal_approx(c.hp, StoryMission.REVIVE_HP) and m2.stats["fails"] == 1, "StoryMission: Chí cốt pulls the hero up with 40 HP and counts a fail")
+	_check(m2.revives == 1 and not c.is_down() and is_equal_approx(c.hp, StoryMission.REVIVE_HP) and int(m2.stats.get("fails", 0)) == 0 and int(m2.stats["revives"]) == 1, "StoryMission: Chí cốt pulls the hero up with 40 HP, not a fail")
 	_check(m2.state == "running" and int(d.get("week")["revive_day"]) == 3, "StoryMission: the mission goes on; today's revive is used")
 	c.state = PlayerCombat.St.DOWN
 	c.down.emit()

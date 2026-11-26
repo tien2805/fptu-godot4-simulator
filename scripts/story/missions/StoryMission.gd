@@ -25,7 +25,7 @@
 # the StoryRankCard (unless StoryRankCard.skip_all); `done` waits for the card to close, except in `manual` /
 # `manual_replay` runs (tests), where the card shows without holding `done`.
 # w9-allies (spec 6.2, 7.4): "Chí cốt" (Phúc rank 3, Perks revive_per_day): the first knock-out of a story day in a
-# mission is not a fail: Phúc pulls the hero up with REVIVE_HP (counted as a fail for the rank), once per story day
+# mission is not a fail: Phúc pulls the hero up with REVIVE_HP (not a fail: the rank sees stats["revives"] only), once per story day
 # (StoryAllies.revive_left / use_revive), and never in a sim (Perks are off there). "Trace" (Anh Duy 1): a stealth
 # mission lists its guards in stealth_guards() and StealthTrace puts them on the radar.
 class_name StoryMission
@@ -347,8 +347,7 @@ func _on_player_down() -> void:
 	_revive_combat.revive(REVIVE_HP)
 	_revive_combat.invuln_left = REVIVE_INVULN_S
 	revives += 1
-	fails += 1
-	stats["fails"] = fails
+	stats["revives"] = revives
 	popup(T_REVIVE, 2.5, PINK)
 	radio_as("phuc", "Ê dậy! Tao đỡ mày rồi, hôm nay hết lượt nha.", "", 3.5)
 
