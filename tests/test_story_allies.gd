@@ -477,6 +477,11 @@ func _revive() -> void:
 	_check(StoryAllies.revive_left(d) == 0 and int(d.get("week")["revive_day"]) == 3, "used today (week.revive_day)")
 	d.set("day", 4)
 	_check(StoryAllies.revive_left(d) == 1, "a new day, a new revive")
+	(d.get("choices") as Dictionary)["phuc"] = "report"
+	_check(StoryAllies.revive_left(d) == 0, "a reported Phúc throws no can (Chí cốt off)")
+	Progress.set_level("ally.phuc", StoryAllies.MAX_RANK)
+	_check(StoryAllies.state_text("phuc", d) == StoryAllies.T_SEEN and StoryAllies.ally_reason("phuc", d) == StoryAllies.T_SEEN, "a reported Phúc at any rank reads \"Phúc đã xem.\" (%s)" % StoryAllies.state_text("phuc", d))
+	(d.get("choices") as Dictionary)["phuc"] = ""
 	d.set("active", false)
 	_check(StoryAllies.revive_left(d) == 0, "only in a story")
 	Perks.enabled = false

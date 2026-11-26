@@ -93,16 +93,22 @@ static func day_of(director: Object) -> int:
 	return int(director.get("day")) if director != null else 0
 
 
+## Phúc was reported at choice 1 and it is Day 2 or later of this run (not the free days after an ending): "Phúc đã
+## xem.", no hangout and no Chí cốt (review S9), whatever his global rank.
+static func phuc_gone(director: Object) -> bool:
+	return reported(director) and day_of(director) >= 2 and not free_days(director)
+
+
 ## Why this ally cannot be texted for a hangout in this run, whatever the day's slot ("" = they can).
 static func ally_reason(id: String, director: Object) -> String:
 	if not NAMES.has(id):
 		return T_BUSY
+	if id == "phuc" and phuc_gone(director):
+		return T_SEEN
 	if rank(id) >= MAX_RANK:
 		return T_MAX
 	if free_days(director):
 		return ""
-	if id == "phuc" and reported(director) and day_of(director) >= 2:
-		return T_SEEN
 	if day_of(director) < int(FROM_DAY[id]):
 		return T_UNKNOWN
 	return ""
@@ -372,8 +378,8 @@ static func revive_day(director: Object) -> int:
 ## Revives still allowed today: Perks revive_per_day (0 without the ability) unless today's is used. Only in a story.
 static func revive_left(director: Object) -> int:
 	var per: int = int(Perks.add("revive_per_day"))
-	if per <= 0 or director == null or not bool(director.get("active")):
-		return 0
+	if per <= 0 or director == null or not bool(director.get("active")) or phuc_gone(director):
+		return 0                         # review S9: a reported Phúc only "đã xem", he throws no can
 	return 0 if revive_day(director) == day_of(director) else per
 
 
