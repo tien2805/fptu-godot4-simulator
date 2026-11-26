@@ -15,7 +15,8 @@ Real-streets pass (wave "phố thật", plan docs/superpowers/plans/2026-11-19-r
                    (VINHOMES_LANDUSE_WAY) is kept whatever its distance to BE6 or the route: region "vinhomes",
                    "skyline": true (17 towers: S1.01, S1.07, S2.01, S2.05, S3.03, S3.05, S7.02, S7.03, S8.01-S8.03,
                    S9.01-S9.03, Lumière Boulevard Tower C, D, E), plus one synthetic office tower (id 9100000001).
-                   Counts: 57 tower/beverly buildings in the vinhomes region (40 before), 70 skinned buildings.
+                   Counts: 58 tower/beverly buildings in the vinhomes region (40 before), 74 skinned buildings (the 70
+                   apartment towers in VGP, the mall, the Ginza block, F-Town 3 and the office tower).
   * real_levels(): storeys per subdivision (OSM tags win), real_buildings(): skin / podium / crown / display,
     road_profiles(): real widths, aprons, verges and medians per road with two guards (a widened carriageway stays
     0.5 m clear of every OSM footprint; no widened road within CINE_CLEAR m of a baked cinematic stage),
@@ -314,7 +315,6 @@ LUMIERE_IDS = (1308941544, 1223402501, 1224010370, 1223353340, 1308941543)
 PODIUM = {"beverly": 2, "oasis": 2, "solari": 2, "glory": 2, "rainbow": 2, "origami": 2, "masteri": 2, "office": 2,
           "lumiere": 1, "mall": 0, "ginza": 0, "opus": 0}
 CROWN = {"origami": "step3", "glory": "gold_band", "lumiere": "led", "opus": "site"}
-SUB_RE = None
 
 
 def _subdivision(name):
@@ -383,7 +383,7 @@ def office_tower():
             "area": 1280.0, "outer": ring, "inner": [], "skyline": True}
 
 
-def real_buildings(buildings, areas, els):
+def real_buildings(buildings, els):
     """Levels, skins, podium, crown and display names of the real-streets pass (brief step 0 items 2, 3, 4, 7)."""
     oasis_poly = rings_of(els[("way", OASIS_AREA)])[0]
     buildings.append(office_tower())
@@ -444,9 +444,6 @@ def _heading(pts):
     L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
     return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
 
-
-def _mid(pts):
-    return centroid(pts)
 
 
 VGP_TEN_M = ["Đường N2", "Đường Hoa Giấy", "Đường D9", "Đường V3", "Đường M1", "Masteri Centre Point"] + \
@@ -516,7 +513,7 @@ def _pair_oneways(roads, ids, max_sep=40.0):
     for rid in ids:
         r = by_id[rid]
         h = _heading(r["points"])
-        m = _mid([tuple(p) for p in r["points"]])
+        m = centroid([tuple(p) for p in r["points"]])
         best = None
         for o in roads:
             if o["id"] == rid or o["name"] != r["name"] or not o["oneway"] or o["id"] not in ids:
@@ -550,33 +547,34 @@ def road_profiles(roads, buildings):
         pts = [tuple(q) for q in r["points"]]
         w = p.pop("width", None)
         lanes = p.pop("lanes", None)
-        if w is not None and abs(w - r["width"]) > 1e-6 and w < r["width"]:
+        guarded = (w is not None and abs(w - r["width"]) > 1e-6 and bool(cine) and
+                   min(line_dist(pts, c) for c in cine) - max(w, r["width"]) * 0.5 < CINE_CLEAR)
+        if guarded:
+            stats["cine_kept"].append(r["id"])              # the cinematic guard comes first, for narrower ways too
+        elif w is not None and abs(w - r["width"]) > 1e-6 and w < r["width"]:
             r["width"] = w                                  # narrower (Nguyễn Xiển south): no footprint can collide
             r["real_width"] = True
             stats["widened"] += 1
             if lanes is not None:
                 r["lanes"] = lanes
         elif w is not None and abs(w - r["width"]) > 1e-6:
-            if cine and min(line_dist(pts, c) for c in cine) - max(w, r["width"]) * 0.5 < CINE_CLEAR:
-                stats["cine_kept"].append(r["id"])
-            else:
-                bb = bbox_of(pts)
-                reach = w * 0.5 + KERB_W + BUILDING_CLEAR
-                clear = 1e18
-                for b, poly, pb in osm:
-                    if pb[2] < bb[0] - reach or pb[0] > bb[2] + reach or pb[3] < bb[1] - reach or pb[1] > bb[3] + reach:
-                        continue
-                    clear = min(clear, poly_dist(pts, poly))
-                if clear < reach:
-                    w2 = math.floor((clear - KERB_W - BUILDING_CLEAR) * 2.0 * 10.0) / 10.0
-                    stats["clamped"].append((r["id"], r["name"], w, w2))
-                    w = max(w2, r["width"])
-                if abs(w - r["width"]) > 1e-6:
-                    r["width"] = w
-                    r["real_width"] = True
-                    stats["widened"] += 1
-                    if lanes is not None:
-                        r["lanes"] = lanes
+            bb = bbox_of(pts)
+            reach = w * 0.5 + KERB_W + BUILDING_CLEAR
+            clear = 1e18
+            for b, poly, pb in osm:
+                if pb[2] < bb[0] - reach or pb[0] > bb[2] + reach or pb[3] < bb[1] - reach or pb[1] > bb[3] + reach:
+                    continue
+                clear = min(clear, poly_dist(pts, poly))
+            if clear < reach:
+                w2 = math.floor((clear - KERB_W - BUILDING_CLEAR) * 2.0 * 10.0) / 10.0
+                stats["clamped"].append((r["id"], r["name"], w, w2))
+                w = max(w2, r["width"])
+            if abs(w - r["width"]) > 1e-6:
+                r["width"] = w
+                r["real_width"] = True
+                stats["widened"] += 1
+                if lanes is not None:
+                    r["lanes"] = lanes
         r.update(p)
         if "median" in p:
             median_ids[r["id"]] = p["median"]
@@ -598,7 +596,7 @@ def road_profiles(roads, buildings):
             by_id[rid].pop("median", None)            # no partner: a single carriageway has no median
     stats["medians_opened"] = _open_medians(roads, pairs)
     # NX south: only the east carriageway carries the shade trees (SV7.1); verge none on the west one
-    east = max(NX_SOUTH, key=lambda i: _mid([tuple(p) for p in by_id[i]["points"]])[0])
+    east = max(NX_SOUTH, key=lambda i: centroid([tuple(p) for p in by_id[i]["points"]])[0])
     for i in NX_SOUTH:
         by_id[i]["verge"] = "shade" if i == east else "none"
     for c in stats["clamped"]:
@@ -1205,7 +1203,7 @@ def main():
     if use_ms:
         added, ms_stats = merge_microsoft(buildings, roads, water, els, plot, hutech_plot)
         buildings.extend(added)
-    real_buildings(buildings, areas, els)
+    real_buildings(buildings, els)
     profile_stats = road_profiles(roads, buildings)
     for b in buildings:
         b.pop("_tagged", None)
