@@ -1,0 +1,150 @@
+# File: res://tests/test_street_layer.gd
+# Headless test of StreetLayer (wave "phố thật", stream street; spec 14.6 list): built on the shipped map data,
+#   - the layer has its parts (fronts, boards, lightboxes, poles and spans, NVT infill lots, the night market, POI signs);
+#   - no ground prop on a carriageway, in a building, in water, within 45 m of a baked cinematic stage or 8 m of a bus
+#     stop; no overhead vertex within 45 m of a cinematic stage;
+#   - the density sets: "phố thưa" shows 45 to 75 % of "phố đông", the market extras hide;
+#   - every cell mesh carries a visibility range; colliders at most MAX_COLLIDERS;
+#   - owns_poi: shop kinds in scope only, and as many POI signs as owned POIs; the atlas tables stay inside the atlas.
+# Run:  bash tools/gdtest.sh tests/test_street_layer.gd
+extends SceneTree
+
+var fails: Array[String] = []
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
+
+func _initialize() -> void:
+	print("== test_street_layer")
+	var md: MapData = MapData.load_default()
+	if not _check(md != null, "map data loads"):
+		_finish(null)
+		return
+	var layer: StreetLayer = StreetLayer.build(md)
+	print("  build_ms %.1f" % layer.build_ms)
+	print("  stats ", layer.stats)
+	var s: Dictionary = layer.stats
+	_check(int(s.get("fronts", 0)) > 300, "fronts found (%d)" % int(s.get("fronts", 0)))
+	_check(int(s.get("boards", 0)) > 300, "signboards (%d)" % int(s.get("boards", 0)))
+	_check(int(s.get("lightboxes", 0)) > 60, "lightboxes (%d)" % int(s.get("lightboxes", 0)))
+	_check(int(s.get("awnings", 0)) > 60, "awnings (%d)" % int(s.get("awnings", 0)))
+	_check(int(s.get("poles", 0)) > 60 and int(s.get("spans", 0)) > 50, "poles and spans (%d, %d)" % [int(s.get("poles", 0)), int(s.get("spans", 0))])
+	_check(int(s.get("lots", 0)) > 20, "NVT infill lots (%d)" % int(s.get("lots", 0)))
+	_check(int(s.get("market_stalls", 0)) == 60 and int(s.get("market_base", 0)) == 40, "night market 60 / 40 stalls")
+	_check(int(s.get("nx_stalls", 0)) >= 8, "Nguyễn Xiển east stalls (%d)" % int(s.get("nx_stalls", 0)))
+	_check(int(s.get("colliders", 0)) <= StreetLayer.MAX_COLLIDERS and int(s.get("colliders", 0)) > 10, "colliders within the cap (%d)" % int(s.get("colliders", 0)))
+	_check(int(s.get("corners", 0)) >= 3, "NVT junction corners (%d)" % int(s.get("corners", 0)))
+	# ground props
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	var stops: Array[Vector2] = []
+	for p: Dictionary in md.pois():
+		if str(p.get("kind", "")) == "bus_stop":
+			stops.append(Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))))
+	var bad_road: int = 0
+	var bad_bld: int = 0
+	var bad_water: int = 0
+	var bad_keep: int = 0
+	for e: Array in layer.placed:
+		var p: Vector2 = e[0]
+		var r: float = e[2]
+		if MapBuilder._near_carriageway(p, r * 0.5):
+			bad_road += 1
+		if layer._bld.inside(p, int(e[3])):
+			bad_bld += 1
+		if MapBuilder._in_water(p):
+			bad_water += 1
+		for c: Vector2 in cine:
+			if p.distance_to(c) < 45.0:
+				bad_keep += 1
+		for c: Vector2 in stops:
+			if p.distance_to(c) < 8.0:
+				bad_keep += 1
+	_check(layer.placed.size() > 400, "ground props placed (%d)" % layer.placed.size())
+	_check(bad_road == 0, "no ground prop on a carriageway (%d)" % bad_road)
+	_check(bad_bld == 0, "no ground prop in a building (%d)" % bad_bld)
+	_check(bad_water == 0, "no ground prop in water (%d)" % bad_water)
+	_check(bad_keep == 0, "no ground prop in a keep-clear disc (%d)" % bad_keep)
+	# overhead geometry clear of the cinematic stages
+	var near_cine: int = 0
+	var meshes: Array = []
+	_collect(layer, meshes)
+	for n: Node in meshes:
+		if n is MeshInstance3D and n.name.begins_with("Cell_"):
+			var v: PackedVector3Array = (n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for i: int in range(0, v.size(), 3):
+				var q := Vector2(v[i].x, v[i].z)
+				for c: Vector2 in cine:
+					if q.distance_to(c) < 45.0:
+						near_cine += 1
+	_check(near_cine == 0, "no overhead vertex within 45 m of a cinematic stage (%d)" % near_cine)
+	# visibility ranges
+	var no_range: int = 0
+	var n_geo: int = 0
+	for n: Node in meshes:
+		if n is GeometryInstance3D:
+			n_geo += 1
+			var gi := n as GeometryInstance3D
+			if gi.visibility_range_end <= 0.0 or gi.visibility_range_end > 450.0:
+				no_range += 1
+	_check(n_geo > 20 and no_range == 0, "every mesh has a visibility range (%d of %d without)" % [no_range, n_geo])
+	# density sets
+	StreetLayer.set_density("dong")
+	var dense: int = layer.visible_ground_count()
+	StreetLayer.set_density("thua")
+	var thin: int = layer.visible_ground_count()
+	var share: float = float(thin) / float(maxi(dense, 1))
+	_check(share >= 0.45 and share <= 0.75, "phố thưa shows %d of %d ground props (%.2f)" % [thin, dense, share])
+	_check(layer.market_extra != null and not layer.market_extra.visible, "phố thưa hides the market extras")
+	StreetLayer.set_density("dong")
+	_check(layer.market_extra.visible, "phố đông shows the market extras")
+	_check(not StreetLayer.set_density("x"), "unknown density set refused")
+	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
+	# POIs
+	var owned: int = 0
+	var wrong: int = 0
+	for p: Dictionary in md.pois():
+		if StreetLayer.owns_poi(p, md):
+			owned += 1
+			if not StreetLayer.SHOP_KINDS.has(str(p.get("kind", ""))):
+				wrong += 1
+		elif str(p.get("kind", "")) == "bus_stop" and StreetLayer.owns_poi(p, md):
+			wrong += 1
+	_check(owned >= 10 and wrong == 0, "owned POIs are shops in scope (%d owned)" % owned)
+	_check(int(s.get("poi_signs", 0)) == owned, "one sign per owned POI (%d signs, %d owned)" % [int(s.get("poi_signs", 0)), owned])
+	_check(not StreetLayer.owns_poi({"kind": "university", "x": 0.0, "z": 0.0, "display": "x"}, md), "a university is never owned")
+	# scope
+	_check(StreetLayer.in_scope(Vector2(3910.0, -409.0), md), "VGP centre in scope")
+	_check(StreetLayer.in_scope(Vector2(2034.0, -155.0), md), "NVT junction in scope")
+	_check(not StreetLayer.in_scope(Vector2(-2000.0, 2000.0), md), "far away out of scope")
+	# atlas tables
+	var tab_ok: bool = true
+	for t: Array in [StreetLayer.WORDS_NX, StreetLayer.WORDS_NVT, StreetLayer.WORDS_VGP]:
+		for e: Array in t:
+			if int(e[0]) < 0 or int(e[0]) >= StreetLayer.BOARDS or int(e[1]) >= StreetLayer.BOARDS or int(e[3]) < 0 or int(e[3]) >= StreetLayer.LIGHTBOXES:
+				tab_ok = false
+	_check(tab_ok, "sign tables inside the atlas")
+	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
+	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
+	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
+	_finish(layer)
+
+
+func _collect(n: Node, out: Array) -> void:
+	out.append(n)
+	for c: Node in n.get_children():
+		_collect(c, out)
+
+
+func _finish(layer: Node) -> void:
+	if layer != null:
+		layer.free()
+	if fails.is_empty():
+		print("SUCCESS test_street_layer")
+	else:
+		print("FAIL test_street_layer: ", fails.size())
+	quit(0 if fails.is_empty() else 1)

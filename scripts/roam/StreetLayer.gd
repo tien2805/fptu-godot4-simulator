@@ -1,0 +1,2555 @@
+# File: res://scripts/roam/StreetLayer.gd
+# Wave "phố thật", stream street (spec 14.6 pulled forward; plan docs/superpowers/plans/2026-11-19-rs-street.md): the
+# things between the kerb and the walls that say Thủ Đức, for VGP, Nguyễn Xiển and the route BE6 -> FPTU.
+# Built once at attach (RoamExtras), nothing ticks:
+#   - overhead (above 2.6 m): shop signboards, vertical lightboxes, deep metal / vinyl / cloth awnings, concrete poles
+#     with sagging cable bundles, transformers, stencils, banners across the Hẻm mouths, the "Lọ Academy" billboard every
+#     600 m of the route, rooftop shade nets near Đường số 12, the NVT junction corners; merged into one mesh per
+#     CELL_M cell on the code-drawn sign atlas (generate_street_textures.py), visibility VIS_M;
+#   - the Nguyễn Văn Tăng infill strip (SV13.6): shophouse lots in the real gaps of the NVT frontage, MapBuilder's own
+#     shophouse facade, one box collider per run;
+#   - places: Nguyễn Xiển east stalls, gap fences, the Đường số 12 shed and wall, the Hàng Tre repair shacks and scrub,
+#     the Ginza forecourt, the VGP motorbike strips and café sets (PodiumPlan), the Light Park night market (vice_neon);
+#   - ground props (motorbikes, café sets, carts, bins, pots, A-boards): one MultiMesh per kind per GROUND_CELL_M cell;
+#     the density sets "phố thưa" / "phố đông" only change visible_instance_count (no rebuild, no draw call);
+#   - POI signs: an in-scope shop POI gets its name on a board (owns_poi; MapBuilder._build_pois skips its label).
+# Night: the atlas material is a ViceStyle soft emitter (street_signs_e.png at ViceStyle.sign_energy), lit at night only.
+# Rules: nothing within 45 m of a baked cinematic stage, 8 m of a story anchor, side-activity start or bus stop, 30 m of
+# the BE6 spawn; ground props never on a carriageway, in a building or in water; colliders only on carts, bike rows (at
+# most MAX_COLLIDERS) and the infill runs. Static only where noted; no autoload names (compiles in --script tests).
+class_name StreetLayer
+extends Node3D
+
+const ATLAS: String = "street_signs.png"
+const ATLAS_E: String = "street_signs_e.png"
+const ATLAS_PX: Vector2 = Vector2(2048.0, 1024.0)
+const CELL_M: float = 128.0
+const GROUND_CELL_M: float = 160.0
+const VIS_M: float = 300.0
+const VIS_MARGIN: float = 30.0
+const GROUND_VIS_M: float = 220.0
+const INFILL_VIS_M: float = 450.0
+const LABEL_VIS_M: float = 70.0
+const HASH_M: float = 32.0
+const ROUTE_REACH: float = 30.0
+const NX_REACH: float = 30.0
+const VGP_REACH: float = 40.0
+const VIN_MARGIN: float = 40.0
+const FRONT_REACH: float = 30.0
+const FRONT_MIN_M: float = 2.5
+const FRONT_PARALLEL: float = 0.88
+const BAY_M: float = 4.0
+const KERB_W: float = 0.3
+const MSFT_CLEAR: float = 1.0          # MapBuilder clips msft footprints KERB_W + MSFT_ROAD_CLEAR off the carriageway
+const CINE_CLEAR: float = 45.0
+const ANCHOR_CLEAR: float = 8.0
+const SPAWN_CLEAR: float = 30.0
+const MAX_COLLIDERS: int = 80
+const POI_FRONT_M: float = 25.0
+const DENSITY_SETS: Dictionary = {"thua": "phố thưa", "dong": "phố đông"}
+const DENSITY_ORDER: Array[String] = ["thua", "dong"]
+const DENSITY_DEFAULT: String = "dong"
+const BASE_SHARE: float = 0.6
+const SHOP_KINDS: Array[String] = ["cafe", "restaurant", "food_court", "convenience", "supermarket", "pharmacy",
+	"hairdresser", "bank", "post_office", "furniture", "curtain", "interior_decoration", "bed", "rice", "car_repair",
+	"hardware", "seafood", "bakery", "books", "garden_centre"]
+const NX_NAME: String = "Nguyễn Xiển"
+const NVT_NAME: String = "Nguyễn Văn Tăng"
+const SO12_ID: int = 561802037
+const HANG_TRE_ID: int = 32576616
+const NX_BRIDGE_Z: float = 134.0       # Nguyễn Xiển north of the Rạch Hầm bridge: z below this
+const SO12_CORNER: Vector2 = Vector2(841.0, -376.0)
+const NET_REACH: float = 220.0
+const INFILL_ID0: int = 8000000000
+
+# atlas swatches (generate_street_textures.py SWATCHES, 32 px cells at x 1536 + i * 32, y 896)
+const SW_WHITE: int = 0
+const SW_LGREY: int = 1
+const SW_DGREY: int = 2
+const SW_BLACK: int = 3
+const SW_RED: int = 4
+const SW_YELLOW: int = 5
+const SW_BLUE: int = 6
+const SW_BROWN: int = 7
+const SW_PINK: int = 8
+const SW_ORANGE: int = 9
+const SW_GREEN: int = 10
+const SW_CREAM: int = 11
+const SW_RUST: int = 12
+const SW_BLUEGREEN: int = 13
+const SW_LBLUE: int = 14
+const SW_MINT: int = 15
+const CORR_BLUEGREEN: int = 0
+const CORR_GREEN: int = 1
+const CORR_RUST: int = 2
+const CORR_BLUE: int = 3
+const LIGHTBOXES: int = 32
+const BOARDS: int = 32
+
+## Sign words: [board cell, parody board cell (-1 none), weight, lightbox cell] (generate_street_textures.py BOARD,
+## LIGHTBOX). Nguyễn Xiển "home and car" weights of the brief (SV7.2).
+const WORDS_NX: Array = [[0, 11, 15, 7], [1, -1, 10, 8], [2, 12, 12, 5], [3, 13, 8, 6], [4, 14, 10, 9], [5, -1, 12, 0],
+	[6, 15, 8, 10], [7, 16, 8, 11], [8, 17, 7, 4], [9, 18, 5, 12], [10, 19, 5, 13], [31, -1, 4, 31]]
+## Nguyễn Văn Tăng and the lanes: everyday shops, food and drinks first (SV13.6).
+const WORDS_NVT: Array = [[5, -1, 10, 0], [20, -1, 8, 2], [21, -1, 8, 3], [22, -1, 7, 1], [23, -1, 6, 14], [28, -1, 5, 16],
+	[29, -1, 5, 15], [2, 12, 8, 5], [3, 13, 4, 6], [10, 19, 7, 13], [8, 17, 5, 4], [7, 16, 5, 11], [24, -1, 5, 27],
+	[25, -1, 3, 28], [26, -1, 4, 29], [27, -1, 4, 17], [0, 11, 4, 7], [4, 14, 4, 9], [9, 18, 3, 12], [31, -1, 3, 31],
+	[6, 15, 3, 10], [1, -1, 3, 8]]
+## VGP shophouses: drinks, minimarts, services.
+const WORDS_VGP: Array = [[20, -1, 10, 2], [21, -1, 10, 3], [30, -1, 8, 26], [26, -1, 5, 29], [24, -1, 5, 27],
+	[27, -1, 4, 17], [8, 17, 5, 4], [22, -1, 5, 1], [23, -1, 5, 14], [7, 16, 4, 11], [28, -1, 3, 16], [29, -1, 3, 15]]
+
+## The density set in use (DENSITY_SETS key); LookSwitch keeps it in user://look.cfg.
+static var density_set: String = DENSITY_DEFAULT
+static var _live: Array = []                  # WeakRef of every built layer (set_density reaches them)
+static var _atlas_mat: StandardMaterial3D = null
+static var _prop_mat: StandardMaterial3D = null
+static var _bulb_mat: StandardMaterial3D = null
+static var _prop_meshes: Dictionary = {}
+static var _tex_task: int = -1
+static var _tex_imgs: Array = [null, null]
+# scope caches (per MapData)
+static var _scope_md: MapData = null
+static var _vin_c: Vector2 = Vector2.ZERO
+static var _vin_r: float = 0.0
+static var _scope_idx: SegIndex = null
+static var _cine_pts: PackedVector2Array = PackedVector2Array()
+
+var md: MapData = null
+var build_ms: float = 0.0
+## Main-thread milliseconds (preparation + commit); the rest ran on a worker thread under attach.
+var main_ms: float = 0.0
+var _t0: int = 0
+var _task: int = -1
+var _built: bool = false
+var _market_geo: Array = []
+var _labels: Array = []
+## Counts for the report and the test: fronts, boards, lightboxes, awnings, poles, spans, lots, sets, bikes, colliders...
+var stats: Dictionary = {}
+## Every ground prop placed: [Vector2 map point, String kind, float radius, int own building id] (the test checks them).
+var placed: Array = []
+## [MultiMeshInstance3D, int base count] of every ground MultiMesh (the density sets).
+var density_nodes: Array = []
+var market: Node3D = null
+var market_extra: Node3D = null
+
+var _streets: Array = []                      # Dictionary per carriageway in scope (see _prep_streets)
+var _street_idx: SegIndex = null
+var _bld: BldIndex = null
+var _keep: DiscIndex = null
+var _areas: BldIndex = null
+var _fronts: Array = []
+var _occ: Dictionary = {}                     # "street:side" -> PackedByteArray (1 m bins along the street)
+var _geo: Dictionary = {}                     # Vector2i cell -> Geo (atlas)
+var _ground: Dictionary = {}                  # "kind|cx|cz" -> [Array xforms, Array colours, Array extra xf, Array extra col]
+var _cols: Array = []                         # [Transform3D, Vector3 size, float priority]
+var _infill_cols: Array = []
+var _infill_batches: Dictionary = {}          # Vector2i cell -> [walls, roof, parapet] MapBuilder.Batch
+var _infill_n: int = 0
+var _route_idx: SegIndex = null
+var _bld_by_id: Dictionary = {}
+                   # [Vector3 pos, Basis, float w, float h, String text]
+
+
+# ======================================================================================================================
+# PUBLIC API
+# ======================================================================================================================
+
+## RoamExtras: builds the layer for the roam's map (both free roam and the story: it is scenery). Never null.
+static func attach(roam: Node3D) -> Node:
+	var m: MapData = roam.get("md") as MapData if roam != null else null
+	if m == null:
+		m = MapData.load_default()
+	if m == null:
+		return null
+	var extra: Array = []
+	var sr: Variant = roam.get("story_roam") if roam != null else null
+	if sr is Object and is_instance_valid(sr):
+		var anchors: Variant = (sr as Object).get("anchors")
+		if anchors is Dictionary:
+			for a: Variant in (anchors as Dictionary).values():
+				if a is Dictionary and (a as Dictionary).get("pos") is Vector3:
+					var p: Vector3 = (a as Dictionary)["pos"]
+					extra.append([Vector2(p.x, p.z), ANCHOR_CLEAR])
+	LookSwitch.ensure_loaded()   # the saved density set
+	var s := StreetLayer.new()
+	s.name = "StreetLayer"
+	s.md = m
+	s._t0 = Time.get_ticks_usec()
+	_start_texture_load()
+	s._prep_main(extra)
+	s.main_ms = float(Time.get_ticks_usec() - s._t0) / 1000.0
+	s._task = WorkerThreadPool.add_task(s._build_data.bind(true))
+	return s
+
+
+## Builds the whole layer for `m` (no scene tree needed; the test calls it headless). `extra_keep`: more
+## [Vector2 centre, float radius] discs to keep clear (the story anchors).
+static func build(m: MapData, extra_keep: Array = []) -> StreetLayer:
+	var s := StreetLayer.new()
+	s.name = "StreetLayer"
+	s.md = m
+	s._t0 = Time.get_ticks_usec()
+	_start_texture_load()
+	s._prep_main(extra_keep)
+	s._build_data(false)
+	s._finish_build()
+	return s
+
+
+## True once the layer's nodes exist (attach builds its data on a worker thread and commits on the main thread).
+func is_built() -> bool:
+	return _built
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+## True when the map-plane point is in the street layer's scope: the vinhomes disc (+ VIN_MARGIN), within VGP_REACH of a
+## skinned VGP building, ROUTE_REACH of the route or NX_REACH of a Nguyễn Xiển way. Wave 10 widens it here.
+static func in_scope(p: Vector2, m: MapData = null) -> bool:
+	_prep_scope(m)
+	if _scope_md == null:
+		return false
+	if p.distance_to(_vin_c) <= _vin_r:
+		return true
+	return _scope_idx.within(p)
+
+
+## True when the street layer puts this POI's name on a sign (MapBuilder._build_pois then builds no floating label):
+## a shop kind, in scope, not within CINE_CLEAR of a baked cinematic stage.
+static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
+	if not SHOP_KINDS.has(str(p.get("kind", ""))):
+		return false
+	if str(p.get("display", p.get("name", ""))) == "" and str(p.get("name", "")) == "":
+		return false
+	var q := Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0)))
+	if not in_scope(q, m):
+		return false
+	for c: Vector2 in _cine_pts:
+		if q.distance_to(c) < CINE_CLEAR:
+			return false
+	return true
+
+
+## Picks a density set ("thua" | "dong") and applies it to every live layer at once. false for an unknown set.
+static func set_density(set_id: String) -> bool:
+	if not DENSITY_SETS.has(set_id):
+		return false
+	density_set = set_id
+	var keep: Array = []
+	for w: WeakRef in _live:
+		var s: StreetLayer = w.get_ref() as StreetLayer
+		if s != null:
+			s.apply_density()
+			keep.append(w)
+	_live = keep
+	return true
+
+
+## This layer's ground MultiMeshes and the night market extras for the current density set.
+func apply_density() -> void:
+	var dense: bool = density_set != "thua"
+	for e: Array in density_nodes:
+		var mmi: MultiMeshInstance3D = e[0]
+		if is_instance_valid(mmi) and mmi.multimesh:
+			mmi.multimesh.visible_instance_count = -1 if dense else int(e[1])
+	if is_instance_valid(market_extra):
+		market_extra.visible = dense
+
+
+## Instances visible now in the ground MultiMeshes (the test).
+func visible_ground_count() -> int:
+	var n: int = 0
+	for e: Array in density_nodes:
+		var mm: MultiMesh = (e[0] as MultiMeshInstance3D).multimesh
+		n += mm.instance_count if mm.visible_instance_count < 0 else mm.visible_instance_count
+	return n
+
+
+## The shared atlas material: street_signs.png, a ViceStyle soft emitter (street_signs_e.png at the sign energy), off by
+## day (ViceStyle turns it on at night only).
+static func atlas_material() -> StandardMaterial3D:
+	if _atlas_mat != null:
+		return _atlas_mat
+	_start_texture_load()
+	WorkerThreadPool.wait_for_task_completion(_tex_task)
+	_tex_task = -1
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(_tex_imgs[0]) if _tex_imgs[0] != null else null
+	m.roughness = 0.9
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.emission_texture = ImageTexture.create_from_image(_tex_imgs[1]) if _tex_imgs[1] != null else null
+	_tex_imgs = [null, null]
+	m.emission = Color(0.0, 0.0, 0.0)
+	m.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
+	m.emission_energy_multiplier = ViceStyle.sign_energy
+	m.emission_enabled = false
+	m.set_meta("vice_soft_emitter", true)
+	_atlas_mat = m
+	return m
+
+
+## The vertex-colour material of the ground props (MultiMesh instance colour multiplies it).
+static func prop_material() -> StandardMaterial3D:
+	if _prop_mat != null:
+		return _prop_mat
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.9
+	_prop_mat = m
+	return m
+
+
+# ======================================================================================================================
+# BUILD
+# ======================================================================================================================
+
+## Main thread: the shared caches (scope, MapBuilder's road and water indexes and shophouse material, the side-activity
+## spots) and the keep-clear discs; everything after only reads them.
+func _prep_main(extra_keep: Array) -> void:
+	_prep_scope(md)
+	MapBuilder._prepare_road_index(md)
+	MapBuilder._prepare_water_hash(md)
+	MapBuilder._mat_for_style("shophouse")
+	_prep_keep(extra_keep)
+
+
+## Everything that is data (no node): on a worker thread under attach (then _finish_build is deferred to the main
+## thread), inline under build().
+func _build_data(threaded: bool) -> void:
+	var t: int = Time.get_ticks_usec()
+	var ms: Dictionary = {}
+	_prep_buildings()
+	t = _lap(ms, "_prep_buildings", t)
+	_prep_areas()
+	t = _lap(ms, "_prep_areas", t)
+	_prep_streets()
+	t = _lap(ms, "_prep_streets", t)
+	_prep_route()
+	t = _lap(ms, "_prep_route", t)
+	_find_fronts()
+	t = _lap(ms, "_find_fronts", t)
+	_build_infill()
+	t = _lap(ms, "_build_infill", t)
+	for f: Dictionary in _fronts:
+		_dress_front(f)
+	t = _lap(ms, "_dress_fronts", t)
+	_build_power_lines()
+	t = _lap(ms, "_build_power_lines", t)
+	_build_junction()
+	t = _lap(ms, "_build_junction", t)
+	_build_banners()
+	t = _lap(ms, "_build_banners", t)
+	_build_billboards()
+	t = _lap(ms, "_build_billboards", t)
+	_build_nx_east()
+	t = _lap(ms, "_build_nx_east", t)
+	_build_lanes_places()
+	t = _lap(ms, "_build_lanes_places", t)
+	_build_gap_fences()
+	t = _lap(ms, "_build_gap_fences", t)
+	_build_ginza()
+	t = _lap(ms, "_build_ginza", t)
+	_build_market()
+	t = _lap(ms, "_build_market", t)
+	_build_poi_signs()
+	t = _lap(ms, "_build_poi_signs", t)
+	stats["phase_ms"] = ms
+	if threaded:
+		call_deferred("_finish_build")
+
+
+## Main thread: the nodes (cell meshes, infill, ground MultiMeshes, colliders, the market, the POI labels).
+func _finish_build() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+	var t: int = Time.get_ticks_usec()
+	_commit_all()
+	main_ms += float(Time.get_ticks_usec() - t) / 1000.0
+	build_ms = float(Time.get_ticks_usec() - _t0) / 1000.0
+	stats["build_ms"] = snappedf(build_ms, 0.1)
+	stats["main_ms"] = snappedf(main_ms, 0.1)
+	_built = true
+	_live.append(weakref(self))
+	apply_density()
+
+
+func _lap(ms: Dictionary, k: String, t: int) -> int:
+	var now: int = Time.get_ticks_usec()
+	ms[k] = snappedf(float(now - t) / 1000.0, 0.1)
+	return now
+
+
+# --- scope ------------------------------------------------------------------------------------------------------------
+
+static func _prep_scope(m: MapData) -> void:
+	if m == null:
+		m = MapData.load_default()
+	if m == null or _scope_md == m:
+		return
+	_scope_md = m
+	var sc: Dictionary = m.data.get("scope", {})
+	var c: Array = sc.get("vinhomes_center", [0.0, 0.0])
+	_vin_c = Vector2(float(c[0]), float(c[1]))
+	_vin_r = float(sc.get("vinhomes_radius", 900.0)) + VIN_MARGIN
+	_scope_idx = SegIndex.new(64.0)
+	var rp: PackedVector2Array = m.route_points(0.0)
+	for i: int in range(rp.size() - 1):
+		_scope_idx.add(rp[i], rp[i + 1], ROUTE_REACH, 0)
+	for r: Dictionary in m.roads():
+		if str(r.get("name", "")) != NX_NAME:
+			continue
+		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+		for i: int in range(pts.size() - 1):
+			_scope_idx.add(pts[i], pts[i + 1], NX_REACH, 1)
+	for b: Dictionary in m.buildings("vinhomes"):
+		if not b.has("skin"):
+			continue
+		var o: PackedVector2Array = MapBuilder._open(MapData.poly(b.get("outer", [])))
+		for i: int in range(o.size()):
+			_scope_idx.add(o[i], o[(i + 1) % o.size()], VGP_REACH, 2)
+	_cine_pts = NightRoads.cine_clear_points()
+
+
+# --- keep-clear -------------------------------------------------------------------------------------------------------
+
+func _prep_keep(extra_keep: Array) -> void:
+	_keep = DiscIndex.new(HASH_M)
+	for q: Vector2 in _cine_pts:
+		_keep.add(q, CINE_CLEAR)
+	for p: Dictionary in md.pois():
+		if str(p.get("kind", "")) == "bus_stop":
+			_keep.add(Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))), ANCHOR_CLEAR)
+	var sp: Transform3D = md.spawn_transform()
+	_keep.add(Vector2(sp.origin.x, sp.origin.z), SPAWN_CLEAR)
+	for s: Dictionary in StorySideActivities.spots():
+		var at: Variant = s.get("at")
+		if at is Vector3:
+			_keep.add(Vector2((at as Vector3).x, (at as Vector3).z), ANCHOR_CLEAR)
+	for e: Variant in extra_keep:
+		if e is Array and (e as Array).size() >= 2:
+			_keep.add((e as Array)[0], float((e as Array)[1]))
+
+
+# --- buildings and areas ----------------------------------------------------------------------------------------------
+
+func _prep_buildings() -> void:
+	_bld = BldIndex.new(HASH_M)
+	for b: Dictionary in md.buildings():
+		var raw: Array = b.get("outer", [])
+		if raw.is_empty():
+			continue
+		var p0 := Vector2(float(raw[0][0]), float(raw[0][1]))
+		if p0.distance_to(_vin_c) > _vin_r + 120.0 and _scope_idx.dist(p0) > 90.0:
+			continue
+		var o: PackedVector2Array = MapBuilder._open(MapData.poly(raw))
+		if o.size() < 3:
+			continue
+		var bb: Rect2 = MapBuilder._bbox(o)
+		if not in_scope(bb.get_center(), md) and not in_scope(bb.position, md) and not in_scope(bb.end, md):
+			continue
+		var id: int = int(b.get("id", 0))
+		_bld_by_id[id] = b
+		_bld.add(o, id)
+
+
+func _prep_areas() -> void:
+	_areas = BldIndex.new(64.0)
+	for a: Dictionary in md.areas():
+		var k: String = str(a.get("kind", ""))
+		if not (k in ["park", "campus", "pool", "water_park", "pitch", "parking"]):
+			continue
+		if float(a.get("area", 0.0)) > MapBuilder.BIG_AREA_SKIP_M2:
+			continue
+		var o: PackedVector2Array = MapBuilder._open(MapData.poly(a.get("outer", [])))
+		if o.size() >= 3 and in_scope(MapBuilder._bbox(o).get_center(), md):
+			_areas.add(o, int(a.get("id", 0)))
+
+
+## True when a ground prop of radius r may stand at p (not on a carriageway, in a building other than `own`, in water,
+## in a keep-clear disc).
+func _ground_ok(p: Vector2, r: float, own: int = 0) -> bool:
+	if MapBuilder._near_carriageway(p, r + 0.15):
+		return false
+	if _bld.inside(p, own):
+		return false
+	if MapBuilder._in_water(p):
+		return false
+	return not _keep.hits(p, r)
+
+
+## Ground height at p: the footway ribbon top where MapBuilder draws one, else just above the apron.
+static func _ground_y(p: Vector2) -> float:
+	var c: Vector2i = MapBuilder._cell(p)
+	for dx: int in [-1, 0, 1]:
+		for dy: int in [-1, 0, 1]:
+			var key := Vector2i(c.x + dx, c.y + dy)
+			if not MapBuilder._foot_hash.has(key):
+				continue
+			for sv: Vector2i in MapBuilder._foot_hash[key]:
+				var fw: Array = MapBuilder._footways[sv.x]
+				var pts: PackedVector2Array = fw[0]
+				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[sv.y], pts[sv.y + 1])
+				if q.distance_to(p) <= float(fw[1]) * 0.5:
+					return MapBuilder.FOOTWAY_Y
+	return 0.02
+
+
+# --- streets ----------------------------------------------------------------------------------------------------------
+
+## Every carriageway with a point in scope: {pts, w, zone, cls, id, name, len, cum (PackedFloat32Array)}.
+func _prep_streets() -> void:
+	_street_idx = SegIndex.new(HASH_M)
+	for r: Dictionary in md.roads():
+		if int(r.get("lanes", 0)) <= 0 or bool(r.get("bridge", false)):
+			continue
+		var w: float = float(r.get("width", 6.0))
+		var nm: String = str(r.get("name", ""))
+		var hem: bool = nm.begins_with("Hẻm")
+		if w < 5.0 and not hem:
+			continue
+		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+		if pts.size() < 2:
+			continue
+		var any_in: bool = false
+		for p: Vector2 in pts:
+			if in_scope(p, md):
+				any_in = true
+				break
+		if not any_in:
+			continue
+		var zone: String = "other"
+		var id: int = int(r.get("id", 0))
+		if nm == NX_NAME:
+			zone = "nx"
+		elif nm == NVT_NAME:
+			zone = "nvt"
+		elif hem or id == SO12_ID or id == HANG_TRE_ID:
+			zone = "lane"
+		elif str(r.get("region", "")) == "vinhomes":
+			zone = "vgp"
+		var cum := PackedFloat32Array()
+		cum.append(0.0)
+		for i: int in range(1, pts.size()):
+			cum.append(cum[i - 1] + pts[i - 1].distance_to(pts[i]))
+		var si: int = _streets.size()
+		_streets.append({"pts": pts, "w": w, "zone": zone, "cls": str(r.get("class", "residential")), "id": id,
+			"name": nm, "len": cum[cum.size() - 1], "cum": cum, "hem": hem})
+		if not hem:
+			for i: int in range(pts.size() - 1):
+				_street_idx.add(pts[i], pts[i + 1], FRONT_REACH, si * 4096 + i)
+
+
+func _prep_route() -> void:
+	_route_idx = SegIndex.new(64.0)
+	var rp: PackedVector2Array = md.route_points(0.0)
+	for i: int in range(rp.size() - 1):
+		_route_idx.add(rp[i], rp[i + 1], 200.0, i)
+
+
+## Arc position of p along street si: [s, signed offset (+ left of the direction of travel)].
+func _project(si: int, p: Vector2) -> Vector2:
+	var st: Dictionary = _streets[si]
+	var pts: PackedVector2Array = st["pts"]
+	var cum: PackedFloat32Array = st["cum"]
+	var best: float = INF
+	var out := Vector2.ZERO
+	for i: int in range(pts.size() - 1):
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+		var d: float = q.distance_to(p)
+		if d < best:
+			best = d
+			var dir: Vector2 = (pts[i + 1] - pts[i]).normalized()
+			var side: float = signf(dir.x * (p.y - q.y) - dir.y * (p.x - q.x))
+			out = Vector2(cum[i] + pts[i].distance_to(q), best * side)
+	return out
+
+
+## Point and unit direction of street si at arc s.
+func _at(si: int, s: float) -> Array:
+	var st: Dictionary = _streets[si]
+	var pts: PackedVector2Array = st["pts"]
+	var cum: PackedFloat32Array = st["cum"]
+	s = clampf(s, 0.0, float(st["len"]))
+	for i: int in range(pts.size() - 1):
+		if s <= cum[i + 1] or i == pts.size() - 2:
+			var seg: float = maxf(cum[i + 1] - cum[i], 0.001)
+			var t: float = clampf((s - cum[i]) / seg, 0.0, 1.0)
+			return [pts[i].lerp(pts[i + 1], t), (pts[i + 1] - pts[i]) / seg]
+	return [pts[0], Vector2.RIGHT]
+
+
+## Left normal of a unit direction (map plane: x east, y south).
+static func _left(d: Vector2) -> Vector2:
+	return Vector2(d.y, -d.x)
+
+
+func _occ_of(si: int, side: int) -> PackedByteArray:
+	var key: String = "%d:%d" % [si, side]
+	if not _occ.has(key):
+		var a := PackedByteArray()
+		a.resize(int(ceilf(float(_streets[si]["len"]))) + 2)
+		_occ[key] = a
+	return _occ[key]
+
+
+func _mark(si: int, side: int, s0: float, s1: float) -> void:
+	var a: PackedByteArray = _occ_of(si, side)
+	for k: int in range(maxi(0, floori(minf(s0, s1))), mini(a.size(), ceili(maxf(s0, s1)) + 1)):
+		a[k] = 1
+	_occ["%d:%d" % [si, side]] = a
+
+
+## Free stretches [s0, s1] (at least min_len m) of street si on `side`, inside scope.
+func _gaps(si: int, side: int, min_len: float) -> Array:
+	var a: PackedByteArray = _occ_of(si, side)
+	var out: Array = []
+	var start: int = -1
+	for k: int in range(a.size() + 1):
+		var free: bool = k < a.size() and a[k] == 0
+		if free and start < 0:
+			start = k
+		elif not free and start >= 0:
+			if float(k - start) >= min_len:
+				out.append(Vector2(float(start), float(k - 1)))
+			start = -1
+	return out
+
+
+# --- fronts -----------------------------------------------------------------------------------------------------------
+
+## Every building edge (FRONT_MIN_M or longer) whose outward ray meets an in-scope carriageway within FRONT_REACH,
+## nearly parallel to it; closest first, a per-side 1 m occupancy keeps them apart.
+func _find_fronts() -> void:
+	var cands: Array = []
+	var be6: Variant = md.landmark("be6_center")
+	var be6_c: Vector2 = Vector2(float(be6[0]), float(be6[1])) if be6 is Array else Vector2(INF, INF)
+	for i: int in range(_bld.polys.size()):
+		var id: int = _bld.ids[i]
+		var b: Dictionary = _bld_by_id[id]
+		var style: String = str(b.get("style", ""))
+		if style == "mall" or style == "industrial":
+			continue
+		var o: PackedVector2Array = _bld.polys[i]
+		if Geometry2D.is_point_in_polygon(be6_c, o):
+			continue
+		var msft: bool = MapBuilder.is_msft(b)
+		var sgn: float = 1.0 if MapBuilder._signed_area(o) > 0.0 else -1.0
+		var n: int = o.size()
+		for e: int in range(n):
+			var a: Vector2 = o[e]
+			var c: Vector2 = o[(e + 1) % n]
+			var d: Vector2 = c - a
+			var ln: float = d.length()
+			if ln < FRONT_MIN_M:
+				continue
+			var dir: Vector2 = d / ln
+			var outward: Vector2 = -Vector2(-d.y, d.x) / ln * sgn
+			var mid: Vector2 = (a + c) * 0.5
+			var hit: Array = _ray_street(mid, outward, dir)
+			if hit.is_empty():
+				continue
+			var si: int = hit[0]
+			var t: float = hit[1]
+			var st: Dictionary = _streets[si]
+			var w: float = st["w"]
+			var clip: float = w * 0.5 + KERB_W + MSFT_CLEAR
+			if msft:
+				# MapBuilder clips msft footprints KERB_W + 0.7 m off the carriageway and 0.3 m off the footway ribbons
+				var sh: float = maxf(0.0, clip - t)
+				var fsh: float = _footway_shift(mid - outward * sh, outward)
+				sh += fsh
+				if sh > 0.0:
+					a -= outward * sh
+					c -= outward * sh
+					t += sh
+			if t < w * 0.5 + KERB_W + 0.3:
+				continue
+			cands.append({"a": a, "c": c, "n": outward, "dir": dir, "len": ln, "si": si, "t": t,
+				"free": t - w * 0.5 - KERB_W, "bid": id, "edge": e, "height": MapBuilder._building_height(b),
+				"levels": MapBuilder._building_levels(b), "zone": st["zone"], "skin": b.has("skin"), "msft": msft,
+				"infill": false})
+	cands.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["t"]) < float(y["t"]))
+	for f: Dictionary in cands:
+		var si: int = f["si"]
+		var pa: Vector2 = _project(si, f["a"])
+		var pc: Vector2 = _project(si, f["c"])
+		var side: int = 1 if (pa.y + pc.y) > 0.0 else -1
+		var a_occ: PackedByteArray = _occ_of(si, side)
+		var s0: int = maxi(0, floori(minf(pa.x, pc.x)))
+		var s1: int = mini(a_occ.size() - 1, ceili(maxf(pa.x, pc.x)))
+		if s1 <= s0:
+			continue
+		var taken: int = 0
+		for k: int in range(s0, s1 + 1):
+			taken += a_occ[k]
+		if float(taken) > 0.5 * float(s1 - s0 + 1):
+			continue   # a closer front already faces this stretch
+		f["side"] = side
+		f["s0"] = minf(pa.x, pc.x)
+		f["s1"] = maxf(pa.x, pc.x)
+		_mark(si, side, f["s0"], f["s1"])
+		_fronts.append(f)
+	stats["fronts"] = _fronts.size()
+
+
+## How far a wall point must move back (against `outward`) to clear every footway ribbon by MapBuilder's 0.3 m.
+static func _footway_shift(p: Vector2, outward: Vector2) -> float:
+	var sh: float = 0.0
+	while sh < 8.0 and _in_footway(p - outward * sh, MapBuilder.MSFT_FOOTWAY_CLEAR):
+		sh += 0.25
+	return sh
+
+
+static func _in_footway(p: Vector2, margin: float) -> bool:
+	var c: Vector2i = MapBuilder._cell(p)
+	for dx: int in [-1, 0, 1]:
+		for dy: int in [-1, 0, 1]:
+			var key := Vector2i(c.x + dx, c.y + dy)
+			if not MapBuilder._foot_hash.has(key):
+				continue
+			for sv: Vector2i in MapBuilder._foot_hash[key]:
+				var fw: Array = MapBuilder._footways[sv.x]
+				var pts: PackedVector2Array = fw[0]
+				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[sv.y], pts[sv.y + 1])
+				if q.distance_to(p) <= float(fw[1]) * 0.5 + margin:
+					return true
+	return false
+
+
+## [street index, distance] of the first in-scope carriageway the ray mid + outward * t (t <= FRONT_REACH) crosses
+## nearly parallel to the edge direction, or [].
+func _ray_street(mid: Vector2, outward: Vector2, dir: Vector2) -> Array:
+	var end: Vector2 = mid + outward * FRONT_REACH
+	var best: float = INF
+	var bi: int = -1
+	for k: int in _street_idx.near_ids(mid):
+		var pa: Vector2 = _street_idx.a[k]
+		var pb: Vector2 = _street_idx.b[k]
+		var x: Variant = Geometry2D.segment_intersects_segment(mid, end, pa, pb)
+		if x == null:
+			continue
+		var sd: Vector2 = (pb - pa).normalized()
+		if absf(sd.dot(dir)) < FRONT_PARALLEL:
+			continue
+		var t: float = mid.distance_to(x as Vector2)
+		if t < best:
+			best = t
+			bi = _street_idx.tag[k] / 4096
+	if bi < 0:
+		return []
+	return [bi, best]
+
+
+# --- geometry access --------------------------------------------------------------------------------------------------
+
+func _g(p: Vector2) -> Geo:
+	var key := Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M))
+	if not _geo.has(key):
+		_geo[key] = Geo.new()
+	return _geo[key]
+
+
+static func _uv(px: Rect2) -> Rect2:
+	return Rect2(px.position / ATLAS_PX, px.size / ATLAS_PX)
+
+
+static func _sw(i: int) -> Rect2:
+	return _uv(Rect2(1536.0 + float(i) * 32.0 + 10.0, 920.0, 12.0, 80.0))
+
+
+static func _lb(i: int) -> Rect2:
+	return _uv(Rect2(float(i) * 64.0 + 1.0, 1.0, 62.0, 254.0))
+
+
+static func _bd(i: int) -> Rect2:
+	return _uv(Rect2(float(i % 8) * 256.0 + 1.0, 256.0 + float(i / 8) * 64.0 + 1.0, 254.0, 62.0))
+
+
+static func _bn(i: int) -> Rect2:
+	return _uv(Rect2(float(i % 2) * 512.0 + 1.0, 512.0 + float(i / 2) * 64.0 + 1.0, 510.0, 62.0))
+
+
+static func _stl(i: int) -> Rect2:
+	return _uv(Rect2(1024.0 + float(i % 4) * 256.0 + 1.0, 512.0 + float(i / 4) * 64.0 + 1.0, 254.0, 62.0))
+
+
+static func _corr(i: int, u0: float = 0.0, u1: float = 1.0, v0: float = 0.0, v1: float = 1.0) -> Rect2:
+	var x0: float = float(i) * 192.0 + 1.0 + u0 * 190.0
+	var y0: float = 768.0 + 1.0 + v0 * 254.0
+	return _uv(Rect2(x0, y0, (u1 - u0) * 190.0, (v1 - v0) * 254.0))
+
+
+static func _stripe(k: int) -> Rect2:
+	return _uv(Rect2(769.0, 768.0 + float(k) * 128.0 + 1.0, 254.0, 126.0))
+
+
+const R_BILL: Rect2 = Rect2(1025.0, 769.0, 510.0, 126.0)
+const R_NOTICE: Rect2 = Rect2(1025.0, 897.0, 254.0, 126.0)
+const R_STENCIL: Rect2 = Rect2(1281.0, 897.0, 254.0, 126.0)
+const R_PHARM: Rect2 = Rect2(1537.0, 769.0, 510.0, 126.0)
+
+
+static func _v3(p: Vector2, y: float = 0.0) -> Vector3:
+	return Vector3(p.x, y, p.y)
+
+
+static func _pick(table: Array, rng: RandomNumberGenerator) -> Array:
+	var total: int = 0
+	for e: Array in table:
+		total += int(e[2])
+	var h: int = rng.randi_range(0, total - 1)
+	for e: Array in table:
+		h -= int(e[2])
+		if h < 0:
+			return e
+	return table[0]
+
+
+# --- dressing a front -------------------------------------------------------------------------------------------------
+
+func _dress_front(f: Dictionary) -> void:
+	var zone: String = f["zone"]
+	var a: Vector2 = f["a"]
+	var c: Vector2 = f["c"]
+	var n: Vector2 = f["n"]
+	var dir: Vector2 = f["dir"]
+	var ln: float = f["len"]
+	var h: float = f["height"]
+	var free: float = f["free"]
+	var mid: Vector2 = (a + c) * 0.5
+	if _keep.hits(mid, 2.0) or _keep.hits(a, 1.0) or _keep.hits(c, 1.0):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(int(f["bid"]) % 1000000007, int(f["edge"])))
+	if bool(f["skin"]):
+		_dress_tower(f, rng)
+		return
+	var corner: String = _corner_of(int(f["bid"]))
+	if corner != "":
+		_dress_corner(f, corner, rng)
+		return
+	var g: Geo = _g(mid)
+	var n3: Vector3 = _v3(n)
+	var table: Array = WORDS_NX if zone == "nx" else (WORDS_VGP if zone == "vgp" else WORDS_NVT)
+	var board_p: float = {"nx": 0.95, "nvt": 1.0, "lane": 0.6, "vgp": 0.6, "other": 0.45}[zone]
+	var lb_every: int = {"nx": 3, "nvt": 2, "lane": 3, "vgp": 3, "other": 4}[zone]
+	# awning over the whole front
+	var awn: String = ""
+	var awn_d: float = 0.0
+	var north: bool = mid.y < NX_BRIDGE_Z
+	match zone:
+		"nx":
+			if north and rng.randf() < 0.5:
+				awn = "vinyl"
+				awn_d = 3.0
+			elif rng.randf() < 0.6:
+				awn = "metal"
+				awn_d = 2.0
+		"nvt":
+			if rng.randf() < 0.45:
+				awn = "cloth" if rng.randf() < 0.6 else "vinyl"
+				awn_d = rng.randf_range(1.5, 2.6)
+		"lane":
+			if rng.randf() < 0.4:
+				awn = "tarp"
+				awn_d = rng.randf_range(1.5, 2.5)
+		"vgp":
+			if rng.randf() < 0.25:
+				awn = "cloth"
+				awn_d = 1.6
+		_:
+			if rng.randf() < 0.2:
+				awn = "metal"
+				awn_d = 1.5
+	awn_d = minf(awn_d, free - 0.4)
+	if awn_d < 0.8:
+		awn = ""
+	if awn != "":
+		_awning(g, a, c, n, awn, awn_d, rng)
+		stats["awnings"] = int(stats.get("awnings", 0)) + 1
+	# boards per bay
+	var nb: int = maxi(1, roundi(ln / BAY_M))
+	var bw: float = ln / float(nb)
+	var prev: int = -1
+	var y0: float = 3.5 if awn != "" else 2.75
+	var big: bool = zone == "nvt" or zone == "nx"
+	for k: int in range(nb):
+		var bc: Vector2 = a + dir * (bw * (float(k) + 0.5))
+		var e: Array = _pick(table, rng)
+		var cell: int = int(e[0])
+		if int(e[1]) >= 0 and rng.randf() < 0.5:
+			cell = int(e[1])
+		if cell == prev:
+			e = table[(table.find(e) + 1) % table.size()]
+			cell = int(e[0])
+		prev = cell
+		if rng.randf() < board_p:
+			var bh: float = clampf(bw * 0.3, 0.8, 1.5) if big else clampf(bw * 0.26, 0.7, 1.1)
+			_board(g, bc + n * 0.09, n3, bw * 0.5 - 0.1, y0, y0 + bh, _bd(cell), SW_DGREY)
+			stats["boards"] = int(stats.get("boards", 0)) + 1
+			if zone == "nvt" and h >= 6.4 and rng.randf() < 0.3:
+				var e2: Array = _pick(table, rng)
+				_board(g, bc + n * 0.09, n3, bw * 0.5 - 0.25, 4.7, 4.7 + clampf(bw * 0.24, 0.7, 1.1), _bd(int(e2[0])), SW_DGREY)
+				stats["boards"] = int(stats.get("boards", 0)) + 1
+		if k % lb_every == 0 and h >= 6.0:
+			var lp: Vector2 = a + dir * (bw * float(k) + 0.35)
+			_lightbox(g, lp, n, dir, 3.6, 5.8, int(e[3]))
+			stats["lightboxes"] = int(stats.get("lightboxes", 0)) + 1
+	# freestanding standing sign at the road edge (Nguyễn Xiển, one front in two)
+	if zone == "nx" and rng.randf() < 0.5 and free > 1.6:
+		var sp: Vector2 = mid + n * (free - 0.7)
+		if _ground_ok(sp, 0.5, int(f["bid"])):
+			_standing_sign(g, sp, dir, int(_pick(table, rng)[3]))
+	# shade nets near Đường số 12
+	if mid.distance_to(SO12_CORNER) < NET_REACH and h < 8.0 and rng.randf() < 0.5:
+		_shade_net(g, a - n * 0.2, c - n * 0.2, -n, minf(5.0, ln), h)
+	_front_ground(f, rng)
+
+
+## Ground sets on a front: one per 25 m (primary to tertiary) or 60 m (others), only where FRONT free >= 2.5 m.
+func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
+	var free: float = f["free"]
+	if free < 1.4:
+		return
+	var narrow: bool = free < 2.5   # only flat things against the wall (pots, bins, A-boards) where it is narrow
+	var st: Dictionary = _streets[int(f["si"])]
+	var cls: String = st["cls"]
+	var spacing: float = 25.0 if cls in ["primary", "secondary", "tertiary", "primary_link", "secondary_link", "trunk"] else 60.0
+	if str(f["zone"]) in ["nx", "nvt"]:
+		spacing = 7.0
+	elif str(f["zone"]) == "lane":
+		spacing = 14.0
+	var ln: float = f["len"]
+	var count: int = int(ln / spacing + rng.randf())
+	var a: Vector2 = f["a"]
+	var dir: Vector2 = f["dir"]
+	var n: Vector2 = f["n"]
+	var zone: String = f["zone"]
+	for i: int in range(count):
+		var u: float = (float(i) + rng.randf_range(0.2, 0.8)) / float(maxi(count, 1)) * ln
+		var p: Vector2 = a + dir * u
+		var base: bool = rng.randf() < BASE_SHARE
+		var r: float = rng.randf()
+		if narrow:
+			if r < 0.25:
+				_put("pot", p + n * 0.4, 0.0, Color.WHITE, base, 0.35, int(f["bid"]))
+			elif r < 0.4:
+				_put("bin", p + n * 0.45, atan2(n.x, n.y), Color.WHITE, base, 0.4, int(f["bid"]))
+			elif r < 0.55:
+				_put("aboard", p + n * 0.6, atan2(dir.x, dir.y), Color.WHITE, base, 0.35, int(f["bid"]))
+			continue
+		if zone == "nx" or zone == "nvt":
+			if r < 0.48:
+				_bike_row(p - dir * 1.2, dir, n, rng.randi_range(2, 6), base, f, rng, false)
+			elif r < 0.66:
+				_put("set", p + n * 1.3, atan2(dir.x, dir.y), _stool_col(rng), base, 1.3, int(f["bid"]))
+			elif r < 0.72 and free >= 3.0:
+				_cart(p + n * 1.0, dir, n, base, int(f["bid"]), rng)
+			elif r < 0.82:
+				_put("pot", p + n * 0.45, 0.0, Color.WHITE, base, 0.4, int(f["bid"]))
+			elif r < 0.9:
+				_put("bin", p + n * 0.5, atan2(n.x, n.y), Color.WHITE, base, 0.45, int(f["bid"]))
+			else:
+				_put("aboard", p + n * 1.1, atan2(dir.x, dir.y), Color.WHITE, base, 0.4, int(f["bid"]))
+		else:
+			if r < 0.3:
+				_bike_row(p, dir, n, rng.randi_range(2, 4), base, f, rng, false)
+			elif r < 0.5:
+				_put("pot", p + n * 0.45, 0.0, Color.WHITE, base, 0.4, int(f["bid"]))
+			elif r < 0.7:
+				_put("set", p + n * 1.3, atan2(dir.x, dir.y), _stool_col(rng), base, 1.3, int(f["bid"]))
+			elif r < 0.85:
+				_put("bin", p + n * 0.5, atan2(n.x, n.y), Color.WHITE, base, 0.45, int(f["bid"]))
+			else:
+				_put("aboard", p + n * 1.1, atan2(dir.x, dir.y), Color.WHITE, base, 0.4, int(f["bid"]))
+
+
+static func _stool_col(rng: RandomNumberGenerator) -> Color:
+	var r: float = rng.randf()
+	if r < 0.45:
+		return Color(0.86, 0.16, 0.16)
+	if r < 0.8:
+		return Color(0.16, 0.36, 0.78)
+	return Color(0.2, 0.62, 0.3)
+
+
+static func _paint(rng: RandomNumberGenerator) -> Color:
+	var cols: Array[Color] = [Color(0.92, 0.92, 0.9), Color(0.12, 0.12, 0.14), Color(0.75, 0.12, 0.12),
+		Color(0.2, 0.32, 0.62), Color(0.62, 0.64, 0.66), Color(0.86, 0.7, 0.18), Color(0.3, 0.5, 0.32)]
+	return cols[rng.randi_range(0, cols.size() - 1)]
+
+
+## A short row of nose-in motorbikes along a front, one collider when `col`.
+func _bike_row(p: Vector2, dir: Vector2, n: Vector2, count: int, base: bool, f: Dictionary, rng: RandomNumberGenerator, col: bool) -> void:
+	var yaw: float = atan2(-n.x, -n.y)
+	var put: int = 0
+	for k: int in range(count):
+		var q: Vector2 = p + dir * (0.8 * float(k)) + n * 1.15
+		if _put("bike", q, yaw + rng.randf_range(-0.12, 0.12), _paint(rng), base, 0.5, int(f["bid"])):
+			put += 1
+	if col and put > 0:
+		_add_col(p + dir * (0.4 * float(count - 1)) + n * 1.15, dir, Vector3(0.8 * float(count), 1.1, 1.9), 0.0)
+
+
+func _cart(p: Vector2, dir: Vector2, n: Vector2, base: bool, own: int, rng: RandomNumberGenerator) -> void:
+	if _put("cart", p, atan2(dir.x, dir.y), Color.WHITE, base, 1.1, own):
+		_add_col(p, dir, Vector3(1.6, 1.1, 0.8), 0.0)
+		if rng.randf() < 0.6:
+			_put("set", p + n * 1.6 + dir * 1.4, atan2(dir.x, dir.y), _stool_col(rng), base, 1.3, own)
+
+
+## One ground prop; false when the spot is not free.
+func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float, own: int = 0) -> bool:
+	if not _ground_ok(p, r, own):
+		return false
+	var key: String = "%s|%d|%d" % [kind, floori(p.x / GROUND_CELL_M), floori(p.y / GROUND_CELL_M)]
+	if not _ground.has(key):
+		_ground[key] = [[], [], [], []]
+	var e: Array = _ground[key]
+	var xf := Transform3D(Basis(Vector3.UP, yaw), _v3(p, _ground_y(p)))
+	if base:
+		(e[0] as Array).append(xf)
+		(e[1] as Array).append(col)
+	else:
+		(e[2] as Array).append(xf)
+		(e[3] as Array).append(col)
+	placed.append([p, kind, r, own])
+	stats[kind] = int(stats.get(kind, 0)) + 1
+	return true
+
+
+## A collider box (ground props): centre p, long side along dir, priority = distance to the route (lower first).
+func _add_col(p: Vector2, dir: Vector2, size: Vector3, _pri: float) -> void:
+	var pri: float = _route_idx.dist(p)
+	var xf := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y) - PI * 0.5), _v3(p, size.y * 0.5))
+	_cols.append([xf, size, pri])
+
+
+# --- overhead pieces --------------------------------------------------------------------------------------------------
+
+## A flat signboard on a wall: centre bc (map), facing n3, half width hw, y0..y1; sides and back in swatch `sw`.
+func _board(g: Geo, bc: Vector2, n3: Vector3, hw: float, y0: float, y1: float, front: Rect2, sw: int) -> void:
+	g.obox(_v3(bc), n3, hw, 0.05, y0, y1, front, _sw(sw))
+
+
+## A vertical lightbox sticking out of the wall at p (map), 0.6 m out, cell `cell` on both faces.
+func _lightbox(g: Geo, p: Vector2, n: Vector2, dir: Vector2, y0: float, y1: float, cell: int) -> void:
+	var c: Vector2 = p + n * 0.42
+	var d3: Vector3 = _v3(dir)
+	var r: Rect2 = _lb(cell % LIGHTBOXES)
+	g.face(_v3(c + dir * 0.12), d3, 0.3, y0, y1, r)
+	g.face(_v3(c - dir * 0.12), -d3, 0.3, y0, y1, r)
+	g.face(_v3(c + n * 0.3), _v3(n), 0.12, y0, y1, _sw(SW_WHITE))
+	g.hquad(_v3(c, y1), _v3(n), 0.12, 0.3, _sw(SW_DGREY), Vector3.UP)
+	g.hquad(_v3(c, y0), _v3(n), 0.12, 0.3, _sw(SW_DGREY), Vector3.DOWN)
+	g.obox(_v3(p + n * 0.06), _v3(n), 0.03, 0.06, y0 + 0.4, y0 + 0.5, _sw(SW_DGREY), _sw(SW_DGREY))
+	g.obox(_v3(p + n * 0.06), _v3(n), 0.03, 0.06, y1 - 0.5, y1 - 0.4, _sw(SW_DGREY), _sw(SW_DGREY))
+
+
+## A standing sign (lightbox cell, 0.8 x 2.4 m) on two posts, perpendicular to the road.
+func _standing_sign(g: Geo, p: Vector2, dir: Vector2, cell: int) -> void:
+	var d3: Vector3 = _v3(dir)
+	var r: Rect2 = _lb(cell % LIGHTBOXES)
+	var across := Vector2(-dir.y, dir.x)
+	g.face(_v3(p + dir * 0.06), d3, 0.4, 0.8, 3.2, r)
+	g.face(_v3(p - dir * 0.06), -d3, 0.4, 0.8, 3.2, r)
+	g.obox(_v3(p), _v3(across), 0.06, 0.42, 3.2, 3.26, _sw(SW_DGREY), _sw(SW_DGREY))
+	for s: float in [-0.36, 0.36]:
+		g.obox(_v3(p + across * s), d3, 0.04, 0.04, 0.0, 0.8, _sw(SW_LGREY), _sw(SW_LGREY))
+	stats["standing"] = int(stats.get("standing", 0)) + 1
+
+
+## An awning a -> c on the wall, depth d out along n, sloping down from 3.1 m.
+func _awning(g: Geo, a: Vector2, c: Vector2, n: Vector2, kind: String, d: float, rng: RandomNumberGenerator) -> void:
+	var ln: float = a.distance_to(c)
+	var dir: Vector2 = (c - a) / ln
+	var top: float = 3.4
+	var low: float = maxf(3.0, top - d * 0.15)
+	var piece: float = 1.5 if kind == "metal" else 2.0
+	var cnt: int = maxi(1, roundi(ln / piece))
+	var pw: float = ln / float(cnt)
+	var corr: int = [CORR_RUST, CORR_BLUE, CORR_BLUEGREEN, CORR_GREEN][rng.randi_range(0, 3)]
+	var vinyl_sw: int = [SW_YELLOW, SW_RED, SW_BLUE, SW_ORANGE][rng.randi_range(0, 3)]
+	var stripe: int = rng.randi_range(0, 1)
+	var up := Vector3.UP
+	for k: int in range(cnt):
+		var p0: Vector2 = a + dir * (pw * float(k)) + n * 0.05
+		var p1: Vector2 = p0 + dir * pw
+		var q0: Vector2 = p0 + n * d
+		var q1: Vector2 = p1 + n * d
+		var r: Rect2
+		match kind:
+			"metal":
+				r = _corr(corr, 0.0, 1.0, 0.0, minf(1.0, d / 2.0))
+			"cloth":
+				r = _stripe(stripe)
+			"vinyl":
+				r = _sw(vinyl_sw)
+			_:
+				r = _sw(SW_BLUE)
+		# top side and underside (u along the wall, v from the wall out)
+		g.quad(_v3(q0, low), _v3(q1, low), _v3(p1, top), _v3(p0, top), r, up)
+		g.quad(_v3(q0, low), _v3(q1, low), _v3(p1, top), _v3(p0, top), r, -up)
+	if kind == "metal" or kind == "tarp":
+		var l0: Vector2 = a + n * (d + 0.05)
+		var l1: Vector2 = c + n * (d + 0.05)
+		var lr: Rect2 = _corr(corr, 0.0, 1.0, 0.0, 0.12) if kind == "metal" else _sw(SW_BLUE)
+		g.quad(_v3(l0, low - 0.22), _v3(l1, low - 0.22), _v3(l1, low), _v3(l0, low), lr, _v3(n))
+		g.quad(_v3(l0, low - 0.22), _v3(l1, low - 0.22), _v3(l1, low), _v3(l0, low), lr, -_v3(n))
+	if kind == "vinyl" or kind == "cloth":
+		# the hanging valance at the outer edge
+		var e0: Vector2 = a + n * (d + 0.05)
+		var e1: Vector2 = c + n * (d + 0.05)
+		var vr: Rect2 = _sw(vinyl_sw) if kind == "vinyl" else _stripe(stripe)
+		g.quad(_v3(e0, low - 0.35), _v3(e1, low - 0.35), _v3(e1, low), _v3(e0, low), vr, _v3(n))
+		g.quad(_v3(e0, low - 0.35), _v3(e1, low - 0.35), _v3(e1, low), _v3(e0, low), vr, -_v3(n))
+
+
+## A green shade net over a roof strip behind the wall line a -> c (inward `inn`), at roof + 2 m on thin posts.
+func _shade_net(g: Geo, a: Vector2, c: Vector2, inn: Vector2, depth: float, roof: float) -> void:
+	var y: float = roof + 2.0
+	var p0: Vector2 = a + inn * 0.3
+	var p1: Vector2 = c + inn * 0.3
+	var q0: Vector2 = p0 + inn * depth
+	var q1: Vector2 = p1 + inn * depth
+	var r: Rect2 = _sw(SW_GREEN)
+	g.quad(_v3(p0, y), _v3(p1, y), _v3(q1, y - 0.2), _v3(q0, y - 0.2), r, Vector3.UP)
+	g.quad(_v3(p0, y), _v3(p1, y), _v3(q1, y - 0.2), _v3(q0, y - 0.2), r, Vector3.DOWN)
+	for p: Vector2 in [p0, p1, q0, q1]:
+		g.obox(_v3(p), Vector3.FORWARD, 0.03, 0.03, roof, y, _sw(SW_DGREY), _sw(SW_DGREY))
+	stats["nets"] = int(stats.get("nets", 0)) + 1
+
+
+# --- VGP towers -------------------------------------------------------------------------------------------------------
+
+## A skinned tower front: motorbike strip on the kerb side (one collider each) and café sets before drinks and food bays.
+func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
+	var free: float = f["free"]
+	if free < 3.0:
+		return
+	var a: Vector2 = f["a"]
+	var dir: Vector2 = f["dir"]
+	var n: Vector2 = f["n"]
+	var ln: float = f["len"]
+	var st: Dictionary = _streets[int(f["si"])]
+	# bikes: one run of 20 to 40 m, 0.8 m per bike, 70 % filled, 1.4 m back from the kerb, noses to the tower
+	if free - float(f["t"]) * 0.0 <= 25.0 + 3.0 and ln >= 12.0:
+		var run: float = minf(ln - 4.0, rng.randf_range(20.0, 40.0))
+		var u0: float = rng.randf_range(2.0, maxf(2.0, ln - run - 2.0))
+		var off: float = free - 1.4
+		var yaw: float = atan2(-n.x, -n.y)
+		var cnt: int = int(run / 0.8)
+		var base_cut: int = int(float(cnt) * BASE_SHARE)
+		var got: int = 0
+		for k: int in range(cnt):
+			if rng.randf() > 0.7:
+				continue
+			var q: Vector2 = a + dir * (u0 + 0.8 * float(k)) + n * off
+			if _put("bike", q, yaw + rng.randf_range(-0.1, 0.1), _paint(rng), k < base_cut, 0.45, int(f["bid"])):
+				got += 1
+		if got > 0:
+			_add_col(a + dir * (u0 + run * 0.5) + n * off, dir, Vector3(run, 1.1, 1.9), 0.0)
+			stats["bike_rows"] = int(stats.get("bike_rows", 0)) + 1
+	# café sets before one drinks / food podium bay in two (3 m bays from the edge start, PodiumPlan contract)
+	var bays: int = int(ln / 3.0)
+	for b: int in range(0, bays, 2):
+		var kind: String = PodiumPlan.bay_kind(int(f["bid"]), int(f["edge"]), b)
+		if kind != "drinks" and kind != "food":
+			continue
+		var p: Vector2 = a + dir * (3.0 * float(b) + 1.5) + n * 2.2
+		_put("set", p, atan2(dir.x, dir.y), _stool_col(rng), rng.randf() < BASE_SHARE, 1.3, int(f["bid"]))
+	if st["zone"] == "vgp" and rng.randf() < 0.3:
+		_put("aboard", a + dir * (ln * 0.5) + n * 1.2, atan2(dir.x, dir.y), Color.WHITE, true, 0.4, int(f["bid"]))
+
+
+# --- NVT junction corners ---------------------------------------------------------------------------------------------
+
+func _corner_of(bid: int) -> String:
+	var j: Variant = md.landmark("nvt_junction")
+	if not (j is Dictionary):
+		return ""
+	var cs: Dictionary = (j as Dictionary).get("corners", {})
+	for k: String in cs.keys():
+		if int(cs[k]) == bid:
+			return k
+	return ""
+
+
+func _dress_corner(f: Dictionary, corner: String, rng: RandomNumberGenerator) -> void:
+	var a: Vector2 = f["a"]
+	var c: Vector2 = f["c"]
+	var n: Vector2 = f["n"]
+	var dir: Vector2 = f["dir"]
+	var ln: float = f["len"]
+	var h: float = f["height"]
+	var mid: Vector2 = (a + c) * 0.5
+	var g: Geo = _g(mid)
+	var n3: Vector3 = _v3(n)
+	var j: Dictionary = md.landmark("nvt_junction")
+	var jc := Vector2(float(j["centre"][0]), float(j["centre"][1]))
+	var near_end: Vector2 = a if a.distance_to(jc) < c.distance_to(jc) else c
+	match corner:
+		"sw":   # blue corrugated pharmacy box, green board
+			var cnt: int = maxi(1, roundi(ln / 6.0))
+			var pw: float = ln / float(cnt)
+			for k: int in range(cnt):
+				var pc: Vector2 = a + dir * (pw * (float(k) + 0.5)) + n * 0.14
+				g.obox(_v3(pc), n3, pw * 0.5, 0.06, 2.7, 4.6, _uv(R_PHARM), _sw(SW_BLUE))
+			if h >= 6.0:
+				_board(g, mid + n * 0.09, n3, minf(ln * 0.5 - 0.2, 3.0), 4.8, 5.8, _bd(8), SW_DGREY)
+			_lightbox(g, near_end + dir * (0.4 if near_end == a else -0.4), n, dir, 3.0, 5.6, 4)
+		"se":   # pink sign tower at the corner
+			var tp: Vector2 = near_end + n * 0.8
+			var across: Vector2 = dir
+			g.face(_v3(tp + n * 0.2), n3, 0.6, 3.0, 8.0, _lb(29))
+			g.face(_v3(tp - n * 0.2), -n3, 0.6, 3.0, 8.0, _lb(29))
+			g.obox(_v3(tp), n3, 0.62, 0.18, 8.0, 8.15, _sw(SW_PINK), _sw(SW_PINK))
+			g.obox(_v3(tp), n3, 0.08, 0.08, 0.0, 3.0, _sw(SW_LGREY), _sw(SW_LGREY))
+			for s: float in [-0.6, 0.6]:
+				g.face(_v3(tp + across * s), _v3(across) * signf(s), 0.2, 3.0, 8.0, _sw(SW_PINK))
+			_board(g, mid + n * 0.09, n3, ln * 0.5 - 0.2, 2.8, 4.2, _bd(26), SW_PINK)
+		"nw":   # the huge pawn-shop board
+			_board(g, mid + n * 0.09, n3, ln * 0.5 - 0.1, 2.8, 4.8, _bd(25), SW_RED)
+		"ne":   # the huge orange phone board
+			_board(g, mid + n * 0.09, n3, ln * 0.5 - 0.1, 2.8, 4.6, _bd(24), SW_ORANGE)
+	stats["corners"] = int(stats.get("corners", 0)) + 1
+	_front_ground(f, rng)
+
+
+## Heavy cable bundles across the NVT junction between four corner poles.
+func _build_junction() -> void:
+	var j: Variant = md.landmark("nvt_junction")
+	if not (j is Dictionary):
+		return
+	var jc := Vector2(float((j as Dictionary)["centre"][0]), float((j as Dictionary)["centre"][1]))
+	var poles: Array = []
+	for k: int in range(4):
+		var ang: float = PI * 0.25 + PI * 0.5 * float(k)
+		var dv := Vector2(cos(ang), sin(ang))
+		for r: float in [10.0, 12.0, 14.0, 16.0, 18.0]:
+			var p: Vector2 = jc + dv * r
+			if _ground_ok(p, 0.3):
+				poles.append(p)
+				_pole(_g(p), p, Vector2(-dv.y, dv.x), dv, k == 0, false)
+				break
+	if poles.size() < 2:
+		return
+	for k: int in range(poles.size()):
+		var p: Vector2 = poles[k]
+		var q: Vector2 = poles[(k + 1) % poles.size()]
+		_bundle(_g((p + q) * 0.5), p, q, 8, 1.6)
+	if poles.size() == 4:
+		_bundle(_g(jc), poles[0], poles[2], 6, 1.8)
+
+
+# --- poles and cables -------------------------------------------------------------------------------------------------
+
+## A concrete pole 11 m at p: two crossarms along `across`, a transformer pair, a stencil facing `face`.
+func _pole(g: Geo, p: Vector2, across: Vector2, face: Vector2, transformer: bool, stencil: bool) -> void:
+	var a3: Vector3 = _v3(across)
+	var f3: Vector3 = _v3(face)
+	var grey: Rect2 = _sw(SW_LGREY)
+	g.obox(_v3(p), f3, 0.16, 0.16, 0.0, 5.5, grey, grey)
+	g.obox(_v3(p), f3, 0.12, 0.12, 5.5, 11.0, grey, grey)
+	g.obox(_v3(p), a3, 0.06, 0.95, 9.9, 10.04, _sw(SW_DGREY), _sw(SW_DGREY))
+	g.obox(_v3(p), a3, 0.06, 0.75, 9.2, 9.34, _sw(SW_DGREY), _sw(SW_DGREY))
+	# a coil of slack cable on the pole
+	g.obox(_v3(p + face * 0.18), f3, 0.25, 0.08, 7.6, 8.1, _sw(SW_BLACK), _sw(SW_BLACK))
+	if transformer:
+		var d := Vector2(face.y, -face.x)
+		for s: float in [-0.55, 0.55]:
+			g.obox(_v3(p + d * s + face * 0.2), f3, 0.25, 0.25, 6.2, 7.2, _sw(SW_DGREY), _sw(SW_DGREY))
+		g.obox(_v3(p + face * 0.2), f3, 0.9, 0.3, 6.1, 6.2, _sw(SW_DGREY), _sw(SW_DGREY))
+		stats["transformers"] = int(stats.get("transformers", 0)) + 1
+	if stencil:
+		g.face(_v3(p + face * 0.165), f3, 0.17, 1.6, 2.8, _uv(R_STENCIL))
+	stats["poles"] = int(stats.get("poles", 0)) + 1
+
+
+## A bundle of `wires` sagging cables between the crossarms of two poles (map points), sag in metres.
+func _bundle(g: Geo, p: Vector2, q: Vector2, wires: int, sag: float) -> void:
+	var d: Vector2 = q - p
+	if d.length() < 2.0:
+		return
+	var across: Vector2 = Vector2(-d.y, d.x).normalized()
+	for k: int in range(wires):
+		var off: float = (float(k % 5) - 2.0) * 0.3
+		var y: float = 9.95 if k < 5 else 9.25
+		var s: float = sag * (1.0 + 0.08 * float(k % 3))
+		_wire(g, _v3(p + across * off, y), _v3(q + across * off * 0.9, y), s)
+	stats["spans"] = int(stats.get("spans", 0)) + 1
+
+
+func _wire(g: Geo, a: Vector3, b: Vector3, sag: float) -> void:
+	var segs: int = 6
+	var th: float = 0.045
+	var r: Rect2 = _sw(SW_BLACK)
+	var hor: Vector3 = Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
+	var side := Vector3(hor.z, 0.0, -hor.x)
+	var prev: Vector3 = a
+	for k: int in range(1, segs + 1):
+		var t: float = float(k) / float(segs)
+		var p: Vector3 = a.lerp(b, t)
+		p.y -= sag * 4.0 * t * (1.0 - t)
+		var up := Vector3(0.0, th, 0.0)
+		g.quad(prev, p, p + up, prev + up, r, side)
+		g.quad(prev, p, p + up, prev + up, r, -side)
+		var sd: Vector3 = side * th * 0.5
+		g.quad(prev - sd, p - sd, p + sd, prev + sd, r, Vector3.UP)
+		prev = p
+
+
+## Poles and cables: the Nguyễn Xiển line (east side, every 35 +- 3 m, transformers every fourth pole, crossing to a
+## west pole every fourth span), Nguyễn Văn Tăng both sides (every 30 m, crossing every third span), the lanes one side.
+func _build_power_lines() -> void:
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		var zone: String = st["zone"]
+		var w: float = st["w"]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(st["id"]) % 2147483647
+		match zone:
+			"nx":
+				_line(si, _east_side(si), w * 0.5 + KERB_W + 3.0 + 0.6, 35.0, 3.0, 4, 10, 4, rng)
+			"nvt":
+				_line(si, 1, w * 0.5 + KERB_W + 1.0, 30.0, 3.0, 5, 6, 3, rng)
+				_line(si, -1, w * 0.5 + KERB_W + 1.0, 33.0, 3.0, 6, 4, 0, rng)
+			"lane":
+				if not bool(st["hem"]):
+					_line(si, 1, w * 0.5 + KERB_W + 0.6, 28.0, 3.0, 0, 4, 0, rng)
+
+
+## +1 when the left side of street si faces east (Nguyễn Xiển: the VGP side), else -1.
+func _east_side(si: int) -> int:
+	var st: Dictionary = _streets[si]
+	var pts: PackedVector2Array = st["pts"]
+	var d: Vector2 = (pts[pts.size() - 1] - pts[0]).normalized()
+	return 1 if _left(d).x > 0.0 else -1
+
+
+func _line(si: int, side: int, off: float, every: float, jitter: float, tr_every: int, wires: int, cross_every: int, rng: RandomNumberGenerator) -> void:
+	var st: Dictionary = _streets[si]
+	var ln: float = st["len"]
+	var w: float = st["w"]
+	var s: float = rng.randf_range(2.0, every * 0.6)
+	var prev: Variant = null
+	var count: int = 0
+	while s < ln - 2.0:
+		var at: Array = _at(si, s)
+		var p0: Vector2 = at[0]
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(side)
+		var p: Vector2 = p0 + nrm * off
+		var ok: bool = in_scope(p, md) and _ground_ok(p, 0.25) and not _keep.hits(p, 0.0)
+		if not ok:
+			var p2: Vector2 = p0 + nrm * (w * 0.5 + KERB_W + 0.5)
+			if in_scope(p2, md) and _ground_ok(p2, 0.25):
+				p = p2
+				ok = true
+		if ok:
+			count += 1
+			var stencil: bool = count % 3 == 0
+			var tr: bool = tr_every > 0 and count % tr_every == 0
+			_pole(_g(p), p, nrm, -nrm, tr, stencil)
+			if prev != null and (prev as Vector2).distance_to(p) < every * 1.6:
+				_bundle(_g(((prev as Vector2) + p) * 0.5), prev, p, wires, rng.randf_range(1.0, 1.4))
+			if cross_every > 0 and count % cross_every == 0:
+				var wp: Vector2 = p0 - nrm * off
+				if not _ground_ok(wp, 0.25):
+					wp = p0 - nrm * (w * 0.5 + KERB_W + 0.5)
+				if _ground_ok(wp, 0.25) and in_scope(wp, md):
+					_pole(_g(wp), wp, -nrm, nrm, false, false)
+					_bundle(_g((p + wp) * 0.5), p, wp, maxi(4, wires / 2), 1.3)
+			prev = p
+		else:
+			prev = null
+		s += every + rng.randf_range(-jitter, jitter)
+
+
+# --- banners and billboards -------------------------------------------------------------------------------------------
+
+## A red banner across every Hẻm mouth on Nguyễn Văn Tăng, 5 m into the alley.
+func _build_banners() -> void:
+	var nvt: Array = []
+	for si: int in range(_streets.size()):
+		if _streets[si]["zone"] == "nvt":
+			nvt.append(si)
+	if nvt.is_empty():
+		return
+	var k: int = 0
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		if not bool(st["hem"]):
+			continue
+		var pts: PackedVector2Array = st["pts"]
+		for end: int in [0, pts.size() - 1]:
+			var e: Vector2 = pts[end]
+			var inn: Vector2 = (pts[1] - pts[0]).normalized() if end == 0 else (pts[end - 1] - pts[end]).normalized()
+			var close: bool = false
+			for ni: int in nvt:
+				if absf(_project(ni, e).y) < float(_streets[ni]["w"]) * 0.5 + 6.0:
+					close = true
+			if not close:
+				continue
+			var p: Vector2 = e + inn * 9.0
+			if _keep.hits(p, 3.0) or not in_scope(p, md):
+				continue
+			var across := Vector2(-inn.y, inn.x)
+			var hw: float = maxf(2.6, float(st["w"]) * 0.5 + 0.8)
+			var g: Geo = _g(p)
+			var r: Rect2 = _bn(k % 8)
+			g.face(_v3(p + inn * 0.02), -_v3(inn), hw, 4.3, 4.3 + hw * 2.0 / 8.0, r)
+			g.face(_v3(p - inn * 0.02), _v3(inn), hw, 4.3, 4.3 + hw * 2.0 / 8.0, r)
+			for s: float in [-hw - 0.1, hw + 0.1]:
+				g.obox(_v3(p + across * s), _v3(inn), 0.04, 0.04, 0.0, 5.2, _sw(SW_LGREY), _sw(SW_LGREY))
+			k += 1
+	stats["banners"] = k
+
+
+## The "Lọ Academy" billboard every 600 m of the route, beside it, facing it.
+func _build_billboards() -> void:
+	var rp: PackedVector2Array = md.route_points(10.0)
+	var acc: float = 300.0
+	var n: int = 0
+	for i: int in range(1, rp.size()):
+		acc += rp[i - 1].distance_to(rp[i])
+		if acc < 600.0:
+			continue
+		var d: Vector2 = (rp[i] - rp[i - 1]).normalized()
+		for side: float in [1.0, -1.0]:
+			var done: bool = false
+			for off: float in [10.0, 13.0, 16.0]:
+				var nrm: Vector2 = _left(d) * side
+				var p: Vector2 = rp[i] + nrm * off
+				if _ground_ok(p, 4.2) and not _keep.hits(p, 6.0):
+					_billboard(_g(p), p, -nrm)
+					done = true
+					break
+			if done:
+				acc = 0.0
+				n += 1
+				break
+	stats["billboards"] = n
+
+
+func _billboard(g: Geo, p: Vector2, face: Vector2) -> void:
+	var f3: Vector3 = _v3(face)
+	g.obox(_v3(p), f3, 4.0, 0.12, 5.0, 7.0, _uv(R_BILL), _sw(SW_DGREY))
+	g.face(_v3(p - face * 0.121), -f3, 4.0, 5.0, 7.0, _uv(R_BILL))
+	var along := Vector2(face.y, -face.x)
+	for s: float in [-2.6, 2.6]:
+		g.obox(_v3(p + along * s), f3, 0.15, 0.15, 0.0, 5.0, _sw(SW_DGREY), _sw(SW_DGREY))
+	g.obox(_v3(p + face * 0.5), f3, 4.0, 0.3, 4.9, 5.0, _sw(SW_DGREY), _sw(SW_DGREY))
+
+
+# --- Nguyễn Xiển east, lanes, gaps ------------------------------------------------------------------------------------
+
+## Roadside stalls on the Nguyễn Xiển east side: north of the bridge gap and between it and the gate.
+func _build_nx_east() -> void:
+	var order: Array[String] = ["stall", "stall", "cart", "lottery", "stall", "kiosk", "stall", "bike", "stall",
+		"lottery", "stall", "cart"]
+	var done: Dictionary = {}
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		if st["zone"] != "nx":
+			continue
+		var side: int = _east_side(si)
+		var w: float = st["w"]
+		var ln: float = st["len"]
+		var s: float = 2.0
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7700 + int(st["id"]) % 100000
+		while s < ln - 2.0:
+			var at: Array = _at(si, s)
+			var p0: Vector2 = at[0]
+			var d: Vector2 = at[1]
+			var nrm: Vector2 = _left(d) * float(side)
+			var p: Vector2 = p0 + nrm * (w * 0.5 + KERB_W + 1.8)
+			var zone_ok: bool = (p.y < 90.0 and p.y > -80.0) or (p.y > 185.0 and p.y < 255.0)
+			var key: int = 0 if p.y < 134.0 else 1
+			if zone_ok and int(done.get(key, 0)) < order.size() and _ground_ok(p, 1.2) and not _occ_hit(si, side, s, 2.0):
+				var what: String = order[int(done.get(key, 0))]
+				_stall_item(what, p, d, nrm, rng)
+				done[key] = int(done.get(key, 0)) + 1
+				_mark(si, side, s - 2.0, s + 2.0)
+				s += rng.randf_range(4.0, 6.5)
+			else:
+				s += 2.0
+
+
+func _occ_hit(si: int, side: int, s: float, r: float) -> bool:
+	var a: PackedByteArray = _occ_of(si, side)
+	for k: int in range(maxi(0, floori(s - r)), mini(a.size(), ceili(s + r) + 1)):
+		if a[k] != 0:
+			return true
+	return false
+
+
+func _stall_item(what: String, p: Vector2, d: Vector2, nrm: Vector2, rng: RandomNumberGenerator) -> void:
+	var g: Geo = _g(p)
+	var yaw: float = atan2(d.x, d.y)
+	match what:
+		"stall":
+			_umbrella_stall(g, p, d, nrm, rng.randi_range(0, 13))
+			_put("stool", p + nrm * 0.9 + d * 0.6, yaw, _stool_col(rng), true, 0.25)
+			_put("stool", p + nrm * 0.9 - d * 0.5, yaw, _stool_col(rng), true, 0.25)
+		"cart":
+			_put("cart", p, yaw, Color.WHITE, true, 1.0)
+			_add_col(p, d, Vector3(1.6, 1.1, 0.8), 0.0)
+			g.face(_v3(p + nrm * 0.42, 0.0), _v3(-nrm), 0.75, 1.25, 1.6, _stl(9))
+		"kiosk":
+			var n3: Vector3 = _v3(-nrm)
+			g.obox(_v3(p), n3, 1.0, 0.75, 0.0, 2.4, _sw(SW_CREAM), _sw(SW_BROWN))
+			g.obox(_v3(p - nrm * 0.2), n3, 1.1, 0.95, 2.4, 2.5, _sw(SW_DGREY), _sw(SW_DGREY))
+			g.obox(_v3(p - nrm * 0.82), n3, 1.0, 0.05, 2.55, 3.05, _stl(14), _sw(SW_BLACK))
+			_put("set", p - nrm * 2.0 + d * 0.8, yaw, _stool_col(rng), true, 1.2)
+			_add_col(p, d, Vector3(2.0, 2.4, 1.5), 0.0)
+		"lottery":
+			var n3b: Vector3 = _v3(-nrm)
+			g.obox(_v3(p), n3b, 0.4, 0.2, 0.0, 1.3, _sw(SW_DGREY), _sw(SW_DGREY))
+			g.obox(_v3(p - nrm * 0.05), n3b, 0.42, 0.04, 1.3, 1.62, _stl(15), _sw(SW_RED))
+			_put("stool", p - nrm * 0.6, yaw, _stool_col(rng), true, 0.25)
+		"bike":   # a shipper's bike parked on the apron (the rider is for the crowd work of 14.7)
+			_put("bike", p, yaw, Color(0.2, 0.6, 0.3), true, 0.5)
+			_put("box", p + d * 0.55 + Vector2(0.0, 0.0), yaw, Color(0.9, 0.5, 0.12), true, 0.3)
+	stats["nx_stalls"] = int(stats.get("nx_stalls", 0)) + 1
+
+
+## An umbrella stall: table, umbrella, sign board facing the road.
+func _umbrella_stall(g: Geo, p: Vector2, d: Vector2, nrm: Vector2, cell: int) -> void:
+	var n3: Vector3 = _v3(-nrm)
+	g.obox(_v3(p), n3, 0.8, 0.4, 0.0, 0.85, _sw(SW_LGREY), _sw(SW_DGREY))
+	g.face(_v3(p - nrm * 0.41), n3, 0.75, 0.88, 1.18, _stl(cell))
+	g.obox(_v3(p - nrm * 0.39), n3, 0.77, 0.01, 0.85, 1.2, _sw(SW_WHITE), _sw(SW_WHITE))
+	g.obox(_v3(p + nrm * 0.1), n3, 0.03, 0.03, 0.85, 2.3, _sw(SW_LGREY), _sw(SW_LGREY))
+	var col: int = [SW_RED, SW_BLUE, SW_YELLOW, SW_GREEN, SW_ORANGE][posmod(cell, 5)]
+	g.cone(_v3(p + nrm * 0.1, 2.0), 1.25, 0.45, 8, _sw(col))
+
+
+func _build_lanes_places() -> void:
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		var id: int = st["id"]
+		if id != SO12_ID and id != HANG_TRE_ID:
+			continue
+		var pts: PackedVector2Array = st["pts"]
+		var d: Vector2 = (pts[pts.size() - 1] - pts[0]).normalized()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = id % 100000
+		for side: int in [1, -1]:
+			var nrm: Vector2 = _left(d) * float(side)
+			var ne_side: bool = nrm.x > 0.0 and nrm.y < 0.0
+			var se_side: bool = nrm.x > 0.0 and nrm.y > 0.0
+			for gap: Vector2 in _gaps(si, side, 6.0):
+				if id == SO12_ID:
+					if se_side:
+						_block_wall(si, side, gap, rng)
+					else:
+						_shed(si, side, gap, rng)
+				elif ne_side:
+					_shacks(si, side, gap, rng)
+				else:
+					_scrub(si, side, gap, rng)
+
+
+## A grey block wall along the gap, 2 m tall, 2.5 m behind the kerb.
+func _block_wall(si: int, side: int, gap: Vector2, _rng: RandomNumberGenerator) -> void:
+	var w: float = _streets[si]["w"]
+	_along(si, side, gap, w * 0.5 + KERB_W + 2.5, 2.0, func(g: Geo, p: Vector2, q: Vector2, nrm: Vector2) -> void:
+		var c: Vector2 = (p + q) * 0.5
+		var d: Vector2 = (q - p)
+		g.obox(_v3(c), _v3(-nrm), d.length() * 0.5, 0.1, 0.0, 2.0, _sw(SW_LGREY), _sw(SW_LGREY))
+		g.obox(_v3(c), _v3(-nrm), d.length() * 0.5, 0.14, 2.0, 2.1, _sw(SW_DGREY), _sw(SW_DGREY)))
+	_mark(si, side, gap.x, gap.y)
+
+
+## A blue corrugated shed (6 x 5 x 3 m, one collider) in the gap, the rest fenced.
+func _shed(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> void:
+	var st: Dictionary = _streets[si]
+	var w: float = st["w"]
+	if gap.y - gap.x >= 8.0 and int(stats.get("sheds", 0)) < 2:
+		var s: float = (gap.x + gap.y) * 0.5
+		var at: Array = _at(si, s)
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(side)
+		var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + 2.0 + 2.5)
+		if _ground_ok(p, 2.6) and _ground_ok(p + d * 2.8, 0.2) and _ground_ok(p - d * 2.8, 0.2):
+			var g: Geo = _g(p)
+			var n3: Vector3 = _v3(-nrm)
+			var corr: Rect2 = _corr(CORR_BLUE, 0.0, 1.0, 0.0, 1.0)
+			g.obox(_v3(p), n3, 3.0, 2.5, 0.0, 3.0, corr, corr)
+			g.slab(_v3(p, 3.0), n3, 3.3, 2.9, 0.5, _corr(CORR_BLUE))
+			g.face(_v3(p - nrm * 2.51), n3, 1.4, 0.0, 2.6, _sw(SW_DGREY))
+			_add_col(p, d, Vector3(6.0, 3.0, 5.0), 0.0)
+			stats["sheds"] = int(stats.get("sheds", 0)) + 1
+			_mark(si, side, gap.x, gap.y)
+			return
+	_fence(si, side, gap, rng)
+
+
+## Hàng Tre repair shacks: rust shacks with blue tarps, white boxes, tyres, a RỬA XE lightbox.
+func _shacks(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> void:
+	var st: Dictionary = _streets[si]
+	var w: float = st["w"]
+	var s: float = gap.x + 2.0
+	while s < gap.y - 2.0:
+		var at: Array = _at(si, s)
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(side)
+		var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + 3.2)
+		if int(stats.get("shacks", 0)) >= 6:
+			_scrub(si, side, Vector2(s, gap.y), rng)
+			return
+		if _ground_ok(p, 1.8):
+			var g: Geo = _g(p)
+			var n3: Vector3 = _v3(-nrm)
+			var corr: Rect2 = _corr(CORR_RUST)
+			# three walls, the road side open
+			g.obox(_v3(p + nrm * 1.45), n3, 1.7, 0.05, 0.0, 2.6, corr, corr)
+			for sd: float in [-1.7, 1.7]:
+				g.obox(_v3(p + d * sd), _v3(d), 1.5, 0.05, 0.0, 2.6, corr, corr)
+			g.face(_v3(p + nrm * 1.38), n3, 1.65, 0.0, 2.5, _sw(SW_DGREY))
+			g.slab(_v3(p - nrm * 0.4, 2.75), n3, 2.0, 2.3, 0.4, _sw(SW_BLUE))
+			for k: int in range(rng.randi_range(1, 3)):
+				_put("box", p - nrm * rng.randf_range(1.6, 2.2) + d * rng.randf_range(-1.4, 1.4), rng.randf() * TAU,
+					Color(0.95, 0.95, 0.95), true, 0.4)
+			_put("tyres", p - nrm * 1.2 + d * 1.2, 0.0, Color.WHITE, true, 0.4)
+			if int(stats.get("shacks", 0)) == 0:
+				_lightbox(g, p - nrm * 1.6 + d * 1.75, -nrm, d, 2.8, 5.0, 6)
+			stats["shacks"] = int(stats.get("shacks", 0)) + 1
+			s += rng.randf_range(5.0, 8.0)
+		else:
+			s += 2.0
+	_mark(si, side, gap.x, gap.y)
+
+
+## Scrub tufts and banana plants on overgrown land.
+func _scrub(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> void:
+	var w: float = _streets[si]["w"]
+	var s: float = gap.x
+	while s < gap.y:
+		var at: Array = _at(si, s)
+		var nrm: Vector2 = _left(at[1]) * float(side)
+		var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + rng.randf_range(2.0, 7.0))
+		if _ground_ok(p, 0.6):
+			if rng.randf() < 0.3:
+				_banana(_g(p), p, rng)
+			else:
+				_tuft(_g(p), p, rng.randf_range(0.7, 1.5), rng)
+		s += rng.randf_range(1.5, 3.0)
+	_mark(si, side, gap.x, gap.y)
+
+
+func _tuft(g: Geo, p: Vector2, h: float, rng: RandomNumberGenerator) -> void:
+	var r: Rect2 = _sw(SW_GREEN if rng.randf() < 0.6 else SW_MINT)
+	var a: float = rng.randf() * PI
+	for k: int in range(2):
+		var d := Vector2(cos(a + float(k) * PI * 0.5), sin(a + float(k) * PI * 0.5))
+		var nn: Vector3 = _v3(Vector2(-d.y, d.x))
+		g.face(_v3(p), nn, h * 0.55, 0.0, h, r)
+		g.face(_v3(p), -nn, h * 0.55, 0.0, h, r)
+	stats["tufts"] = int(stats.get("tufts", 0)) + 1
+
+
+func _banana(g: Geo, p: Vector2, rng: RandomNumberGenerator) -> void:
+	g.obox(_v3(p), Vector3.FORWARD, 0.12, 0.12, 0.0, 2.2, _sw(SW_MINT), _sw(SW_BROWN))
+	var r: Rect2 = _sw(SW_GREEN)
+	for k: int in range(5):
+		var a: float = float(k) * TAU / 5.0 + rng.randf()
+		var d := Vector2(cos(a), sin(a))
+		var tip: Vector2 = p + d * 1.6
+		var side := Vector2(-d.y, d.x) * 0.3
+		g.quad(_v3(p + side * 0.3, 2.2), _v3(p - side * 0.3, 2.2), _v3(tip - side, 1.9), _v3(tip + side, 1.9), r, Vector3.UP)
+		g.quad(_v3(p + side * 0.3, 2.2), _v3(p - side * 0.3, 2.2), _v3(tip - side, 1.9), _v3(tip + side, 1.9), r, Vector3.DOWN)
+
+
+## Fence pieces (or any piece builder) along a gap of street si at a fixed offset, about 1.5 m per piece; each piece
+## kept when both ends are free ground.
+func _along(si: int, side: int, gap: Vector2, off: float, piece: float, emit: Callable) -> int:
+	var n: int = 0
+	var s: float = gap.x + 0.5
+	while s + piece <= gap.y - 0.5:
+		var a0: Array = _at(si, s)
+		var a1: Array = _at(si, s + piece)
+		var nrm: Vector2 = _left(a0[1]) * float(side)
+		var nrm1: Vector2 = _left(a1[1]) * float(side)
+		var p: Vector2 = (a0[0] as Vector2) + nrm * off
+		var q: Vector2 = (a1[0] as Vector2) + nrm1 * off
+		if in_scope(p, md) and _ground_ok(p, 0.15) and _ground_ok(q, 0.15) and _ground_ok((p + q) * 0.5, 0.15):
+			emit.call(_g(p), p, q, nrm)
+			n += 1
+		s += piece
+	return n
+
+
+## A corrugated fence 2.2 m tall at the building line of a gap; a gate on 30 %, a "CẤM ĐỔ RÁC" board on 20 %, the
+## drilling stencil on 25 %, shrub tufts behind.
+func _fence(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> void:
+	var st: Dictionary = _streets[si]
+	var w: float = st["w"]
+	var off: float = w * 0.5 + KERB_W + 4.0
+	var corr: int = [CORR_RUST, CORR_BLUEGREEN, CORR_GREEN, CORR_BLUE, CORR_BLUE][rng.randi_range(0, 4)]
+	var gate_at: float = (gap.x + gap.y) * 0.5 if rng.randf() < 0.3 else -100.0
+	var notice: bool = rng.randf() < 0.2
+	var stencil: bool = rng.randf() < 0.25
+	var state: Dictionary = {"k": 0}
+	var me: StreetLayer = self
+	var n: int = _along(si, side, gap, off, 1.5, func(g: Geo, p: Vector2, q: Vector2, nrm: Vector2) -> void:
+		var c: Vector2 = (p + q) * 0.5
+		var hw: float = p.distance_to(q) * 0.5
+		var s_here: float = me._project(si, c).x
+		var n3: Vector3 = _v3(-nrm)
+		if absf(s_here - gate_at) < 1.6:
+			g.face(_v3(c), n3, hw, 0.0, 2.1, _sw(SW_BLUE))
+			g.face(_v3(c), -n3, hw, 0.0, 2.1, _sw(SW_BLUE))
+		else:
+			g.face(_v3(c), n3, hw, 0.0, 2.2, _corr(corr))
+			g.face(_v3(c), -n3, hw, 0.0, 2.2, _corr(corr))
+		var k: int = state["k"]
+		if k == 2 and notice:
+			g.face(_v3(c - nrm * 0.03), n3, 0.9, 1.0, 1.9, _uv(R_NOTICE))
+		if k == 4 and stencil:
+			g.face(_v3(c - nrm * 0.03), n3, 0.75, 0.6, 1.35, _uv(R_STENCIL))
+		if k % 2 == 0:
+			me._tuft(g, c + nrm * 1.2, 1.1, rng)
+		state["k"] = k + 1)
+	if n > 0:
+		stats["fences"] = int(stats.get("fences", 0)) + 1
+		stats["fence_m"] = float(stats.get("fence_m", 0.0)) + 1.5 * float(n)
+	_mark(si, side, gap.x, gap.y)
+
+
+## Real gaps stay gaps: every Nguyễn Xiển frontage gap of 8 m or more gets a fence.
+func _build_gap_fences() -> void:
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		if st["zone"] != "nx":
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 4400 + int(st["id"]) % 100000
+		for side: int in [1, -1]:
+			for gap: Vector2 in _gaps(si, side, 8.0):
+				_fence(si, side, gap, rng)
+
+
+# --- Ginza forecourt --------------------------------------------------------------------------------------------------
+
+func _build_ginza() -> void:
+	var gid: Variant = md.landmark("ginza_block")
+	if gid == null:
+		return
+	var best: Dictionary = {}
+	for f: Dictionary in _fronts:
+		if int(f["bid"]) == int(gid) and (best.is_empty() or float(f["len"]) > float(best["len"])):
+			best = f
+	if best.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1502
+	var a: Vector2 = best["a"]
+	var dir: Vector2 = best["dir"]
+	var n: Vector2 = best["n"]
+	var ln: float = best["len"]
+	var free: float = best["free"]
+	var row2: float = minf(4.6, free - 1.4)
+	for k: int in range(8):
+		var u: float = ln * (0.15 + 0.7 * float(k / 2) / 3.0)
+		var off: float = 2.4 if k % 2 == 0 else row2
+		_put("set", a + dir * u + n * off, atan2(dir.x, dir.y), _stool_col(rng), true, 1.2, int(gid))
+	for k: int in range(6):
+		_put("aboard", a + dir * (ln * (0.1 + 0.16 * float(k))) + n * 1.0, atan2(dir.x, dir.y), Color.WHITE, true, 0.4, int(gid))
+	stats["ginza"] = 1
+
+
+# --- Nguyễn Văn Tăng infill -------------------------------------------------------------------------------------------
+
+## Shophouse lots in the free frontage of Nguyễn Văn Tăng (SV13.6): 3.5 to 6 m wide, 1 to 3 storeys, an alley gap every
+## 30 to 60 m, MapBuilder's own shophouse facade; one box collider per straight run.
+func _build_infill() -> void:
+	var walls_mat: Material = null
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		if st["zone"] != "nvt":
+			continue
+		var w: float = st["w"]
+		var off: float = w * 0.5 + KERB_W + 3.0
+		for side: int in [1, -1]:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(st["id"]) % 100000 + side * 31
+			var occ: PackedByteArray = _occ_of(si, side)
+			var s: float = 3.0
+			var next_alley: float = rng.randf_range(30.0, 60.0)
+			var run: Array = []
+			var ln: float = st["len"]
+			while s < ln - 6.0:
+				var lw: float = rng.randf_range(3.5, 6.0)
+				if _occ_busy(occ, s + 1.0, s + lw):
+					_close_run(run, si, side)
+					run = []
+					s += 1.0
+					continue
+				var at: Array = _at(si, s + lw * 0.5)
+				var d: Vector2 = at[1]
+				var nrm: Vector2 = _left(d) * float(side)
+				var fc: Vector2 = (at[0] as Vector2) + nrm * off
+				var lot: PackedVector2Array = PackedVector2Array()
+				for depth: float in [9.0, 6.0]:
+					var q := PackedVector2Array([fc - d * lw * 0.5, fc + d * lw * 0.5, fc + d * lw * 0.5 + nrm * depth,
+						fc - d * lw * 0.5 + nrm * depth])
+					if _lot_ok(q, fc, nrm, depth):
+						lot = q
+						break
+				if lot.is_empty():
+					_close_run(run, si, side)
+					run = []
+					s += 1.0
+					continue
+				if not run.is_empty():
+					var pd: Vector2 = run[run.size() - 1]["d"]
+					if pd.dot(d) < cos(deg_to_rad(8.0)):
+						_close_run(run, si, side)
+						run = []
+				var lv: int = 1
+				var r: float = rng.randf()
+				if r > 0.25:
+					lv = 2
+				if r > 0.8:
+					lv = 3
+				var lot_e: Dictionary = _emit_lot(lot, lv, fc, d, nrm, lw, walls_mat, si, side)
+				run.append(lot_e)
+				_mark(si, side, s + 0.6, s + lw - 0.6)
+				s += lw
+				next_alley -= lw
+				if next_alley <= 0.0:
+					_close_run(run, si, side)
+					run = []
+					s += rng.randf_range(3.0, 4.0)
+					next_alley = rng.randf_range(30.0, 60.0)
+			_close_run(run, si, side)
+
+
+func _occ_busy(occ: PackedByteArray, s0: float, s1: float) -> bool:
+	for k: int in range(maxi(0, floori(s0)), mini(occ.size(), ceili(s1) + 1)):
+		if occ[k] != 0:
+			return true
+	return false
+
+
+## A lot is free: no carriageway, building, water, park / campus / pool area or keep-clear at its corners, its centre and
+## its front middle; in scope.
+func _lot_ok(q: PackedVector2Array, fc: Vector2, nrm: Vector2, depth: float) -> bool:
+	var probes: Array = [fc + nrm * 0.3, fc + nrm * depth * 0.5, fc + nrm * (depth - 0.3)]
+	var cen: Vector2 = (q[0] + q[2]) * 0.5
+	for k: int in range(4):
+		probes.append(q[k].lerp(cen, 0.08))
+	for p: Vector2 in probes:
+		if not in_scope(p, md) or MapBuilder._near_carriageway(p, 0.6) or _bld.inside(p, 0) or MapBuilder._in_water(p):
+			return false
+		if _areas.inside(p, 0) or _keep.hits(p, 0.0):
+			return false
+	return true
+
+
+func _emit_lot(lot: PackedVector2Array, lv: int, fc: Vector2, d: Vector2, nrm: Vector2, lw: float, walls_mat: Material, si: int, side: int) -> Dictionary:
+	_infill_n += 1
+	var id: int = INFILL_ID0 + _infill_n
+	var h: float = float(lv) * 3.4
+	var key := Vector2i(floori(fc.x / CELL_M), floori(fc.y / CELL_M))
+	if not _infill_batches.has(key):
+		_infill_batches[key] = [MapBuilder.Batch.new(), MapBuilder.Batch.new(), MapBuilder.Batch.new()]
+	var bs: Array = _infill_batches[key]
+	var walls: MapBuilder.Batch = bs[0]
+	MapBuilder._shop_batch(walls, "shophouse", id)
+	MapBuilder._emit_building(walls, bs[1], bs[2], lot, [], "shophouse", lv, h, MapBuilder._msft_bay(id, "shophouse"))
+	_bld.add(lot, id)
+	stats["lots"] = _infill_n
+	var st: Dictionary = _streets[si]
+	var f: Dictionary = {"a": lot[0], "c": lot[1], "n": -nrm, "dir": d, "len": lw, "si": si,
+		"t": float(st["w"]) * 0.5 + KERB_W + 3.0, "free": 3.0, "bid": id, "edge": 0, "height": h, "levels": lv,
+		"zone": "nvt", "skin": false, "msft": false, "infill": true, "side": side}
+	# the front polygon edge must face the road: lot[0] -> lot[1] runs along d with the lot on the nrm side
+	_fronts.append(f)
+	return {"fc": fc, "d": d, "nrm": nrm, "lw": lw, "h": h}
+
+
+## One box collider over a straight run of lots.
+func _close_run(run: Array, _si: int, _side: int) -> void:
+	if run.is_empty():
+		return
+	var first: Dictionary = run[0]
+	var last: Dictionary = run[run.size() - 1]
+	var d: Vector2 = first["d"]
+	var nrm: Vector2 = first["nrm"]
+	var a: Vector2 = (first["fc"] as Vector2) - d * float(first["lw"]) * 0.5
+	var b: Vector2 = (last["fc"] as Vector2) + d * float(last["lw"]) * 0.5
+	var hmax: float = 0.0
+	for e: Dictionary in run:
+		hmax = maxf(hmax, float(e["h"]))
+	var c: Vector2 = (a + b) * 0.5 + nrm * 3.0
+	var ln: float = a.distance_to(b)
+	_infill_cols.append([Transform3D(Basis(Vector3.UP, atan2(d.x, d.y) - PI * 0.5), _v3(c, hmax * 0.5)), Vector3(ln, hmax, 6.0)])
+
+
+# --- night market -----------------------------------------------------------------------------------------------------
+
+## The Light Park night market: 60 stalls (40 in "phố thưa"), red canopies, umbrellas, three food trucks, string lights;
+## night only (group vice_neon); never on a carriageway, 8 m clear of the bus stops.
+func _build_market() -> void:
+	var rect: Variant = md.landmark("night_market")
+	if not (rect is Array) or (rect as Array).size() < 4:
+		return
+	var r: Array = rect
+	var x0: float = float(r[0])
+	var z0: float = float(r[1])
+	var x1: float = float(r[2])
+	var z1: float = float(r[3])
+	var base := Geo.new()
+	var extra := Geo.new()
+	var bulbs := Geo.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3850
+	var spots: Array = []
+	var z: float = z0 + 3.0
+	while z < z1 - 2.0:
+		var x: float = x0 + 2.5
+		while x < x1 - 2.0:
+			var p := Vector2(x, z)
+			if _ground_ok(p, 1.6) and not MapBuilder._near_carriageway(p, 2.0):
+				spots.append(p)
+			x += 4.2
+		z += 6.0
+	var stalls: int = 0
+	var trucks: int = 0
+	for i: int in range(spots.size()):
+		if stalls >= 60:
+			break
+		var p: Vector2 = spots[i]
+		var g: Geo = base if stalls < 40 else extra
+		if trucks < 3 and i % 9 == 4:
+			g.obox(_v3(p), Vector3.BACK, 2.5, 1.1, 0.35, 2.95, _stl(rng.randi_range(0, 13)), _sw([SW_WHITE, SW_YELLOW, SW_LBLUE][trucks]))
+			for s: float in [-1.6, 1.6]:
+				g.obox(_v3(p + Vector2(s, 0.0)), Vector3.BACK, 0.35, 1.0, 0.0, 0.35, _sw(SW_BLACK), _sw(SW_BLACK))
+			trucks += 1
+		else:
+			g.obox(_v3(p), Vector3.BACK, 0.9, 0.45, 0.0, 0.85, _sw(SW_LGREY), _sw(SW_DGREY))
+			g.face(_v3(p + Vector2(0.0, 0.46)), Vector3.BACK, 0.85, 0.88, 1.2, _stl(rng.randi_range(0, 13)))
+			if rng.randf() < 0.75:
+				g.slab(_v3(p, 2.5), Vector3.BACK, 1.25, 1.0, 0.25, _sw(SW_RED))
+				for s: Vector2 in [Vector2(-1.2, -0.95), Vector2(1.2, -0.95), Vector2(-1.2, 0.95), Vector2(1.2, 0.95)]:
+					g.obox(_v3(p + s), Vector3.BACK, 0.03, 0.03, 0.0, 2.5, _sw(SW_LGREY), _sw(SW_LGREY))
+			else:
+				g.obox(_v3(p - Vector2(0.0, 0.3)), Vector3.BACK, 0.03, 0.03, 0.85, 2.3, _sw(SW_LGREY), _sw(SW_LGREY))
+				g.cone(_v3(p - Vector2(0.0, 0.3), 2.0), 1.3, 0.45, 8, _sw([SW_BLUE, SW_YELLOW, SW_GREEN][rng.randi_range(0, 2)]))
+			stalls += 1
+		# string lights along the row
+		for k: int in range(5):
+			var bp: Vector2 = p + Vector2(-2.0 + float(k) * 1.0, 1.3)
+			bulbs.obox(_v3(bp), Vector3.BACK, 0.06, 0.06, 2.75 - 0.15 * absf(float(k) - 2.0), 2.87 - 0.15 * absf(float(k) - 2.0), Rect2(), Rect2())
+	_market_geo = [base, extra, bulbs]
+	stats["market_stalls"] = stalls
+	stats["market_base"] = mini(stalls, 40)
+	stats["market_trucks"] = trucks
+
+
+static func _bulb_material() -> StandardMaterial3D:
+	if _bulb_mat != null:
+		return _bulb_mat
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.85, 0.5)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.78, 0.4)
+	m.emission_energy_multiplier = 2.0
+	_bulb_mat = m
+	return m
+
+
+# --- POI signs --------------------------------------------------------------------------------------------------------
+
+## Every owned POI: its display name on a board on the nearest front (POI_FRONT_M), else a board on posts at the POI.
+func _build_poi_signs() -> void:
+	var n: int = 0
+	for p: Dictionary in md.pois():
+		if not owns_poi(p, md):
+			continue
+		var text: String = str(p.get("display", ""))
+		if text == "":
+			text = str(p.get("name", ""))
+		var q := Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0)))
+		var best: Dictionary = {}
+		var bd: float = POI_FRONT_M
+		for f: Dictionary in _fronts:
+			var fa: Vector2 = f["a"]
+			var fc: Vector2 = f["c"]
+			var cp: Vector2 = Geometry2D.get_closest_point_to_segment(q, fa, fc)
+			if cp.distance_to(q) < bd and float(f["len"]) >= 3.0:
+				bd = cp.distance_to(q)
+				best = f
+		var kind: String = str(p.get("kind", ""))
+		var sw: int = SW_BLUE
+		if kind in ["cafe", "restaurant", "food_court", "bakery", "seafood", "rice"]:
+			sw = SW_RED
+		elif kind in ["pharmacy", "garden_centre"]:
+			sw = SW_GREEN
+		elif kind in ["convenience", "supermarket"]:
+			sw = SW_ORANGE
+		var pos: Vector3
+		var nrm: Vector2
+		var hw: float
+		var y0: float
+		var g: Geo
+		if not best.is_empty():
+			var fa2: Vector2 = best["a"]
+			var dir: Vector2 = best["dir"]
+			var cp2: Vector2 = Geometry2D.get_closest_point_to_segment(q, fa2 + dir * 1.6, (best["c"] as Vector2) - dir * 1.6)
+			nrm = best["n"]
+			hw = minf(2.2, float(best["len"]) * 0.5 - 0.2)
+			y0 = 4.35 if float(best["height"]) >= 5.6 else 3.3
+			pos = _v3(cp2 + nrm * 0.2, y0)
+			g = _g(cp2)
+			g.obox(_v3(cp2 + nrm * 0.14), _v3(nrm), hw, 0.05, y0, y0 + 0.9, _sw(sw), _sw(SW_DGREY))
+		else:
+			var rd: Array = _ray_any(q)
+			nrm = rd[0]
+			hw = 1.3
+			y0 = 2.0
+			pos = _v3(q + nrm * 0.07, y0)
+			g = _g(q)
+			g.obox(_v3(q), _v3(nrm), hw, 0.05, y0, y0 + 0.9, _sw(sw), _sw(SW_DGREY))
+			for s: float in [-1.1, 1.1]:
+				g.obox(_v3(q + Vector2(nrm.y, -nrm.x) * s), _v3(nrm), 0.04, 0.04, 0.0, y0, _sw(SW_LGREY), _sw(SW_LGREY))
+		_labels.append([text, hw, nrm, pos])
+		n += 1
+	stats["poi_signs"] = n
+
+
+func _commit_market() -> void:
+	if _market_geo.is_empty():
+		return
+	market = Node3D.new()
+	market.name = "NightMarket"
+	market.visible = false
+	market.add_to_group(&"vice_neon")
+	add_child(market)
+	var mb: MeshInstance3D = _mesh_node(_market_geo[0], atlas_material(), "MarketBase", VIS_M)
+	if mb:
+		market.add_child(mb)
+	var me: MeshInstance3D = _mesh_node(_market_geo[1], atlas_material(), "MarketExtra", VIS_M)
+	if me:
+		market.add_child(me)
+		market_extra = me
+	var bl: MeshInstance3D = _mesh_node(_market_geo[2], _bulb_material(), "MarketBulbs", VIS_M)
+	if bl:
+		bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		market.add_child(bl)
+	_market_geo = []
+
+
+func _commit_labels() -> void:
+	for e: Array in _labels:
+		var text: String = e[0]
+		var hw: float = e[1]
+		var nrm: Vector2 = e[2]
+		var pos: Vector3 = e[3]
+		var l := Label3D.new()
+		l.name = "PoiSign"
+		l.text = text
+		l.font_size = 48
+		l.outline_size = 6
+		l.modulate = Color(1.0, 1.0, 0.94)
+		l.outline_modulate = Color(0.0, 0.0, 0.0, 0.6)
+		l.shaded = false
+		l.double_sided = false
+		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		var chars: float = maxf(4.0, float(text.length()))
+		l.pixel_size = clampf((hw * 2.0 - 0.3) / (chars * 0.58 * 48.0), 0.004, 0.012)
+		var n3: Vector3 = _v3(nrm)
+		var right := Vector3(n3.z, 0.0, -n3.x)
+		l.transform = Transform3D(Basis(right, Vector3.UP, n3), pos + Vector3(0.0, 0.45, 0.0))
+		l.visibility_range_end = LABEL_VIS_M
+		l.visibility_range_end_margin = 10.0
+		l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		add_child(l)
+	_labels = []
+
+
+## The facing of a freestanding POI board: towards the nearest carriageway (or south).
+func _ray_any(q: Vector2) -> Array:
+	var best: float = INF
+	var nrm := Vector2(0.0, 1.0)
+	for k: int in _street_idx.near_ids(q):
+		var cp: Vector2 = Geometry2D.get_closest_point_to_segment(q, _street_idx.a[k], _street_idx.b[k])
+		var d: float = cp.distance_to(q)
+		if d < best and d > 0.01:
+			best = d
+			nrm = (cp - q) / d
+	return [nrm]
+
+
+# --- commit -----------------------------------------------------------------------------------------------------------
+
+func _commit_all() -> void:
+	_commit_market()
+	_commit_labels()
+	var holder := Node3D.new()
+	holder.name = "Overhead"
+	add_child(holder)
+	var mat: StandardMaterial3D = atlas_material()
+	var dropped: int = 0
+	for key: Vector2i in _geo.keys():
+		var cell_c := Vector2((float(key.x) + 0.5) * CELL_M, (float(key.y) + 0.5) * CELL_M)
+		for q: Vector2 in _cine_pts:
+			if q.distance_to(cell_c) < CINE_CLEAR + CELL_M:
+				dropped += (_geo[key] as Geo).clear_discs(_cine_pts, CINE_CLEAR + 0.5)
+				break
+		var mi: MeshInstance3D = _mesh_node(_geo[key], mat, "Cell_%d_%d" % [key.x, key.y], VIS_M)
+		if mi:
+			holder.add_child(mi)
+	stats["cells"] = holder.get_child_count()
+	stats["cine_tris_dropped"] = dropped
+	# infill
+	var inf := Node3D.new()
+	inf.name = "Infill"
+	add_child(inf)
+	var m: Dictionary = MapBuilder.materials()
+	var wm: Material = MapBuilder._mat_for_style("shophouse")
+	for key: Vector2i in _infill_batches.keys():
+		var bs: Array = _infill_batches[key]
+		var names: Array[String] = ["Walls", "Roof", "Parapet"]
+		var mats: Array = [wm, m["roof"], m["parapet"]]
+		for k: int in range(3):
+			var mi: MeshInstance3D = MapBuilder._commit(bs[k], mats[k], "Lot%s_%d_%d" % [names[k], key.x, key.y])
+			if mi:
+				mi.visibility_range_end = INFILL_VIS_M
+				mi.visibility_range_end_margin = 40.0
+				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+				inf.add_child(mi)
+	if not _infill_cols.is_empty():
+		var sb := StaticBody3D.new()
+		sb.name = "InfillCols"
+		for e: Array in _infill_cols:
+			var cs := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = e[1]
+			cs.shape = box
+			cs.transform = e[0]
+			sb.add_child(cs)
+		inf.add_child(sb)
+	# ground props
+	var gh := Node3D.new()
+	gh.name = "Ground"
+	add_child(gh)
+	for key: String in _ground.keys():
+		var e: Array = _ground[key]
+		var kind: String = key.get_slice("|", 0)
+		var xs: Array = (e[0] as Array) + (e[2] as Array)
+		var cs2: Array = (e[1] as Array) + (e[3] as Array)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _prop_mesh(kind)
+		mm.instance_count = xs.size()
+		for i: int in range(xs.size()):
+			mm.set_instance_transform(i, xs[i])
+			mm.set_instance_color(i, cs2[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "G_" + key.replace("|", "_")
+		mmi.multimesh = mm
+		mmi.visibility_range_end = GROUND_VIS_M
+		mmi.visibility_range_end_margin = 20.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gh.add_child(mmi)
+		density_nodes.append([mmi, (e[0] as Array).size()])
+	# colliders: route first, at most MAX_COLLIDERS
+	_cols.sort_custom(func(x: Array, y: Array) -> bool: return float(x[2]) < float(y[2]))
+	var body := StaticBody3D.new()
+	body.name = "StreetCols"
+	for i: int in range(mini(_cols.size(), MAX_COLLIDERS)):
+		var cs3 := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = _cols[i][1]
+		cs3.shape = bx
+		cs3.transform = _cols[i][0]
+		body.add_child(cs3)
+	add_child(body)
+	stats["colliders"] = body.get_child_count()
+	stats["colliders_wanted"] = _cols.size()
+	stats["infill_colliders"] = _infill_cols.size()
+
+
+static func _mesh_node(g: Geo, mat: Material, nm: String, vis: float) -> MeshInstance3D:
+	if g.v.is_empty():
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = g.commit(mat)
+	mi.visibility_range_end = vis
+	mi.visibility_range_end_margin = VIS_MARGIN
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return mi
+
+
+## Decodes the two atlas images on a worker thread while the layer is built (the material waits for it).
+static func _start_texture_load() -> void:
+	if _atlas_mat != null or _tex_task >= 0:
+		return
+	_tex_task = WorkerThreadPool.add_task(Callable(StreetLayer, "_load_images"))
+
+
+static func _load_images() -> void:
+	var out: Array = [null, null]
+	for i: int in range(2):
+		var img: Image = FPTUCampusBuilder._load_image_file(FPTUCampusBuilder.TEX_DIR + [ATLAS, ATLAS_E][i])
+		if img != null:
+			img.convert(Image.FORMAT_RGBA8)
+			img.generate_mipmaps()
+		out[i] = img
+	_tex_imgs = out
+
+
+# --- prop meshes (vertex colour, local +Z = the front / the nose) -----------------------------------------------------
+
+static func _prop_mesh(kind: String) -> ArrayMesh:
+	if _prop_meshes.has(kind):
+		return _prop_meshes[kind]
+	var g := Geo.new()
+	g.col_on = true
+	var white := Color(0.95, 0.95, 0.95)
+	var dark := Color(0.12, 0.12, 0.13)
+	var steel := Color(0.62, 0.64, 0.66)
+	var z := Vector3.BACK
+	match kind:
+		"bike":
+			g.cbox(Vector3(0.0, 0.0, -0.62), z, 0.05, 0.27, 0.06, 0.54, dark)            # rear wheel
+			g.cbox(Vector3(0.0, 0.0, 0.66), z, 0.05, 0.25, 0.06, 0.5, dark)              # front wheel
+			g.cbox(Vector3(0.0, 0.0, -0.3), z, 0.17, 0.5, 0.36, 0.78, white)              # body (paint)
+			g.cbox(Vector3(0.0, 0.0, -0.32), z, 0.15, 0.34, 0.78, 0.86, dark)             # seat
+			g.cbox(Vector3(0.0, 0.0, 0.42), z, 0.16, 0.1, 0.3, 1.0, white)                # leg shield (paint)
+			g.cbox(Vector3(0.0, 0.0, 0.18), z, 0.1, 0.2, 0.3, 0.44, white)                # floor
+			g.cbox(Vector3(0.0, 0.0, 0.52), z, 0.35, 0.03, 1.02, 1.06, steel)            # handlebar
+			g.cbox(Vector3(0.0, 0.0, 0.57), z, 0.08, 0.06, 0.95, 1.05, Color(0.95, 0.9, 0.7))   # headlight
+			g.cbox(Vector3(0.0, 0.0, 0.62), z, 0.03, 0.03, 0.3, 0.98, steel)             # fork
+		"set":
+			g.cbox(Vector3.ZERO, z, 0.32, 0.32, 0.0, 0.48, white)                        # low table
+			for o: Vector3 in [Vector3(0.62, 0.0, 0.0), Vector3(-0.62, 0.0, 0.0), Vector3(0.0, 0.0, 0.6), Vector3(0.0, 0.0, -0.6)]:
+				g.cbox(o, z, 0.15, 0.15, 0.0, 0.3, white)
+		"stool":
+			g.cbox(Vector3.ZERO, z, 0.15, 0.15, 0.0, 0.3, white)
+		"cart":
+			g.cbox(Vector3.ZERO, z, 0.8, 0.4, 0.3, 0.95, steel)
+			g.cbox(Vector3(0.0, 0.0, 0.0), z, 0.75, 0.35, 0.95, 1.3, Color(0.75, 0.88, 0.92))
+			g.cbox(Vector3(0.0, 0.0, 0.0), z, 0.78, 0.38, 1.3, 1.34, steel)
+			for sx: float in [-0.6, 0.6]:
+				g.cbox(Vector3(sx, 0.0, 0.0), z, 0.04, 0.22, 0.0, 0.44, dark)
+			g.cbox(Vector3(0.0, 0.0, -0.2), z, 0.025, 0.025, 1.34, 2.3, steel)
+			g.cone(Vector3(0.0, 2.05, -0.2), 1.2, 0.4, 8, Rect2(), Color(0.85, 0.2, 0.18))
+		"bin":
+			g.cbox(Vector3.ZERO, z, 0.3, 0.35, 0.05, 0.95, Color(0.15, 0.55, 0.25))
+			g.cbox(Vector3.ZERO, z, 0.32, 0.38, 0.95, 1.02, Color(0.12, 0.45, 0.2))
+			g.cbox(Vector3(0.0, 0.0, -0.3), z, 0.3, 0.05, 0.0, 0.12, dark)
+		"pot":
+			g.cbox(Vector3.ZERO, z, 0.25, 0.25, 0.0, 0.42, Color(0.55, 0.32, 0.2))
+			g.cbox(Vector3.ZERO, z, 0.33, 0.33, 0.42, 1.0, Color(0.22, 0.52, 0.24))
+			g.cbox(Vector3.ZERO, z, 0.2, 0.2, 1.0, 1.3, Color(0.3, 0.62, 0.3))
+		"aboard":
+			var red := Color(0.84, 0.15, 0.18)
+			g.quad(Vector3(-0.3, 0.0, 0.25), Vector3(0.3, 0.0, 0.25), Vector3(0.3, 1.0, 0.03), Vector3(-0.3, 1.0, 0.03), Rect2(), z, white)
+			g.quad(Vector3(-0.3, 0.0, -0.25), Vector3(0.3, 0.0, -0.25), Vector3(0.3, 1.0, -0.03), Vector3(-0.3, 1.0, -0.03), Rect2(), -z, white)
+			g.quad(Vector3(-0.3, 0.72, 0.104), Vector3(0.3, 0.72, 0.104), Vector3(0.3, 0.96, 0.042), Vector3(-0.3, 0.96, 0.042), Rect2(), z, red)
+			g.quad(Vector3(-0.3, 0.72, -0.104), Vector3(0.3, 0.72, -0.104), Vector3(0.3, 0.96, -0.042), Vector3(-0.3, 0.96, -0.042), Rect2(), -z, red)
+		"box":
+			g.cbox(Vector3.ZERO, z, 0.3, 0.3, 0.0, 0.62, white)
+		"tyres":
+			for k: int in range(3):
+				g.cbox(Vector3.ZERO, z, 0.32, 0.32, float(k) * 0.2, float(k) * 0.2 + 0.18, dark)
+		_:
+			g.cbox(Vector3.ZERO, z, 0.2, 0.2, 0.0, 0.4, white)
+	var mesh: ArrayMesh = g.commit(prop_material())
+	_prop_meshes[kind] = mesh
+	return mesh
+
+
+# ======================================================================================================================
+# HELPER CLASSES
+# ======================================================================================================================
+
+## Triangles in packed arrays (atlas UVs, optional vertex colour). Godot front faces wind clockwise as seen from the
+## front: quad() flips the order so that the front faces `want` (as MapBuilder._tri).
+class Geo:
+	var v := PackedVector3Array()
+	var nm := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var cl := PackedColorArray()
+	var col_on: bool = false
+
+	func tri(p0: Vector3, p1: Vector3, p2: Vector3, u0: Vector2, u1: Vector2, u2: Vector2, want: Vector3, col: Color) -> void:
+		var nrm: Vector3 = (p1 - p0).cross(p2 - p0)
+		var l2: float = nrm.length_squared()
+		if l2 < 1e-12:
+			return
+		nrm /= sqrt(l2)
+		if nrm.dot(want) > 0.0:
+			v.append(p0)
+			v.append(p2)
+			v.append(p1)
+			uv.append(u0)
+			uv.append(u2)
+			uv.append(u1)
+		else:
+			nrm = -nrm
+			v.append(p0)
+			v.append(p1)
+			v.append(p2)
+			uv.append(u0)
+			uv.append(u1)
+			uv.append(u2)
+		nm.append(nrm)
+		nm.append(nrm)
+		nm.append(nrm)
+		if col_on:
+			cl.append(col)
+			cl.append(col)
+			cl.append(col)
+
+	## p0 bottom-left, p1 bottom-right, p2 top-right, p3 top-left as seen from the front; r is the UV rect (0..1).
+	## One winding test per quad (the quad is planar), six vertices appended.
+	func quad(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, r: Rect2, want: Vector3, col: Color = Color.WHITE) -> void:
+		var nrm: Vector3 = (p1 - p0).cross(p3 - p0)
+		var l2: float = nrm.length_squared()
+		if l2 < 1e-12:
+			nrm = (p1 - p0).cross(p2 - p0)
+			l2 = nrm.length_squared()
+			if l2 < 1e-12:
+				return
+		nrm /= sqrt(l2)
+		var u0 := Vector2(r.position.x, r.end.y)
+		var u1 := Vector2(r.end.x, r.end.y)
+		var u2 := Vector2(r.end.x, r.position.y)
+		var u3 := Vector2(r.position.x, r.position.y)
+		if nrm.dot(want) > 0.0:
+			v.append_array([p0, p2, p1, p0, p3, p2])
+			uv.append_array([u0, u2, u1, u0, u3, u2])
+		else:
+			nrm = -nrm
+			v.append_array([p0, p1, p2, p0, p2, p3])
+			uv.append_array([u0, u1, u2, u0, u2, u3])
+		nm.append_array([nrm, nrm, nrm, nrm, nrm, nrm])
+		if col_on:
+			cl.append_array([col, col, col, col, col, col])
+
+	## Drops every triangle with a vertex within `rad` of one of `pts` (map plane).
+	func clear_discs(pts: PackedVector2Array, rad: float) -> int:
+		var nv := PackedVector3Array()
+		var nn := PackedVector3Array()
+		var nu := PackedVector2Array()
+		var nc := PackedColorArray()
+		var dropped: int = 0
+		for i: int in range(0, v.size(), 3):
+			var bad: bool = false
+			for k: int in range(3):
+				var q := Vector2(v[i + k].x, v[i + k].z)
+				for c: Vector2 in pts:
+					if q.distance_to(c) < rad:
+						bad = true
+			if bad:
+				dropped += 1
+				continue
+			for k: int in range(3):
+				nv.append(v[i + k])
+				nn.append(nm[i + k])
+				nu.append(uv[i + k])
+				if col_on:
+					nc.append(cl[i + k])
+		v = nv
+		nm = nn
+		uv = nu
+		cl = nc
+		return dropped
+
+	## A vertical face centred at c (x, z), facing nrm (horizontal unit), half width hw, y0..y1; u grows to the viewer's
+	## right, so text never reads mirrored.
+	func face(c: Vector3, nrm: Vector3, hw: float, y0: float, y1: float, r: Rect2, col: Color = Color.WHITE) -> void:
+		var right := Vector3(nrm.z, 0.0, -nrm.x) * hw
+		var b := Vector3(c.x, 0.0, c.z)
+		quad(b - right + Vector3(0.0, y0, 0.0), b + right + Vector3(0.0, y0, 0.0), b + right + Vector3(0.0, y1, 0.0),
+			b - right + Vector3(0.0, y1, 0.0), r, nrm, col)
+
+	## A horizontal quad at c.y, half extents hw (across fwd) and hd (along fwd), facing up_dir (UP or DOWN).
+	func hquad(c: Vector3, fwd: Vector3, hw: float, hd: float, r: Rect2, up_dir: Vector3, col: Color = Color.WHITE) -> void:
+		var right := Vector3(fwd.z, 0.0, -fwd.x) * hw
+		var f: Vector3 = fwd * hd
+		quad(c - right - f, c + right - f, c + right + f, c - right + f, r, up_dir, col)
+
+	## An oriented box: centre (x, z) of c, front normal fwd (horizontal unit), half width hw across, half depth hd
+	## along fwd, y0..y1; `front` UVs on the front face, `other` on the rest.
+	func obox(c: Vector3, fwd: Vector3, hw: float, hd: float, y0: float, y1: float, front: Rect2, other: Rect2, col: Color = Color.WHITE) -> void:
+		var b := Vector3(c.x, 0.0, c.z)
+		var right := Vector3(fwd.z, 0.0, -fwd.x)
+		face(b + fwd * hd, fwd, hw, y0, y1, front, col)
+		face(b - fwd * hd, -fwd, hw, y0, y1, other, col)
+		face(b + right * hw, right, hd, y0, y1, other, col)
+		face(b - right * hw, -right, hd, y0, y1, other, col)
+		hquad(Vector3(b.x, y1, b.z), fwd, hw, hd, other, Vector3.UP, col)
+		if y0 > 0.05:
+			hquad(Vector3(b.x, y0, b.z), fwd, hw, hd, other, Vector3.DOWN, col)
+
+	## obox for vertex-colour props (no UVs).
+	func cbox(c: Vector3, fwd: Vector3, hw: float, hd: float, y0: float, y1: float, col: Color) -> void:
+		obox(c, fwd, hw, hd, y0, y1, Rect2(), Rect2(), col)
+
+	## A slab roof (canopy) at c.y: half extents hw x hd, thickness t; top faces up, edges and underside too.
+	func slab(c: Vector3, fwd: Vector3, hw: float, hd: float, t: float, r: Rect2) -> void:
+		obox(c, fwd, hw, hd, c.y, c.y + t, r, r)
+
+	## An umbrella / canopy cone: apex above c by h, rim radius rad at c.y, n sides; both sides drawn.
+	func cone(c: Vector3, rad: float, h: float, n: int, r: Rect2, col: Color = Color.WHITE) -> void:
+		var apex: Vector3 = c + Vector3(0.0, h, 0.0)
+		var uc: Vector2 = r.get_center()
+		for k: int in range(n):
+			var a0: float = TAU * float(k) / float(n)
+			var a1: float = TAU * float(k + 1) / float(n)
+			var p0: Vector3 = c + Vector3(cos(a0) * rad, 0.0, sin(a0) * rad)
+			var p1: Vector3 = c + Vector3(cos(a1) * rad, 0.0, sin(a1) * rad)
+			var out: Vector3 = ((p0 + p1) * 0.5 - c).normalized() + Vector3(0.0, 1.0, 0.0)
+			tri(apex, p0, p1, uc, uc, uc, out, col)
+			tri(apex, p0, p1, uc, uc, uc, -out, col)
+
+	func commit(mat: Material) -> ArrayMesh:
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nm
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		if col_on:
+			arr[Mesh.ARRAY_COLOR] = cl
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(0, mat)
+		return mesh
+
+
+## Segments hashed by cell (each in every cell its box grown by its reach touches).
+class SegIndex:
+	var cell: float = 64.0
+	var a := PackedVector2Array()
+	var b := PackedVector2Array()
+	var r := PackedFloat32Array()
+	var tag := PackedInt32Array()
+	var hash: Dictionary = {}
+
+	func _init(c: float) -> void:
+		cell = c
+
+	func add(p: Vector2, q: Vector2, reach: float, t: int) -> void:
+		var i: int = a.size()
+		a.append(p)
+		b.append(q)
+		r.append(reach)
+		tag.append(t)
+		var lo: Vector2 = p.min(q) - Vector2(reach, reach)
+		var hi: Vector2 = p.max(q) + Vector2(reach, reach)
+		for gx: int in range(floori(lo.x / cell), floori(hi.x / cell) + 1):
+			for gy: int in range(floori(lo.y / cell), floori(hi.y / cell) + 1):
+				var k := Vector2i(gx, gy)
+				if not hash.has(k):
+					hash[k] = []
+				(hash[k] as Array).append(i)
+
+	func near_ids(p: Vector2) -> Array:
+		return hash.get(Vector2i(floori(p.x / cell), floori(p.y / cell)), [])
+
+	## True when p is within the reach of a segment.
+	func within(p: Vector2) -> bool:
+		for i: int in near_ids(p):
+			if Geometry2D.get_closest_point_to_segment(p, a[i], b[i]).distance_to(p) <= r[i]:
+				return true
+		return false
+
+	## Distance to the nearest segment (INF when none is hashed near p).
+	func dist(p: Vector2) -> float:
+		var best: float = INF
+		for i: int in near_ids(p):
+			best = minf(best, Geometry2D.get_closest_point_to_segment(p, a[i], b[i]).distance_to(p))
+		return best
+
+
+## Polygons hashed by cell (point-in-polygon tests).
+class BldIndex:
+	var cell: float = 32.0
+	var polys: Array = []
+	var ids: Array[int] = []
+	var boxes: Array[Rect2] = []
+	var hash: Dictionary = {}
+
+	func _init(c: float) -> void:
+		cell = c
+
+	func add(poly: PackedVector2Array, id: int) -> void:
+		var i: int = polys.size()
+		polys.append(poly)
+		ids.append(id)
+		var lo: Vector2 = poly[0]
+		var hi: Vector2 = poly[0]
+		for p: Vector2 in poly:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		boxes.append(Rect2(lo, hi - lo))
+		for gx: int in range(floori(lo.x / cell), floori(hi.x / cell) + 1):
+			for gy: int in range(floori(lo.y / cell), floori(hi.y / cell) + 1):
+				var k := Vector2i(gx, gy)
+				if not hash.has(k):
+					hash[k] = []
+				(hash[k] as Array).append(i)
+
+	## True when p lies in a polygon other than `skip` (id; 0 = none skipped).
+	func inside(p: Vector2, skip: int) -> bool:
+		var k := Vector2i(floori(p.x / cell), floori(p.y / cell))
+		if not hash.has(k):
+			return false
+		for i: int in hash[k]:
+			if skip != 0 and ids[i] == skip:
+				continue
+			if boxes[i].grow(0.01).has_point(p) and Geometry2D.is_point_in_polygon(p, polys[i]):
+				return true
+		return false
+
+
+## Keep-clear discs hashed by cell.
+class DiscIndex:
+	var cell: float = 32.0
+	var c := PackedVector2Array()
+	var r := PackedFloat32Array()
+	var hash: Dictionary = {}
+	var max_r: float = 0.0
+
+	func _init(cs: float) -> void:
+		cell = cs
+
+	func add(p: Vector2, rad: float) -> void:
+		var i: int = c.size()
+		c.append(p)
+		r.append(rad)
+		max_r = maxf(max_r, rad)
+		for gx: int in range(floori((p.x - rad) / cell), floori((p.x + rad) / cell) + 1):
+			for gy: int in range(floori((p.y - rad) / cell), floori((p.y + rad) / cell) + 1):
+				var k := Vector2i(gx, gy)
+				if not hash.has(k):
+					hash[k] = []
+				(hash[k] as Array).append(i)
+
+	## True when a disc of radius extra at p touches a keep-clear disc.
+	func hits(p: Vector2, extra: float) -> bool:
+		var k := Vector2i(floori(p.x / cell), floori(p.y / cell))
+		if not hash.has(k):
+			return false
+		for i: int in hash[k]:
+			if p.distance_to(c[i]) < r[i] + extra:
+				return true
+		return false
