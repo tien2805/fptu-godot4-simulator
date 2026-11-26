@@ -73,6 +73,9 @@ const SOFT_LAND_TIME: float = 0.15
 const ROLL_TIME: float = 0.8
 const ROLL_KEEP: float = 0.7
 const SPLAT_TIME: float = 1.5
+## Wave 8 (spec 16.6): a knock-down can be left with a tech roll ([Space], PlayerCombat) after this long on the floor; a
+## fall from height keeps the full SPLAT_TIME + GETUP_TIME.
+const TECH_AFTER_S: float = 0.5
 const GETUP_TIME: float = 0.9
 const FLAIL_AFTER: float = 0.5
 const FLAIL_VY: float = -6.0
@@ -163,6 +166,7 @@ var _skid_t: float = 0.0
 var _lean: float = 0.0
 var _air_clip: String = ""
 var _splat_phase: int = 0
+var _splat_fall: bool = false           # Wave 8: this SPLAT is a fall from height (no tech roll)
 var _cam_dt: float = 0.0
 var _shake_t: float = 0.0                # seconds left of the last shake() (read by tests; the shake itself is FootCamRig's)
 
@@ -202,6 +206,8 @@ func _build() -> void:
 	model.name = "Model"
 	add_child(model)
 	model.rotation.y = yaw
+	AnimLibrary.prewarm(self)            # fix round S3: both skeletons baked during the load, not at a wave start
+	AnimLibrary.ensure(model)            # Wave 8: the baked fight clips (jab / cross / hook, reactions, the gun stance)
 
 	cam_pivot = Node3D.new()
 	cam_pivot.name = "CamPivot"
@@ -560,6 +566,7 @@ func _land(drop: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		_splat_phase = 0
+		_splat_fall = true
 		_play("knockdown")
 		_shake(0.5)
 	if cam_rig:
@@ -786,6 +793,7 @@ func knock_down(away: Vector3, power: float = 3.0) -> void:
 	move_state = "SPLAT"
 	_state_t = 0.0
 	_splat_phase = 0
+	_splat_fall = false
 	_air_clip = ""
 	floor_snap_length = FLOOR_SNAP
 	velocity = Vector3(a.x * power, 0.0, a.z * power)
@@ -799,6 +807,12 @@ func knock_down(away: Vector3, power: float = 3.0) -> void:
 
 func is_knocked_down() -> bool:
 	return move_state == "SPLAT"
+
+
+## Wave 8 (spec 16.6): knocked down (not a fall from height) for at least TECH_AFTER_S and not yet getting up: a tech roll
+## (PlayerCombat: dodge_roll) may end the SPLAT now.
+func can_tech() -> bool:
+	return move_state == "SPLAT" and not _splat_fall and _splat_phase == 0 and _state_t >= TECH_AFTER_S
 
 
 ## Phase W: camera shake (explosions), amp ~0.15-1.0.

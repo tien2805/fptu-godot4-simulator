@@ -14,6 +14,8 @@
 # may be FreeRoam or a lair scene (StoryBasement) with the same fields (player, weapons, combat, mounted).
 # Q5 (plan 2026-10-29-w2-story T4): radio lines type out with the speaker's blip voice (StoryRadio); radio_as(speaker, ...)
 # for other speakers (Mr.T on the phone, Linh, Chú Bảy); the beat's StoryRadio.SCRIPTS lines play on the mission clock.
+# Wave 8 (spec 17.1): after a retry only the lines marked "keep on retry" (StoryRadio.keep_on_retry) play again; the
+# missions with a checkpoint (the hack, the chase, the bosses) say T_CHECKPOINT when a retry resumes from it.
 # Wave 3 ranks (plan 2026-10-30-w3-shared.md T7): `stats` feeds StoryRank. The base fills "time" (seconds on the mission
 # clock while running, failed attempts included, short replays not), "fails" (retries) and "dmg" (every drop of the
 # host's combat.hp, sampled each tick and at a fail: no mission needs code for damage); subclasses call add_stat("ko") per
@@ -40,6 +42,10 @@ signal won(info: Dictionary)
 
 const T_TOANG: String = "TOANG!"
 const T_LO: String = "BỊ LỘ"
+## Wave 8 (spec 16.4): the rank card's headshot line (shown only when there were some; it does not move the score).
+const T_HEADSHOTS: String = "Trúng đầu"
+## Wave 8 (spec 17.1): the popup of a retry that resumes from a mission's checkpoint.
+const T_CHECKPOINT: String = "Tiếp tục từ điểm lưu"
 const PINK := Color("#FF4FA3")
 const INK := Color("#F4F1FF")
 const WARN := Color("#FF5C7A")
@@ -81,10 +87,12 @@ var _radio_t: float = 0.0
 var radio_typer: StoryRadio = null
 var _radio_script: Array = []
 var _radio_i: int = 0
+var _radio_retry: bool = false            # Wave 8: a retry is running: only the kept lines play
 ## Wave 3 ranks: the run's stats (StoryRank.report reads them).
 var stats: Dictionary = {"time": 0.0, "fails": 0, "dmg": 0.0}
 var _ko_base: int = 0                    # stats.ko at the encounter's retry checkpoint (a fail rolls back to it)
 var _hp_seen: float = -1.0
+var _hs0: int = 0                        # Wave 8: WeaponDirector.headshots when the mission began
 ## The finished run's letter ("" = unranked beat), its StoryRank.evaluate result and the results card while it shows.
 var rank: String = ""
 var rank_eval: Dictionary = {}
@@ -116,10 +124,12 @@ func begin() -> void:
 	stats = {"time": 0.0, "fails": 0, "dmg": 0.0}
 	_ko_base = 0
 	_hp_seen = -1.0
+	_hs0 = _headshots_now()
 	_sample_hp()
 	state = "running"
 	_radio_script = StoryRadio.lines(String(beat.get("id", "")))
 	_radio_i = 0
+	_radio_retry = false
 	_start()
 	_hook_revive()
 	StealthTrace.attach(self)   # w9-allies: Trace
@@ -129,7 +139,8 @@ func begin() -> void:
 func retry() -> void:
 	retries += 1
 	clock = 0.0
-	_radio_i = 0   # the beat's scripted radio lines play again after a fail
+	_radio_i = 0   # the beat's scripted radio lines with an instruction play again after a fail
+	_radio_retry = true
 	_lock_weapons(true)
 	_off_bike()
 	state = "running"
@@ -138,12 +149,14 @@ func retry() -> void:
 	_sample_hp()
 
 
-## What a restart from the beat keeps (the Dễ button of the fail card): the fails and the rank's time / fails / dmg.
+## What a restart from the beat keeps (the Dễ button of the fail card): the fails, the rank's time / fails / dmg and
+## (fix round, review S5) the mission's checkpoint (checkpoint_state()), so dropping to Dễ is still a fair retry.
 func carry() -> Dictionary:
-	return {"fails": fails, "retries": retries, "stats": stats.duplicate()}
+	return {"fails": fails, "retries": retries, "stats": stats.duplicate(), "checkpoint": checkpoint_state()}
 
 
 ## The restarted mission (begun) takes over carry() of the one it replaces, so the rank still counts the earlier tries.
+## A carried checkpoint the mission takes sends it back there the way THỬ LẠI would (its _reset), on the new difficulty.
 func carry_over(c: Dictionary) -> void:
 	if c.is_empty():
 		return
@@ -153,6 +166,23 @@ func carry_over(c: Dictionary) -> void:
 	for k: String in ["time", "fails", "dmg"]:
 		if s.has(k):
 			stats[k] = s[k]
+	var cp: Dictionary = c.get("checkpoint", {})
+	if not cp.is_empty() and state == "running" and take_checkpoint(cp):
+		_reset()
+		_hp_seen = -1.0                      # the checkpoint revives the player: sample afresh
+		_sample_hp()
+
+
+## Fix round (review S5): the checkpoint a restart from the beat carries over ({} = none). The missions with
+## checkpoints override it (the hack's breach, the chase's way out, a boss's phase mark, the blackout's breakers).
+func checkpoint_state() -> Dictionary:
+	return {}
+
+
+## Fix round (review S5): takes over a checkpoint_state() of the mission this one replaces; true when it now has one to
+## resume from (carry_over then runs the retry's _reset).
+func take_checkpoint(_cp: Dictionary) -> bool:
+	return false
 
 
 ## VỀ THẾ GIỚI MỞ (or the scene leaving): ends without a result and frees the node.
@@ -181,10 +211,15 @@ func finish(info: Dictionary = {}) -> void:
 	_end()
 	var id: String = String(beat.get("id", ""))
 	StoryFail.clear_fails(id)
+	var hs: int = _headshots_now() - _hs0
+	if hs > 0:
+		stats["headshots"] = hs
 	rank_eval = StoryRank.evaluate(id, stats, info)
 	if rank_eval.is_empty():
 		done.emit(info)
 		return
+	if hs > 0:                               # Wave 8: shown on the card, weight 0 (the letter does not change)
+		(rank_eval["lines"] as Array).append({"key": "headshots", "label": T_HEADSHOTS, "value": str(hs), "k": 1.0, "weight": 0.0})
 	rank = String(rank_eval["letter"])
 	var out: Dictionary = info.duplicate()
 	out["rank"] = rank
@@ -265,6 +300,8 @@ func advance(dt: float) -> void:
 	if replay == null:
 		stats["time"] = float(stats.get("time", 0.0)) + dt
 	_sample_hp()
+	while _radio_retry and _radio_i < _radio_script.size() and not StoryRadio.keep_on_retry(_radio_script[_radio_i]):
+		_radio_i += 1
 	if _radio_i < _radio_script.size() and _radio_t <= 0.0 and clock >= float(_radio_script[_radio_i][0]):
 		var rl: Array = _radio_script[_radio_i]
 		_radio_i += 1
@@ -634,6 +671,12 @@ func _label(text: String, size: int, col: Color) -> Label:
 func _off_bike() -> void:
 	if roam and bool(roam.get("mounted")) and roam.has_method("dismount_bike"):
 		roam.call("dismount_bike")
+
+
+## Wave 8: the headshots the roam's WeaponDirector has landed so far (0 without one).
+func _headshots_now() -> int:
+	var w: Variant = roam.get("weapons") if is_instance_valid(roam) else null
+	return (w as WeaponDirector).headshots if is_instance_valid(w) and w is WeaponDirector else 0
 
 
 ## Story campus missions are unarmed (S-D5): Tay không equipped, the wheel and scroll locked (not for `armed` missions).

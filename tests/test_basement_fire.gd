@@ -1,9 +1,10 @@
 # File: res://tests/test_basement_fire.gd
 # W3 Day 5 T4 (plan 2026-10-30-w3-day5.md, D5W-1): the burning server countdown (MissionHack in the StoryBasement scene,
-# no story running). Checks: the 90 s clock and the countdown text; breach 1 at 30 s and breach 2 at 60 s (BREACH_GUARDS on
+# no story running). Checks: the Thường clock (MissionHack.GAS_S, 81 s since Wave 8) and the countdown text; breach 1 at 30 s and breach 2 at 60 s (BREACH_GUARDS on
 # Thường, the preview cut, the guns); typing pauses with no decay and resumes at the desk; the fire stages at 60 / 30 /
 # 10 s left from a fixed emitter pool; a breach before [E] frees the desk ring; the gas at 0 stops the terminal (a completion
-# behind the fail card neither wins nor lights the room) and the retry state (full timer, stage 0, no breach); breach 2
+# behind the fail card neither wins nor lights the room) and the retry state (Wave 8: back to the last cleared breach, at
+# least 30 s; with no checkpoint the full timer, stage 0, no breach); breach 2
 # starting while breach 1 still fights joins it (the guards kept, a second wave under the door cut); a win before 0 with
 # breach_clean; the emitters stopped after.
 # Run:  godot --headless --path . --script tests/test_basement_fire.gd
@@ -88,9 +89,9 @@ func _process(_d: float) -> bool:
 				got_done = true
 				done_info = info)
 			h = m.hack
-			_check(m is MissionLairFight and is_equal_approx(m.time_left, 90.0) and m.phase == "typing", "MissionHack (a MissionLairFight): the 90 s clock")
+			_check(m is MissionLairFight and is_equal_approx(m.time_left, MissionHack.GAS_S.x) and is_equal_approx(MissionHack.GAS_S.x, 81.0) and m.phase == "typing", "MissionHack (a MissionLairFight): the 81 s clock on Thường")
 			_check(m.fire.stage == 0 and m.fire.emitting_count() == 1 and m.fire.fires.size() == 4 and m.fire.smokes.size() == 2, "fire stage 0 from a pool of 4 + 2 emitters")
-			_check(m.countdown_label.text.ends_with("01:30"), "the countdown on screen: %s" % m.countdown_label.text)
+			_check(m.countdown_label.text.ends_with("01:21"), "the countdown on screen: %s" % m.countdown_label.text)
 			_check(h.active and h.visible and not bs.player.controls_enabled and bs.weapons.current == WeaponData.Slot.UNARMED, "typing at the desk, guns away")
 			_next(2)
 		2:
@@ -171,6 +172,13 @@ func _process(_d: float) -> bool:
 			_check(not h.active and not h.visible and h.type_text(StoryHack.FINAL_COMMAND) == "none", "the gas stops the terminal: typing does nothing")
 			h.won.emit()                             # a completion behind the fail card
 			_check(m.phase != "won" and not bs.level.fire_on and m.state == "failed", "no win and no room fire behind the fail card")
+			m.retry()                                # Wave 8 (spec 17.1): back to the last cleared breach (test_checkpoints)
+			_check(m.state == "running" and m.phase == "return" and m.breaches_started >= 2 and m.breaches_cleared == m.breaches_started \
+				and m.time_left >= MissionHack.CP_MIN_S and h.paused, "retry after a cleared breach: back to it (%.0f s left, the terminal paused)" % m.time_left)
+			m.checkpoint = {}                        # as on a new run: the fresh restart below
+			m.time_left = 0.01
+			m.advance(DT)
+			_check(m.state == "failed", "the gas again")
 			m.retry()
 			_check(m.state == "running" and is_equal_approx(m.time_left, m.countdown_s) and m.fire.stage == 0 and m.breaches_started == 0 \
 				and m.phase == "typing" and is_equal_approx(h.hp, h.hp_max) and h.active and not h.paused, "retry: the typing from the start (full timer, stage 0, no breach)")

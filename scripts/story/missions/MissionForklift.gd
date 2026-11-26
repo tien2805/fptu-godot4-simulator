@@ -2,8 +2,9 @@
 # Day 3 boss (spec C-D7 beat 9, C-D4): Alexander ABCXYZ on his forklift in the middle of the yard (GunFight boss wave:
 # ForkliftBoss with Alexander's StoryCast body). He charges (telegraphed) and tosses crates; hit him while the forklift
 # recovers or overheats; his endless-name intro refills a sliver of his bar (at most twice); at 0 the forklift topples.
-# The parked forklift of the yard is hidden while he drives his own from the same spot. Down = "TOANG!", retry = a fresh
-# boss. The win plays the beat's "after" cinematic seg_d3_boss (StoryRoam, at the yard's cine pad).
+# The parked forklift of the yard is hidden while he drives his own from the same spot. Down = "TOANG!", retry = the boss
+# again (Wave 8, spec 17.1: from the last phase mark he reached, 66 % or 33 % of his bar; GunFight "boss_marks"). The win
+# plays the beat's "after" cinematic seg_d3_boss (StoryRoam, at the yard's cine pad).
 # W3 T7 (plan 2026-10-30-w3-day3.md, D3W-3): THE FORKLIFT JOUST. The player has a forklift of his own (PlayerForklift:
 # [F] in / out, WASD, [Q] / [E] forks, [Chuột trái] throws the crate on the forks): a side / back ram while his forks are
 # up (the yellow beacon before a toss) takes 15 % of his bar, a front ram bounces both; his tossed crates lie on the floor
@@ -31,7 +32,7 @@ func _start() -> void:
 	place_player()
 	if level and level.has_method("set_parked_forklift"):
 		level.call("set_parked_forklift", false)
-	make_fight({"start_alerted": true})
+	make_fight({"start_alerted": true, "boss_marks": true})
 	var at: Vector3 = pts.get("boss_at", player.global_position + Vector3(0.0, 0.0, -12.0) if player else Vector3.ZERO)
 	var o: Dictionary = {"body_fn": func(_look: Dictionary) -> Node3D: return StoryCast.build("alexander"),
 		"hp": float(Difficulty.pick(GunData.BOSS_HP, GunData.BOSS_HP * 0.8)), "joust": true}
@@ -122,7 +123,19 @@ func _reset() -> void:
 	if crane:
 		crane.reset()
 	crushed = false
+	var r0: int = fight.boss_resumes if fight else 0
 	super._reset()
+	if fight and fight.boss_resumes > r0:
+		popup(T_CHECKPOINT, 1.8)
+
+
+## Fix round (review S5): the Dễ restart keeps the boss's phase mark.
+func checkpoint_state() -> Dictionary:
+	return fight.checkpoint_state() if fight and is_instance_valid(fight) else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	return fight != null and is_instance_valid(fight) and fight.take_checkpoint(cp)
 
 
 func _cleanup() -> void:

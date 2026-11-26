@@ -60,6 +60,13 @@ var fr: Node3D
 var yard: LairYard
 var m: StoryMission
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
+## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
+## Fix round (review B2): 0.4, not 0.25. The camera pivot sits at 1.55 m and the head band is 1.45-1.8 m of the 1.8 m
+## capsule, so a level shot at a standing gunman is a headshot, and a gunman peeking over 1.0-1.2 m cover shows mostly
+## that band: a sloppy human lands 0.4-0.6 of the pistol hits there. 0.4 is the low end (the bot stays sloppy).
+const HEAD_SHARE: float = 0.4
+var head_rng := RandomNumberGenerator.new()
 var frames: int = 0
 var phase: String = "boot"
 var mi: int = 0
@@ -222,6 +229,7 @@ func _start_run() -> void:
 		root.add_child(audit)
 		g_dives = 0
 	rng.seed = (seed0 + run_i) * 7919 + mi
+	head_rng.seed = rng.seed + 104729
 	(fr.get("combat") as PlayerCombat).god = false
 	_combat().revive()
 	m = (load(String(SCRIPTS[name])) as GDScript).new()
@@ -493,7 +501,7 @@ func _gun_shoot(f: GunFight, moving: bool = false, diving: bool = false) -> void
 	if diving:
 		p = minf(0.95, p * 1.3)
 	if rng.randf() < p:
-		g.take_hit({"kind": "bullet", "from": _p().global_position})
+		g.take_hit({"kind": "bullet", "from": _p().global_position, "head": head_rng.randf() < HEAD_SHARE})
 
 
 ## The held target is still up and in sight (untyped: a knocked-out gunman may be freed already).

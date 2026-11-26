@@ -216,7 +216,8 @@ func _part_r() -> void:
 	for bid: String in StoryRadio.SCRIPTS.keys():
 		var lt: float = -1.0
 		for l: Array in StoryRadio.SCRIPTS[bid]:
-			_check(l.size() == 4 and float(l[0]) > lt and StoryRadio.PREFIX.has(String(l[1])), "%s: radio line %s" % [bid, str(l)])
+			_check((l.size() == 4 or (l.size() == 5 and l[4] is bool)) and float(l[0]) > lt and StoryRadio.PREFIX.has(String(l[1])),
+				"%s: radio line %s (Wave 8: an optional fifth field, keep on retry)" % [bid, str(l)])
 			_check(not StoryMissions.beat(bid).is_empty(), "%s is a story beat" % bid)
 			for txt: String in [String(l[2]), String(l[3])]:
 				for i: int in txt.length():

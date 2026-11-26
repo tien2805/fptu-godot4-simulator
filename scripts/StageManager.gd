@@ -63,8 +63,9 @@ const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 const CONTROLS_GUIDE: Array = [
 	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở Cóc Mart (Màn 5) dùng được ở Màn 2, 3"],
 	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm"],
-	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · [E] hạ gục / quật / nhặt đồ"],
-	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
+	# w8-fight fix round (review S6): the [F] / mouse-4 block, the tech roll, headshots, the cover shuffle
+	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] hoặc [F] (hoặc chuột 4) đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · bị hạ: [SPACE] lăn dậy · [E] hạ gục / quật / nhặt đồ"],
+	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn, trúng đầu đau hơn hẳn · [R] thay đạn · [Ctrl] nấp, [A]/[D] men theo chỗ nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] hoặc [F] gạt"],
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [SHIFT] nitro · [C] nhìn sau · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],

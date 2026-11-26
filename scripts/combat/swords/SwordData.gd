@@ -7,7 +7,7 @@ class_name SwordData
 extends RefCounted
 
 # ----- texts (plain, Vietnamese) -----
-const T_CONTROLS: String = "[Chuột trái] chém · [Chuột phải] đâm · [Q] đỡ, gạt · [Space] lăn né · [E] hạ gục"
+const T_CONTROLS: String = "[Chuột trái] chém · [Chuột phải] đâm · [Q] hoặc [F] đỡ, gạt · [Space] lăn né · [E] hạ gục"
 const T_PARRY: String = "GẠT ĐỠ"
 const T_BOSS: String = "Lê Minh Za Mẫn"
 ## Popups on a phase change (index = the new phase).
@@ -51,7 +51,10 @@ const HP_SCALE_EASY: float = 1.1
 ## Wave 7 (plan 2026-11-17-w7-input.md): Thường 2.3 -> 2.6. The 0.3 s counter window lets the sloppy bot parry most
 ## slashes it reads, which took the Day 5 duel and the Day 7 katana under one fail per run; 2.6 gives 1.25 / 1.08 / 1.46
 ## (Day 5, Day 7 katana, Day 7 saber, 24 seeds). A shorter parry stagger was tried first and made them easier.
-const DMG_SCALE: float = 2.6
+## Wave 8 fix round (review B1): Thường 2.6 -> 3.1. After TEMPO_K 0.57 the three duels stood at 0.78 / 0.75 / 1.31 fails
+## a run over 32 seeds, and Za Mẫn's HP x1.1 did not move Day 5 (0.72); 2.9 and 3.0 left the Day 7 katana floor on 1.00,
+## 3.1 gives 1.25 / 1.28 / 1.75. The tells (TELL_S), the counter window and Dễ (1.2) stay.
+const DMG_SCALE: float = 3.1
 const DMG_SCALE_EASY: float = 1.2
 
 
@@ -68,12 +71,27 @@ static func dmg_scale() -> float:
 
 
 ## T8: his tempo (Thường / Dễ): the pause between his patterns (the phase cooldown) and his recovery after one are scaled.
-const TEMPO_K: float = 0.7
+## Wave 8 (spec 16.6 / 17.1, the pressure lever after the last-third one): the phase marks and the input help took the
+## sloppy bot's Day 5 duel to 0.81 fails a run and Day 7's katana floor to 0.56-0.75 on Thường, and the last third
+## alone barely moved them (most fails come before 33 %), so Thường's tempo goes 0.7 -> 0.63 (he attacks about 10 %
+## more often all fight); the glints and Dễ are untouched. Fix round (review B1): 0.63 -> 0.57, the reviewer's lever;
+## with the honest bots it did not lift them (Day 5 0.78 -> 0.78, Day 7's floor 0.91 -> 0.75 over 32 seeds), so
+## DMG_SCALE went up as well.
+const TEMPO_K: float = 0.57
 const TEMPO_K_EASY: float = 1.0
 
 
 static func tempo_k() -> float:
 	return float(Difficulty.pick(TEMPO_K, TEMPO_K_EASY))
+
+
+## Wave 8 (spec 17.1, the boss lever): in his last phase (the last third of the bar) he attacks this much more often on
+## Thường (his recovery and the pause between his patterns / the rate); the glint (TELL_S) is never shorter. Dễ: 1.
+const LAST_THIRD_RATE: Vector2 = Vector2(1.1, 1.0)
+
+
+static func last_third_rate() -> float:
+	return float(Difficulty.pick(LAST_THIRD_RATE.x, LAST_THIRD_RATE.y))
 
 
 static func poise_s() -> float:

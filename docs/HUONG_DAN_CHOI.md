@@ -45,8 +45,9 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 |---|---|
 | Chuột trái | đấm liên hoàn (3 đòn) |
 | Chuột phải | đá tạt: trúng mọi kẻ trước mặt, phá thế đỡ |
-| Giữ [Q] | đỡ đòn. Bấm [Q] lúc kẻ địch **sáng vàng** và hiện chữ [Q] trên đầu = **PHẢN ĐÒN** tự động |
+| Giữ [Q] hoặc [F] | đỡ đòn ([F] chỉ là nút đỡ lúc đang đánh nhau tay không; nút chuột 4, nút bên hông, cũng đỡ được). Bấm nút đỡ lúc kẻ địch **sáng vàng** và hiện chữ [Q] trên đầu = **PHẢN ĐÒN** tự động |
 | [Space] | lăn né (né được cả đòn nặng). Bấm hơi sớm cũng được: game nhớ phím và lăn ngay khi có thể |
+| [Space] khi bị hạ | **lăn dậy**: nằm đất nửa giây là hiện chữ "[Space] lăn dậy", bấm là lăn ra khỏi đám đông và đứng dậy ngay, lúc lăn không bị đánh trúng |
 | [E] | hạ gục kẻ đang choáng; quật kẻ đang đỡ hoặc loạng choạng; nhặt ghế, khay, mũ bảo hiểm dưới đất |
 
 Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Sáng **vàng** kèm tiếng "tích" là đòn thường sắp trúng: bấm
@@ -84,9 +85,13 @@ trúng thì đòn vẫn ra ngay sau đó. Thua thì bấm THỬ LẠI, đánh l�
 | Chuột trái | bắn |
 | [R] | thay đạn (hết đạn thì tự thay) |
 | [Ctrl] | nấp sau vật cản gần nhất; ngắm là nhô lên |
+| [A] / [D] khi đang nấp | men theo chỗ nấp sang chỗ trống kế bên (cùng một mặt vật cản), không phải đứng dậy |
 | [Space] | lăn né (đạn không trúng lúc đang lăn; lăn xong mới bắn tiếp được) |
 | [Space] khi đang ngắm | lao người, thời gian chậm lại (khi thanh tập trung đủ) |
 | Giữ [X] | đứng im khi game nhắc "ĐỨNG IM!" |
+
+Bắn trúng đầu thì hiện chữ **TRÚNG ĐẦU** ở tâm ngắm và sát thương mạnh hơn hẳn: ngắm ngang tầm đầu lúc kẻ địch nhô lên
+khỏi chỗ nấp. Bắn liên tục thì tâm ngắm nở ra, đạn tản rộng hơn: nhả cò một chút là tâm thu lại.
 
 ### Kiếm, gậy
 
@@ -94,10 +99,10 @@ trúng thì đòn vẫn ra ngay sau đó. Thua thì bấm THỬ LẠI, đánh l�
 |---|---|
 | Chuột trái | chém (3 đòn) |
 | Chuột phải | đâm |
-| Giữ [Q] | đỡ; đỡ đúng lúc = gạt kiếm |
+| Giữ [Q] hoặc [F] | đỡ (nút chuột 4 cũng được); đỡ đúng lúc = gạt kiếm |
 | [Space] | né |
 
-Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM...): bấm đúng phím đang hiện.
+Lúc có lời nhắc lớn giữa màn hình ([Q] GẠT, [Chuột trái] CHÉM...): bấm đúng phím đang hiện ([F] thay được [Q]).
 
 ### Xe nâng, cần cẩu
 

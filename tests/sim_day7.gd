@@ -43,6 +43,13 @@ const CARD_FLAGS: Array[String] = ["soi_xam_back_card", "alexander_back_card", "
 var MAX_TRIES: int = 8
 var TMP: String = "user://sim_day7_%d.cfg" % OS.get_process_id()
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
+## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
+## Fix round (review B2): 0.4, not 0.25. The camera pivot sits at 1.55 m and the head band is 1.45-1.8 m of the 1.8 m
+## capsule, so a level shot at a standing gunman is a headshot, and a gunman peeking over 1.0-1.2 m cover shows mostly
+## that band: a sloppy human lands 0.4-0.6 of the pistol hits there. 0.4 is the low end (the bot stays sloppy).
+const HEAD_SHARE: float = 0.4
+var head_rng := RandomNumberGenerator.new()
 var tw: StoryTower
 var m: StoryMission
 var sd: Node
@@ -127,6 +134,7 @@ func _run_all() -> void:
 func _run(mission: String, s: int) -> Dictionary:
 	cur = mission
 	rng.seed = s * 7919 + (1 if Difficulty.easy else 0)
+	head_rng.seed = rng.seed + 104729
 	var opts: Dictionary = (StoryTower.test_opts["missions"] as Dictionary)
 	opts["seed"] = s
 	tw._opts["missions"] = opts
@@ -959,7 +967,8 @@ func _shoot(f: GunFight, diving: bool = false) -> bool:
 	if diving:
 		p = minf(0.95, p * 1.3)
 	if rng.randf() < p:
-		tw.weapons.hit_target(g, {"kind": "pellet" if shotgun else "bullet", "from": tw.player.global_position})
+		tw.weapons.hit_target(g, {"kind": "pellet" if shotgun else "bullet", "from": tw.player.global_position,
+			"head": not shotgun and head_rng.randf() < HEAD_SHARE})
 	return true
 
 

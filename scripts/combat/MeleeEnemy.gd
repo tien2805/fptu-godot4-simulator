@@ -173,6 +173,7 @@ func setup(arch: String, opts: Dictionary = {}) -> void:
 	body = bf.call(look) if bf.is_valid() else CharacterBuilder.build(look)
 	body.name = "Body"
 	add_child(body)
+	AnimLibrary.ensure(body)                 # Wave 8: the same baked reactions as the player (hit, fall, getting up)
 	pose = CombatPose.attach(body)
 	if pose == null:                         # a body without a skeleton: a layer that writes nothing
 		pose = CombatPose.new()

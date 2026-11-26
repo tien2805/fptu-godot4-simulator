@@ -34,6 +34,8 @@
 # Bullets (and melee) reach him through the driver target (hit_node(), a capsule over the seat; the chassis and the mast
 # rails are world geometry and stop shots): outside the vulnerable windows he only clangs ("Không xi nhê!").
 # GunHUD shows the boss bar from display_name(), hp / max_hp, status_text() and is_naming().
+# Wave 8 (spec 17.1): opts "resume_frac" (a retry from a phase mark, GunFight "boss_marks"): he starts at that share of
+# his bar, the marks at or above it count as passed (their name intros used), so only the marks still ahead play one.
 class_name ForkliftBoss
 extends Node3D
 
@@ -120,8 +122,8 @@ var _spin_dir: float = 1.0
 
 
 ## opts: "hp", "body" (CharacterBuilder opts over GunData.ALEX_LOOK), "body_fn" (Callable(look) -> rigged Node3D),
-## "ai" (false = HOLD until force_attack), "seed", "ram_frac" (a ram's share of the bar, default RAM_FRAC). Builds the
-## forklift and Alexander (before add_child).
+## "ai" (false = HOLD until force_attack), "seed", "ram_frac" (a ram's share of the bar, default RAM_FRAC),
+## "resume_frac" (Wave 8: start at this share of the bar). Builds the forklift and Alexander (before add_child).
 func setup(opts: Dictionary = {}) -> void:
 	_rng.seed = int(opts.get("seed", 3))
 	max_hp = float(opts.get("hp", GunData.BOSS_HP))
@@ -130,8 +132,13 @@ func setup(opts: Dictionary = {}) -> void:
 	crate_dwell = float(opts.get("crate_dwell", Difficulty.pick(8.0, 10.0)))
 	joust = bool(opts.get("joust", false))
 	ram_frac = float(opts.get("ram_frac", RAM_FRAC))
+	var rf: float = clampf(float(opts.get("resume_frac", 1.0)), 0.01, 1.0)
+	hp = max_hp * rf
 	for i: int in GunData.NAME_AT.size():
-		_name_used.append(false)
+		var passed: bool = rf <= GunData.NAME_AT[i] + 1e-6
+		_name_used.append(passed)
+		if passed:
+			name_intros = mini(name_intros + 1, GunData.NAME_MAX)
 	forklift = Forklift.new()
 	forklift.name = "Forklift"
 	add_child(forklift)

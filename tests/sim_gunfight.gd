@@ -17,6 +17,7 @@
 #     while popped out with a clear line, after the reaction that finds the target (on popping up and on every switch); hit
 #     chance about 55 % at 15 m standing (x (15 / d)^0.7, clamped 0.15-0.85), x0.6 while moving, x1.3 inside a dive; a hit
 #     is a "bullet" take_hit from its position (the shield guard's pallet blocks it from the front);
+#   - Wave 8: HEAD_SHARE (0.4) of its pistol hits are headshots ("head": true; the pallet still stops them from the front);
 #   - 12-round magazine, 1.6 s reload (ducked unless it reloads in the open);
 #   - pops out for 1.2-2.0 s, then ducks for 0.8-1.6 s; it moves to the best free slot when its cover stops protecting it:
 #     against the mean enemy position, or against a flanker who just shot it while crouched (the new slot must cover him);
@@ -51,6 +52,13 @@ var seed0: int = 1
 var runs: int = 8
 var use_dive: bool = false
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
+## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
+## Fix round (review B2): 0.4, not 0.25. The camera pivot sits at 1.55 m and the head band is 1.45-1.8 m of the 1.8 m
+## capsule, so a level shot at a standing gunman is a headshot, and a gunman peeking over 1.0-1.2 m cover shows mostly
+## that band: a sloppy human lands 0.4-0.6 of the pistol hits there. 0.4 is the low end (the bot stays sloppy).
+const HEAD_SHARE: float = 0.4
+var head_rng := RandomNumberGenerator.new()
 var arena: Node3D
 var player: ThirdPersonController
 var dir: WeaponDirector
@@ -150,6 +158,7 @@ func _frames(n: int) -> void:
 
 func _run(sd: int) -> void:
 	rng.seed = sd * 7907 + (1 if diff == "easy" else 0)
+	head_rng.seed = rng.seed + 104729
 	if fight and is_instance_valid(fight):
 		fight.stop()
 		fight.queue_free()
@@ -488,4 +497,4 @@ func _shoot(_dt: float, diving: bool) -> void:
 		p = minf(0.95, p * 1.3)
 	if rng.randf() < p:
 		b_hits += 1
-		g.take_hit({"kind": "bullet", "from": player.global_position})
+		g.take_hit({"kind": "bullet", "from": player.global_position, "head": head_rng.randf() < HEAD_SHARE})

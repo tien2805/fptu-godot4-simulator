@@ -2,7 +2,7 @@
 # W3 D5W-3 (plan 2026-10-30-w3-day5.md T6): the katana duel's finisher QTE. start(prompts, window) shows the prompts one
 # after another, each for `window` REAL seconds (counted in physics frames, so the duel's slow motion never stretches it):
 # the right key in time moves to the next prompt (`prompt_shown(i)`), the last one emits `passed`; a window running out
-# emits `missed` (the result of each prompt in `results`). Keys: "q" ([Q]), "lmb" (left mouse), "e" ([E]); press(key) is
+# emits `missed` (the result of each prompt in `results`). Keys: "q" ([Q]; Wave 8: [F] and the fourth mouse button too), "lmb" (left mouse), "e" ([E]); press(key) is
 # the input path (tests call it). Plain text only. Its own CanvasLayer (a big prompt and a shrinking bar).
 # Fix round: a wrong key in the first GRACE_S of a prompt is ignored (the mashed attack that dealt the killing blow, or the
 # last prompt's key held on), after it a wrong key costs WRONG_COST_S of the window instead of ending the QTE (mashing every
@@ -169,11 +169,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not k.pressed or k.echo:
 			return
 		match k.physical_keycode:
-			KEY_Q:
-				key = "q"
+			KEY_Q, KEY_F:
+				key = "q"                        # Wave 8: [F] is the second block key, so it parries too
 			KEY_E:
 				key = "e"
-			KEY_SPACE, KEY_F, KEY_R:
+			KEY_SPACE, KEY_R:
 				key = "other"                    # the duel's other action keys count as a wrong press
 			_:
 				return                           # movement and the rest are ignored
@@ -185,6 +185,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			key = "lmb"
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			key = "other"
+		elif mb.button_index == MOUSE_BUTTON_XBUTTON1:
+			key = "q"                            # Wave 8: the fourth mouse button blocks, so it parries too
 		else:
 			return
 	else:
