@@ -23,6 +23,19 @@ class FakeRoam extends Node3D:
 	var tod_preset: String = "night"
 
 
+## A free roam with the owner on the bike: roam_position() is the bike, the walking `player` stays hidden where he
+## mounted (FreeRoam.roam_position, phố thật parks S1).
+class BikeRoam extends FakeRoam:
+	var bike_pos := Vector3.ZERO
+	var player := Node3D.new()
+
+	func _init() -> void:
+		add_child(player)
+
+	func roam_position() -> Vector3:
+		return bike_pos
+
+
 var fails: int = 0
 var done: bool = false
 
@@ -137,6 +150,7 @@ func _process(_d: float) -> bool:
 		pn.free()
 	host.free()
 
+	_check_bike_at_light_park()
 	# put the state back
 	LookSwitch.pick("night", LookSwitch.NIGHT_DEFAULT, false)
 	LookSwitch.pick("ground", MapBuilder.GROUND_SET_DEFAULT, false)
@@ -174,6 +188,32 @@ func _check_load_path() -> void:
 	TmpUser.cleanup()
 	LookSwitch.pick("night", LookSwitch.NIGHT_DEFAULT, false)
 	LookSwitch.pick("ground", MapBuilder.GROUND_SET_DEFAULT, false)
+
+
+## F10 at night on the bike: at the Light Park it cycles the "cây đèn" sets, away from it the city night sets, and the
+## walking player left at the park (mounted there, ridden away) does not count.
+func _check_bike_at_light_park() -> void:
+	var lp: Array = MapData.load_default().landmark("light_park")
+	var park := Vector3(float(lp[0]), 0.0, float(lp[1]))
+	var br := BikeRoam.new()
+	root.add_child(br)
+	var ls: LookSwitch = LookSwitch.attach(br) as LookSwitch
+	if _check(ls != null, "attach gives a node for the bike roam"):
+		br.add_child(ls)
+		ParkLife.pick("B")
+		LookSwitch.pick("night", "B", false)
+		br.player.position = Vector3(0.0, 0.0, 0.0)
+		br.bike_pos = park + Vector3(30.0, 0.0, 20.0)
+		ls._unhandled_input(_f10())
+		_check(ParkLife.tree_set == "C" and LookSwitch.night_set == "B" and ls.label.text.contains("cây đèn C"),
+				"F10 on the bike at the Light Park: tree B -> C (%s)" % ls.label.text)
+		br.player.position = park
+		br.bike_pos = Vector3.ZERO   # ridden back to the campus
+		ls._unhandled_input(_f10())
+		_check(ParkLife.tree_set == "C" and LookSwitch.night_set == "C" and ls.label.text.contains("đêm C"),
+				"F10 on the bike far away, player left at the park: night B -> C (%s)" % ls.label.text)
+	br.queue_free()
+	ParkLife.pick(ParkLife.TREE_DEFAULT)
 
 
 func _f10() -> InputEventKey:

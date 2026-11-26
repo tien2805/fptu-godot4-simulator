@@ -183,10 +183,20 @@ func _in_cine_preview() -> bool:
 	return sc != null and sc.resource_path == CINE_PREVIEW
 
 
-## True when the roam's player stands within ParkLife.NEAR_M of the Light Park (phố thật parks).
+## True when the roam's position is within ParkLife.NEAR_M of the Light Park (phố thật parks). FreeRoam.roam_position()
+## is the bike when mounted: the walking player is left hidden at the mount spot while the owner rides.
 func _near_light_park() -> bool:
-	var pl: Node3D = roam.get("player") as Node3D if roam else null
-	return pl != null and ParkLife.near(Vector2(pl.global_position.x, pl.global_position.z))
+	if roam == null:
+		return false
+	var pos: Vector3
+	if roam.has_method("roam_position"):
+		pos = roam.call("roam_position")
+	else:
+		var pl: Node3D = roam.get("player") as Node3D
+		if pl == null:
+			return false
+		pos = pl.global_position
+	return ParkLife.near(Vector2(pos.x, pos.z))
 
 
 func _is_night() -> bool:
