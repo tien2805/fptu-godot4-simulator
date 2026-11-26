@@ -26,7 +26,7 @@ extends Node3D
 
 const ATLAS: String = "street_signs.png"
 const ATLAS_E: String = "street_signs_e.png"
-const ATLAS_PX: Vector2 = Vector2(2048.0, 1024.0)
+const ATLAS_PX: Vector2 = Vector2(2048.0, 1280.0)
 const CELL_M: float = 128.0
 const GROUND_CELL_M: float = 160.0
 const VIS_M: float = 300.0
@@ -207,6 +207,9 @@ var _bld_scoped: Dictionary = {}              # id -> true: a building with a po
 var _s_plot: PackedVector2Array = PackedVector2Array()
 var _s_plot_bb: Rect2 = Rect2()
 var _hard: Array = []                         # [Vector2 centre, float radius]: the hard discs of this build
+var _resv: DiscIndex = null                   # Wave 10: the Street View items' own ground (only ground props keep off)
+## Wave 10, the SV13.6 / 13.8 items built: [String kind, Vector2 map point] (kind coconut, shed, tree, hotpot, gate).
+var sv_items: Array = []
                    # [Vector3 pos, Basis, float w, float h, String text]
 
 
@@ -500,6 +503,8 @@ func _build_data(threaded: bool) -> void:
 	t = _lap(ms, "_prep_route", t)
 	_find_fronts()
 	t = _lap(ms, "_find_fronts", t)
+	_build_sv_items()
+	t = _lap(ms, "_build_sv_items", t)
 	_build_infill()
 	t = _lap(ms, "_build_infill", t)
 	for f: Dictionary in _fronts:
@@ -669,6 +674,7 @@ func _prep_keep(extra_keep: Array) -> void:
 			_keep.add((e as Array)[0], float((e as Array)[1]))
 	for e: Array in _hard:
 		_keep.add(e[0], float(e[1]))
+	_resv = DiscIndex.new(HASH_M)
 
 
 # --- buildings and areas ----------------------------------------------------------------------------------------------
@@ -749,6 +755,8 @@ func _ground_ok(p: Vector2, r: float, own: int = 0) -> bool:
 		return false
 	if _in_plot(p):
 		return false
+	if _resv != null and _resv.hits(p, r):
+		return false
 	return not _keep.hits(p, r)
 
 
@@ -821,7 +829,7 @@ func _prep_route() -> void:
 		_route_idx.add(rp[i], rp[i + 1], 200.0, i)
 
 
-## Arc position of p along street si: [s, signed offset (+ left of the direction of travel)].
+## Arc position of p along street si: [s, signed offset (+ right of the direction of travel, - on the _left side)].
 func _project(si: int, p: Vector2) -> Vector2:
 	var st: Dictionary = _streets[si]
 	var pts: PackedVector2Array = st["pts"]
@@ -955,7 +963,9 @@ func _find_fronts() -> void:
 		var si: int = f["si"]
 		var pa: Vector2 = _project(si, f["a"])
 		var pc: Vector2 = _project(si, f["c"])
-		var side: int = 1 if (pa.y + pc.y) > 0.0 else -1
+		# Wave 10: the side in the layer's own terms (the normal is _left(d) * side, as the infill, the lanes, the fences
+		# and the NX east side read it); _project's offset is positive on the right, so a front on the left is side 1
+		var side: int = 1 if (pa.y + pc.y) < 0.0 else -1
 		var a_occ: PackedByteArray = _occ_of(si, side)
 		var s0: int = maxi(0, floori(minf(pa.x, pc.x)))
 		var s1: int = mini(a_occ.size() - 1, ceili(maxf(pa.x, pc.x)))
@@ -1069,6 +1079,28 @@ const R_BILL: Rect2 = Rect2(1025.0, 769.0, 510.0, 126.0)
 const R_NOTICE: Rect2 = Rect2(1025.0, 897.0, 254.0, 126.0)
 const R_STENCIL: Rect2 = Rect2(1281.0, 897.0, 254.0, 126.0)
 const R_PHARM: Rect2 = Rect2(1537.0, 769.0, 510.0, 126.0)
+# Wave 10, the strip y 1024 .. 1280 (generate_street_textures.py)
+const R_STENCIL_P: Rect2 = Rect2(1.0, 1025.0, 126.0, 254.0)
+const R_CART_MIA: Rect2 = Rect2(129.0, 1025.0, 254.0, 126.0)
+const R_CART_CV: Rect2 = Rect2(129.0, 1153.0, 254.0, 126.0)
+const R_GATE: Rect2 = Rect2(385.0, 1025.0, 254.0, 190.0)
+const R_COCONUT: Rect2 = Rect2(385.0, 1217.0, 254.0, 62.0)
+const R_WIFI: Rect2 = Rect2(641.0, 1025.0, 126.0, 126.0)
+const R_AC: Rect2 = Rect2(641.0, 1153.0, 126.0, 126.0)
+const R_HOTPOT: Rect2 = Rect2(769.0, 1025.0, 510.0, 126.0)
+const NAT_DARK: int = 0
+const NAT_MID: int = 1
+const NAT_LIGHT: int = 2
+const NAT_OLIVE: int = 3
+const NAT_BARK: int = 4
+const NAT_GRASS: int = 5
+const NAT_EARTH: int = 6
+const NAT_TARP: int = 7
+
+
+## A flat nature colour (NATURE in the generator: canopy, bark, grass, tarp blue).
+static func _nat(i: int) -> Rect2:
+	return _uv(Rect2(1280.0 + float(i) * 32.0 + 10.0, 1048.0, 12.0, 80.0))
 
 
 static func _v3(p: Vector2, y: float = 0.0) -> Vector3:
@@ -1103,6 +1135,8 @@ func _dress_front(f: Dictionary) -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(int(f["bid"]) % 1000000007, int(f["edge"])))
+	if str(f.get("sv", "")) != "":
+		return   # dressed by _build_sv_items (the "312" hot-pot restaurant)
 	if bool(f["skin"]):
 		_dress_tower(f, rng)
 		return
@@ -1906,6 +1940,309 @@ func _umbrella_stall(g: Geo, p: Vector2, d: Vector2, nrm: Vector2, cell: int) ->
 	g.cone(_v3(p + nrm * 0.1, 2.0), 1.25, 0.45, 8, _sw(col))
 
 
+# --- Wave 10: the Street View items of SV13.6 / 13.8 ------------------------------------------------------------------
+
+const SV_200: Vector2 = Vector2(995.0, -195.0)      # NVT "200": the coconut stall (north side), the open sheds (south)
+const SV_312: Vector2 = Vector2(1440.0, 8.0)        # NVT "312": the red-pillar hot-pot restaurant, its big shade tree
+const SV_GATE: Vector2 = Vector2(565.0, -273.0)     # "173 Hàng Tre": the white sunburst gate, north-east side
+const SV_SHED_RUN: Vector2 = Vector2(-22.0, 24.0)   # the open south-side stretch at "200", metres along NVT from the spot
+
+
+## The SV13.6 / 13.8 items (brief item 3), after the fronts and before the infill and the front dressing, so both keep
+## off them (the infill through the occupancy, the ground props through _resv). Each is found from its Street View spot
+## on its street; one that finds no free ground is skipped (stat sv_skipped, the test fails on it).
+func _build_sv_items() -> void:
+	_sv_200()
+	_sv_hotpot()
+	_sv_gate()
+
+
+## [si, Vector2(s, offset)] of the street nearest p among those named nm (or with the id), within 40 m; else [].
+func _street_near(p: Vector2, nm: String, id: int) -> Array:
+	var best: Array = []
+	var bd: float = 40.0
+	for si: int in range(_streets.size()):
+		var st: Dictionary = _streets[si]
+		if (nm != "" and str(st["name"]) != nm) or (id != 0 and int(st["id"]) != id):
+			continue
+		var pr: Vector2 = _project(si, p)
+		if absf(pr.y) < bd:
+			bd = absf(pr.y)
+			best = [si, pr]
+	return best
+
+
+## The side of street si at s whose normal (_left(d) * side) points along want.
+func _side_towards(si: int, s: float, want: Vector2) -> int:
+	return 1 if _left(_at(si, s)[1]).dot(want) > 0.0 else -1
+
+
+func _sv_add(kind: String, p: Vector2, r: float) -> void:
+	_resv.add(p, r)
+	sv_items.append([kind, p])
+	stats["sv_" + kind] = int(stats.get("sv_" + kind, 0)) + 1
+
+
+func _sv_skip(what: String) -> void:
+	stats["sv_skipped"] = str(stats.get("sv_skipped", "")) + what + " "
+
+
+## True when p is clear for an SV item of radius r: free ground, in scope, out of the hard discs.
+func _sv_ok(p: Vector2, r: float) -> bool:
+	return _scoped(p) and _ground_ok(p, r) and not _in_discs(p, _hard, r)
+
+
+## NVT "200": the coconut-drink stall under a big beige market umbrella at the north kerb, green coconuts piled on the
+## pavement; across the road the south side opens to rusty sheds with blue tarps, big trees and open land behind.
+func _sv_200() -> void:
+	var hit: Array = _street_near(SV_200, NVT_NAME, 0)
+	if hit.is_empty():
+		_sv_skip("200")
+		return
+	var si: int = hit[0]
+	var s0: float = (hit[1] as Vector2).x
+	var w: float = _streets[si]["w"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13600
+	var north: int = _side_towards(si, s0, Vector2(0.0, -1.0))
+	var done: bool = false
+	for k: int in range(31):
+		var s: float = s0 + float((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)
+		var at: Array = _at(si, s)
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(north)
+		var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + 1.5)
+		if _sv_ok(p, 0.9) and _sv_ok(p + d * 1.4, 0.3) and _sv_ok(p - d * 1.4, 0.3):
+			_coconut_stall(_g(p), p, d, nrm, rng)
+			_sv_add("coconut", p, 1.9)
+			done = true
+			break
+	if not done:
+		_sv_skip("coconut")
+	# the south side: no infill lots on the open stretch
+	var south: int = -north
+	_mark(si, south, s0 + SV_SHED_RUN.x, s0 + SV_SHED_RUN.y)
+	var sheds: int = 0
+	for o: float in [-14.0, 12.0, -10.0, 16.0, -17.0, 8.0, -6.0, 19.0]:   # two sheds, as near these spots as fits
+		if sheds == 2:
+			break
+		var at: Array = _at(si, s0 + o)
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(south)
+		var p: Vector2 = (at[0] as Vector2) + nrm * (w * 0.5 + KERB_W + 5.0)
+		var ok: bool = _sv_ok(p, 2.2)
+		for c: Vector2 in [d * 2.6 + nrm * 2.0, -d * 2.6 + nrm * 2.0, d * 2.6 - nrm * 2.0, -d * 2.6 - nrm * 2.0,
+				d * 2.2 - nrm * 4.2, -d * 2.2 - nrm * 4.2]:
+			ok = ok and _sv_ok(p + c, 0.15)
+		if ok:
+			_rust_shed(_g(p), p, d, nrm, rng)
+			_sv_add("shed", p, 3.3)
+			sheds += 1
+	if sheds < 2:
+		_sv_skip("shed")
+	for e: Vector2 in [Vector2(-21.0, 3.4), Vector2(-2.0, 4.5), Vector2(19.5, 3.6), Vector2(-7.0, 12.0), Vector2(5.0, 10.0)]:
+		var at: Array = _at(si, s0 + e.x)
+		var p: Vector2 = (at[0] as Vector2) + _left(at[1]) * float(south) * (w * 0.5 + KERB_W + e.y)
+		if _sv_ok(p, 0.7):
+			_big_tree(_g(p), p, rng.randf_range(10.0, 13.0), rng.randf_range(4.0, 5.2), rng)
+			_add_col(p, at[1], Vector3(0.6, 4.0, 0.6), 0.0)
+			_sv_add("tree", p, 0.7)
+	# open land: grass tufts and banana plants behind the pavement line
+	var s: float = s0 + SV_SHED_RUN.x
+	while s < s0 + SV_SHED_RUN.y:
+		var at: Array = _at(si, s)
+		var p: Vector2 = (at[0] as Vector2) + _left(at[1]) * float(south) * (w * 0.5 + KERB_W + rng.randf_range(3.4, 15.0))
+		if _sv_ok(p, 0.5):
+			if rng.randf() < 0.18:
+				_banana(_g(p), p, rng)
+			else:
+				_tuft(_g(p), p, rng.randf_range(0.6, 1.3), rng)
+		s += rng.randf_range(1.0, 2.2)
+
+
+## The coconut stall: a table with its sign to the road, a big beige umbrella, green coconuts piled beside it and on
+## the table, two stools. nrm points away from the road.
+func _coconut_stall(g: Geo, p: Vector2, d: Vector2, nrm: Vector2, rng: RandomNumberGenerator) -> void:
+	var n3: Vector3 = _v3(-nrm)
+	g.obox(_v3(p), n3, 0.7, 0.4, 0.0, 0.8, _sw(SW_LGREY), _sw(SW_DGREY))
+	g.face(_v3(p - nrm * 0.41), n3, 0.66, 0.42, 0.75, _uv(R_COCONUT))
+	g.obox(_v3(p + nrm * 0.15), n3, 0.03, 0.03, 0.8, 2.45, _sw(SW_LGREY), _sw(SW_LGREY))
+	g.cone(_v3(p + nrm * 0.15, 2.2), 1.85, 0.55, 8, _sw(SW_CREAM))
+	for k: int in range(14):     # the pile on the pavement beside the table
+		var q: Vector2 = p + d * rng.randf_range(0.95, 1.5) + nrm * rng.randf_range(-0.35, 0.35)
+		_coconut(g, q, 0.12 if k < 9 else 0.3, rng)
+	for k: int in range(4):      # a few on the table
+		_coconut(g, p + d * rng.randf_range(-0.5, 0.5) + nrm * rng.randf_range(-0.2, 0.2), 0.92, rng)
+	var yaw: float = atan2(d.x, d.y)
+	_put("stool", p - d * 1.2 + nrm * 0.5, yaw, _stool_col(rng), true, 0.25)
+	_put("stool", p - d * 1.3 - nrm * 0.4, yaw, _stool_col(rng), true, 0.25)
+
+
+## One green coconut: a squat double cone, its middle at height y.
+func _coconut(g: Geo, q: Vector2, y: float, rng: RandomNumberGenerator) -> void:
+	var r: float = rng.randf_range(0.1, 0.13)
+	var c: Rect2 = _nat(NAT_LIGHT if rng.randf() < 0.6 else NAT_MID)
+	g.cone(_v3(q, y), r, r * 1.1, 5, c)
+	g.cone(_v3(q, y), r, -r * 0.9, 5, c)
+
+
+## A 1-storey shed open to the road (SV13.6 "200"): rusty corrugated back and side walls, a rusty roof sloping back, a
+## blue tarp on two poles over the pavement side, boxes and tyres inside; one collider over its back half. nrm points
+## away from the road; p is the middle of its 5 x 4 m floor.
+func _rust_shed(g: Geo, p: Vector2, d: Vector2, nrm: Vector2, rng: RandomNumberGenerator) -> void:
+	var rust: Rect2 = _corr(CORR_RUST)
+	var n3: Vector3 = _v3(-nrm)
+	g.obox(_v3(p + nrm * 1.95), n3, 2.5, 0.05, 0.0, 2.6, _sw(SW_DGREY), rust)
+	for sd: float in [-2.45, 2.45]:
+		g.obox(_v3(p + d * sd), _v3(d), 2.0, 0.05, 0.0, 2.6, rust, rust)
+	var f0: Vector2 = p - nrm * 2.2
+	var b0: Vector2 = p + nrm * 2.2
+	for up: Vector3 in [Vector3.UP, Vector3.DOWN]:
+		g.quad(_v3(f0 - d * 2.7, 2.85), _v3(f0 + d * 2.7, 2.85), _v3(b0 + d * 2.7, 2.6), _v3(b0 - d * 2.7, 2.6), rust, up)
+	for sd: float in [-2.45, 2.45]:          # the front posts under the eave
+		g.obox(_v3(f0 + nrm * 0.25 + d * sd), n3, 0.05, 0.05, 0.0, 2.85, _sw(SW_DGREY), _sw(SW_DGREY))
+	var t1: Vector2 = p - nrm * 4.2
+	for up: Vector3 in [Vector3.UP, Vector3.DOWN]:
+		g.quad(_v3(f0 - d * 2.3, 2.7), _v3(f0 + d * 2.3, 2.7), _v3(t1 + d * 2.3, 2.2), _v3(t1 - d * 2.3, 2.2), _nat(NAT_TARP), up)
+	for sd: float in [-2.2, 2.2]:
+		g.obox(_v3(t1 + d * sd), n3, 0.03, 0.03, 0.0, 2.2, _sw(SW_LGREY), _sw(SW_LGREY))
+	g.hquad(_v3(p, 0.03), n3, 2.4, 1.95, _nat(NAT_EARTH), Vector3.UP)     # the earth floor
+	for k: int in range(rng.randi_range(2, 3)):
+		_put("box", p + nrm * rng.randf_range(0.6, 1.4) + d * rng.randf_range(-1.8, 1.8), rng.randf() * TAU,
+			Color(0.92, 0.9, 0.86), true, 0.4)
+	_put("tyres", p - nrm * 0.6 + d * 1.7, 0.0, Color.WHITE, true, 0.4)
+	_put("bike", p - nrm * 0.9 - d * 1.0, atan2(nrm.x, nrm.y), _paint(rng), true, BIKE_R)
+	_add_col(p + nrm * 1.0, d, Vector3(5.0, 2.6, 2.0), 0.0)
+
+
+## A big shade tree (rain tree / Indian almond, 10-14 m, SV13.6): a trunk, three limbs and three crown clumps, each a
+## flat double cone, the canopy about 2 cr across.
+func _big_tree(g: Geo, p: Vector2, h: float, cr: float, rng: RandomNumberGenerator) -> void:
+	var a: float = rng.randf() * TAU
+	var bark: Rect2 = _nat(NAT_BARK)
+	var fork: float = h * 0.38
+	g.obox(_v3(p), Vector3(cos(a), 0.0, sin(a)), 0.27, 0.27, 0.0, fork, bark, bark)
+	var cy: float = h - 3.0
+	for k: int in range(4):
+		var b: float = a + float(k) * TAU / 4.0 + rng.randf_range(-0.35, 0.35)
+		var dir := Vector2(cos(b), sin(b))
+		var off: Vector2 = dir * cr * rng.randf_range(0.45, 0.6)
+		var side: Vector2 = Vector2(-dir.y, dir.x)
+		var y: float = cy + rng.randf_range(-0.6, 0.6)
+		for wnt: Vector3 in [_v3(side), _v3(-side)]:     # the limb, a ribbon from the fork out under the clump
+			g.quad(_v3(p - side * 0.2, fork - 0.4), _v3(p + side * 0.2, fork - 0.4), _v3(p + off * 0.85 + side * 0.09, y - 0.8),
+				_v3(p + off * 0.85 - side * 0.09, y - 0.8), bark, wnt)
+		var leaf: Rect2 = _nat([NAT_DARK, NAT_MID, NAT_OLIVE, NAT_DARK][k])
+		var r: float = cr * rng.randf_range(0.55, 0.7)
+		g.cone(_v3(p + off, y), r, rng.randf_range(2.4, 3.2), 9, leaf)
+		g.cone(_v3(p + off, y), r, -rng.randf_range(1.4, 2.0), 9, leaf)
+	g.cone(_v3(p, h - 2.6), cr * 0.6, 2.6, 9, _nat(NAT_MID))         # the crown's middle
+	g.cone(_v3(p, h - 2.6), cr * 0.6, -1.6, 9, _nat(NAT_MID))
+
+
+## NVT "312": the red-pillar hot-pot restaurant with a dark fascia, on the nearest real front with room for its porch,
+## and a big shade tree at the kerb beside it.
+func _sv_hotpot() -> void:
+	var best: Dictionary = {}
+	var bd: float = 25.0
+	for f: Dictionary in _fronts:
+		if bool(f["infill"]) or bool(f["skin"]) or str(f["zone"]) != "nvt":
+			continue
+		if float(f["free"]) < 3.0 or float(f["len"]) < 6.0:
+			continue
+		var mid: Vector2 = (f["a"] + f["c"]) * 0.5
+		if mid.distance_to(SV_312) < bd and not _in_discs(mid, _hard, 8.0) and _scoped(mid):
+			bd = mid.distance_to(SV_312)
+			best = f
+	if best.is_empty():
+		_sv_skip("hotpot")
+		return
+	var f: Dictionary = best
+	f["sv"] = "hotpot"
+	var a: Vector2 = f["a"]
+	var c: Vector2 = f["c"]
+	var n: Vector2 = f["n"]
+	var dir: Vector2 = f["dir"]
+	var ln: float = f["len"]
+	var own: int = f["bid"]
+	var mid: Vector2 = (a + c) * 0.5
+	var g: Geo = _g(mid)
+	var n3: Vector3 = _v3(n)
+	var dep: float = clampf(float(f["free"]) - 0.8, 1.8, 3.0)
+	var hw: float = ln * 0.5
+	# the porch: a dark roof on red pillars, the fascia board across its road edge
+	g.slab(_v3(mid + n * dep * 0.5, 3.3), n3, hw, dep * 0.5, 0.15, _sw(SW_DGREY))
+	var np: int = maxi(2, roundi(ln / 3.0) + 1)
+	for k: int in range(np):
+		var inset: float = 0.2 if k == 0 else (-0.2 if k == np - 1 else 0.0)
+		var q: Vector2 = a.lerp(c, float(k) / float(np - 1)) + dir * inset + n * (dep - 0.18)
+		g.obox(_v3(q), n3, 0.17, 0.17, 0.0, 3.3, _sw(SW_RED), _sw(SW_RED))
+		g.obox(_v3(q), n3, 0.21, 0.21, 0.0, 0.35, _sw(SW_DGREY), _sw(SW_DGREY))
+	g.obox(_v3(mid + n * dep), n3, hw, 0.08, 3.3, 4.65, _sw(SW_BLACK), _sw(SW_BLACK))
+	var fw: float = minf(hw - 0.15, 2.5)
+	g.face(_v3(mid + n * (dep + 0.09)), n3, fw, 3.98 - fw * 0.25, 3.98 + fw * 0.25, _uv(R_HOTPOT))
+	g.face(_v3(mid + n * 0.06), n3, hw, 0.0, 3.3, _sw(SW_DGREY))   # the dim dining room behind the pillars
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31200
+	for o: float in [-1.6, 1.6]:
+		_put("set", mid + n * 1.3 + dir * o, atan2(dir.x, dir.y), _stool_col(rng), true, 1.3, own)
+	_sv_add("hotpot", mid + n * dep * 0.5, 0.1)
+	# the big shade tree at the kerb, beside the porch (first spot that is free)
+	var kerb: float = float(f["free"]) - 0.7
+	for o: float in [hw + 1.8, -hw - 1.8, hw + 3.5, -hw - 3.5, hw - 0.6, -hw + 0.6]:
+		var q: Vector2 = mid + n * kerb + dir * o
+		if _sv_ok(q, 0.5):
+			_big_tree(_g(q), q, 13.0, 5.2, rng)
+			_add_col(q, dir, Vector3(0.6, 4.0, 0.6), 0.0)
+			_sv_add("tree", q, 0.7)
+			stats["sv_hotpot_tree"] = 1
+			break
+	if not stats.has("sv_hotpot_tree"):
+		_sv_skip("hotpot_tree")
+
+
+## "173 Hàng Tre": the white metal gate with the sunburst tops between two concrete pillars, low cream walls either side,
+## on the north-east side of the lane, with its own keep-out.
+func _sv_gate() -> void:
+	var hit: Array = _street_near(SV_GATE, "", HANG_TRE_ID)
+	if hit.is_empty():
+		_sv_skip("gate")
+		return
+	var si: int = hit[0]
+	var s0: float = (hit[1] as Vector2).x
+	var w: float = _streets[si]["w"]
+	var ne: int = _side_towards(si, s0, Vector2(0.7, -0.7))
+	for k: int in range(25):
+		var s: float = s0 + float((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)
+		var at: Array = _at(si, s)
+		var d: Vector2 = at[1]
+		var nrm: Vector2 = _left(d) * float(ne)
+		var off: float = w * 0.5 + 1.3
+		while off < w * 0.5 + 8.0 and _in_footway((at[0] as Vector2) + nrm * off, 0.45):
+			off += 0.25           # the property line is behind the footway MapBuilder draws
+		var p: Vector2 = (at[0] as Vector2) + nrm * off
+		var ok: bool = _sv_ok(p, 0.3)
+		for o: float in [-2.0, -1.0, 1.0, 2.0, -3.6, 3.6]:
+			ok = ok and _sv_ok(p + d * o, 0.25)
+		if not ok:
+			continue
+		var g: Geo = _g(p)
+		var n3: Vector3 = _v3(-nrm)       # faces the lane
+		var conc: Rect2 = _sw(SW_LGREY)
+		for o: float in [-1.85, 1.85]:
+			g.obox(_v3(p + d * o), n3, 0.2, 0.2, 0.0, 2.65, conc, conc)
+			g.obox(_v3(p + d * o), n3, 0.26, 0.26, 2.65, 2.8, _sw(SW_WHITE), _sw(SW_WHITE))
+		g.face(_v3(p - nrm * 0.02), n3, 1.62, 0.04, 2.47, _uv(R_GATE))
+		g.face(_v3(p + nrm * 0.02), -n3, 1.62, 0.04, 2.47, _uv(R_GATE))
+		for o: float in [-2.9, 2.9]:      # the low cream walls either side
+			g.obox(_v3(p + d * o), n3, 0.85, 0.1, 0.0, 1.7, _sw(SW_CREAM), _sw(SW_CREAM))
+		_add_col(p, d, Vector3(7.6, 2.4, 0.4), 0.0)
+		_mark(si, ne, s - 4.0, s + 4.0)
+		_sv_add("gate", p, 2.6)
+		return
+	_sv_skip("gate")
+
+
 func _build_lanes_places() -> void:
 	for si: int in range(_streets.size()):
 		var st: Dictionary = _streets[si]
@@ -2021,14 +2358,18 @@ func _scrub(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> voi
 	_mark(si, side, gap.x, gap.y)
 
 
+## A grass tuft: five leaning blades (Wave 10: blades in the nature greens, the crossed squares read as green boxes).
 func _tuft(g: Geo, p: Vector2, h: float, rng: RandomNumberGenerator) -> void:
-	var r: Rect2 = _sw(SW_GREEN if rng.randf() < 0.6 else SW_MINT)
+	var uc: Vector2 = _nat([NAT_MID, NAT_OLIVE, NAT_GRASS, NAT_LIGHT][rng.randi_range(0, 3)]).get_center()
 	var a: float = rng.randf() * PI
-	for k: int in range(2):
-		var d := Vector2(cos(a + float(k) * PI * 0.5), sin(a + float(k) * PI * 0.5))
+	for k: int in range(5):
+		var b: float = a + float(k) * PI / 5.0 + rng.randf_range(-0.2, 0.2)
+		var d := Vector2(cos(b), sin(b))
 		var nn: Vector3 = _v3(Vector2(-d.y, d.x))
-		g.face(_v3(p), nn, h * 0.55, 0.0, h, r)
-		g.face(_v3(p), -nn, h * 0.55, 0.0, h, r)
+		var tip: Vector3 = _v3(p + Vector2(-d.y, d.x) * rng.randf_range(-0.35, 0.35) * h + d * rng.randf_range(-0.2, 0.2) * h,
+			h * rng.randf_range(0.7, 1.0))
+		for wnt: Vector3 in [nn, -nn]:
+			g.tri(_v3(p - d * h * 0.2), _v3(p + d * h * 0.2), tip, uc, uc, uc, wnt, Color.WHITE)
 	stats["tufts"] = int(stats.get("tufts", 0)) + 1
 
 

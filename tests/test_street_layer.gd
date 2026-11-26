@@ -10,6 +10,8 @@
 #     FPT campus plot; the hard discs (the BE6 site disc of 60 m around BE6Site.center(), every keepout() disc, and two
 #     fake discs standing in for the Wave 10 scripts that do not exist yet) hold no ground prop, collider, mesh vertex or
 #     POI label; neither does the campus plot.
+#   - Wave 10, the Street View items (SV13.6 / 13.8): the coconut stall and the open sheds at NVT "200", the hot-pot
+#     restaurant at "312", the sunburst gate at "173 Hàng Tre", each near its spot and on its side of the road.
 # Run:  bash tools/gdtest.sh tests/test_street_layer.gd
 extends SceneTree
 
@@ -76,6 +78,37 @@ func _initialize() -> void:
 	var plot_v: Variant = md.landmark("campus_plot")
 	plot = MapBuilder._open(MapData.poly(plot_v)) if plot_v is Array else PackedVector2Array()
 	_check(plot.size() >= 3, "the FPT campus plot is in the data")
+	# Wave 10 brief item 3, the SV13.6 / 13.8 items: the coconut stall on the north side of NVT "200", two rusty sheds
+	# and big trees on its south side, the hot-pot restaurant at "312" with its big tree, the white sunburst gate on the
+	# north-east side of "173 Hàng Tre"; each near its Street View spot and on its side of the road (read from the map
+	# data, not from the layer)
+	_check(not s.has("sv_skipped"), "no SV item skipped (%s)" % str(s.get("sv_skipped", "")))
+	var sv_want: Dictionary = {"sv_coconut": 1, "sv_shed": 2, "sv_hotpot": 1, "sv_gate": 1, "sv_hotpot_tree": 1}
+	for k: String in sv_want.keys():
+		_check(int(s.get(k, 0)) == int(sv_want[k]), "SV item %s: %d (want %d)" % [k, int(s.get(k, 0)), int(sv_want[k])])
+	_check(int(s.get("sv_tree", 0)) >= 4, "big shade trees at 200 and 312 (%d)" % int(s.get("sv_tree", 0)))
+	print("  sv_items ", layer.sv_items)
+	var sv_bad: Array = []
+	for e: Array in layer.sv_items:
+		var kind: String = e[0]
+		var p: Vector2 = e[1]
+		var ok: bool = true
+		match kind:
+			"coconut":
+				ok = p.distance_to(StreetLayer.SV_200) < 20.0 and _road_side(md, StreetLayer.NVT_NAME, 0, p).dot(Vector2(0.0, -1.0)) > 0.5
+			"shed":
+				ok = p.distance_to(StreetLayer.SV_200) < 30.0 and _road_side(md, StreetLayer.NVT_NAME, 0, p).dot(Vector2(0.0, 1.0)) > 0.5
+			"hotpot":
+				ok = p.distance_to(StreetLayer.SV_312) < 25.0
+			"gate":
+				ok = p.distance_to(StreetLayer.SV_GATE) < 15.0 and _road_side(md, "", StreetLayer.HANG_TRE_ID, p).dot(Vector2(0.7, -0.7)) > 0.5
+			"tree":
+				ok = p.distance_to(StreetLayer.SV_200) < 40.0 or p.distance_to(StreetLayer.SV_312) < 40.0
+		if _in_hard(p) or _in_plot(p) or _in_keep(p):
+			ok = false
+		if not ok:
+			sv_bad.append("%s at %s" % [kind, p])
+	_check(sv_bad.is_empty(), "every SV item near its spot, on its side, out of the keep-clear and hard discs %s" % str(sv_bad))
 	var n_inst: int = 0
 	for key: String in layer._ground.keys():
 		var ge: Array = layer._ground[key]
@@ -331,7 +364,7 @@ func _initialize() -> void:
 				tab_ok = false
 	_check(tab_ok, "sign tables inside the atlas")
 	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
-	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
+	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1280, "atlas loads 2048 x 1280")
 	# texture memory: S3TC where the compressor exists (both atlases about 2.8 MB), else the RGBA8 fallback (about 14 MB)
 	var img := Image.load_from_file("res://assets/textures/street_signs.png")
 	StreetLayer.compress_image(img)
@@ -448,6 +481,22 @@ func _keep_discs(md: MapData, cine: PackedVector2Array) -> void:
 
 
 var plot: PackedVector2Array = PackedVector2Array()
+
+
+## Unit vector from the nearest point of the map road (named nm, or with the id) to p.
+func _road_side(md: MapData, nm: String, id: int, p: Vector2) -> Vector2:
+	var best: float = INF
+	var out := Vector2.ZERO
+	for r: Dictionary in md.roads():
+		if (nm != "" and str(r.get("name", "")) != nm) or (id != 0 and int(r.get("id", 0)) != id):
+			continue
+		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+		for i: int in range(pts.size() - 1):
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+			if q.distance_to(p) < best:
+				best = q.distance_to(p)
+				out = (p - q).normalized()
+	return out
 
 
 func _in_hard(q: Vector2) -> bool:

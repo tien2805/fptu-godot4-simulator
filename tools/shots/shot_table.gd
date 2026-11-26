@@ -1118,4 +1118,12 @@ const SHOTS: Array = [
 		"place": "Nguyen Van Tang, route 3300 m", "desc": "The road crowd (zone road) from about 8 m"},
 	{"id": "w10s_seated_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["route", 3300, 0, 0, 0], "face": ["route", 3300, 0, 0, 20], "pos": ["route", 3300, -3.5, 1.8, -4], "look": ["route", 3300, -4.5, 0.8, 12], "fov": 65.0, "after": [["perf"]],
 		"place": "Nguyen Van Tang, the pavement", "desc": "The stool sets, the seated people, carts and the shipper asleep on his bike, morning"},
+	{"id": "w10s_coconut_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 990.5, 0.1, -193.9], "pos": ["abs", 990.5, 1.7, -193.9], "look": ["abs", 998.2, 1.2, -199.4], "fov": 70.0, "after": [["perf"]],
+		"place": "Nguyen Van Tang \"200\", north kerb", "desc": "SV13.6: the coconut stall under the big beige umbrella, coconuts piled on the pavement, morning"},
+	{"id": "w10s_sheds_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 989.9, 0.1, -201.6], "pos": ["abs", 989.9, 1.7, -201.6], "look": ["abs", 979.6, 2.0, -194.3], "fov": 70.0, "after": [["perf"]],
+		"place": "Nguyen Van Tang \"200\", south side", "desc": "SV13.6: the open rusty sheds with blue tarps, the big shade trees, open land behind, morning"},
+	{"id": "w10s_hotpot_front_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 1432.0, 0.1, 17.5], "pos": ["abs", 1432.0, 1.7, 17.5], "look": ["abs", 1426.0, 3.0, 3.0], "fov": 70.0, "after": [["perf"]],
+		"place": "Nguyen Van Tang \"312\", across the road", "desc": "SV13.6: the hot-pot restaurant face on, red pillars, dark fascia, its shade tree, morning"},
+	{"id": "w10s_gate_front_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 560.9, 0.1, -267.1], "pos": ["abs", 560.9, 1.7, -267.1], "look": ["abs", 565.5, 1.4, -273.7], "fov": 70.0, "after": [["perf"]],
+		"place": "Duong Hang Tre \"173\", across the lane", "desc": "SV13.8: the white sunburst gate face on, concrete pillars, morning"},
 ]
