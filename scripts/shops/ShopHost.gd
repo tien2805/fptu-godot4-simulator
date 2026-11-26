@@ -13,9 +13,9 @@
 #     plays the eat clip for EAT_S at the stall; "Mang đi" puts the dish in the bag. Trà đá pins the nearest lost card not
 #     found yet on the map ("Hóng chuyện"), or tells a prank still to do when every card is found.
 #   - Radar blips (FreeRoam.blip_sources, rebuilt at 4 Hz): the places within BLIP_M, the found bus stops, the Trà đá pin.
-#   - Map pins: square pins with the shop names and the found stops (green). FreeRoam._sync_map_hotspots is stream
-#     week's, so ShopHost adds its pins to the map's list when the map opens (deferred after FreeRoam's own sync) and
-#     re-adds them at 4 Hz while the map is open if a sync dropped them (map_pins() is public for a cleaner hook later).
+#   - Map pins: map_pins(), square pins with the shop names and the found stops (green). They reach the [M] map only
+#     through FreeRoam._sync_map_hotspots (stream week's file, one line for the integrator): any list set from outside
+#     is undone by that sync at the HUD rate, and each round trip redraws the map's static layer.
 #   - The buff chips (TOP_LEFT order 3, a roam claim: quiet in a mission) and, when a mission takes the HUD while a buff
 #     runs, the start line "Đang có: ..." for Buffs.LINE_S.
 #   - VèoBus (BusStops, a child), the garage's looks on the free-roam bike (Garage.apply_looks), the completion groups
@@ -85,7 +85,6 @@ var _quiet_was: bool = false
 var _line_t: float = 0.0
 var _eat_t: float = 0.0
 var _eat_controls: bool = true
-var _pins_cache: Array = []
 
 
 static func attach(r: Node3D) -> Node:
@@ -136,9 +135,6 @@ func _setup() -> void:
 	bus.setup(roam)
 	_build_hud()
 	Garage.apply_looks(roam.get("bike") as PlayerBike)
-	var mo: Variant = roam.get("map_overlay")
-	if mo is Control:
-		(mo as Control).visibility_changed.connect(_on_map_toggled)
 
 
 func ui() -> ShopUI:
@@ -649,8 +645,6 @@ func hong_chuyen() -> String:
 		hong_card = best
 		hong_pin = Vector2(pos[best].x, pos[best].z)
 		line = T_HONG_CARD
-		_pins_cache.clear()
-		_sync_map()
 	else:
 		for pr: Dictionary in MischiefBook.PRANKS:
 			if not Progress.done("prank", String(pr["id"])):
@@ -662,7 +656,7 @@ func hong_chuyen() -> String:
 
 
 # ---------------------------------------------------------------------------
-# 4 Hz: blips, chips, the start line, the map pins, the eat clip's end
+# 4 Hz: blips, chips, the start line, the eat clip's end
 # ---------------------------------------------------------------------------
 func _process(delta: float) -> void:
 	if eating:
@@ -677,13 +671,9 @@ func _process(delta: float) -> void:
 		return
 	_tick_blips()
 	_tick_hud()
-	var mo: Variant = roam.get("map_overlay")
-	if mo is Control and (mo as Control).visible:
-		_sync_map()
 	if hong_card >= 0 and Collectibles.found(hong_card):
 		hong_card = -1
 		hong_pin = null
-		_pins_cache.clear()
 
 
 func _tick_blips() -> void:
@@ -759,10 +749,10 @@ func _tick_hud() -> void:
 			_line_t = 0.0
 
 
-## The shops' map pins: [pos, colour, name, "square", false] per place, the found stops, the Trà đá pin.
+## The shops' map pins: [pos, colour, name, "square", false] per place, the found stops, the Trà đá pin. Built on each
+## call (the places are cached by place_all): FreeRoam._sync_map_hotspots appends them, and the map redraws its static
+## layer only when the list changes.
 func map_pins() -> Array:
-	if not _pins_cache.is_empty():
-		return _pins_cache
 	var out: Array = []
 	var spots: Dictionary = place_all(roam)
 	for pl: Dictionary in ShopData.PLACES:
@@ -776,31 +766,7 @@ func map_pins() -> Array:
 		out.append_array(bus.map_pins())
 	if hong_pin is Vector2:
 		out.append([hong_pin, HONG_COLOR, T_HONG_PIN, "square", false])
-	_pins_cache = out
 	return out
-
-
-func _on_map_toggled() -> void:
-	_pins_cache.clear()
-	call_deferred("_sync_map")
-
-
-## Adds the pins to the map's list when FreeRoam's own sync left them out.
-func _sync_map() -> void:
-	if roam == null or not is_instance_valid(roam):
-		return
-	var mo: Variant = roam.get("map_overlay")
-	if not (mo is Control) or not (mo as Control).visible or not mo.has_method("set_hotspots"):
-		return
-	var mine: Array = map_pins()
-	if mine.is_empty():
-		return
-	var have: Array = mo.get("hotspot_pts")
-	if have.size() >= mine.size() and have[have.size() - mine.size()] == mine[0] and have.back() == mine.back():
-		return
-	var all: Array = have.duplicate()
-	all.append_array(mine)
-	mo.call("set_hotspots", all)
 
 
 # ---------------------------------------------------------------------------
