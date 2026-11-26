@@ -158,6 +158,7 @@ func _run() -> String:
 		_check_verges(md, f, "vinhomes")
 		_check_locality(world, f)
 	_check(ms_vin < 5000, "vinhomes with palms builds in < 5000 ms (got %d)" % ms_vin)
+	_check_caps(vin, "vinhomes")
 	vin.free()
 
 	var cor: Node3D = MapBuilder.build_region(world, md, "corridor", {"palms": true, "labels": false, "lod": 1})
@@ -174,6 +175,7 @@ func _run() -> String:
 		_check(outside == 0, "corridor palms stay inside the route buffer (%d outside)" % outside)
 		_check_placement(md, ctx, f, "corridor")
 		_check_verges(md, f, "corridor")
+	_check_caps(cor, "corridor")
 	cor.free()
 	# palm_verge (Stage 1: palms behind the RoadManager route-tree row): the palm line moves out from every carriageway
 	var near_pts: PackedVector3Array = MapBuilder.palm_points(md, "corridor", {})
@@ -193,6 +195,7 @@ func _run() -> String:
 		var cb: Array = _nodes_of(f, "StaticBody3D")
 		_check(cb.size() == 1 and _nodes_of(cb[0], "CollisionShape3D").size() == n_cam, "palm_colliders -> one StaticBody3D with one shape per palm")
 		_check_placement(md, ctx, f, "campus")
+	_check_caps(cam, "campus")
 	cam.free()
 
 	# no palms unless asked (classic scenes keep their node content)
@@ -354,6 +357,23 @@ func _check_verges(md: MapData, field: Node3D, label: String) -> void:
 
 ## Locality (MapBuilder header "PALMS"): a palm's transform is a function of its own base only, so the same point gets
 ## the same palm in a field of another size, and MapBuilder.palm_xform(p) is what the field shows.
+## rs-roads fix round (nit "locality"): a palm's place is local only while neither cap fires (the palm re-spacing of
+## palm_points, the park-tree decimation of _build_areas: either moves every palm of the region). Fail early: a region
+## within 10 % of MAX_PALMS_PER_REGION or MAX_TREES_PER_REGION.
+func _check_caps(region_root: Node3D, label: String) -> void:
+	var f: Node = region_root.get_node_or_null("PalmField")
+	var n_palms: int = int(f.get_meta("palm_count", 0)) if f else 0
+	var n_trees: int = 0
+	var th: Node = region_root.get_node_or_null("Trees")
+	if th:
+		for c: Node in th.get_children():
+			if c is MultiMeshInstance3D and (c as MultiMeshInstance3D).multimesh:
+				n_trees += (c as MultiMeshInstance3D).multimesh.instance_count
+	print("  %s caps: %d palms of %d, %d park trees of %d" % [label, n_palms, MapBuilder.MAX_PALMS_PER_REGION, n_trees, MapBuilder.MAX_TREES_PER_REGION])
+	_check(n_palms < int(MapBuilder.MAX_PALMS_PER_REGION * 0.9), "%s: %d palms, within 10 %% of the cap %d (the re-spacing would move every palm)" % [label, n_palms, MapBuilder.MAX_PALMS_PER_REGION])
+	_check(n_trees < int(MapBuilder.MAX_TREES_PER_REGION * 0.9), "%s: %d park trees, within 10 %% of the cap %d (the decimation would move every palm)" % [label, n_trees, MapBuilder.MAX_TREES_PER_REGION])
+
+
 func _check_locality(world: Node3D, field: Node3D) -> void:
 	var pts: PackedVector3Array = field.get_meta("palm_points", PackedVector3Array())
 	var crowns: Array = (field.get_node("Crowns") as MultiMeshInstance3D).multimesh.get_meta("cine_xforms", [])
