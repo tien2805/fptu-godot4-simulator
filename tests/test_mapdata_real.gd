@@ -454,7 +454,32 @@ func _podium_plan() -> void:
 			_check(c >= lo and c <= hi, "cell_of(%s, %d) = %d in %d..%d" % [kind2, s, c, lo, hi])
 			hit[c] = true
 		_check(hit.size() == hi - lo + 1, "cell_of(%s) reaches every cell of its kind" % kind2)
-	print("  podium plan over %d bays: %s" % [n, ", ".join(shares)])
+	# S6: bays(b) on the raw JSON ring: one entry per edge, the bays fill the edge, the normal points out
+	var n_edges: int = 0
+	var n_bays: int = 0
+	for b: Dictionary in md.buildings():
+		if str(b.get("skin", "")) == "":
+			continue
+		var ring: PackedVector2Array = MapData.poly(b["outer"])
+		var es: Array = PodiumPlan.bays(b)
+		_check(es.size() == ring.size() - 1, "%d: one bays() entry per edge" % int(b["id"]))
+		for e: Dictionary in es:
+			var i: int = int(e["edge"])
+			var length: float = ring[i].distance_to(ring[i + 1])
+			n_edges += 1
+			n_bays += int(e["count"])
+			_check(int(e["count"]) == floori(length / PodiumPlan.BAY_M) and absf(float(e["count"]) * float(e["width"]) - (length if int(e["count"]) > 0 else 0.0)) < 0.01,
+				"%d edge %d: %d bays fill %.2f m" % [int(b["id"]), i, int(e["count"]), length])
+			if int(e["count"]) == 0:
+				continue
+			var nrm: Vector2 = e["normal"]
+			var mid: Vector2 = PodiumPlan.bay_mid(e, int(e["count"]) / 2)
+			_check(absf(nrm.length() - 1.0) < 0.001 and not Geometry2D.is_point_in_polygon(mid + nrm * 0.05, ring)
+				and Geometry2D.is_point_in_polygon(mid - nrm * 0.05, ring), "%d edge %d: the normal points out" % [int(b["id"]), i])
+			var c: int = PodiumPlan.cell_for(int(b["id"]), i, 0)
+			_check(c == PodiumPlan.cell_of(PodiumPlan.bay_kind(int(b["id"]), i, 0), PodiumPlan.seed_of(int(b["id"]), i, 0)), "cell_for = cell_of(bay_kind, seed_of)")
+	_check(n_bays > 1000, "bays over the skinned towers (%d on %d edges)" % [n_bays, n_edges])
+	print("  podium plan over %d bays: %s; bays(): %d bays on %d edges" % [n, ", ".join(shares), n_bays, n_edges])
 
 
 func _city_props() -> void:
