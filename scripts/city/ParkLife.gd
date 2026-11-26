@@ -13,7 +13,8 @@
 #   fairy-light dots (the lantern zone). UV is in "pixel" units: one LED dot per unit.
 # Look sets "cây đèn" (named line in LookSwitch): A 1.6, B 2.4 (default), C 3.2 = tree_energy (pick()).
 #
-# Clusters (one MeshInstance3D each, at most three surfaces: vertex colour, lattice / net alpha scissor, paving / sand;
+# Clusters (one MeshInstance3D each, at most two surfaces: vertex colour, lattice / net alpha scissor or sand; the paving
+# of every cluster in one shadowless "ParkPaving"; shadows only on LightPark, Lawn and VinWonders;
 # palms through CityProps.multimesh). Every piece passes spot_free(): off carriageways and their aprons, footway ribbons,
 # buildings, water, pools, the street stream's `night_market` rectangle, and CINE_CLEAR_M from every baked cinematic
 # stage (NightRoads.cine_clear_points). Colliders (one StaticBody3D, MAX_SHAPES): trunks, masts, the big top, towers and
@@ -80,7 +81,7 @@ vec3 cycle(float t) {
 
 void fragment() {
 	float mode = UV2.y;
-	vec3 col = COLOR.rgb;
+	vec3 col = pow(COLOR.rgb, vec3(2.2));   // the vertex colours are sRGB hexes
 	float e = static_energy;
 	if (mode < 0.5) {
 		col = cycle(TIME * speed + UV2.x + UV.y * 0.03 + UV.x * 0.015);
@@ -116,6 +117,7 @@ var body: StaticBody3D = null
 var md: MapData = null
 
 var _glow_geo: Geo = null
+var _paving: Geo = null               # the flat paving of every cluster: one surface, no shadows
 var _segs: Array = []                 # [a: Vector2, b: Vector2, clear: float]
 var _grid: Dictionary = {}            # Vector2i -> PackedInt32Array of _segs indices
 var _polys: Array = []                # [poly: PackedVector2Array, bbox: Rect2, kind: String]
@@ -389,6 +391,7 @@ static func material(key: String) -> StandardMaterial3D:
 		return _mats[key]
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true      # the colour table is in sRGB hexes (as MapBuilder's vertex-colour props)
 	m.roughness = 0.9
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	match key:
@@ -413,6 +416,7 @@ func build(m: MapData) -> void:
 	md = m
 	_index()
 	_glow_geo = Geo.new()
+	_paving = Geo.new()
 	body = StaticBody3D.new()
 	body.name = "ParkBody"
 	add_child(body)
@@ -421,6 +425,7 @@ func build(m: MapData) -> void:
 	_build_beach()
 	_build_vinwonders()
 	_build_golf()
+	_mesh_node("ParkPaving", [[_paving, material("paving")]], 700.0, false)
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
@@ -605,9 +610,8 @@ func _build_light_park() -> void:
 		var r: float = float(b[2])
 		var h: float = float(b[3])
 		_super_tree(trees, lattice, c, r, h, i)
-	var paving := Geo.new()
-	_light_park_props(trees, paving, beds)
-	_mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")], [paving, material("paving")]], 700.0, true)
+	_light_park_props(trees, _paving, beds)
+	_mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")]], 700.0, true)
 
 
 ## Around the trees (brief parks item 2, SV5.2): the paved plaza (the beds' hull + 6 m), 30 warm globe bollards in pairs,
@@ -783,8 +787,7 @@ func _build_lawn() -> void:
 	var c := Vector2(float(lw[0]), float(lw[1]))
 	var r: float = float(lw[2])
 	var g := Geo.new()
-	var paving := Geo.new()
-	paving.annulus(Vector3(c.x, 0.027, c.y), r, r + 4.0, 72, Color.WHITE, PAVING_TILE_M)
+	_paving.annulus(Vector3(c.x, 0.027, c.y), r, r + 4.0, 72, Color.WHITE, PAVING_TILE_M)
 	var palm_r: float = r + 8.0
 	# the big top: due south of the lawn, moved further from D2A when it would come closer than TENT_ROAD_CLEAR
 	var tent := c + Vector2(0.0, palm_r + 4.0 + TENT_R)
@@ -817,7 +820,7 @@ func _build_lawn() -> void:
 	var tee: Vector2 = tent + Vector2(-TENT_R - 9.0, 2.0)
 	if spot_free(tee, 3.0):
 		_teepee(g, tee)
-	_mesh_node("Lawn", [[g, material("vc")], [paving, material("paving")]], 600.0, true)
+	_mesh_node("Lawn", [[g, material("vc")]], 600.0, true)
 
 
 func _big_top(g: Geo, p: Vector2) -> void:
@@ -999,7 +1002,7 @@ func _build_beach() -> void:
 				_place("kayak", p)
 				placed_k += 1
 		k2 += step
-	_mesh_node("Beach", [[sand, material("sand")], [g, material("vc")]], 500.0, true)
+	_mesh_node("Beach", [[sand, material("sand")], [g, material("vc")]], 500.0, false)
 
 
 static func _suv(p: Vector3) -> Vector2:
@@ -1366,7 +1369,7 @@ func _build_golf() -> void:
 	for k: int in range(1, poly.size()):
 		var i: int = (e0 + k) % poly.size()
 		_net_side(g, net, poly[i], poly[(i + 1) % poly.size()], c, k == 1, k == poly.size() - 1)
-	_mesh_node("Golf", [[g, material("vc")], [net, material("net")]], VW_RANGE_M, true)
+	_mesh_node("Golf", [[g, material("vc")], [net, material("net")]], VW_RANGE_M, false)
 
 
 func _golf_shed(g: Geo, pa: Vector2, pb: Vector2, c: Vector2) -> void:
