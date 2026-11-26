@@ -23,7 +23,12 @@
 #   - the contracts of home and sound2: change_clothes() (up to CLOTHES_STARS stars, refused while seen, CLOTHES_CD_S
 #     cooldown; a change to 0 stars is an escape), in_room_decay(on) and the roam meta "in_room" (nobody sees him, the heat
 #     and the lose timer run ROOM_DECAY_K times as fast), heat / stars / seen;
-#   - the ways-out tips, each shown once a run ("Mẹo: ...", TIPS), one per star rise.
+#   - the ways-out tips, each shown once a run ("Mẹo: ...", TIPS), one per star rise;
+#   - bike heat (10.2): a pedestrian knocked down by the bike (PedestrianSpawner.pedestrian_hit "bike") at BIKE_HIT_KMH
+#     or more adds BIKE_HIT_HEAT, BIKE_TRIPLE_N inside BIKE_TRIPLE_S add BIKE_TRIPLE_HEAT more; never in a mission, a
+#     cinematic or within MARKER_FREE_M of a shown story marker;
+#   - the catch on the bike: a pursuer bike (RoamTraffic.pursuer_near) within BIKE_CATCH_R of the riding player for
+#     BIKE_CATCH_S (checked at the slow tick) blows the whistle and pulls him over: he gets off, then the catch.
 class_name WantedDirector
 extends Node3D
 
@@ -36,6 +41,8 @@ signal cleared
 signal escaped(peak: int)
 signal busted(catcher: String)
 signal service_started(on_campus: bool)
+## w10-world2: a pursuer bike pulled the riding player over (vehicle index), just before the catch.
+signal pulled_over(idx: int)
 
 const STAR_HEAT: Array[float] = [4.0, 12.0, 25.0]
 const LOSE_S: Array[float] = [12.0, 20.0, 30.0]
@@ -88,6 +95,14 @@ const TIPS: Array = [
 	["bus", 1, "Mẹo: lên VèoBus khi không ai thấy"],
 ]
 static var tips_shown: Dictionary = {}
+const BIKE_HIT_KMH: float = 30.0
+const BIKE_HIT_HEAT: float = 1.0
+const BIKE_TRIPLE_N: int = 3
+const BIKE_TRIPLE_S: float = 10.0
+const BIKE_TRIPLE_HEAT: float = 4.0
+const MARKER_FREE_M: float = 150.0
+const BIKE_CATCH_R: float = 6.0
+const BIKE_CATCH_S: float = 3.0
 
 var heat: float = 0.0
 var stars: int = 0
@@ -166,6 +181,11 @@ var _tell_at: float = -INF
 var _blink: bool = true
 var _tell_bubble: Label3D = null
 var _tell_left: float = 0.0
+## Bike heat: the hits that counted, their clock times inside BIKE_TRIPLE_S; the catch on the bike.
+var bike_hits: int = 0
+var _hit_times: Array[float] = []
+var bike_catch_t: float = 0.0
+var bike_catches: int = 0
 
 
 ## opts: player, roam (FreeRoam: roam_position, find_free_spot, play_cinematic, bike), md (MapData: campus plot), traffic,
@@ -191,6 +211,9 @@ func setup(opts: Dictionary) -> void:
 	var bs: Variant = roam.get("blip_sources") if roam else null
 	if bs is Array and not (bs as Array).has(self):
 		(bs as Array).append(self)        # w9-allies: wanted_radar blips
+	var sp: Variant = roam.get("pedestrians") if roam else null
+	if sp is Object and is_instance_valid(sp) and (sp as Object).has_signal("pedestrian_hit"):
+		(sp as Object).connect("pedestrian_hit", _on_ped_hit)   # w10-world2: bike heat
 
 
 func _exit_tree() -> void:
@@ -445,6 +468,7 @@ func set_stars(n: int, as_escape: bool = false) -> void:
 # ---------------------------------------------------------------------------
 func _slow_tick() -> void:
 	in_room = roam != null and bool(roam.get_meta(&"in_room", false))
+	_bike_catch_step()
 	_tell_check()
 	if telling_off:
 		_blink = not _blink
@@ -518,6 +542,107 @@ func _tell_follow() -> void:
 		tell_ped = null
 		return
 	_tell_bubble.global_position = tell_ped.global_position + Vector3(0.0, 2.25, 0.0)
+
+
+## The player rides his bike (FreeRoam.mounted).
+func mounted() -> bool:
+	return roam != null and bool(roam.get("mounted"))
+
+
+# ---------------------------------------------------------------------------
+# w10-world2: bike heat and the catch on the bike (spec 10.2)
+# ---------------------------------------------------------------------------
+func _on_ped_hit(_ped: Node, kind: String) -> void:
+	if kind != "bike":
+		return
+	var b: Variant = roam.get("bike") if roam else null
+	if not (b is Object) or not is_instance_valid(b):
+		return
+	# PedestrianSpawner keeps BIKE_SPEED_KEEP of the speed before it sends the signal
+	bike_hit(float((b as Object).get("current_speed_ms")) / PedestrianSpawner.BIKE_SPEED_KEEP * 3.6)
+
+
+## A pedestrian knocked down by the bike at `kmh` (the speed before the hit): BIKE_HIT_HEAT at BIKE_HIT_KMH or more, and
+## BIKE_TRIPLE_HEAT more for the BIKE_TRIPLE_N-th inside BIKE_TRIPLE_S. false = it did not count.
+func bike_hit(kmh: float) -> bool:
+	if kmh < BIKE_HIT_KMH - 1e-3 or state != "free" or not bike_heat_ok():
+		return false
+	bike_hits += 1
+	while not _hit_times.is_empty() and clock - _hit_times[0] > BIKE_TRIPLE_S:
+		_hit_times.remove_at(0)
+	_hit_times.append(clock)
+	add_heat(BIKE_HIT_HEAT, target_pos(), "bike_hit")
+	if _hit_times.size() >= BIKE_TRIPLE_N:
+		_hit_times.clear()
+		add_heat(BIKE_TRIPLE_HEAT, target_pos(), "bike_hit")
+	return true
+
+
+## Bike heat counts: no story mission, no cinematic, no shown story marker within MARKER_FREE_M (the commute is free).
+func bike_heat_ok() -> bool:
+	if roam == null:
+		return true
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return false
+	if roam.get("cine_player") != null:
+		return false
+	return not near_story_marker(target_pos(), MARKER_FREE_M)
+
+
+## A shown story marker (StoryRoam.marker_pos, the map plane) within r of p.
+func near_story_marker(p: Vector3, r: float) -> bool:
+	var sr: Variant = roam.get("story_roam") if roam else null
+	if not (sr is Object) or not is_instance_valid(sr):
+		return false
+	var mp: Variant = (sr as Object).get("marker_pos")
+	if not (mp is Dictionary):
+		return false
+	var p2 := Vector2(p.x, p.z)
+	for v: Variant in (mp as Dictionary).values():
+		if v is Vector2 and (v as Vector2).distance_to(p2) <= r:
+			return true
+	return false
+
+
+## At the slow tick: a pursuer bike within BIKE_CATCH_R of the riding player; BIKE_CATCH_S in all (any pursuer) pulls
+## him over.
+func _bike_catch_step() -> void:
+	if stars == 0 or state != "free" or not catch_enabled or traffic == null or not mounted() or star1_safe():
+		bike_catch_t = 0.0
+		return
+	var idx: int = traffic.pursuer_near(target_pos(), BIKE_CATCH_R)
+	if idx < 0:
+		bike_catch_t = 0.0
+		return
+	bike_catch_t += SLOW_S
+	if bike_catch_t >= BIKE_CATCH_S - 1e-6:
+		_pull_over(idx)
+
+
+## The whistle, the rider gets off beside his bike (a free spot near when the side is blocked), then the catch. Nowhere
+## to get off: tried again at the next slow tick.
+func _pull_over(idx: int) -> void:
+	var ok: bool = roam.has_method("dismount_bike") and bool(roam.call("dismount_bike"))
+	if not ok and roam.has_method("find_free_spot"):
+		var t: Vector3 = target_pos()
+		var spot: Variant = roam.call("find_free_spot", t, t.y, 4)
+		ok = spot is Vector3 and bool(roam.call("dismount_bike", spot))
+	if not ok or mounted():
+		bike_catch_t = BIKE_CATCH_S - SLOW_S
+		return
+	bike_catch_t = 0.0
+	bike_catches += 1
+	StingerAudio.one_shot(self, "whistle", -2.0)
+	pulled_over.emit(idx)
+	_caught("police", null)
+
+
+## A catch by `role` (o = the officer, null for a pursuer bike): the bust.
+func _caught(role: String, o: Officer) -> void:
+	if o != null:
+		bust(o)
+	else:
+		bust_as(role)
 
 
 ## One way-out tip a star rise, each once a run (TIPS): the first not yet shown whose star count fits.
@@ -883,14 +1008,20 @@ func _check_catch(delta: float) -> void:
 
 ## Freeze, "BỊ TÓM!" stamp, then the busted cutscene (A1 CinePlayer through FreeRoam.play_cinematic), then community service.
 func bust(o: Officer) -> void:
+	bust_as(o.role if o else "guard")
+
+
+## The bust by `role` (an Officer role; w10-world2: a pursuer bike busts as "police").
+func bust_as(role: String) -> void:
 	if state != "free":
 		return
 	state = "stamp"
 	busts += 1
 	catch_t = 0.0
+	bike_catch_t = 0.0
 	refresh_hud()                            # stars and search circle off during the stamp, cutscene and chore
 	_update_search()
-	catcher = o.role if o else "guard"
+	catcher = role
 	bust_on_campus = is_campus(target_pos())
 	busted.emit(catcher)
 	_set_cine_flag(true)                 # Esc must not open the pause menu during the stamp

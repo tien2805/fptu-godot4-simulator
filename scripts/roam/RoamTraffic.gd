@@ -14,6 +14,10 @@
 # PedestrianSpawner.spawn_fleer); a rocket launches it, flips it onto its roof with a smoke column. Halted and wrecked
 # vehicles stay as obstacles and are recycled after HALT_RECYCLE_S out of view. Stop zones (sầu riêng stink clouds) stop
 # every vehicle inside them for a while. Queries for analytic ray tests: active_indices, vehicles_near, vehicle_box.
+# w10-world2 (spec 10.2): while the player rides, a police bike within PURSUE_M leaves its lane and chases him off the lane
+# (pursuing, still police_state "ride": sirens and counts unchanged) toward police_slot_fn's point (the box-in slots) or a
+# point PURSUE_GAP_M behind him; it never gets off while he rides; he gets off: the rider gets off too; outrun beyond
+# PURSUE_LOSE_M: the bike stops (WantedDirector sends a fresh one). pursuer_near() is WantedDirector's catch query.
 class_name RoamTraffic
 extends Node3D
 
@@ -71,6 +75,12 @@ const POLICE_NEAR_M: float = 60.0           # ... or within this one once he sto
 const POLICE_NO_PROGRESS_S: float = 2.0
 const POLICE_GIVE_UP_S: float = 20.0        # a bike that has not got closer for this long (looping far away) stops
 const POLICE_MAX: int = 8
+const PURSUE_M: float = 20.0                # w10-world2: a riding player this close: the bike leaves its lane and chases
+const PURSUE_LOSE_M: float = 45.0           # ... outrun beyond this: it stops
+const PURSUE_SPEED: float = 15.0            # 54 km/h off the lane (the player bike tops 22.5 m/s)
+const PURSUE_GAP_M: float = 3.5             # no slot: a point this far behind-beside the player
+const PURSUE_TURN: float = 3.0              # rad / s
+const PURSUE_ACCEL: float = 6.0
 const SIREN_MS: int = 166                   # red / blue swap
 # OB-D6: traffic lamps. Dark presets light the shared lamp materials (PropBuilder.set_traffic_lamps); cars and buses also
 # get a soft additive light pool on the road ahead, drawn only within LAMP_POOL_RANGE of the camera (visibility range).
@@ -122,6 +132,7 @@ class Vehicle:
 	var idle_t: float = 0.0              # seconds halted / wrecked while out of view
 	var police: bool = false             # Phase W police bike (Kind.POLICE)
 	var police_state: String = ""        # "ride" toward the player | "parked" (rider got off) | ""
+	var pursuing: bool = false           # w10-world2: off the lane, chasing the riding player (police_state stays "ride")
 	var best_d: float = INF              # closest distance to the player so far (no-progress dismount)
 	var no_prog_t: float = 0.0
 	var siren_r: Node3D = null           # cached siren lamps (police)
@@ -153,6 +164,8 @@ var _rot: int = 0
 var stop_zones: Array = []               # Phase W: [Vector2 centre, float radius, float seconds left] (stink clouds)
 var fleer_fn: Callable                   # Phase W: (at: Vector3, away_from: Vector3) -> Pedestrian (spawn_fleer)
 var police_target_fn: Callable           # Phase W: -> Vector3 where police bikes ride to (WantedDirector.target_pos)
+var police_slot_fn: Callable             # w10-world2: (idx) -> Vector2 or null, where a pursuing bike rides (the box-in)
+var pursue_starts: int = 0               # w10-world2: tests
 var extra_obstacles_fn: Callable         # Phase C: -> Array of look-ahead obstacles (BikeChase bikers, kind "biker")
 
 
@@ -260,6 +273,7 @@ func _park(c: Vehicle) -> void:
 	c.rider_gone = false
 	c.idle_t = 0.0
 	c.police_state = ""
+	c.pursuing = false
 	var rider: Node3D = c.body.get_node_or_null("Rider") as Node3D
 	if rider:
 		rider.visible = true
@@ -369,6 +383,9 @@ func _physics_process(delta: float) -> void:
 			continue
 		if c.halted or c.wreck_t >= 0.0:
 			_idle_vehicle(c, delta)
+			continue
+		if c.pursuing:
+			_pursue(c, delta)
 			continue
 		if (_frame + i) % LOOK_EVERY == 0:
 			if not gathered:
@@ -784,6 +801,17 @@ func _police_progress(c: Vehicle, delta: float) -> void:
 		c.no_prog_t = 0.0
 	else:
 		c.no_prog_t += delta
+	if target_mounted():
+		if d <= PURSUE_M:
+			c.pursuing = true                # w10-world2: he rides: chase him off the lane, never get off
+			pursue_starts += 1
+			if c.kind == Kind.POLICE:
+				c.cruise = PURSUE_SPEED
+		elif c.no_prog_t >= POLICE_GIVE_UP_S:
+			c.police_state = ""
+			c.halted = true
+			c.speed = 0.0
+		return
 	if d <= POLICE_DISMOUNT_M or (d <= POLICE_NEAR_M and c.no_prog_t >= POLICE_NO_PROGRESS_S):
 		police_dismount(c.idx)
 	elif c.no_prog_t >= POLICE_GIVE_UP_S:
@@ -800,6 +828,7 @@ func police_dismount(idx: int) -> void:
 	if not c.police or c.police_state != "ride":
 		return
 	c.police_state = "parked"
+	c.pursuing = false
 	c.halted = true
 	c.speed = 0.0
 	c.rider_gone = true
@@ -815,8 +844,62 @@ func release_police() -> void:
 	for c: Vehicle in vehicles:
 		if c.police and c.active and c.police_state == "ride":
 			c.police_state = ""
+			c.pursuing = false
 			c.halted = true
 			c.speed = 0.0
+
+
+## w10-world2: the player rides his bike (the police chase him off the lanes and never get off).
+func target_mounted() -> bool:
+	return roam != null and bool(roam.get("mounted"))
+
+
+## w10-world2: a pursuing bike: steers (PURSUE_TURN) and speeds toward its slot (police_slot_fn) or a point PURSUE_GAP_M
+## behind-beside the player, off the lanes. He got off: the rider gets off; outrun beyond PURSUE_LOSE_M: the bike stops.
+func _pursue(c: Vehicle, delta: float) -> void:
+	var t3: Vector3 = police_target_fn.call() if police_target_fn.is_valid() else _center()
+	var t2 := Vector2(t3.x, t3.z)
+	var d: float = c.pos.distance_to(t2)
+	if not target_mounted():
+		police_dismount(c.idx)
+		return
+	if d > PURSUE_LOSE_M:
+		c.pursuing = false
+		c.police_state = ""
+		c.halted = true
+		c.speed = 0.0
+		return
+	var goal: Vector2 = t2 + (c.pos - t2).normalized() * PURSUE_GAP_M if d > 0.01 else t2
+	if police_slot_fn.is_valid():
+		var g: Variant = police_slot_fn.call(c.idx)
+		if g is Vector2:
+			goal = g
+	var to: Vector2 = goal - c.pos
+	var gd: float = to.length()
+	if gd > 0.05:
+		var a: float = c.dir.angle_to(to / gd)
+		c.dir = c.dir.rotated(clampf(a, -PURSUE_TURN * delta, PURSUE_TURN * delta))
+	var want: float = minf(c.cruise, gd * 2.0)
+	if c.dir.dot(to) < 0.0:
+		want = 0.0                           # the slot is behind: brake and turn
+	c.speed = move_toward(c.speed, want, (PURSUE_ACCEL if want > c.speed else BRAKE) * delta)
+	c.pos += c.dir * c.speed * delta
+	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.y)), Vector3(c.pos.x, MapBuilder.ROAD_Y, c.pos.y))
+	_siren(c)
+
+
+## w10-world2: the nearest pursuer (a police bike riding at the player, on or off its lane) within r of p; -1 = none.
+func pursuer_near(p: Vector3, r: float) -> int:
+	var p2 := Vector2(p.x, p.z)
+	var best: float = r
+	var out: int = -1
+	for c: Vehicle in vehicles:
+		if c.police and c.active and c.police_state == "ride":
+			var d: float = c.pos.distance_to(p2)
+			if d <= best:
+				best = d
+				out = c.idx
+	return out
 
 
 func is_police_riding(idx: int) -> bool:

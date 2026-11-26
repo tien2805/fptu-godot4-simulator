@@ -273,7 +273,70 @@ func _part_w10() -> void:
 	wanted.state = "free"
 	wanted.clear()
 	wanted.roam = null
+	_part_bike_heat(stub, ped)
 	stub.queue_free()
+
+
+## w10-world2 (spec 10.2): bike heat through PedestrianSpawner.pedestrian_hit (connected in setup), the 30 km/h line, the
+## triple inside 10 s, the mission / cinematic / story marker gates.
+func _part_bike_heat(stub: Node3D, ped: Pedestrian) -> void:
+	var bk := BikeStub.new()
+	arena.add_child(bk)
+	stub.set("bike", bk)
+	var story := StoryStub.new()
+	arena.add_child(story)
+	stub.set("story_roam", story)
+	var w := WantedDirector.new()
+	w.name = "WantedBikeHeat"
+	arena.add_child(w)
+	w.setup({"player": player, "roam": stub, "is_campus_fn": func(_p: Vector3) -> bool: return false})
+	w.spawning = false
+	w.set_physics_process(false)
+	var peds: Node = stub.get("pedestrians")
+	bk.current_speed_ms = 29.0 / 3.6 * PedestrianSpawner.BIKE_SPEED_KEEP
+	peds.emit_signal("pedestrian_hit", ped, "bike")
+	_check(w.heat == 0.0 and w.bike_hits == 0, "a pedestrian knocked down at 29 km/h: no heat")
+	bk.current_speed_ms = 31.0 / 3.6 * PedestrianSpawner.BIKE_SPEED_KEEP
+	peds.emit_signal("pedestrian_hit", ped, "sprint")
+	_check(w.heat == 0.0, "a sprint bump: no bike heat")
+	peds.emit_signal("pedestrian_hit", ped, "bike")
+	_check(is_equal_approx(w.heat, WantedDirector.BIKE_HIT_HEAT) and w.bike_hits == 1 and w.last_cause == "bike_hit",
+		"at 31 km/h (the speed before the hit): 1 heat, cause bike_hit (%.2f)" % w.heat)
+	w.tick(4.0)
+	_check(w.bike_hit(45.0) and w.stars == 0, "a second hit 4 s later: still no star")
+	w.tick(4.0)
+	w.bike_hit(45.0)
+	_check(w.stars == 1 and w.bike_hits == 3, "three inside 10 s add 4 more: a star (heat %.2f)" % w.heat)
+	w.clear()
+	for i: int in 3:
+		w.bike_hit(40.0)
+		w.tick(5.5)
+	_check(w.stars == 0, "three hits 5.5 s apart (not inside 10 s): no star (heat %.2f)" % w.heat)
+	w.clear()
+	stub.set("mission", true)
+	_check(not w.bike_hit(50.0) and w.heat == 0.0, "never during a story mission")
+	stub.set("mission", false)
+	stub.set("cine_player", RefCounted.new())
+	_check(not w.bike_hit(50.0) and w.heat == 0.0, "never in a cinematic")
+	stub.set("cine_player", null)
+	story.marker_pos["b_test"] = Vector2(player.global_position.x + 140.0, player.global_position.z)
+	_check(not w.bike_hit(50.0) and w.heat == 0.0, "never with a story marker within 150 m (the commute is free)")
+	story.marker_pos["b_test"] = Vector2(player.global_position.x + 160.0, player.global_position.z)
+	_check(w.bike_hit(50.0) and w.heat > 0.0, "a marker 160 m away does not stop it")
+	w.clear()
+	w.queue_free()
+	stub.set("bike", null)
+	stub.set("story_roam", null)
+	bk.queue_free()
+	story.queue_free()
+
+
+class BikeStub extends Node3D:
+	var current_speed_ms: float = 0.0
+
+
+class StoryStub extends Node:
+	var marker_pos: Dictionary = {}
 
 
 func _start_freeroam() -> void:

@@ -5,7 +5,10 @@
 # counts ignore police; shooting a riding police bike makes its rider dismount; release_police parks the riders.
 # B (WantedDirector on the streets) 1 / 2 / 3 bikes by stars, each arrival becomes a police officer on foot with its bike
 # index, a second wave of 3 after 30 s at 3 stars, and without traffic the police arrive on foot.
-# Busting is off (catch_enabled = false). Counts physics frames (Engine.max_fps = 60).
+# Busting is off (catch_enabled = false) in A and B. C (w10-world2, spec 10.2): with the player riding, the bikes leave
+# their lanes within 20 m and chase him (police_state stays "ride", nobody gets off), and a bike within 6 m for 3 s
+# blows the whistle and pulls him over: he gets off, then the bust as "police".
+# Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_police_bikes.gd
 extends SceneTree
 
@@ -22,6 +25,11 @@ var traffic: RoamTraffic
 var arrivals: Array = []                 # [idx, at]
 var idx_a: int = -1
 var wanted: WantedDirector
+var wroam: Node3D
+var wc: WantedDirector
+var rider_bike: Node3D
+var min_d: float = INF
+var pulled: Array[int] = []
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -111,6 +119,8 @@ func _on_physics() -> void:
 				_start_b()
 		"b":
 			_part_b(t)
+		"c":
+			_part_c(t)
 
 
 func _start_b() -> void:
@@ -151,16 +161,72 @@ func _part_b(t: int) -> void:
 	if has_meta("t3") and t == int(get_meta("t3")) + 275:
 		var w3: WantedDirector = get_meta("w2")
 		_check(w3.count_role("police") == 1 and w3.pending_bikes.is_empty(), "without traffic the police arrive on foot (plan P9)")
-		_finish()
+		_start_c()
 	if t == 900 and not has_meta("b1"):
 		_check(false, "no police officer arrived in part B")
+		_finish()
+
+
+func _start_c() -> void:
+	for w: Variant in [wanted, get_meta("w2", null)]:
+		if w is WantedDirector:
+			(w as WantedDirector).clear()
+			(w as WantedDirector).queue_free()
+	traffic.release_police()
+	for c: RoamTraffic.Vehicle in traffic.vehicles:
+		if c.police:
+			traffic._park(c)
+	wroam = (load("res://tests/support/wanted_roam.gd") as Script).new()
+	arena.add_child(wroam)
+	rider_bike = Node3D.new()
+	rider_bike.name = "RiderBike"
+	arena.add_child(rider_bike)
+	rider_bike.global_position = Vector3(0.0, 0.0, 2.0)
+	wroam.set("player", player)
+	wroam.set("bike", rider_bike)
+	wroam.set("mounted", true)
+	player.visible = false
+	traffic.roam = wroam
+	wc = WantedDirector.new()
+	wc.name = "WantedRider"
+	arena.add_child(wc)
+	wc.setup({"player": player, "roam": wroam, "traffic": traffic, "is_campus_fn": func(_p: Vector3) -> bool: return false})
+	wc.stamp_manual = true
+	wc.pulled_over.connect(func(i: int) -> void: pulled.append(i))
+	arrivals.clear()
+	_next("c")
+
+
+func _part_c(t: int) -> void:
+	if t == 2:
+		wc.add_heat(13.0)
+	if t > 2 and wc.busts == 0:
+		var i: int = traffic.pursuer_near(rider_bike.global_position, 100.0)
+		if i >= 0:
+			min_d = minf(min_d, traffic.vehicles[i].pos.distance_to(Vector2(rider_bike.global_position.x, rider_bike.global_position.z)))
+		if not arrivals.is_empty() and not has_meta("off_early"):
+			set_meta("off_early", true)
+			_check(false, "a police rider got off while the player rides")
+	if t > 2 and wc.busts == 1 and not has_meta("c_done"):
+		set_meta("c_done", true)
+		_check(traffic.pursue_starts >= 1, "the bikes leave their lanes and chase the riding player (%d)" % traffic.pursue_starts)
+		_check(min_d <= WantedDirector.BIKE_CATCH_R, "a pursuer came within 6 m (%.1f m)" % min_d)
+		_check(pulled.size() == 1 and wc.bike_catches == 1 and int(wroam.get("dismounts")) == 1 and not bool(wroam.get("mounted")) and player.visible,
+			"3 s within 6 m: pulled over, the rider got off")
+		_check(wc.state == "stamp" and wc.catcher == "police" and paused, "then the bust as police (the stamp)")
+		paused = false
+		wc.state = "free"
+		wc.clear()
+		_finish()
+	if t == 1500 and not has_meta("c_done"):
+		_check(false, "the riding player was never pulled over (closest %.1f m, pursue starts %d)" % [min_d, traffic.pursue_starts])
 		_finish()
 
 
 func _finish() -> void:
 	Engine.time_scale = 1.0
 	if fails.is_empty():
-		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback)")
+		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback, the chase and the pull-over of a riding player)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())

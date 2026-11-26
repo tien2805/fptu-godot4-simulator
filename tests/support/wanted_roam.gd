@@ -1,7 +1,7 @@
 # File: res://tests/support/wanted_roam.gd
 # A stand-in FreeRoam for the w10-world2 wanted tests (tests/test_wanted.gd): what WantedDirector, HideSpots and ZoneRules
 # read of the roam (player, bike, mounted, pedestrians, story_roam, cine_player, roam_position, flash_hint,
-# story_mission_active, find_free_spot) without the real world. `peds` is the PedList child (pedestrians() and the
+# story_mission_active, find_free_spot, dismount_bike) without the real world. `peds` is the PedList child (pedestrians() and the
 # pedestrian_hit signal of PedestrianSpawner).
 extends Node3D
 
@@ -45,3 +45,20 @@ func mayhem_blocked() -> bool:
 
 func find_free_spot(centre: Vector3, _base_y: float, _max_r: int, _exclude: Array[RID] = []) -> Variant:
 	return Vector3(centre.x, 0.0, centre.z)
+
+
+## FreeRoam.dismount_bike: off the bike beside it (or onto `at`), the player shown again.
+var dismounts: int = 0
+
+
+func dismount_bike(at: Variant = null) -> bool:
+	if not mounted:
+		return false
+	mounted = false
+	dismounts += 1
+	if player != null:
+		player.visible = true
+		var spot: Vector3 = at if at is Vector3 else (bike.global_position + Vector3(1.2, 0.0, 0.0) if bike != null else player.global_position)
+		if player.has_method("teleport"):
+			player.call("teleport", spot, 0.0)
+	return true
