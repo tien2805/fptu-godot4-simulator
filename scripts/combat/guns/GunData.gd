@@ -88,7 +88,9 @@ const DIFF_TELEGRAPH_S: Vector2 = Vector2(0.35, 0.45)
 const DIFF_SHOOTERS: Vector2i = Vector2i(5, 3)
 const DIFF_REGEN_DELAY: Vector2 = Vector2(7.0, 3.0)
 const DIFF_ACCURACY_K: Vector2 = Vector2(2.0, 0.8)
-const DIFF_GUNMAN_DMG: Vector2 = Vector2(16.0, 8.0)   # HP per gunman bullet (GUNMAN_DMG is the old flat value)
+## HP per gunman bullet (GUNMAN_DMG is the old flat value). Wave 8 fix round (review B1: headshots on 0.4 of the bot's
+## hits): Thường 16 -> 18, the player drops after 6 hits instead of 7; the telegraph (DIFF_TELEGRAPH_S) stays.
+const DIFF_GUNMAN_DMG: Vector2 = Vector2(18.0, 8.0)
 const RETRY_MERCY: float = 0.15          # each loss in a row on one wave: that wave's gunmen aim this much worse on the retry
 const RETRY_MERCY_MIN: float = 0.55      #   ... down to this factor (the long tail of retries stays short)
 ## Damage a gunman takes per hit kind (WeaponDirector / PlayerCombat info "kind").

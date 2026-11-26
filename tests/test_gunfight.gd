@@ -1065,7 +1065,7 @@ func _ph_diff(t: int) -> void:
 		Difficulty.set_easy(easy)
 		_check(is_equal_approx(GunData.telegraph_s(), 0.45 if easy else 0.35) and GunData.max_shooters() == want_cap
 			and is_equal_approx(GunData.regen_delay(), want_regen) and is_equal_approx(GunData.accuracy_k(), 0.8 if easy else 2.0)
-			and is_equal_approx(GunData.gunman_dmg(), 8.0 if easy else 16.0),
+			and is_equal_approx(GunData.gunman_dmg(), 8.0 if easy else 18.0),   # Wave 8 fix round: Thường 16 -> 18
 			"D %s: the gun row (telegraph %.2f, cap %d, regen %.0f, accuracy x%.1f, dmg %.0f)" % [tag, GunData.telegraph_s(),
 			GunData.max_shooters(), GunData.regen_delay(), GunData.accuracy_k(), GunData.gunman_dmg()])
 		_fresh(Vector3(1400.0, 0.0, 0.0), true)
