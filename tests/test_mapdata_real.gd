@@ -501,8 +501,11 @@ func _city_props() -> void:
 		"multimesh: 12 instances under the parent, range 100 m")
 	if DisplayServer.get_name() != "headless":      # the headless dummy renderer keeps no instance buffer
 		_check(near.multimesh.get_instance_transform(11).origin.is_equal_approx(Vector3(99.0, 0.0, 0.0)), "multimesh keeps the transforms")
-	_check(near.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		"shadows only for near fields")
+	_check(near.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and near.get_child_count() == 0, "a near field casts from itself")
+	var sh: MultiMeshInstance3D = far.get_node_or_null("Shadow") as MultiMeshInstance3D
+	_check(far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and sh != null and sh.multimesh == far.multimesh
+		and sh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and is_equal_approx(sh.visibility_range_end, CityProps.SHADOW_MAX_M),
+		"a far field: no shadow from the node, a shared shadows-only child up to 120 m")
 	_check(far.get_parent() == null, "multimesh with no parent stays loose")
 	far.free()
 	root.free()
