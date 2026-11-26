@@ -2,7 +2,7 @@
 # Wave "phố thật", stream parks (brief docs/superpowers/plans/2026-11-19-real-streets-brief.md "Stream parks"; plan
 # docs/superpowers/plans/2026-11-19-rs-parks.md). The places of the 36 ha park a Vinhomes Grand Park resident knows,
 # built once from the step 0 landmarks (MapData.landmark): the Light Park's 15 super trees, the central lawn, the
-# beach, VinWonders as a skyline and the golf range.
+# beach, the water park as a skyline and the golf range.
 #
 # A RoamExtras member: attach(roam) builds everything in one pass and returns the node (story and free roam alike: it is
 # scenery). Nothing ticks: no _process, no timer. The night colour work is ONE overlay mesh ("ParkGlow", group
@@ -14,7 +14,7 @@
 # Look sets "cây đèn" (named line in LookSwitch): A 1.6, B 2.4 (default), C 3.2 = tree_energy (pick()).
 #
 # Clusters (one MeshInstance3D each, at most two surfaces: vertex colour, lattice / net alpha scissor or sand; the paving
-# of every cluster in one shadowless "ParkPaving"; shadows only on LightPark, Lawn and VinWonders;
+# of every cluster in one shadowless "ParkPaving"; shadows only on LightPark, Lawn and WaterPark;
 # palms through CityProps.multimesh). Every piece passes spot_free(): off carriageways and their aprons, footway ribbons,
 # buildings, water, pools, the street stream's `night_market` rectangle, and CINE_CLEAR_M from every baked cinematic
 # stage (NightRoads.cine_clear_points). Colliders (one StaticBody3D, MAX_SHAPES): trunks, masts, the big top, towers and
@@ -448,7 +448,7 @@ func build(m: MapData) -> void:
 	_lap("lawn", t0)
 	_build_beach()
 	_lap("beach", t0)
-	_build_vinwonders()
+	_build_water_park()
 	_lap("water_park", t0)
 	_build_golf()
 	_lap("golf", t0)
@@ -1181,7 +1181,7 @@ static func coconut_mesh() -> ArrayMesh:
 	return mesh
 
 
-# --- VinWonders as a skyline (brief parks item 5, SV5.5, R5.18; no name, no brand) -----------------------------------
+# --- the water park as a skyline (brief parks item 5, SV5.5, R5.18; no name, no brand) ---------------------------------
 
 const WAVE_POOL_AT: Vector2 = Vector2(4144.0, 90.0)      # the 4 569 m2 pool (R1.5)
 const LEISURE_POOL_AT: Vector2 = Vector2(4057.0, 79.0)   # the 3 408 m2 pool
@@ -1191,12 +1191,12 @@ const RAINBOW: Array[Color] = [Color("#D7263D"), Color("#F28C28"), Color("#F6C94
 const TOWER_GREY: Color = Color("#9DA1A6")
 const RIDE_RED: Color = Color("#D7263D")
 const POST_YELLOW: Color = Color("#F6C945")
-const VW_RANGE_M: float = 900.0
+const FAR_RANGE_M: float = 900.0
 
 ## The water park seen from afar: the dark-blue wave-pool ellipse on the big pool, five tube slides on 14 m towers round
 ## the leisure pool, a six-lane rainbow slide, a rainbow fan ride on a 12 m mast and a 120 m red ride line on yellow posts
 ## along the east edge of the north island. Nothing moves; one box collider per tower.
-func _build_vinwonders() -> void:
+func _build_water_park() -> void:
 	var wave: PackedVector2Array = _pool_near(WAVE_POOL_AT)
 	var leisure: PackedVector2Array = _pool_near(LEISURE_POOL_AT)
 	if wave.is_empty() or leisure.is_empty():
@@ -1253,7 +1253,7 @@ func _build_vinwonders() -> void:
 		if fan_at != Vector2.INF:
 			_fan_ride(g, fan_at)
 		_ride_line(g, Vector2(isl.end.x + 15.0, isl.position.y), 120.0)
-	_mesh_node("VinWonders", [[g, material("vc")]], VW_RANGE_M, true)
+	_mesh_node("WaterPark", [[g, material("vc")]], FAR_RANGE_M, true)
 
 
 func _pool_near(p: Vector2) -> PackedVector2Array:
@@ -1453,7 +1453,7 @@ func _build_golf() -> void:
 	for k: int in range(1, poly.size()):
 		var i: int = (e0 + k) % poly.size()
 		_net_side(g, net, poly[i], poly[(i + 1) % poly.size()], c, k == 1, k == poly.size() - 1)
-	_mesh_node("Golf", [[g, material("vc")], [net, material("net")]], VW_RANGE_M, false)
+	_mesh_node("Golf", [[g, material("vc")], [net, material("net")]], FAR_RANGE_M, false)
 
 
 func _golf_shed(g: Geo, pa: Vector2, pb: Vector2, c: Vector2) -> void:

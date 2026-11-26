@@ -7,7 +7,7 @@
 #      water and the night market;
 #   C: the central lawn: path ring, 37 date palms, 4 floodlight masts, the big top 25 m clear of every carriageway;
 #   D: the beach: sand along the lake edge (100 to 320 m), palms, six kayaks, all off roads;
-#   E: VinWonders: wave pool, 5 tube-slide towers, the rainbow slide, the fan, the ride line posts, all off roads;
+#   E: the water park: wave pool, 5 tube-slide towers, the rainbow slide, the fan, the ride line posts, all off roads;
 #   F: the golf range: 36 bays, net poles, one shed collider;
 #   G: budgets: at most 30 collision shapes, mesh nodes carry a visibility range, the build time, no script per frame;
 #   H: the real geometry, not the placement test again: the plaza outline, the lawn path ring, the sand strip and the
@@ -209,8 +209,8 @@ func _part_e() -> void:
 	_all_free("rainbow_slide", 2.5)
 	_all_free("fan", 5.0)
 	_all_free("ride_post", 0.8)
-	var vw: Node = pl.get_node_or_null("VinWonders")
-	_check(vw is MeshInstance3D and is_equal_approx((vw as MeshInstance3D).visibility_range_end, 900.0), "VinWonders visible to 900 m")
+	var vw: Node = pl.get_node_or_null("WaterPark")
+	_check(vw is MeshInstance3D and is_equal_approx((vw as MeshInstance3D).visibility_range_end, 900.0), "the water park visible to 900 m")
 
 
 func _part_f() -> void:
