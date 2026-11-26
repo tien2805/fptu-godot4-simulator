@@ -393,6 +393,18 @@ func refresh_max_hp() -> void:
 		hp_changed.emit(hp)
 
 
+## w9-allies (review S1): the factor on damage taken: dmg_taken (Bún bò), raised so that max_hp / factor, the effective
+## HP, stays at or under 115 % of the base (Bụng thép's 115 HP takes full damage; Bún bò alone takes 90 %).
+func dmg_factor() -> float:
+	return maxf(Perks.mul("dmg_taken"), max_hp / (CombatData.PLAYER_HP * (1.0 + Perks.CAP)))
+
+
+## The damage a full bar soaks up, in base damage (100 with no perk, at most 115): a fight counted in hits
+## (MissionBossDark) scales its hit by effective_hp() / PLAYER_HP so its count holds with any perk.
+func effective_hp() -> float:
+	return max_hp / dmg_factor()
+
+
 # ---------------------------------------------------------------------------
 # FRAME
 # ---------------------------------------------------------------------------
@@ -888,7 +900,7 @@ func _counter(attacker: Node3D) -> void:
 
 func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = false) -> void:
 	if not god:
-		hp = maxf(0.0, hp - dmg * Perks.mul("dmg_taken"))   # w9-allies: Bún bò
+		hp = maxf(0.0, hp - dmg * dmg_factor())   # w9-allies: Bún bò, the effective HP capped at +15 % (review S1)
 	since_damage = 0.0
 	hp_changed.emit(hp)
 	queued = ""
