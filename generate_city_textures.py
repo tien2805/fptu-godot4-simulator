@@ -728,6 +728,541 @@ def make_roof():
     save(Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB"), "city_roof_flat.png")
 
 
+# ---------------------------------------------------------------- wave "phố thật": tower skins
+# city_skin_<skin>.png (512 x 768) + city_skin_<skin>_e.png (256 x 256), the atlas contract of scripts/city/TowerKit.gd
+# (header "ATLAS CONTRACT"): nine rows of one storey; row 0 the crown storey, rows 1-6 body storeys (TowerSkins rows),
+# rows 7-8 the podium (eight 64 px shopfront cells, one bay x two storeys: row 8 the ground storey, row 7 the sign above
+# the 4.0 m canopy and the mezzanine). Rows 0-6 span 18 m (six 3 m bays) and tile along x. The emission map is an 8 x 8
+# grid of one-bay one-storey cells (UV2): row 0 crown (dark but lumiere / mall lines), rows 1-6 lit windows (about 35 %,
+# warm 60 / cool 25 / TV 15 %, at 30-40 % value), row 7 the eight shops (glass glow, the sign at full value).
+# SKINS holds the hexes of scripts/city/TowerSkins.gd (tests/test_city_textures.py checks they are the same).
+SKIN_W, SKIN_H, SKIN_ROWS = 512, 768, 9
+SKIN_TILE_M = 18.0
+SKIN_E = 256
+SKINS = {
+    "beverly": {"body": "#46484D", "glass": "#3A4652", "band": "#C9A04A", "accent": "#EDEDEA", "podium": "#5C5A52", "crown": "#EDEDEA", "canopy": "#3E4046"},
+    "oasis": {"body": "#5A524C", "glass": "#3E4650", "band": "#D9CBB0", "accent": "#C9CCCF", "podium": "#D8C9B0", "crown": "#D9CBB0", "canopy": "#D8C9B0"},
+    "solari": {"body": "#6E6A66", "glass": "#3C4550", "band": "#C9A04A", "accent": "#EDEDE8", "podium": "#D6D0C4", "crown": "#EDEDE8", "canopy": "#D6D0C4"},
+    "glory": {"body": "#3B3E44", "glass": "#3A4652", "band": "#EDEDE8", "accent": "#E3B33A", "podium": "#DCD8CE", "crown": "#E3B33A", "canopy": "#DCD8CE"},
+    "rainbow": {"body": "#F1F1EE", "glass": "#4C5A68", "band": "#9DA1A6", "accent": "#3A3C40", "podium": "#F1F1EE", "crown": "#F1F1EE", "canopy": "#E4E4E0"},
+    "origami": {"body": "#E6E8EA", "glass": "#4A5560", "band": "#9DA1A6", "accent": "#C4C8CC", "podium": "#E6E8EA", "crown": "#E6E8EA", "canopy": "#D8DADC"},
+    "masteri": {"body": "#F2F3F3", "glass": "#4A4F55", "band": "#7FA7C9", "accent": "#DADDE0", "podium": "#6B5640", "crown": "#F2F3F3", "canopy": "#6B5640"},
+    "lumiere": {"body": "#EEE9E0", "glass": "#4A5058", "band": "#B7AA98", "accent": "#4E7A3E", "podium": "#4A4A4A", "crown": "#EEE9E0", "canopy": "#4A4A4A"},
+    "opus": {"body": "#A9A9A4", "glass": "#2E3236", "band": "#8E8E8A", "accent": "#4F8F5A", "podium": "#A9A9A4", "crown": "#A9A9A4", "canopy": "#2E7DBA"},
+    "mall": {"body": "#6FC3D6", "glass": "#5BAFC4", "band": "#E8EEF0", "accent": "#A7DCE6", "podium": "#A9B8C2", "crown": "#E8EEF0", "canopy": "#3C3F44", "pleat": "#B9D3E3", "line": "#7FF3FF"},
+    "ginza": {"body": "#EFE8DA", "glass": "#2E3440", "band": "#D8C49A", "accent": "#F6F4EE", "podium": "#D8C49A", "crown": "#F6F4EE", "canopy": "#D8C49A"},
+    "office": {"body": "#F2F3F3", "glass": "#6F94B8", "band": "#4E7A3E", "accent": "#DCDFE2", "podium": "#C9CED4", "crown": "#F2F3F3", "canopy": "#C9CED4"},
+}
+# The emission cell window box per skin (x0, y0, x1, y1 in 0..1 of a cell), = TowerSkins "em_win".
+SKIN_EM_WIN = {
+    "beverly": (0.12, 0.1, 0.88, 0.86), "oasis": (0.14, 0.12, 0.86, 0.84), "solari": (0.14, 0.12, 0.86, 0.84),
+    "glory": (0.14, 0.14, 0.86, 0.84), "rainbow": (0.18, 0.16, 0.82, 0.8), "origami": (0.05, 0.22, 0.95, 0.74),
+    "masteri": (0.2, 0.18, 0.8, 0.78), "lumiere": (0.16, 0.14, 0.84, 0.82), "opus": (0.2, 0.2, 0.8, 0.8),
+    "mall": (0.0, 0.08, 1.0, 0.92), "ginza": (0.25, 0.15, 0.75, 0.85), "office": (0.0, 0.3, 1.0, 0.72),
+}
+SKIN_NIGHT_CROWN = ("lumiere", "mall")
+SKIN_DARK_BODY = ("opus",)          # a construction site: no lit rooms
+LED_WARM = (255, 233, 200)
+# The podium shopfront cells (PodiumPlan.cell_of: 0-2 drinks, 3-4 shops, 5-6 services, 7 food): generic words only,
+# plain colours that are no chain's livery.
+PODIUM_SIGNS = [
+    ("CÀ PHÊ", (92, 62, 40), (246, 236, 214)),
+    ("TRÀ SỮA", (236, 150, 176), (255, 255, 255)),
+    ("NƯỚC ÉP", (244, 152, 40), (255, 255, 255)),
+    ("MINIMART", (40, 150, 150), (255, 255, 255)),
+    ("TẠP HÓA", (246, 206, 70), (120, 40, 24)),
+    ("NHÀ THUỐC", (246, 246, 242), (30, 140, 70)),
+    ("NGÂN HÀNG", (40, 52, 84), (230, 196, 110)),
+    ("CƠM PHỞ", (196, 40, 36), (255, 220, 90)),
+]
+GINZA_PLATES = ["MINIMART", "TRÀ SỮA", "CÀ PHÊ", "NHÀ ĐẤT"]
+MALL_BANNERS = [("ẨM THỰC", (226, 84, 60)), ("GIẢM GIÁ 50%", (240, 196, 40)), ("THỜI TRANG", (120, 70, 170))]
+
+
+def hexc(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def shade(c, k):
+    """c scaled by k (k > 1 lighter towards white, k < 1 darker)."""
+    if k >= 1.0:
+        return tuple(int(round(v + (255 - v) * (k - 1.0))) for v in c)
+    return tuple(int(round(v * k)) for v in c)
+
+
+def row_y(r):
+    return int(round(r * SKIN_H / SKIN_ROWS)), int(round((r + 1) * SKIN_H / SKIN_ROWS))
+
+
+class SkinAtlas:
+    """One skin atlas: rects in metres per row (rows 0-6 wrap along x, 18 m per width), probes for the test."""
+
+    def __init__(self, skin):
+        self.skin = skin
+        self.c = {k: hexc(v) for k, v in SKINS[skin].items()}
+        self.im = Image.new("RGB", (SKIN_W, SKIN_H), self.c["body"])
+        self.d = ImageDraw.Draw(self.im)
+        self.ppm = SKIN_W / SKIN_TILE_M
+        self.probes = []
+
+    def px(self, m):
+        return int(round(m * self.ppm))
+
+    def rect(self, r, x0, x1, f0, f1, col, wrap=True):
+        """A rect in row r from x0..x1 metres and f0..f1 of the storey (0 = top of the row)."""
+        y0, y1 = row_y(r)
+        h = y1 - y0
+        a, b = self.px(x0), self.px(x1) - 1
+        ya, yb = y0 + int(round(f0 * h)), y0 + int(round(f1 * h)) - 1
+        if b < a or yb < ya:
+            return
+        for dx in ((-SKIN_W, 0, SKIN_W) if wrap else (0,)):
+            self.d.rectangle([a + dx, ya, b + dx, yb], fill=col)
+
+    def probe(self, key, r, xm, f):
+        y0, y1 = row_y(r)
+        self.probes.append((key, self.px(xm) % SKIN_W, y0 + int(round(f * (y1 - y0)))))
+
+    def fill_row(self, r, col):
+        self.rect(r, 0.0, SKIN_TILE_M, 0.0, 1.0, col)
+
+    def glass(self, r, x0, x1, f0, f1, col=None):
+        """Glass: the skin glass, a lighter top line and a pale reflection streak on the right third."""
+        g = col or self.c["glass"]
+        self.rect(r, x0, x1, f0, f1, g)
+        self.rect(r, x0, x1, f0, f0 + 0.04, shade(g, 1.25))
+        w = x1 - x0
+        self.rect(r, x0 + w * 0.7, x0 + w * 0.8, f0 + 0.06, f1, shade(g, 1.12))
+
+    def bays(self):
+        return [i * 3.0 for i in range(6)]
+
+    def windows(self, r, mx=0.35, f0=0.1, f1=0.84, rail=True, skip=()):
+        for i, x in enumerate(self.bays()):
+            if i in skip:
+                continue
+            self.glass(r, x + mx, x + 3.0 - mx, f0, f1)
+            if rail:
+                self.rect(r, x + mx, x + 3.0 - mx, f0 + (f1 - f0) * 0.62, f1, shade(self.c["glass"], 1.18))
+                self.rect(r, x + mx, x + 3.0 - mx, f0 + (f1 - f0) * 0.62, f0 + (f1 - f0) * 0.62 + 0.025, shade(self.c["glass"], 1.5))
+
+    def noise(self, amp=3.0, seed=0):
+        a = np.asarray(self.im, dtype=np.float32)
+        n = noise(SKIN_W, SKIN_H, 3, 0.5, seed, cell0=8) - 0.5
+        a += (n * 2.0 * amp)[..., None]
+        self.im = Image.fromarray(np.clip(np.round(a), 0, 255).astype(np.uint8), "RGB")
+        self.d = ImageDraw.Draw(self.im)
+
+
+def podium_cells(A, frame, glass, transom=None):
+    """Rows 7-8: the eight shopfront cells (64 px, one bay x two storeys). Row 8 the ground storey (frames, glass, a
+    door); row 7 the sign board at 4.2-5.2 m (above the 4.0 m canopy) and the mezzanine glass above it."""
+    d = A.d
+    y7a, y7b = row_y(7)
+    y8a, y8b = row_y(8)
+    sh = (y8b - y8a) / 3.2                             # px per metre of storey
+    for f, (word, bg, ink) in enumerate(PODIUM_SIGNS):
+        x0, x1 = f * 64, f * 64 + 63
+        d.rectangle([x0, y7a, x1, y8b], fill=frame)
+        # ground storey: glass shopfront, interior shelves, a door in the middle
+        d.rectangle([x0 + 4, y8a + 6, x1 - 4, y8b - 4], fill=glass)
+        d.rectangle([x0 + 4, y8a + 6, x1 - 4, y8a + 8], fill=shade(glass, 1.4))
+        for k in range(3):
+            yy = y8a + 26 + k * 16
+            d.rectangle([x0 + 6, yy, x0 + 22, yy + 3], fill=shade(glass, 1.35))
+            d.rectangle([x1 - 22, yy, x1 - 6, yy + 3], fill=shade(glass, 1.35))
+        d.rectangle([x0 + 25, y8a + 20, x1 - 25, y8b - 4], fill=shade(glass, 0.75))
+        d.rectangle([x0 + 31, y8a + 20, x0 + 32, y8b - 4], fill=frame)
+        # upper storey: under-canopy fascia, the sign, the mezzanine glass, an optional transom line
+        ys0, ys1 = int(round(y7b - 2.2 * sh)), int(round(y7b - 1.0 * sh))
+        d.rectangle([x0 + 2, ys0, x1 - 2, ys1], fill=bg)
+        fnt = fit_font(word, 56, 17)
+        d.text(((x0 + x1) / 2.0, (ys0 + ys1) / 2.0), word, fill=ink, font=fnt, anchor="mm")
+        d.rectangle([x0 + 4, y7a + 5, x1 - 4, ys0 - 5], fill=shade(glass, 1.08))
+        d.rectangle([x0 + 31, y7a + 5, x0 + 32, ys0 - 5], fill=frame)
+        if transom is not None:
+            d.rectangle([x0, y7b - 5, x1, y7b - 1], fill=transom)
+    A.probes.append(("podium", 2, y8a + 30))
+
+
+def podium_emission(em, A):
+    """Row 7 of the emission grid: each shop cell, the bottom half (ground storey) glowing, the sign at full value."""
+    cw = SKIN_E // 8
+    d = ImageDraw.Draw(em)
+    y0 = 7 * cw
+    for f, (word, bg, ink) in enumerate(PODIUM_SIGNS):
+        x0 = f * cw
+        glow = tuple(int(round(v * 0.42)) for v in WIN_WARM)
+        d.rectangle([x0 + 2, y0 + 17, x0 + cw - 3, y0 + cw - 2], fill=glow)
+        sign = full_value(bg if max(bg) - min(bg) > 30 else ink)
+        d.rectangle([x0 + 1, y0 + 6, x0 + cw - 2, y0 + 11], fill=sign)
+
+
+def body_emission(em, skin, seed):
+    """Rows 1-6 of the grid: about 35 % of the 48 cells lit (60 % warm, 25 % cool, 15 % TV blue) at 30-40 % value."""
+    if skin in SKIN_DARK_BODY:
+        site_emission(em, skin, seed)
+        return
+    cw = SKIN_E // 8
+    d = ImageDraw.Draw(em)
+    rng = random.Random(seed)
+    cells = list(range(48))
+    rng.shuffle(cells)
+    lit = cells[:17]
+    cols = [WIN_WARM] * 10 + [WIN_COOL] * 4 + [WIN_TV] * 3
+    bx0, by0, bx1, by1 = SKIN_EM_WIN[skin]
+    for k, cell in enumerate(lit):
+        gx, gy = cell % 8, 1 + cell // 8
+        val = 0.4 if k % 5 == 2 else 0.34
+        col = tuple(int(round(v * val)) for v in cols[k])
+        d.rectangle([gx * cw + int(bx0 * cw), gy * cw + int(by0 * cw), gx * cw + int(round(bx1 * cw)) - 1,
+                     gy * cw + int(round(by1 * cw)) - 1], fill=col)
+
+
+def site_emission(em, skin, seed):
+    """A construction site at night (Opus, S5): no rooms, but the work lights of the floors being fitted out: 22 of the
+    48 body cells as bare cool-white tubes or warm lamps across the whole bay, at 60-70 % value (22 cells: the
+    route view past the site keeps a night mean of 40 or more)."""
+    cw = SKIN_E // 8
+    d = ImageDraw.Draw(em)
+    rng = random.Random(seed)
+    cells = list(range(48))
+    rng.shuffle(cells)
+    for k, cell in enumerate(cells[:22]):
+        gx, gy = cell % 8, 1 + cell // 8
+        col = WIN_COOL if k % 3 else WIN_WARM
+        val = 0.7 if k % 4 == 0 else 0.6
+        col = tuple(int(round(v * val)) for v in col)
+        # a lit storey seen through the unglazed openings: the lower two thirds of the cell, a bright tube on top
+        d.rectangle([gx * cw + 3, gy * cw + 9, gx * cw + cw - 4, gy * cw + cw - 5], fill=col)
+        d.rectangle([gx * cw + 3, gy * cw + 7, gx * cw + cw - 4, gy * cw + 8], fill=full_value(WIN_COOL))
+
+
+def crown_emission(em, skin):
+    cw = SKIN_E // 8
+    d = ImageDraw.Draw(em)
+    if skin == "lumiere":
+        # LED (R1.3): the parapet line along the top of the crown row and the corner line at the left of column 0
+        d.rectangle([0, 0, SKIN_E - 1, 2], fill=LED_WARM)
+        for gy in range(0, 7):
+            d.rectangle([0, gy * cw, 1, gy * cw + cw - 1], fill=LED_WARM)
+    elif skin == "mall":
+        # the pleat edges (TowerKit maps every pleat pyramid onto one cell: base square border + the diagonals)
+        line = hexc(SKINS["mall"]["line"])
+        for gx in range(8):
+            x0, x1 = gx * cw, gx * cw + cw - 1
+            d.rectangle([x0, 0, x1, 1], fill=line)
+            d.rectangle([x0, cw - 2, x1, cw - 1], fill=line)
+            d.rectangle([x0, 0, x0 + 1, cw - 1], fill=line)
+            d.rectangle([x1 - 1, 0, x1, cw - 1], fill=line)
+            d.line([(x0, 0), (x1, cw - 1)], fill=line, width=2)
+            d.line([(x1, 0), (x0, cw - 1)], fill=line, width=2)
+
+
+def draw_skin_rows(A):
+    s, c = A.skin, A.c
+    body, glass, band, acc = c["body"], c["glass"], c["band"], c["accent"]
+    if s == "beverly":
+        # SV1: charcoal, dark glass with glass rails, gold slab bands every 2 floors stepped one floor between the two
+        # 3-bay groups, a white band every 4 floors (cycle 1 2 1 3), a lighter top (the white corner strips are TowerKit
+        # geometry on the white band of row 0, so they sit on the corners only)
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.windows(r)
+        A.rect(1, 0, 9, 0.92, 1.0, band)
+        A.rect(2, 9, 18, 0.92, 1.0, band)
+        A.rect(3, 0, 18, 0.86, 1.0, acc)
+        A.rect(3, 9, 18, 0.80, 0.86, band)
+        A.rect(4, 0, 18, 0.86, 1.0, acc)
+        A.rect(5, 0, 18, 0.95, 1.0, acc)
+        A.rect(6, 0, 9, 0.92, 1.0, band)
+        A.rect(0, 0, 18, 0.0, 0.32, acc)                  # also the white corner frames (TowerKit WHITE_V0..V1)
+        A.probe("body", 2, 3.12, 0.5)
+        A.probe("glass", 2, 3.6, 0.3)
+        A.probe("band", 1, 4.5, 0.96)
+        A.probe("accent", 3, 6.0, 0.93)
+        A.probe("crown", 0, 6.0, 0.15)
+    elif s == "oasis":
+        # SV3.1: brown-grey, cream bands every 3 floors, cream frames that step one bay at each band (TowerKit shifts u
+        # by one bay on every second cycle), lighter top storeys (row 0), light grey glass short faces (row 4)
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.windows(r, rail=False)
+        for r in (1, 2, 3):
+            for x in (0.0, 9.0):
+                A.rect(r, x - 0.25, x + 0.25, 0.0, 1.0, band)
+        A.rect(3, 0, 18, 0.88, 1.0, band)
+        A.fill_row(0, shade(body, 1.1))
+        A.windows(0, rail=False)
+        A.fill_row(4, acc)
+        for i in range(12):
+            A.rect(4, i * 1.5 + 0.08, i * 1.5 + 1.42, 0.06, 0.94, (150, 160, 168))
+        A.probe("body", 1, 3.15, 0.5)
+        A.probe("band", 3, 4.5, 0.94)
+        A.probe("accent", 4, 1.47, 0.5)
+        A.probe("glass", 1, 3.6, 0.4)
+    elif s == "solari":
+        # SV3.1: taupe-grey, gold bands every 3 floors, white balcony frames
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            for x in A.bays():
+                A.rect(r, x + 0.25, x + 2.75, 0.06, 0.9, acc)
+            A.windows(r, mx=0.42, f0=0.14, f1=0.84)
+        A.rect(3, 0, 18, 0.9, 1.0, band)
+        A.probe("body", 1, 3.1, 0.5)
+        A.probe("accent", 1, 3.32, 0.5)
+        A.probe("band", 3, 4.5, 0.95)
+        A.probe("glass", 1, 3.6, 0.3)
+    elif s == "glory":
+        # SV3.1, R1.3 photo: charcoal, white slab band every floor, gold strips in every second bay recess, glass rails,
+        # the crown storey a 2 m gold band
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.windows(r, skip=(1, 3, 5))
+            for i in (1, 3, 5):
+                A.rect(r, i * 3.0 + 0.3, i * 3.0 + 1.0, 0.0, 1.0, acc)
+                A.glass(r, i * 3.0 + 1.2, i * 3.0 + 2.7, 0.1, 0.84)
+            A.rect(r, 0, 18, 0.9, 1.0, band)
+        A.rect(2, 7.4, 8.3, 0.55, 0.8, (70, 72, 78))      # AC units in the recess
+        A.fill_row(0, acc)
+        A.rect(0, 0, 18, 0.62, 0.72, band)
+        A.probe("body", 1, 3.12, 0.5)
+        A.probe("band", 1, 1.5, 0.95)
+        A.probe("accent", 1, 3.65, 0.5)
+        A.probe("crown", 0, 4.5, 0.3)
+    elif s == "rainbow":
+        # SV2.1: white, dark square windows, grey full-height recess strips at bays 2 and 5, charcoal balcony frames
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.windows(r, mx=0.5, f0=0.16, f1=0.8, rail=False, skip=(1, 4))
+            for i in (1, 4):
+                A.rect(r, i * 3.0 + 0.3, i * 3.0 + 2.7, 0.0, 1.0, band)
+                A.glass(r, i * 3.0 + 0.7, i * 3.0 + 2.3, 0.12, 0.8)
+                A.rect(r, i * 3.0 + 0.3, i * 3.0 + 2.7, 0.62, 0.68, acc)
+        A.rect(2, 4.0, 5.0, 0.7, 0.9, (190, 192, 194))       # AC unit
+        A.probe("body", 1, 0.2, 0.5)
+        A.probe("glass", 1, 0.7, 0.3)
+        A.probe("band", 1, 3.4, 0.4)
+        A.probe("accent", 1, 4.5, 0.65)
+    elif s == "origami":
+        # SV2.2: light grey-white, dark window bands, grey recess strips
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.glass(r, 0, 18, 0.22, 0.74)
+            for x in A.bays():
+                A.rect(r, x + 1.45, x + 1.55, 0.22, 0.74, acc)
+            for i in (2, 5):
+                A.rect(r, i * 3.0 + 0.9, i * 3.0 + 2.1, 0.0, 1.0, band)
+        A.rect(2, 0, 18, 0.74, 0.8, acc)
+        A.probe("body", 1, 1.0, 0.9)
+        A.probe("glass", 1, 0.6, 0.4)
+        A.probe("band", 1, 7.5, 0.1)
+    elif s == "masteri":
+        # SV3.2: white, an even square window grid of dark glass in white frames; the blue glass top (row 4)
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            for x in A.bays():
+                A.rect(r, x + 0.38, x + 2.62, 0.14, 0.82, acc)
+                A.glass(r, x + 0.48, x + 2.52, 0.18, 0.78)
+        A.fill_row(4, band)
+        for i in range(12):
+            A.rect(4, i * 1.5 - 0.05, i * 1.5 + 0.05, 0.0, 1.0, shade(band, 1.3))
+        A.rect(4, 0, 18, 0.93, 1.0, shade(band, 1.3))
+        A.rect(0, 0, 18, 0.0, 0.3, acc)
+        A.probe("body", 1, 0.15, 0.5)
+        A.probe("glass", 1, 0.8, 0.4)
+        A.probe("band", 4, 0.75, 0.5)
+    elif s == "lumiere":
+        # SV3.3: cream, greige panels every third bay, a green-wall strip, planters in the balcony recesses; row 4 the
+        # storeys under the green walls (they start at storey 3)
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.windows(r, mx=0.4, rail=False, skip=(2, 5))
+            for i in (2, 5):
+                A.rect(r, i * 3.0 + 0.2, i * 3.0 + 2.8, 0.0, 1.0, band)
+            for i in (0, 1, 3, 4):
+                A.rect(r, i * 3.0 + 0.4, i * 3.0 + 2.6, 0.72, 0.84, (96, 128, 72))   # planter boxes
+        for r in (1, 2, 3):
+            A.rect(r, 0.6, 2.0, 0.0, 1.0, acc)
+            rng = random.Random(500 + r)
+            y0, y1 = row_y(r)
+            for _ in range(40):
+                x = A.px(0.6) + rng.choice((0, A.px(1.0))) + rng.randint(0, A.px(0.4) - 3)
+                y = y0 + rng.randint(0, y1 - y0 - 3)
+                A.d.rectangle([x, y, x + 2, y + 2], fill=shade(acc, 0.8 if rng.random() < 0.5 else 1.15))
+        A.rect(0, 0, 18, 0.0, 0.12, shade(body, 1.05))
+        A.probe("body", 4, 0.2, 0.5)
+        A.probe("band", 1, 7.5, 0.3)
+        A.probe("accent", 1, 1.3, 0.5)
+    elif s == "opus":
+        # SV10: a site: concrete frame, dark openings, green safety mesh on about 40 % of the bays; row 6 the bare
+        # concrete swatch of the open frame
+        rng = random.Random(77)
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            if r == 6:
+                continue
+            for i, x in enumerate(A.bays()):
+                A.rect(r, x + 0.3, x + 2.7, 0.1, 0.88, glass)
+            mesh = [i for i in range(6) if rng.random() < 0.4] or [r % 6]
+            for i in mesh:
+                x = i * 3.0
+                A.rect(r, x + 0.1, x + 2.9, 0.0, 1.0, acc)
+                for k in range(1, 6):
+                    A.rect(r, x + k * 0.5 - 0.03, x + k * 0.5 + 0.03, 0.0, 1.0, shade(acc, 1.15))
+            A.rect(r, 0, 18, 0.9, 1.0, band)
+        A.rect(1, 0.1, 0.4, 0.0, 1.0, acc)
+        A.probe("body", 6, 4.5, 0.5)
+        A.probe("accent", 1, 0.25, 0.5)
+        A.probe("band", 2, 4.5, 0.95)
+    elif s == "mall":
+        # SV4: aqua glass curtain wall with lighter mullions and a floor band; row 2 the plain light blue-grey east part,
+        # row 3 the ground band with banners, row 5 the pleat swatch
+        for r in (0, 1, 4, 6):
+            A.fill_row(r, body)
+            for i in range(12):
+                A.rect(r, i * 1.5 - 0.06, i * 1.5 + 0.06, 0.0, 1.0, acc)
+            A.rect(r, 0, 18, 0.5, 0.53, acc)
+            A.rect(r, 0, 18, 0.9, 1.0, band)
+        A.rect(0, 0, 18, 0.0, 0.25, band)
+        A.fill_row(2, c["podium"])
+        for i in range(6):
+            A.rect(2, i * 3.0 - 0.03, i * 3.0 + 0.03, 0.0, 1.0, shade(c["podium"], 0.85))
+        A.rect(2, 0, 18, 0.48, 0.5, shade(c["podium"], 0.85))
+        A.fill_row(3, glass)
+        for i in range(12):
+            A.rect(3, i * 1.5 - 0.05, i * 1.5 + 0.05, 0.0, 1.0, acc)
+        for k, (word, col) in enumerate(MALL_BANNERS):
+            x0 = k * 6.0 + 0.6
+            A.rect(3, x0, x0 + 4.8, 0.12, 0.62, col)
+            y0, y1 = row_y(3)
+            fnt = fit_font(word, A.px(4.4), 20)
+            A.d.text(((A.px(x0) + A.px(x0 + 4.8)) / 2.0, y0 + 0.37 * (y1 - y0)), word, fill=(255, 255, 255), font=fnt, anchor="mm")
+        A.rect(3, 0, 18, 0.9, 1.0, band)
+        pl = hexc(SKINS["mall"]["pleat"])
+        A.fill_row(5, pl)
+        for i in range(6):
+            A.rect(5, i * 3.0, i * 3.0 + 0.08, 0.0, 1.0, shade(pl, 0.85))
+        A.probe("body", 1, 0.75, 0.25)
+        A.probe("accent", 1, 1.5, 0.25)
+        A.probe("podium", 2, 1.5, 0.25)
+        A.probe("band", 1, 0.75, 0.95)
+        A.probe("pleat", 5, 1.5, 0.5)
+    elif s == "ginza":
+        # SV2.3: cream upper floors with pilasters, rectangular windows over balustrade balconies (row 1) and arched
+        # windows (row 2, row 0 under the cornice); row 3 the white swatch (cornice, dormers); rows 7-8 the stone arcade
+        for r in (0, 1, 2, 4, 6):
+            A.fill_row(r, body)
+            for x in A.bays():
+                A.rect(r, x - 0.25, x + 0.25, 0.0, 1.0, acc)        # pilasters
+        for r in (0, 1, 2, 4, 6):
+            for x in A.bays():
+                A.glass(r, x + 0.85, x + 2.15, 0.16, 0.78)
+        for x in A.bays():
+            for r in (0, 2):
+                y0, y1 = row_y(r)
+                cx = A.px(x + 1.5)
+                rr = A.px(0.65)
+                ya = y0 + int(0.16 * (y1 - y0))
+                for dx in (-SKIN_W, 0, SKIN_W):
+                    A.d.pieslice([cx - rr + dx, ya - rr, cx + rr + dx, ya + rr], 180, 360, fill=body)
+                    A.d.chord([cx - rr + 6 + dx, ya - rr + 6, cx + rr - 6 + dx, ya + rr - 6], 180, 360, fill=glass)
+            A.rect(1, x + 0.6, x + 2.4, 0.7, 0.9, acc)            # balustrade balcony
+            for k in range(7):
+                A.rect(1, x + 0.7 + k * 0.25, x + 0.78 + k * 0.25, 0.74, 0.88, shade(acc, 0.86))
+        A.fill_row(3, acc)
+        y7, _ = row_y(7)
+        _, y8 = row_y(8)
+        ppm = SKIN_W / 20.0
+        A.d.rectangle([0, y7, SKIN_W - 1, y8 - 1], fill=band)
+        hp = (y8 - y7) / 5.5
+        for k in range(4):
+            cx = (k * 5.0 + 2.5) * ppm
+            hw = 2.0 * ppm
+            ytop = y8 - 5.0 * hp
+            A.d.rectangle([cx - hw - 6, ytop + hw - 6, cx + hw + 6, y8 - 1], fill=shade(band, 1.12))
+            A.d.ellipse([cx - hw - 6, ytop - 6, cx + hw + 6, ytop + 2 * hw + 6], fill=shade(band, 1.12))
+            A.d.rectangle([cx - hw, ytop + hw, cx + hw, y8 - 1], fill=glass)
+            A.d.ellipse([cx - hw, ytop, cx + hw, ytop + 2 * hw], fill=glass)
+            A.d.rectangle([cx - 2, ytop + 4, cx + 1, y8 - 1], fill=shade(band, 1.12))
+            word = GINZA_PLATES[k]
+            fnt = fit_font(word, int(2.6 * ppm), 14)
+            py = ytop + hw + 10
+            A.d.rectangle([cx - 1.4 * ppm, py - 9, cx + 1.4 * ppm, py + 9], fill=(40, 36, 30))
+            A.d.text((cx, py), word, fill=(230, 196, 110), font=fnt, anchor="mm")
+        A.d.rectangle([0, y7, SKIN_W - 1, y7 + 6], fill=shade(band, 0.9))
+        A.probes.append(("band", int(5.0 * ppm), y8 - 20))
+        A.probe("body", 1, 0.4, 0.4)
+        A.probe("accent", 3, 4.5, 0.5)
+        A.probe("glass", 1, 1.2, 0.4)
+    elif s == "office":
+        # R3: white with blue ribbon windows every storey; row 2 adds F-Town 3's planter line
+        for r in range(0, 7):
+            A.fill_row(r, body)
+            A.glass(r, 0, 18, 0.3, 0.72)
+            for i in range(12):
+                A.rect(r, i * 1.5 - 0.04, i * 1.5 + 0.04, 0.3, 0.72, acc)
+        A.rect(2, 0, 18, 0.82, 0.98, band)
+        A.probe("body", 1, 0.75, 0.15)
+        A.probe("glass", 1, 0.4, 0.5)
+        A.probe("band", 2, 0.75, 0.9)
+
+
+SKIN_PODIUM = {
+    # frame, glass, transom (None = no line)
+    "beverly": ("podium", (38, 46, 54), "band"), "oasis": ("podium", (52, 60, 66), None),
+    "solari": ("podium", (52, 62, 70), None), "glory": ("podium", (54, 64, 74), None),
+    "rainbow": ("podium", (70, 86, 100), None), "origami": ("podium", (70, 86, 100), None),
+    "masteri": ("podium", (50, 58, 62), None), "lumiere": ("podium", (46, 52, 58), None),
+    "opus": ("podium", (46, 50, 54), None), "mall": ("podium", (70, 140, 160), None),
+    "office": ("podium", (70, 100, 130), None),
+}
+
+
+def make_skin(skin, idx):
+    A = SkinAtlas(skin)
+    draw_skin_rows(A)
+    if skin in SKIN_PODIUM:
+        fk, g, tk = SKIN_PODIUM[skin]
+        podium_cells(A, A.c[fk], g, A.c[tk] if tk else None)
+    probes = A.probes
+    A.noise(2.5, 900 + idx)
+    save(A.im, "city_skin_%s.png" % skin)
+    em = Image.new("RGB", (SKIN_E, SKIN_E), (0, 0, 0))
+    crown_emission(em, skin)
+    body_emission(em, skin, 1300 + idx)
+    if skin != "ginza":
+        podium_emission(em, A)
+    else:
+        # the arcade: the four arches glow on row 7 (shop interiors), the plates at full value
+        d = ImageDraw.Draw(em)
+        cw = SKIN_E // 8
+        for f in range(8):
+            d.rectangle([f * cw + 6, 7 * cw + 8, f * cw + cw - 7, 8 * cw - 2], fill=tuple(int(v * 0.42) for v in WIN_WARM))
+            d.rectangle([f * cw + 9, 7 * cw + 12, f * cw + cw - 10, 7 * cw + 15], fill=full_value((230, 196, 110)))
+    save(em, "city_skin_%s_e.png" % skin)
+    return probes
+
+
+def skin_probes():
+    """The probe points of every skin atlas (drawn again in memory, nothing written): {skin: [(key, x, y)]}."""
+    out = {}
+    for skin in SKINS:
+        A = SkinAtlas(skin)
+        draw_skin_rows(A)
+        if skin in SKIN_PODIUM:
+            fk, g, tk = SKIN_PODIUM[skin]
+            podium_cells(A, A.c[fk], g, A.c[tk] if tk else None)
+        out[skin] = A.probes
+    return out
+
+
+def make_skins():
+    for i, skin in enumerate(SKINS):
+        make_skin(skin, i)
+
+
 if __name__ == "__main__":
     make_tower()
     make_beverly()
@@ -737,4 +1272,5 @@ if __name__ == "__main__":
     make_water()
     make_road_overlay()
     make_roof()
+    make_skins()
     print("DONE")

@@ -43,6 +43,9 @@ const NEON_GROUP: StringName = &"vice_neon"
 const WINDOW_STYLES: Array[String] = ["tower", "beverly", "mall", "shophouse", "industrial"]
 ## Styles whose emission map holds lit signs: lit at sign_energy (the signs bloom); the others at window_energy.
 const SIGN_STYLES: Array[String] = ["mall", "shophouse"]
+## TowerSkins materials carry facade_style "skin_<skin>": their emission map (window cells at 30-45 %, shop signs and
+## the LED / pleat lines at full value) is lit at sign_energy on UV2.
+const SKIN_PREFIX: String = "skin_"
 ## Default night energies (look-switch set B, spec 14.2): windows 0.8, signs 1.6 (above night_city's glow threshold 1.4).
 const WINDOW_ENERGY_DEFAULT: float = 0.8
 const SIGN_ENERGY_DEFAULT: float = 1.6
@@ -372,6 +375,7 @@ static func forget_cached_materials() -> void:
 	MapBuilder._mats = {}
 	MapBuilder._style_mats = {}
 	MapBuilder._tree_meshes = []
+	TowerSkins.forget()
 	_window_tex = {}
 
 
@@ -382,7 +386,11 @@ static func forget_cached_materials() -> void:
 static func window_emission_texture(style: String, _mat: BaseMaterial3D = null) -> Texture2D:
 	if _window_tex.has(style):
 		return _window_tex[style]
-	var tex: Texture2D = FPTUCampusBuilder.load_texture("city_%s_facade_e.png" % style) if style in WINDOW_STYLES else null
+	var tex: Texture2D = null
+	if style.begins_with(SKIN_PREFIX):   # wave "phố thật" tower skins: city_skin_<skin>_e.png (TowerKit header)
+		tex = TowerSkins.load_compressed("city_skin_%s_e.png" % style.substr(SKIN_PREFIX.length()))   # DXT1
+	elif style in WINDOW_STYLES:
+		tex = FPTUCampusBuilder.load_texture("city_%s_facade_e.png" % style)
 	_window_tex[style] = tex
 	return tex
 
@@ -415,14 +423,14 @@ static func preload_shutters() -> void:
 
 ## Night energy of a facade style at full night (LOOKS night "windows" = 1): sign_energy or window_energy.
 static func facade_energy(style: String) -> float:
-	return sign_energy if style in SIGN_STYLES else window_energy
+	return sign_energy if style in SIGN_STYLES or style.begins_with(SKIN_PREFIX) else window_energy
 
 
 ## LookSwitch: new night energies, written at once on every MapBuilder facade material that is lit now.
 static func set_night_energies(windows_e: float, signs_e: float) -> void:
 	window_energy = windows_e
 	sign_energy = signs_e
-	for m: Variant in MapBuilder._style_mats.values():
+	for m: Variant in MapBuilder._style_mats.values() + TowerSkins._mats.values():
 		var s := m as BaseMaterial3D
 		if s != null and s.has_meta(FACADE_META) and s.emission_enabled and s.has_meta("vice_window"):
 			s.emission_energy_multiplier = facade_energy(String(s.get_meta(FACADE_META))) * float(s.get_meta("vice_window_k", 1.0))
@@ -642,7 +650,7 @@ static func _unstylize(m: Material) -> bool:
 static func _window_light(mat: BaseMaterial3D, k: float) -> void:
 	var st: String = String(mat.get_meta(FACADE_META, ""))
 	_shutters(mat, st, k > 0.0)
-	var t: Texture2D = window_emission_texture(st) if k > 0.0 and st in WINDOW_STYLES else null
+	var t: Texture2D = window_emission_texture(st) if k > 0.0 and (st in WINDOW_STYLES or st.begins_with(SKIN_PREFIX)) else null
 	if t == null:
 		mat.emission_enabled = false
 		return
@@ -652,7 +660,7 @@ static func _window_light(mat: BaseMaterial3D, k: float) -> void:
 	mat.emission = Color.BLACK
 	mat.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 	mat.emission_texture = t
-	mat.emission_on_uv2 = st in MapBuilder.WINDOW_GRID_STYLES   # tower / beverly: the window grid on UV2 (MapBuilder header)
+	mat.emission_on_uv2 = st in MapBuilder.WINDOW_GRID_STYLES or st.begins_with(SKIN_PREFIX)   # tower / beverly / skins: the window grid on UV2 (MapBuilder header)
 	mat.emission_energy_multiplier = facade_energy(st) * k
 
 
