@@ -175,6 +175,7 @@ var _tech_shown: bool = true             # the "[Space] lăn dậy" popup of thi
 ## FlowMeter.IDLE_S without a gain drops it) and the [E] takedowns besides the finisher: takedowns = flow takedowns done.
 var flow := FlowMeter.new()
 var takedowns: int = 0
+var grounds: int = 0
 var _fin_impact: float = CombatData.FINISHER_IMPACT
 var _fin_len: float = CombatData.FINISHER_S
 var _act: Dictionary = {}                # e_action()'s answer, reused (read it at once)
@@ -383,7 +384,8 @@ func flow_target() -> Node3D:
 
 
 ## Wave 10 fight2 (spec 16.5): what [E] does now, the first that applies: the flow takedown ("flow"), the finisher on a
-## dazed foe ("finisher"), a throw ("throw"), picking up an improvised weapon ("prop"); {} = nothing ([E] goes on to the
+## dazed foe ("finisher"), a throw ("throw"), the ground finisher on a foe lying after a knock-down ("ground"), picking up
+## an improvised weapon ("prop"); {} = nothing ([E] goes on to the
 ## arena's table flip, a marker, a call). {"kind", "target"}. The Dictionary is reused: read it at once, do not keep it.
 func e_action() -> Dictionary:
 	_act.clear()
@@ -398,6 +400,9 @@ func e_action() -> Dictionary:
 	var tt: Node3D = throw_target()
 	if tt != null:
 		return _set_act("throw", tt)
+	var gt: Node3D = ground_target()
+	if gt != null:
+		return _set_act("ground", gt)
 	var pt: ImprovisedWeapon = prop_target()
 	if pt != null:
 		return _set_act("prop", pt)
@@ -420,8 +425,27 @@ func _do_e(act: Dictionary) -> void:
 			_start_finisher(t)
 		"throw":
 			_start_throw(t)
+		"ground":
+			_start_ground(t)
 		"prop":
 			_pick_prop(t as ImprovisedWeapon)
+
+
+## Wave 10 fight2: the ground finisher's foe: the nearest lying after a knock-down within FINISHER_RANGE
+## (MeleeEnemy.can_be_grounded), or null.
+func ground_target() -> Node3D:
+	if player == null:
+		return null
+	var best: Node3D = null
+	var bd: float = CombatData.FINISHER_RANGE
+	for e: Variant in enemies:
+		if not _alive(e) or not (e as Object).has_method("can_be_grounded") or not bool((e as Object).call("can_be_grounded")):
+			continue
+		var d: float = WeaponMath.flat((e as Node3D).global_position, player.global_position)
+		if d <= bd:
+			bd = d
+			best = e
+	return best
 
 
 func is_down() -> bool:
@@ -1243,9 +1267,57 @@ func _start_flow(e: Node3D) -> void:
 	takedown.emit(e, "flow")
 
 
+## Wave 10 fight2: the ground finisher on a foe lying after a knock-down (ground_target): an elbow dropped on him
+## (GIÁNG CHỎ), GROUND_S long, the impact at GROUND_IMPACT (MeleeEnemy.take_ground). Invulnerable (St.FINISHER).
+func _start_ground(e: Node3D) -> void:
+	if e == null or not bool(e.call("take_ground_start", self)):
+		return
+	state = St.FINISHER
+	state_t = 0.0
+	queued = ""
+	blocking = false
+	hit_done = false
+	_fin_target = e
+	_fin_kind = "ground"
+	_fin_impact = CombatData.GROUND_IMPACT
+	_fin_len = CombatData.GROUND_S
+	grounds += 1
+	_face(e)
+	_chase_left = CombatData.LUNGE_MAX
+	_track(e, 0.9)
+	if pose:
+		pose.clear()
+	CombatData.play_clip(player.model, "hook", CombatData.GROUND_S, 0.2, 0.5, CombatData.GROUND_IMPACT)
+	_cue("whoosh_down", player.global_position + Vector3(0.0, 1.0, 0.0), -4.0)
+	takedown.emit(e, "ground")
+
+
+## The ground finisher's impact: no hold to let go of, no tumble (he is on the floor already).
+func _ground_impact() -> void:
+	var r: String = String(_fin_target.call("take_ground", player.global_position))
+	_log("ground", _fin_target, r)
+	if r == "ignored":
+		return
+	flow.add()
+	var at: Vector3 = _fin_target.global_position + Vector3(0.0, 0.4, 0.0)
+	var ko: bool = r == "ko"
+	_cue("impact_heavy", at, 2.0)
+	_cue("bonk", at, -2.0)
+	var last: bool = ko and is_last(_fin_target)
+	Impact.hit(self, "finisher" if ko else "heavy", {"pos": at, "dir": WeaponMath.flat_dir(_fin_target.global_position - player.global_position),
+		"fx": fx, "last": last, "orbit_target": _fin_target})
+	tiers.append("finisher" if ko else "heavy")
+	if hud:
+		hud.popup(CombatData.T_GROUND, CombatHUD.GOLD)
+
+
 func _finishing() -> void:
 	if not hit_done:
-		_track(_fin_target, 1.0)
+		_track(_fin_target, 0.9 if _fin_kind == "ground" else 1.0)
+	if not hit_done and state_t >= _fin_impact and _fin_kind == "ground":
+		hit_done = true
+		if _fin_target != null and is_instance_valid(_fin_target):
+			_ground_impact()
 	if not hit_done and state_t >= _fin_impact:
 		hit_done = true
 		if _fin_target != null and is_instance_valid(_fin_target):

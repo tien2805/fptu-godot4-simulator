@@ -5,7 +5,9 @@
 #   B. in a fight: a landed light climbs the flow, a blocked one does not, a hit taken drops it; the HUD shows "x3" beside
 #      the HP bar while a fight runs; at x8 [E] (a real key press, consumed) is the flow takedown "[E] Hạ nhanh" on the foe
 #      who is up: knocked out at FLOW_IMPACT, the flow spent, "HẠ NHANH"; a boss and Dolly are never its foe; a dazed foe
-#      gets the finisher, not the flow takedown; the rank card's "Chuỗi tốt nhất" line (weight 0, the letter unchanged).
+#      gets the finisher, not the flow takedown; the rank card's "Chuỗi tốt nhất" line (weight 0, the letter unchanged);
+#   C. the ground finisher "[E] Giáng chỏ" on a foe lying after a knock-down: he stays down until it lands (past his lie),
+#      30 damage over 40 % HP, a knockout where he lies under it (no tumble), a boss only takes the damage; one per knock-down.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  bash tools/gdtest.sh tests/test_fight_flow.gd
 extends SceneTree
@@ -159,6 +161,8 @@ func _on_physics() -> void:
 			_flow(t)
 		"takedown":
 			_takedown(t)
+		"ground":
+			_ground(t)
 		"rank":
 			_rank()
 
@@ -232,6 +236,55 @@ func _takedown(t: int) -> void:
 			"with a foe up in reach too, the full flow takes him first (%s)" % str(combat.e_action()))
 		_drop(e)
 		_drop(e2)
+		_next("ground")
+
+
+# ---------------------------------------------------------------------------
+# C: the ground finisher
+# ---------------------------------------------------------------------------
+func _knock(n: MeleeEnemy) -> String:
+	return n.take_strike({"kind": "heavy", "dmg": 0.0, "stagger": 0.0, "knockdown": true, "push": 0.0, "breaks_block": true,
+		"from": player.global_position})
+
+
+func _ground(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		combat.flow.reset_fight()
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.4), {"hp": 100.0})
+		_check(_knock(e) == "knockdown", "the foe is knocked down")
+	if t == 60:                               # 1 s into his 1.2 s lie: the impact lands after it would have ended
+		_check(combat.ground_target() == e and String(combat.e_action().get("kind", "")) == "ground", "a foe lying in reach is the ground finisher's (%s)" % str(combat.e_action()))
+		_check(combat.hud.e_kind == "ground" and combat.hud.e_text == CombatData.T_GROUND_PROMPT, "'%s' shows over him" % CombatData.T_GROUND_PROMPT)
+		combat.finisher_override = true
+	if t == 62:
+		_check(combat.state == PlayerCombat.St.FINISHER and combat._fin_kind == "ground" and combat.grounds == 1, "the ground finisher runs")
+	if t == 61 + int(CombatData.GROUND_IMPACT * 60.0) - 3:
+		_check(e.state_name() == "knockdown" and not e.get("_getting_up"), "he stays down until it lands (%.2f s into his lie)" % (float(t) / 60.0))
+	if t == 61 + int(CombatData.GROUND_IMPACT * 60.0) + 4:
+		_check(is_equal_approx(e.hp, 100.0 - CombatData.GROUND_DMG) and e.state_name() == "knockdown", "over 40 %% HP: %d damage, still down (hp %.0f, %s)" % [int(CombatData.GROUND_DMG), e.hp, e.state_name()])
+		_check(combat.hud.popup_text == CombatData.T_GROUND and combat.flow.count == 1, "'%s', the flow climbs" % CombatData.T_GROUND)
+		_check(not e.can_be_grounded() and combat.ground_target() == null, "one ground finisher per knock-down")
+	if t == 61 + int(CombatData.GROUND_S * 60.0) + 30:
+		_check(combat.state == PlayerCombat.St.IDLE, "back to idle after %.1f s" % CombatData.GROUND_S)
+		_drop(e)
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.4), {"hp": 100.0})
+		e.hp = 35.0
+		_knock(e)
+		combat.finisher_override = true
+	if t == 61 + int(CombatData.GROUND_S * 60.0) + 31 + int(CombatData.GROUND_IMPACT * 60.0) + 4:
+		_check(e.is_ko() and not e.tumbling, "under 40 %% HP: knocked out where he lies (%s, tumbling %s)" % [e.state_name(), str(e.tumbling)])
+	if t == 61 + int(CombatData.GROUND_S * 60.0) * 2 + 80:
+		_check(combat.state == PlayerCombat.St.IDLE, "idle again")
+		_drop(e)
+		e = _enemy("clone", Vector3(0.0, 0.0, -1.4), {"hp": 100.0, "boss": true})
+		e.hp = 35.0
+		_knock(e)
+		combat.finisher_override = true
+	if t == 61 + int(CombatData.GROUND_S * 60.0) * 2 + 81 + int(CombatData.GROUND_IMPACT * 60.0) + 4:
+		_check(not e.is_ko() and is_equal_approx(e.hp, 5.0), "a boss under 40 %% takes the damage, no knockout (hp %.0f, %s)" % [e.hp, e.state_name()])
+	if t == 61 + int(CombatData.GROUND_S * 60.0) * 3 + 120:
+		_drop(e)
 		_next("rank")
 
 

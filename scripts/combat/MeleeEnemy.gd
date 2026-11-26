@@ -135,6 +135,9 @@ var _flip: float = 0.0
 var _flip_rate: float = 0.0
 var _was_air: bool = false
 var _prev_vy: float = 0.0
+## Wave 10 fight2: the ground finisher took this knock-down (one each); pinned = held lying until its impact.
+var grounded: bool = false
+var _pinned: bool = false
 
 
 ## Build the body and the collider (before add_child). See the header for opts.
@@ -407,7 +410,9 @@ func _physics_process(delta: float) -> void:
 				_to_idle_state()
 		St.KNOCKDOWN:
 			face_player = false
-			if not _getting_up and st_t >= CombatData.KNOCKDOWN_LIE_S:
+			if _pinned and st_t >= CombatData.KNOCKDOWN_LIE_S + CombatData.HELD_MAX_S:
+				_pinned = false                  # the ground finisher never landed (player hit, fight reset)
+			if not _getting_up and st_t >= CombatData.KNOCKDOWN_LIE_S and not _pinned:
 				_getting_up = true
 				CharacterBuilder.play(body, "getup")
 			if st_t >= CombatData.KNOCKDOWN_LIE_S + CombatData.GETUP_S:
@@ -932,6 +937,8 @@ func _knockdown(away: Vector3) -> void:
 	_release_token()
 	_enter(St.KNOCKDOWN)
 	_getting_up = false
+	grounded = false
+	_pinned = false
 	collision_layer = 0
 	push_v = away * 3.0
 	set_yaw(atan2(away.x, away.z))        # faces the hit: falls on the back away from it
@@ -995,8 +1002,56 @@ func take_flow_start(_c: Object) -> bool:
 	return true
 
 
+## Wave 10 fight2: the ground finisher can take him: lying after a knock-down (landed, not getting up yet, not taken by
+## one already this knock-down).
+func can_be_grounded() -> bool:
+	return not staged and st == St.KNOCKDOWN and not _getting_up and not grounded and not thrown and not tumbling \
+		and st_t < CombatData.KNOCKDOWN_LIE_S - 0.05
+
+
+## PlayerCombat starts the ground finisher: he stays down until take_ground (HELD_MAX_S past his lie lets him up).
+func take_ground_start(_c: Object) -> bool:
+	if not can_be_grounded():
+		return false
+	grounded = true
+	_pinned = true
+	return true
+
+
+## The ground finisher's impact: a knockout under GROUND_KO_FRAC of his HP (not a boss, nor a foe a finisher does not knock
+## out), else GROUND_DMG through the strike's checks (a knockout at 0 HP, Dolly's flight, a howl). He stays lying.
+## Returns "ko" | "hit" | "flee" | "howl" | "ignored".
+func take_ground(from: Vector3) -> String:
+	_pinned = false
+	if st != St.KNOCKDOWN:
+		return "ignored"
+	var away: Vector3 = WeaponMath.flat_dir(global_position - from)
+	stagger = 0.0
+	_last_hit_t = _t
+	var r: String = ""
+	if not bool(stats.get("boss", false)) and bool(stats["finisher_ko"]) and hp <= max_hp * CombatData.GROUND_KO_FRAC:
+		hp = 0.0
+		_knock_out(away)
+		r = "ko"
+	else:
+		r = _env_damage(CombatData.GROUND_DMG, away)
+	if st == St.KO:
+		push_v = Vector3.ZERO
+		_hold_lying()                        # already on the floor: no second fall
+		return "ko"
+	return "hit" if r == "" else r
+
+
+## The fall clip on its last frame (a knockout of a foe already lying keeps him lying).
+func _hold_lying() -> void:
+	var ap: AnimationPlayer = AnimLibrary.player_of(body)
+	if ap != null and ap.current_animation != "":
+		ap.seek(ap.current_animation_length, true)
+
+
 ## A finisher that will not land lets the held enemy go (it fights on, the stagger meter emptied).
 func release_hold() -> void:
+	_pinned = false                          # Wave 10: a ground finisher that will not land lets him get up
 	if st != St.HELD:
 		return
 	stagger = 0.0
