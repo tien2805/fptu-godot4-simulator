@@ -116,6 +116,11 @@ static func sessions(week: Dictionary) -> int:
 	return (week.get("classes", []) as Array).size()
 
 
+## The sessions the GPA counts (the best SESSIONS of them): what the cards show as "N buổi".
+static func counted_sessions(week: Dictionary) -> int:
+	return mini(sessions(week), SESSIONS)
+
+
 static func passes(week: Dictionary) -> bool:
 	return gpa(week) >= NEED - 0.0001
 
@@ -171,4 +176,4 @@ static func day_report(week: Dictionary, n: int) -> String:
 	if not (use is String) or String(use) == "":
 		return ""   # a save from before Wave 9 had no slot that day
 	var t: String = "Hôm qua: " + use_text(String(use))
-	return t + "\nBuổi học: %d/%d · GPA %s" % [mini(sessions(week), SESSIONS), SESSIONS, fmt_gpa(gpa_so_far(week))]
+	return t + "\nBuổi học: %d/%d · GPA %s" % [counted_sessions(week), SESSIONS, fmt_gpa(gpa_so_far(week))]

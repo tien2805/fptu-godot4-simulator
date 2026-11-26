@@ -307,7 +307,11 @@ const T_SLOT_USED: String = "Hôm nay đã dùng buổi ban ngày rồi"
 
 
 func in_free_beat() -> bool:
-	return active and String(beat().get("kind", "")) == "free"
+	if not active:
+		return false
+	if step == StoryMissions.FREE_DAY:
+		return true   # (no beat() copy of the synthetic beat: StoryClasses asks at 4 Hz)
+	return String(beat().get("kind", "")) == "free"
 
 
 ## The use of day n's slot ("" = unused); on a free day after an ending, today's free_slot.
@@ -359,8 +363,8 @@ func _record_use(kind: String, use: String, id: String, info: Dictionary) -> voi
 				"rank": String(info.get("rank", "C"))})
 		elif kind == "ally" and not (week["hangouts"] as Array).has(id):
 			(week["hangouts"] as Array).append(id)
-	if b.has("after_tod"):
-		tod = String(b["after_tod"])
+	if b.has("after_tod") and tod == String(b.get("tod", tod)):
+		tod = String(b["after_tod"])   # review S4: forward from the beat's start only (a free day's night stays night)
 	slot_spent.emit(day, use)
 
 
@@ -400,7 +404,7 @@ func _advance_free_day() -> bool:
 ## a finished save.
 func continue_free_days() -> bool:
 	var d: Dictionary = read_save(save_path)
-	if d.is_empty() or String((d.get("flags", {}) as Dictionary).get("ending", d.get("ending", ""))) == "":
+	if save_ending(d) == "":
 		return false
 	from_dict(d)
 	if step != StoryMissions.FREE_DAY:
@@ -420,8 +424,15 @@ func continue_free_days() -> bool:
 
 ## true when the save holds a finished story (the menu's "CHƠI TIẾP SAU KẾT").
 func has_finished_save() -> bool:
-	var d: Dictionary = read_save(save_path)
-	return not d.is_empty() and String((d.get("flags", {}) as Dictionary).get("ending", "")) != ""
+	return save_ending(read_save(save_path)) != ""
+
+
+## The ending a save's data recorded ("" = not finished): flags.ending, else the top-level ending.
+static func save_ending(d: Dictionary) -> String:
+	if d.is_empty():
+		return ""
+	var e: String = String((d.get("flags", {}) as Dictionary).get("ending", ""))
+	return e if e != "" else String(d.get("ending", ""))
 
 
 # ---------------------------------------------------------------------------
@@ -464,8 +475,14 @@ func take_time_card() -> String:
 ## xf: the return spot beside the class marker (after a win and a fail). StageManager.story_context gets
 ## {"class", "level", "max_level", "practice_ok", "stage", "beat", "slot", "story", "win_xf", "fail_xf", "name", "opts",
 ## "replay"}; "slot" = the class uses today's daytime slot (a story day with the slot unused). Stages read "class" and
-## "level" (StageShell.level()); StoryStage.in_story is false for a class. false when refused.
-func launch_class(id: String, level: int = -1, xf: Variant = null) -> bool:
+## "level" (StageShell.level()); StoryStage.in_story is false for a class. extras: more context keys for the stage (stream
+## dojo's "free_misses" and "late", read by StageShell.free_misses() / late()); they never replace the keys above.
+## launch_class(id, extras) works too. A story weekday always plays the next level (practice of a passed level is for
+## KHÁM PHÁ CAMPUS and the free days, spec 7.1). false when refused.
+func launch_class(id: String, level: Variant = -1, xf: Variant = null, extras: Dictionary = {}) -> bool:
+	if level is Dictionary:
+		extras = level
+		level = -1
 	if not (id in StoryWeek.CLASS_IDS):
 		return false
 	var story: bool = active
@@ -475,12 +492,15 @@ func launch_class(id: String, level: int = -1, xf: Variant = null) -> bool:
 	if story and not free_day and slot_used():
 		return false
 	var top: int = StoryClasses.next_level(id)
-	var lv: int = top if level < 1 else clampi(level, 1, top)
+	var want: int = int(level) if (level is int or level is float) else -1
+	var lv: int = top if want < 1 or (story and not free_day) else clampi(want, 1, top)
 	var stage: int = StoryClasses.stage_of(id)
 	var ctx: Dictionary = {"class": id, "level": lv, "max_level": top, "practice_ok": StoryClasses.level_of(id) >= 1,
 		"stage": stage, "beat": step if story else "", "slot": story and not free_day, "story": story,
 		"win_xf": xf, "fail_xf": xf, "name": display_name() if story else "", "opts": protagonist_opts() if story else {},
 		"replay": ""}
+	ctx.merge(extras, false)
+	class_result = {}   # (a report that does not match this class gets no stale buttons)
 	if story and xf is Transform3D:
 		spawn = xf
 	var sm: Node = _sm()
@@ -513,7 +533,7 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 	var slot: bool = bool(ctx.get("slot", false)) and active and in_free_beat() and not slot_used()
 	result["class"] = id
 	var info: Dictionary = {"id": id, "level": lv, "rank": rank, "won": won, "pay": 0, "reward": "", "slot": slot,
-		"first": false, "story": active}
+		"first": false, "story": active, "shell": bool(result.get("shell", false))}
 	if won:
 		info["first"] = StoryClasses.level_of(id) < lv
 		Progress.set_level("class." + id, lv)
@@ -535,6 +555,7 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 				spawn = ctx["win_xf"]
 			save_game()
 		ProfilePage.check_milestones()
+	info["slot_left"] = active and in_free_beat() and step != StoryMissions.FREE_DAY and not slot_used()
 	class_result = info
 	if bool(result.get("shell", false)):
 		pct_at_launch = -1
@@ -562,7 +583,7 @@ func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
 	var story: bool = bool(info.get("story", false))
 	var out: Array = []
 	if not bool(info.get("won", false)):
-		out.append({"key": "Enter", "label": T_RETRY, "fn": retry_stage})
+		out.append({"key": "Enter", "label": T_RETRY, "fn": class_retry, "retry": true})
 		out.append({"key": "V", "label": T_ROAM_BACK if story else T_BACK_CAMPUS, "fn": leave_class})
 		return out
 	var more: String = T_MORE if story else T_BACK_CAMPUS
@@ -571,8 +592,43 @@ func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
 		out.append({"key": "V", "label": more, "fn": leave_class})
 	else:
 		out.append({"key": "Enter", "label": more, "fn": leave_class})
-	out.append({"key": "R", "label": T_REPLAY, "fn": retry_stage})
+	out.append({"key": "R", "label": T_REPLAY, "fn": class_retry, "retry": true})
 	return out
+
+
+## The class card's THỬ LẠI / CHƠI LẠI (review S1): the same class level again at once. In place when the stage can
+## (a StageShell host with shell_retry(): Màn 3 restarts its session, no scene reload); a StageShell stage without it
+## reloads its scene (no transition card); a stage on its old card goes through retry_stage. The rows carry "retry":
+## true, so StageShell may put its own retry callable in their "fn" instead. story_context stays as it was: a fail kept
+## the slot, a pass's replay spends nothing more (on_class_result checks slot_used()).
+func class_retry() -> void:
+	hide_result()
+	var host: Node = _shell_retry_host()
+	if host != null:
+		last_nav = "retry_in_place"
+		host.call("shell_retry")
+		return
+	if bool(class_result.get("shell", false)) and nav_enabled and get_tree().current_scene != null:
+		last_nav = "retry_reload"
+		get_tree().reload_current_scene()
+		return
+	retry_stage()
+
+
+## The stage node that restarts itself in place (StageShell's shell_retry host): the current scene, else the last root
+## child that has it (a stage added under the root). null when none.
+func _shell_retry_host() -> Node:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	var cs: Node = tree.current_scene
+	if cs != null and cs.has_method("shell_retry"):
+		return cs
+	for i: int in range(tree.root.get_child_count() - 1, -1, -1):
+		var ch: Node = tree.root.get_child(i)
+		if ch != self and ch.has_method("shell_retry"):
+			return ch
+	return null
 
 
 ## The week's GPA line on a class card (StageShell asks it; TodayPage's line): "" outside the story and on the free day.
@@ -586,15 +642,24 @@ func class_result_line(info: Dictionary) -> String:
 	var who: String = StoryClasses.short_of(String(info.get("id", "")))
 	var lv: int = int(info.get("level", 1))
 	if not bool(info.get("won", false)):
-		return (T_CLASS_FAIL_LINE if bool(info.get("story", false)) and step != StoryMissions.FREE_DAY else T_CLASS_FAIL_FREE) % [who, lv]
+		return (T_CLASS_FAIL_LINE if bool(info.get("slot_left", false)) else T_CLASS_FAIL_FREE) % [who, lv]
 	var t: String = T_CLASS_LINE % [who, lv, String(info.get("rank", ""))]
 	if int(info.get("pay", 0)) > 0:
 		t += T_CLASS_PAY % int(info["pay"])
 	if String(info.get("reward", "")) != "":
 		t += T_CLASS_REWARD % String(info["reward"])
 	if bool(info.get("slot", false)):
-		t += "\n" + T_CLASS_GPA % [StoryWeek.fmt_gpa(StoryWeek.gpa_so_far(week)), StoryWeek.sessions(week)]
+		t += "\n" + T_CLASS_GPA % [StoryWeek.fmt_gpa(StoryWeek.gpa_so_far(week)), StoryWeek.counted_sessions(week)]
 	return t
+
+
+## A class fail's line for StageShell's card (StageShell's own says "không mất buổi" even when the slot is spent): "Buổi
+## ban ngày vẫn còn." only while today's slot is unused on a story day. "" after a pass.
+func class_fail_line() -> String:
+	var info: Dictionary = class_result
+	if info.is_empty() or bool(info.get("won", false)):
+		return ""
+	return class_result_line(info)
 
 
 ## The class card (spec 7.3): a pass on a story day "TỚI TỐI LUÔN" (the default, Enter; Day 4 "TỚI TRƯA LUÔN") and
