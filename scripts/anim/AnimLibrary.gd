@@ -80,6 +80,7 @@ static var prewarmed: bool = false
 static var prewarm_ms: float = 0.0
 static var _dirty: bool = false               # baked after a prewarm, not saved yet
 static var _libs: Dictionary = {}            # skeleton signature -> AnimationLibrary
+static var _sig_memo: Dictionary = {}        # fix round (review nit): "<body model file>|<track prefix>" -> signature
 static var _cache_tried: bool = false
 
 
@@ -102,6 +103,7 @@ static func clips_key() -> String:
 ## Forget every baked library and the cache state (tests). Bodies that already hold a library keep it.
 static func reset() -> void:
 	_libs.clear()
+	_sig_memo.clear()
 	_cache_tried = false
 	bakes = 0
 	saves = 0
@@ -189,13 +191,22 @@ static func prewarm(parent: Node = null) -> int:
 
 
 ## The skeleton's key: bone names, parents and rest transforms (rounded to 1 mm / 0.001 rad) and the track path prefix.
+## Fix round (review nit): computed once per body model file (CharacterBuilder's skeleton meta "body_src"; nothing
+## changes a bone rest after the load), not on every spawned fighter (about 65 bones of string formatting and an md5).
 static func signature(sk: Skeleton3D, prefix: String) -> String:
+	var src: String = String(sk.get_meta("body_src", ""))
+	var key: String = src + "|" + prefix
+	if src != "" and _sig_memo.has(key):
+		return String(_sig_memo[key])
 	var s: String = prefix + "|"
 	for b: int in sk.get_bone_count():
 		var r: Transform3D = sk.get_bone_rest(b)
 		s += "%s<%d %s %s;" % [sk.get_bone_name(b), sk.get_bone_parent(b), str(r.origin.snappedf(0.001)),
 			str(r.basis.get_rotation_quaternion().get_euler().snappedf(0.001))]
-	return s.md5_text()
+	var sig: String = s.md5_text()
+	if src != "":
+		_sig_memo[key] = sig
+	return sig
 
 
 ## Retarget every clip of clips() onto this skeleton. null when the retargeter has no source at all.

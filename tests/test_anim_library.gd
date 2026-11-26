@@ -14,7 +14,8 @@
 #   E. the gun layer: the aim stance raises both hands in front of the chest, a higher pitch lifts them, a lower one drops
 #      them; a shot plays the recoil; a reload moves the hands off the aim pose;
 #   F. (fix round S3) prewarm() bakes both skeletons and saves the cache once; a fighter spawned after it bakes nothing
-#      and writes nothing (its ensure time printed: the first-fight hitch); a second prewarm does nothing.
+#      and writes nothing (its ensure time printed: the first-fight hitch); a second prewarm does nothing; (review nit)
+#      the skeleton signature is memoized per body model file and equals a fresh count.
 # Run:  bash tools/gdtest.sh tests/test_anim_library.gd
 extends SceneTree
 
@@ -150,6 +151,20 @@ func _initialize() -> void:
 	_check(okw and AnimLibrary.bakes == 2 and AnimLibrary.saves == 1 and spawn_ms < 10.0,
 		"after prewarm spawned fighters bake nothing and save nothing (%.2f ms, %d bakes, %d saves)" % [spawn_ms, AnimLibrary.bakes, AnimLibrary.saves])
 	_check(AnimLibrary.prewarm(world) == 0 and AnimLibrary.saves == 1, "a second prewarm does nothing")
+	var skw: Skeleton3D = w2.get_meta("skeleton") as Skeleton3D
+	var srcw: String = String(skw.get_meta("body_src", ""))
+	AnimLibrary.signature(skw, "P")
+	var t5: int = Time.get_ticks_usec()
+	var memo_sig: String = AnimLibrary.signature(skw, "P")
+	var memo_us: int = Time.get_ticks_usec() - t5
+	skw.remove_meta("body_src")
+	var t6: int = Time.get_ticks_usec()
+	var fresh_sig: String = AnimLibrary.signature(skw, "P")
+	var fresh_us: int = Time.get_ticks_usec() - t6
+	skw.set_meta("body_src", srcw)
+	print("signature: memo %d us, fresh %d us" % [memo_us, fresh_us])
+	_check(srcw != "" and AnimLibrary._sig_memo.has(srcw + "|P") and memo_sig == fresh_sig,
+		"the skeleton signature is memoized per body model file (%s) and equals a fresh count" % srcw.get_file())
 	# a cache of another clip table is not used
 	AnimLibrary.reset()
 	AnimLibrary.clips_override = {"jab": {"src": "ual1", "a": "Punch_Jab", "from": 0.0, "hit": 0.2}}

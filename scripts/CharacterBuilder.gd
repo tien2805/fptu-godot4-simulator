@@ -593,6 +593,7 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 	if not _base_cache.has(base_key):
 		_base_cache[base_key] = _neutral_base(sk)
 	sk.set_meta("base", _base_cache[base_key])   # tư thế đứng trung tính làm gốc cho pose() tĩnh và _apply_bone_pose
+	sk.set_meta("body_src", base_key)   # w8-fight fix round: AnimLibrary.signature's memo key (the rests come from this file)
 	if ps2:
 		root.set_meta("ps2_head", true)
 	# --- Animator
