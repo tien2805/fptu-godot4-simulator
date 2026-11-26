@@ -36,6 +36,9 @@ const IMP_TARGET: Array[int] = [150, 120, 60]
 ## Kiểu đi của người mới theo khu nơi họ xuất hiện: xác suất [walk, jog, stroll].
 const PROFILE_MIX: Array = [[0.9, 0.0, 0.1], [0.7, 0.15, 0.15], [0.85, 0.1, 0.05]]
 const NIGHT_FACTOR: float = 0.3
+## Wave 10 (spec 14.7): looks that never jog, and looks with a fixed way of walking.
+const NO_JOG: Array[String] = ["lecturer", "van_phong", "ganh_hang", "ve_so", "co_do_bo", "to_truong", "bao_ve", "dan_phong"]
+const PROFILE_OF: Dictionary = {"chay_bo": "jog", "ong_cu": "stroll"}
 const CHECK_EVERY: float = 0.25
 const BUILDS_PER_CHECK: int = 2
 const IMP_SPAWNS_PER_CHECK: int = 12
@@ -74,6 +77,7 @@ var promotions: Array = []         # test: {wid, identity, from, to, via ("under
 var demotions: Array = []          # test: {wid, identity, pos}
 var _peds: Array = []
 var _pool: Dictionary = {}         # v -> Array[Pedestrian] đã tách khỏi cây
+var _lineup: Array = []            # Wave 10: the bodies of lineup() (shots only)
 ## Mọi người trong pool, cũ trước. Biến thể gắn với khu (v = khu x 8 + k): pool đầy thì người cũ nhất bị giải phóng để
 ## người của khu mới vào, nếu không sau lần đổi khu đầu tiên pool nằm lì biến thể khu cũ và không bao giờ trúng nữa.
 var _pool_order: Array = []
@@ -380,15 +384,19 @@ func _spawn_impostor(center: Vector3, r_min: float, r_max: float) -> bool:
 	return impostors.add({"wid": int(ident["wid"]), "identity": ident, "node": node, "prev": node, "pos": graph.node_pos(node), "speed": sp})
 
 
-## Danh tính mới: một biến thể của khu (8 biến thể mỗi khu), kiểu đi theo PROFILE_MIX, wseed và wid riêng.
+## Danh tính mới: một biến thể của khu (16 biến thể mỗi khu), kiểu đi theo PROFILE_MIX, wseed và wid riêng. Wave 10: the
+## jogger always jogs, the old man always strolls, and the looks in NO_JOG (a pole, a board, a suit...) never jog.
 func _new_identity(zone: int) -> Dictionary:
 	var list: Array = _by_zone[zone]
 	var ident: Dictionary = (list[_rng.randi_range(0, list.size() - 1)] as Dictionary).duplicate()
 	var mix: Array = PROFILE_MIX[zone]
 	var r: float = _rng.randf()
 	var profile: String = "walk" if r < float(mix[0]) else ("jog" if r < float(mix[0]) + float(mix[1]) else "stroll")
-	if String(ident["preset"]) == "lecturer" and profile == "jog":
+	var preset: String = String(ident["preset"])
+	if preset in NO_JOG and profile == "jog":
 		profile = "walk"
+	if PROFILE_OF.has(preset):
+		profile = String(PROFILE_OF[preset])
 	ident["profile"] = profile
 	ident["wseed"] = _rng.randi() % 1000000
 	ident["wid"] = _next_wid
@@ -536,6 +544,46 @@ func _log(arr: Array, e: Dictionary) -> void:
 	arr.append(e)
 	if arr.size() > LOG_MAX:
 		arr.pop_front()
+
+
+## Wave 10 shots (the w10s_lineup_* rows): the crowd looks named in presets ("ong_cu", or "shipper@2" for the second
+## look of that preset in variants()) built exactly as near pedestrians are (model_opts, the relaxed idle, pose_params) and
+## stood in a row dist m in front of the player, facing him; no walking, no physics. Replaces the previous line-up.
+func lineup(presets: Array, spacing: float = 1.1, dist: float = 3.4) -> int:
+	for b: Variant in _lineup:
+		if is_instance_valid(b):
+			(b as Node).queue_free()
+	_lineup.clear()
+	if player == null:
+		return 0
+	var yaw: float = float(player.call("facing_yaw")) if player.has_method("facing_yaw") else player.global_rotation.y
+	var xf := Transform3D(Basis(Vector3.UP, yaw), player.global_position)
+	var vs: Array = CrowdImpostors.variants()
+	for i: int in range(presets.size()):
+		var parts: PackedStringArray = String(presets[i]).split("@")
+		var want: int = int(parts[1]) if parts.size() > 1 else 1
+		var ident: Dictionary = {}
+		for v: Dictionary in vs:
+			if String(v["preset"]) == parts[0]:
+				want -= 1
+				if want == 0:
+					ident = v
+					break
+		if ident.is_empty():
+			continue
+		var o: Dictionary = Pedestrian.model_opts(ident)
+		o["name"] = "Lineup_%d" % i
+		var body: Node3D = CharacterBuilder.build(o)
+		add_child(body)
+		body.global_position = xf.origin - xf.basis.z * dist + xf.basis.x * ((float(i) - float(presets.size() - 1) * 0.5) * spacing)
+		body.rotation.y = atan2(-xf.basis.z.x, -xf.basis.z.z)
+		CharacterBuilder.set_speed(body, 0.0)
+		CharacterBuilder.set_param(body, "relax", 1.0)
+		var pp: Dictionary = Pedestrian.pose_params(ident)
+		for k: String in pp.keys():
+			CharacterBuilder.set_param(body, k, float(pp[k]))
+		_lineup.append(body)
+	return _lineup.size()
 
 
 func _on_hit(ped: Pedestrian, kind: String) -> void:

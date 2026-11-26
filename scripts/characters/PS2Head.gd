@@ -59,6 +59,20 @@ const HELMET_LIFT: float = 0.08
 ## nửa elip cao CAP_CROWN_H (đỉnh y 0.257, trên đỉnh vỏ tóc 0.246); mũ đầu bếp: miệng vành loe CHEF_FLARE lần đáy, trên là bánh
 ## phồng (bán trục CHEF_PUFF) rộng hơn miệng vành. Bản cũ đặt ống mũ đầu bếp từ y 0.23 (ngồi trên đỉnh đầu 0.235, như bay lơ lửng).
 const HAT_BOTTOM: float = 0.150
+## Wave 10: face atlases char_ps2_face_<tone><m|f><0..FACE_VARIANTS-1>.png (3-5 = the overlay faces of spec 14.7).
+const FACE_VARIANTS: int = 6
+## Wave 10 (spec 14.7) head gear. Nón lá: a straw cone, rim radius NON_LA_R at NON_LA_Y (the brow; the inside of the cone
+## clears the covered hair shell, top 0.246, everywhere), apex NON_LA_H above. Bucket hat: the cap's band and crown (CAP_BAND,
+## CAP_CROWN_H) and a brim sloping down all round, BUCKET_BRIM wide, BUCKET_DROP down. Mask: a cloth strip over the mouth and
+## the lower nose (head y MASK_Y), 4 mm off the skin, wrapping MASK_DEG either side; under Head, not HatFit (HatFit holds what
+## sits above the eyes).
+const NON_LA_R: float = 0.21
+const NON_LA_Y: float = 0.145
+const NON_LA_H: float = 0.112
+const BUCKET_BRIM: float = 0.045
+const BUCKET_DROP: float = 0.03
+const MASK_Y: Vector2 = Vector2(0.022, 0.1)
+const MASK_DEG: float = 72.0
 const HAT_Z: float = 0.004
 const CAP_BAND: Vector3 = Vector3(0.094, 0.035, 0.125)
 const CAP_CROWN_H: float = 0.072
@@ -102,7 +116,8 @@ static func build(parent: Node3D, pos: Vector3, opts: Dictionary, rig: Dictionar
 	rng.seed = int(opts.get("seed", 1))
 	var female: bool = bool(opts.get("female", false))
 	var skin_idx: int = clampi(int(opts.get("skin", 1)), 0, CharacterBuilder.SKIN_TONES.size() - 1)
-	var variant: int = clampi(int(opts.get("variant", rng.randi_range(0, 2))), 0, 2)
+	# 0-2 drawn at random as before; 3-5 (Wave 10: the grubbier faces, 0-2 plus an overlay) only when asked for
+	var variant: int = clampi(int(opts.get("variant", rng.randi_range(0, 2))), 0, FACE_VARIANTS - 1)
 	var width: float = float(opts.get("width", 1.0))
 	var k: Dictionary = {
 		"w": snappedf(width * (0.95 if female else 1.0), K_STEP),
@@ -121,11 +136,12 @@ static func build(parent: Node3D, pos: Vector3, opts: Dictionary, rig: Dictionar
 	head.add_child(mi)
 	rig["face_mesh"] = mi
 	var outfit: Dictionary = opts.get("outfit", {})
-	var hair_idx: int = clampi(int(opts.get("hair_color", 0)), 0, CharacterBuilder.HAIR_COLORS.size() - 1)
+	var hair_idx: int = clampi(int(opts.get("hair_color", 0)), 0, CharacterBuilder.HAIR_GREY_IDX)
 	var chef: bool = bool(outfit.get("chef_hat", false))
 	var cap: bool = bool(outfit.get("cap", false))
 	var helmet: bool = bool(outfit.get("helmet", false))
-	var covered: bool = chef or cap or helmet
+	var hat: String = String(outfit.get("hat", ""))   # Wave 10: "non_la" / "bucket"
+	var covered: bool = chef or cap or helmet or hat != ""
 	# tóc luôn là vỏ PS2; dưới mũ / mũ bảo hiểm: phần trong mũ ép như tóc ngắn, tóc dài / bob / đuôi ngựa lộ ra dưới vành (xem
 	# covered_style, hair_mesh); gai / búi / undercut thành tóc ngắn
 	var style: String = String(opts.get("hair_style", "short"))
@@ -148,10 +164,16 @@ static func build(parent: Node3D, pos: Vector3, opts: Dictionary, rig: Dictionar
 			CharacterBuilder._build_helmet(fit, hc, width)
 			_build_helmet_visor(fit, hc, width)
 			_build_helmet_straps(head, fit, k)
+		elif hat == "non_la":
+			_build_non_la(fit)
+		elif hat == "bucket":
+			_build_bucket(fit, outfit.get("hat_color", Color("#C9B3E6")), float(k["w"]))
 		elif cap:
 			_build_cap(fit, outfit.get("cap_color", Color("#1C2A4A")), float(k["w"]))
 		else:
 			_build_chef_hat(fit, float(k["w"]))
+	if bool(outfit.get("mask", false)):
+		_build_mask(head, outfit.get("mask_color", Color("#2B2B33")), k)
 	var top := Node3D.new()
 	top.name = "HeadTop"
 	top.position = Vector3(0.0, 0.27, 0.0)
@@ -189,7 +211,7 @@ static func hair_material(idx: int) -> StandardMaterial3D:
 	if CharacterBuilder._mat_cache.has(key):
 		return CharacterBuilder._mat_cache[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_color = CharacterBuilder.HAIR_COLORS[idx]
+	m.albedo_color = CharacterBuilder.hair_color(idx)
 	m.roughness = 0.8
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var t: Texture2D = CharacterBuilder._tex("char_ps2_hair.png")
@@ -491,6 +513,148 @@ static func _build_cap(fit: Node3D, color: Color, w: float) -> void:
 	# kim loại 0.3: metal 0.9 phản chiếu bầu trời nên phù hiệu ngả xanh. Khoá riêng: _mat đệm theo khoá, "cap_badge" là của
 	# mũ cổ điển (metal 0.9), dùng chung thì kết quả phụ thuộc thứ tự dựng
 	CharacterBuilder._box(fit, Vector3(0.0, top + h, HAT_Z - b * sqrt(1.0 - pow(h / CAP_CROWN_H, 2.0)) - 0.002), Vector3(0.026, 0.022, 0.006), CharacterBuilder._mat("cap_badge_ps2", Color("#D4AF37"), 0.3, 0.3), Vector3(0.4, 0.0, 0.0))
+
+
+## Wave 10: nón lá: one straw cone, both sides drawn (the underside darker), concentric rings in the vertex colours.
+static func _build_non_la(fit: Node3D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "NonLa"
+	mi.mesh = _cone_mesh(NON_LA_R, NON_LA_Y, NON_LA_Y + NON_LA_H, 20)
+	var key: String = "m_non_la"
+	if not CharacterBuilder._mat_cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 0.9
+		CharacterBuilder._mat_cache[key] = m
+	mi.material_override = CharacterBuilder._mat_cache[key]
+	fit.add_child(mi)
+
+
+## Wave 10: bucket hat: the cap's band and crown, a brim sloping down all round (both sides drawn).
+static func _build_bucket(fit: Node3D, color: Color, w: float) -> void:
+	var cm: StandardMaterial3D = CharacterBuilder._cloth_mat("bucket_" + color.to_html(false), color)
+	var a: float = CAP_BAND.x * w
+	var b: float = CAP_BAND.z
+	var top: float = HAT_BOTTOM + CAP_BAND.y
+	CharacterBuilder._cyl(fit, Vector3(0.0, HAT_BOTTOM + CAP_BAND.y * 0.5, HAT_Z), 0.1, 0.1, CAP_BAND.y, cm, Vector3.ZERO, Vector3(a / 0.1, 1.0, b / 0.1))
+	CharacterBuilder._hemisphere(fit, Vector3(0.0, top, HAT_Z), 0.1, cm, Vector3.ZERO, Vector3(a / 0.1, CAP_CROWN_H / 0.1, b / 0.1))
+	var brim := MeshInstance3D.new()
+	brim.name = "Brim"
+	brim.mesh = _brim_mesh(a, b, BUCKET_BRIM, BUCKET_DROP, 18)
+	brim.material_override = cm
+	brim.position = Vector3(0.0, HAT_BOTTOM + 0.004, HAT_Z)
+	fit.add_child(brim)
+
+
+## Wave 10: the face mask: a cloth strip over the mouth and the lower nose, following the head's rings 4 mm off the skin and
+## pushed out over the nose; a thin loop to each ear.
+static func _build_mask(head: Node3D, color: Color, k: Dictionary) -> void:
+	var key: String = "mask_%.2f_%.2f_%.2f" % [float(k.get("w", 1.0)), float(k.get("jaw", 1.0)), float(k.get("nose", 1.0))]
+	if not _mesh_cache.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var cols: int = 10
+		var rows: int = 4
+		var grid: Array = []
+		for r: int in range(rows + 1):
+			var y: float = lerpf(MASK_Y.x, MASK_Y.y, float(r) / float(rows))
+			var line: Array = []
+			for c: int in range(cols + 1):
+				var th: float = deg_to_rad(lerpf(-MASK_DEG, MASK_DEG, float(c) / float(cols)))
+				var q: Vector3 = _ring_point(_ring_at(y), th, k)
+				q += _outward(q) * 0.004
+				var nose: float = maxf(0.0, 1.0 - absf(q.x) / 0.024) * clampf((y - 0.06) / 0.03, 0.0, 1.0)
+				q.z -= nose * 0.024 * float(k.get("nose", 1.0))
+				line.append(q)
+			grid.append(line)
+		var uv := Vector2(0.5, 0.5)
+		for r: int in range(rows):
+			for c: int in range(cols):
+				var a: Vector3 = grid[r][c]
+				var b: Vector3 = grid[r][c + 1]
+				var cc: Vector3 = grid[r + 1][c]
+				var d: Vector3 = grid[r + 1][c + 1]
+				_quad(st, a, b, cc, d, uv, uv, uv, uv, _outward((a + b + cc + d) * 0.25))
+		st.generate_normals()
+		_mesh_cache[key] = st.commit()
+	var mi := MeshInstance3D.new()
+	mi.name = "Mask"
+	mi.mesh = _mesh_cache[key]
+	mi.material_override = CharacterBuilder._cloth_mat("mask_" + color.to_html(false), color)
+	head.add_child(mi)
+	var w: float = float(k.get("w", 1.0))
+	for sx: float in [-1.0, 1.0]:
+		_bar(head, Vector3(sx * 0.068 * w, 0.085, -0.04), Vector3(sx * 0.083 * w, 0.118, 0.0), CharacterBuilder._mat("mask_loop", Color("#E8E8E8"), 0.8), 0.003, 0.004)
+
+
+## Wave 10: a ring of RINGS interpolated at height y (for the mask).
+static func _ring_at(y: float) -> Array:
+	for i: int in range(RINGS.size() - 1):
+		var r0: Array = RINGS[i]
+		var r1: Array = RINGS[i + 1]
+		if y <= float(r1[0]):
+			var t: float = clampf((y - float(r0[0])) / maxf(float(r1[0]) - float(r0[0]), 0.0001), 0.0, 1.0)
+			return [y, lerpf(float(r0[1]), float(r1[1]), t), lerpf(float(r0[2]), float(r1[2]), t), lerpf(float(r0[3]), float(r1[3]), t)]
+	return RINGS[RINGS.size() - 1]
+
+
+## Wave 10: a cone rim r at y0 to the apex at y1, both sides (vertex colours: straw rings outside, a darker underside).
+static func _cone_mesh(r: float, y0: float, y1: float, n: int) -> ArrayMesh:
+	var key: String = "cone_%.3f_%.3f_%.3f_%d" % [r, y0, y1, n]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: int = 5
+	var straw: Array[Color] = [Color("#E2CE96"), Color("#D3BC80")]
+	var under := Color("#A8925E")
+	for i: int in range(rings):
+		var t0: float = float(i) / float(rings)
+		var t1: float = float(i + 1) / float(rings)
+		for j: int in range(n):
+			var a0: float = TAU * float(j) / float(n)
+			var a1: float = TAU * float(j + 1) / float(n)
+			var p00 := Vector3(r * (1.0 - t0) * sin(a0), lerpf(y0, y1, t0), r * (1.0 - t0) * cos(a0))
+			var p01 := Vector3(r * (1.0 - t0) * sin(a1), lerpf(y0, y1, t0), r * (1.0 - t0) * cos(a1))
+			var p10 := Vector3(r * (1.0 - t1) * sin(a0), lerpf(y0, y1, t1), r * (1.0 - t1) * cos(a0))
+			var p11 := Vector3(r * (1.0 - t1) * sin(a1), lerpf(y0, y1, t1), r * (1.0 - t1) * cos(a1))
+			var out_n: Vector3 = Vector3(sin((a0 + a1) * 0.5) * (y1 - y0), r, cos((a0 + a1) * 0.5) * (y1 - y0)).normalized()
+			st.set_smooth_group(SMOOTH_EAR_OUT)   # the two sides in different groups: their normals never average out
+			st.set_color(straw[i % 2])
+			_quad(st, p00, p01, p10, p11, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, out_n)
+			st.set_smooth_group(SMOOTH_EAR_IN)
+			st.set_color(under)
+			_quad(st, p00, p01, p10, p11, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, -out_n)
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
+
+
+## Wave 10: a hat brim round the ellipse (a, b): out `wide` and down `drop` all round, both sides drawn.
+static func _brim_mesh(a: float, b: float, wide: float, drop: float, n: int) -> ArrayMesh:
+	var key: String = "brim_%.4f_%.4f_%.3f_%.3f_%d" % [a, b, wide, drop, n]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var uv := Vector2(0.5, 0.5)
+	for j: int in range(n):
+		var t0: float = TAU * float(j) / float(n)
+		var t1: float = TAU * float(j + 1) / float(n)
+		var i0 := Vector3(a * sin(t0), 0.0, b * cos(t0))
+		var i1 := Vector3(a * sin(t1), 0.0, b * cos(t1))
+		var o0 := Vector3((a + wide) * sin(t0), -drop, (b + wide) * cos(t0))
+		var o1 := Vector3((a + wide) * sin(t1), -drop, (b + wide) * cos(t1))
+		var up: Vector3 = Vector3(sin((t0 + t1) * 0.5) * drop, wide, cos((t0 + t1) * 0.5) * drop).normalized()
+		st.set_smooth_group(SMOOTH_EAR_OUT)
+		_quad(st, i0, i1, o0, o1, uv, uv, uv, uv, up)
+		st.set_smooth_group(SMOOTH_EAR_IN)
+		_quad(st, i0, i1, o0, o1, uv, uv, uv, uv, -up)
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 ## Mũ đầu bếp: vành trụ elip (ngang nhân w) từ HAT_BOTTOM cao CHEF_BAND.y, miệng loe CHEF_FLARE, trên là bánh phồng dẹt rộng hơn

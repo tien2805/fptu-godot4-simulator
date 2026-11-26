@@ -9,7 +9,9 @@ Tạo trong assets/textures/ (phẳng, để khớp include_filter "assets/textu
   char_denim.png / char_denim_n.png         – jeans chéo twill
   char_hair_n.png                           – normal map sợi tóc
   char_skin_n.png                           – lỗ chân lông rất nhẹ
-  char_ps2_face_<tone><sex><0-2>.png        – atlas mặt PS2 512x256 (4 x 2 ô biểu cảm) cho PS2Head (phong cách Vice City)
+  char_ps2_face_<tone><sex><0-5>.png        – atlas mặt PS2 512x256 (4 x 2 ô biểu cảm) cho PS2Head (phong cách Vice City);
+                                            3-5 = mặt 0-2 cộng lớp "lôi thôi" (Wave 10, spec 14.7, xem _ps2_overlay)
+  char_cloth_floral_a.png / _b.png          – vải hoa 256x256 lặp được (áo bộ hoa của cô đi chợ / tổ trưởng, Wave 10)
   char_ps2_hair.png                         – sợi tóc xám 128x128 cho vỏ tóc PS2Head
 Kèm file .import "keep" để Godot đóng gói nguyên bản (dự án nạp ảnh bằng GameFX.load_image_any).
 Chạy:  python generate_character_textures.py            (tất cả)
@@ -314,6 +316,8 @@ def _ps2_px(x, y):
 
 def _ps2_cell(tone_key, sex, variant, expr):
     n = PS2_CELL * PS2_SS
+    ov = variant          # Wave 10: 3-5 = mặt 0-2 (variant % 3) + lớp vẽ thêm _ps2_overlay; 0-2 vẽ y như cũ
+    variant = variant % 3
     S = PS2_SS
     base = np.array(TONES[tone_key], dtype=np.float32)
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
@@ -323,7 +327,7 @@ def _ps2_cell(tone_key, sex, variant, expr):
     shade *= 1.0 - 0.16 * np.clip((np.abs(u) - 0.18) / 0.32, 0, 1)   # hai bên má tối (ánh sáng nướng sẵn kiểu PS2)
     shade *= 1.0 + 0.05 * np.clip((0.40 - v) / 0.40, 0, 1)           # trán sáng
     arr = base[None, None, :] * shade[:, :, None]
-    arr += ((noise(n, n, 3, 0.6, 11 + variant) - 0.5) * 8.0)[:, :, None]
+    arr += ((noise(n, n, 3, 0.6, 11 + ov) - 0.5) * 8.0)[:, :, None]
     im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
     d = ImageDraw.Draw(im, "RGBA")
     skin = tuple(int(c) for c in base)
@@ -366,6 +370,7 @@ def _ps2_cell(tone_key, sex, variant, expr):
         d.line([P(0.024, 0.098), P(0.021, 0.064)], fill=dark + (55,), width=S * 2)
     # lông mày theo biểu cảm
     brow_w = S * (4 if sex == "m" else 2) + (S * 2 if (sex == "m" and variant == 1) else 0)
+    brow_col = (118, 110, 102, 235) if ov == 5 else (44, 30, 22, 235)   # mặt 5 (người già): lông mày bạc
     for sx in (-1, 1):
         inner, outer = (sx * 0.013, 0.145), (sx * 0.047, 0.147)
         if expr == "angry":
@@ -376,8 +381,10 @@ def _ps2_cell(tone_key, sex, variant, expr):
             inner, outer = (sx * 0.013, 0.153), (sx * 0.047, 0.142)
         elif expr == "done":
             inner, outer = (sx * 0.013, 0.141), (sx * 0.047, 0.142)
+        if ov == 3 and sx < 0:   # mặt 3: lông mày lệch, bên trái nhướn cao hơn
+            inner, outer = (inner[0], inner[1] + 0.007), (outer[0], outer[1] + 0.009)
         mid = ((inner[0] + outer[0]) / 2, max(inner[1], outer[1]) + 0.003)
-        d.line([P(*inner), P(*mid), P(*outer)], fill=(44, 30, 22, 235), width=brow_w, joint="curve")
+        d.line([P(*inner), P(*mid), P(*outer)], fill=brow_col, width=brow_w, joint="curve")
     # mắt
     ey = 0.125
     for sx in (-1, 1):
@@ -439,6 +446,8 @@ def _ps2_cell(tone_key, sex, variant, expr):
         ell(0.0, my - 0.0045, mw * 0.6, 0.0022, fill=lip + (120,))
     if expr == "done":
         d.polygon([P(0.07, 0.17), P(0.074, 0.155), P(0.066, 0.155)], fill=(130, 190, 240, 230))
+    if ov >= 3:
+        _ps2_overlay(d, P, ell, ov, sex, expr, tuple(int(c * 0.55) for c in base), S, tone_key)
     # viền da trơn
     m = 3 * S
     d.rectangle([0, 0, n - 1, m], fill=skin + (255,))
@@ -446,6 +455,89 @@ def _ps2_cell(tone_key, sex, variant, expr):
     d.rectangle([0, 0, m, n - 1], fill=skin + (255,))
     d.rectangle([n - 1 - m, 0, n - 1, n - 1], fill=skin + (255,))
     return im.resize((PS2_CELL, PS2_CELL), Image.Resampling.LANCZOS)
+
+
+def _ps2_overlay(d, P, ell, ov, sex, expr, dark, S, tone_key):
+    """Wave 10 (spec 14.7): mặt lôi thôi, buồn cười hơn, vẽ đè lên mặt gốc variant % 3 (chung, không giống ai cả):
+    3 = bọng mắt, mũi cháy nắng, miếng băng dán trên má (+ lông mày lệch, vẽ ở trên);
+    4 = nam: kính gọng dày, râu lởm chởm, răng vàng khi cười; nữ: tàn nhang, nốt ruồi; cả hai: giọt mồ hôi ở thái dương;
+    5 = người già: nếp nhăn trán, chân chim, rãnh mũi má, bọng mắt, đồi mồi, sún một răng khi cười (+ lông mày bạc)."""
+    ey, my = 0.125, 0.058
+    mw = 0.016 if sex == "m" else 0.0145
+    rng = random.Random(1000 * ov + ord(tone_key) + (7 if sex == "f" else 0))
+
+    def bags(alpha):
+        for sx in (-1, 1):
+            ex = sx * 0.032
+            d.arc([*P(ex - 0.013, ey - 0.003), *P(ex + 0.013, ey - 0.017)], 25, 155, fill=dark + (alpha,), width=S * 2)
+
+    def teeth_mark(fill):
+        if expr == "happy":
+            x0, y0 = P(0.003, my + 0.0012)
+            x1, y1 = P(0.0085, my - 0.0016)
+            d.rectangle([x0, y0, x1, y1], fill=fill)
+        elif expr == "talk":
+            x0, y0 = P(0.002, my + 0.0038)
+            x1, y1 = P(0.006, my + 0.0017)
+            d.rectangle([x0, y0, x1, y1], fill=fill)
+
+    if ov == 3:
+        bags(95)
+        ell(0.0, 0.097, 0.013, 0.011, fill=(214, 86, 70, 80))          # mũi cháy nắng
+        for sx in (-1, 1):
+            ell(sx * 0.042, 0.096, 0.016, 0.009, fill=(214, 86, 70, 38))
+        cx, cy, a = 0.050, 0.083, math.radians(28)                       # băng dán cá nhân trên má phải
+        pts = []
+        for hx, hy in ((-0.016, -0.006), (0.016, -0.006), (0.016, 0.006), (-0.016, 0.006)):
+            pts.append(P(cx + hx * math.cos(a) - hy * math.sin(a), cy + hx * math.sin(a) + hy * math.cos(a)))
+        d.polygon(pts, fill=(228, 200, 156, 255), outline=(176, 146, 110, 255))
+        pad = []
+        for hx, hy in ((-0.005, -0.004), (0.005, -0.004), (0.005, 0.004), (-0.005, 0.004)):
+            pad.append(P(cx + hx * math.cos(a) - hy * math.sin(a), cy + hx * math.sin(a) + hy * math.cos(a)))
+        d.polygon(pad, fill=(242, 226, 196, 255))
+    elif ov == 4:
+        if sex == "m":
+            for _ in range(700):                                         # râu lởm chởm (đậm hơn biến thể 1, cả ria)
+                x = rng.uniform(-0.055, 0.055)
+                y = rng.uniform(0.004, 0.08)
+                if (x / 0.058) ** 2 + ((y - 0.036) / 0.048) ** 2 > 1.0 or (abs(x) < mw and abs(y - my) < 0.004):
+                    continue
+                px, py = P(x, y)
+                d.ellipse([px - 1.4, py - 1.4, px + 1.4, py + 1.4], fill=(38, 28, 24, 75))
+            for sx in (-1, 1):                                           # kính gọng dày
+                ex = sx * 0.032
+                d.ellipse([*P(ex - 0.020, ey + 0.012), *P(ex + 0.020, ey - 0.012)], fill=(210, 228, 240, 45), outline=(22, 20, 20, 255), width=S * 4)
+                d.line([P(sx * 0.052, ey + 0.006), P(sx * 0.080, ey + 0.009)], fill=(22, 20, 20, 255), width=S * 3)
+            d.line([P(-0.012, ey + 0.005), P(0.0, ey + 0.007), P(0.012, ey + 0.005)], fill=(22, 20, 20, 255), width=S * 3)
+            teeth_mark((228, 182, 42, 255))                              # răng vàng
+        else:
+            for _ in range(46):                                          # tàn nhang
+                x = rng.uniform(-0.058, 0.058)
+                y = rng.uniform(0.086, 0.112)
+                if abs(x) < 0.008 and y > 0.1:
+                    continue
+                px, py = P(x, y)
+                r = rng.uniform(2.2, 3.6)
+                d.ellipse([px - r, py - r, px + r, py + r], fill=(150, 92, 60, 110))
+            ell(0.027, 0.069, 0.0024, 0.0024, fill=(58, 34, 26, 235))     # nốt ruồi
+        x0, y0 = P(-0.068, 0.162)                                        # giọt mồ hôi ở thái dương
+        x1, y1 = P(-0.061, 0.142)
+        xm = (x0 + x1) * 0.5
+        d.polygon([(xm, y0), (x1, (y0 + y1) * 0.55), (xm, y1), (x0, (y0 + y1) * 0.55)], fill=(150, 205, 240, 225))
+        d.ellipse([xm - 6, y1 - 16, xm + 6, y1 - 4], fill=(150, 205, 240, 225))
+        d.ellipse([xm - 5, y1 - 13, xm - 1, y1 - 9], fill=(255, 255, 255, 220))
+    elif ov == 5:
+        bags(110)
+        for k in range(3):                                               # nếp nhăn trán
+            yk = 0.163 + 0.007 * k
+            d.arc([*P(-0.038, yk + 0.006), *P(0.038, yk - 0.004)], 200, 340, fill=dark + (85,), width=S * 2)
+        for sx in (-1, 1):
+            for k in (-1, 0, 1):                                         # chân chim
+                d.line([P(sx * 0.047, ey + 0.001), P(sx * 0.060, ey + 0.001 + 0.006 * k)], fill=dark + (90,), width=S * 2)
+            d.line([P(sx * 0.018, 0.091), P(sx * 0.024, 0.074), P(sx * 0.026, 0.058)], fill=dark + (95,), width=S * 2)   # rãnh mũi má
+        for x, y, r in ((-0.055, 0.158, 0.0032), (0.050, 0.100, 0.0026), (-0.046, 0.074, 0.0022)):   # đồi mồi
+            ell(x, y, r, r * 0.85, fill=(128, 88, 58, 95))
+        teeth_mark((64, 24, 28, 255))                                    # sún một răng
 
 
 def make_ps2_face_atlas(tone_key, sex, variant):
@@ -468,12 +560,42 @@ def make_ps2_hair():
     save(Image.fromarray(np.clip(val * 255, 0, 255).astype(np.uint8), "L").convert("RGB"), "char_ps2_hair.png")
 
 
+def make_cloth_floral():
+    """Wave 10 (spec 14.7): vải hoa lặp được cho áo bộ của cô đi chợ / tổ trưởng: nền một màu, hoa năm cánh + lá, vẽ cả bản sao
+    lệch +-W để mép nối liền. a: nền tím nhạt hoa hồng / trắng; b: nền đỏ mận hoa kem / vàng. Vật liệu dùng màu trắng."""
+    W = 256
+    for name, bg, petals, centre in (("a", (150, 142, 196), [(232, 120, 160), (246, 240, 236)], (246, 206, 80)),
+                                     ("b", (122, 34, 48), [(240, 226, 190), (238, 196, 70)], (130, 60, 30))):
+        im = Image.new("RGB", (W * 4, W * 4), bg)
+        d = ImageDraw.Draw(im, "RGBA")
+        rng = random.Random(311 + ord(name))
+        for _ in range(16):
+            cx, cy = rng.uniform(0, W * 4), rng.uniform(0, W * 4)
+            r = rng.uniform(34, 52)
+            col = petals[rng.randrange(len(petals))]
+            a0 = rng.uniform(0, math.tau)
+            for ox in (-W * 4, 0, W * 4):
+                for oy in (-W * 4, 0, W * 4):
+                    x, y = cx + ox, cy + oy
+                    for k in range(2):                                   # hai lá
+                        a = a0 + math.pi * 0.5 + k * math.pi * 0.9
+                        lx, ly = x + math.cos(a) * r * 1.25, y + math.sin(a) * r * 1.25
+                        d.ellipse([lx - r * 0.45, ly - r * 0.25, lx + r * 0.45, ly + r * 0.25], fill=(70, 120, 72, 255))
+                    for k in range(5):                                   # năm cánh
+                        a = a0 + k * math.tau / 5.0
+                        px, py = x + math.cos(a) * r * 0.55, y + math.sin(a) * r * 0.55
+                        d.ellipse([px - r * 0.48, py - r * 0.48, px + r * 0.48, py + r * 0.48], fill=col + (255,))
+                    d.ellipse([x - r * 0.26, y - r * 0.26, x + r * 0.26, y + r * 0.26], fill=centre + (255,))
+        save(im.resize((W, W), Image.Resampling.LANCZOS), "char_cloth_floral_%s.png" % name)
+
+
 def make_ps2_all():
     for t in TONES:
         for s in ("m", "f"):
-            for v in range(3):
+            for v in range(6):
                 make_ps2_face_atlas(t, s, v)
     make_ps2_hair()
+    make_cloth_floral()
 
 
 if __name__ == "__main__":

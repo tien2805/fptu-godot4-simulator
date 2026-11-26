@@ -29,6 +29,27 @@ const HAIR_COLORS: Array[Color] = [Color("#15120F"), Color("#2A1C13"), Color("#4
 const FPT_ORANGE := Color("#F37021")
 const HAIR_STYLES_M: Array[String] = ["short", "side_part", "spiky", "short", "undercut"]
 const HAIR_STYLES_F: Array[String] = ["bob", "ponytail", "long", "bun", "bob"]
+## Wave 10 (spec 14.7): the grey hair of the old faces (preset ong_cu, face variant 5). Not one of HAIR_COLORS (those are the
+## character creator's choices and the random draw), see hair_color.
+const HAIR_GREY_IDX: int = 5
+const HAIR_GREY := Color("#A39E94")
+## Wave 10: the street archetypes that are always women / always men (spec 14.7 table); the others follow opts / the draw.
+const PRESETS_F: Array[String] = ["co_do_bo", "to_truong", "ninja_lead", "ve_so", "ganh_hang"]
+const PRESETS_M: Array[String] = ["ong_cu", "chu_bung_bia", "xe_om", "cong_nhan", "dan_phong", "bao_ve", "shipper"]
+## Wave 10: hands behind the back (ong_cu's stroll, RigAnimator param "hands_back", and his far-tier "stride" bake):
+## absolute joint Euler like the Animator clips, found by a probe over the women's and men's Casual bodies (wrists 14-18 cm
+## behind the hips at the lower back, 2-12 cm either side of the middle, elbows out at the sides).
+const HANDS_BACK_POSE: Dictionary = {"shoulder_l": Vector3(-0.6, -0.4, 0.3), "shoulder_r": Vector3(-0.6, 0.4, -0.3),
+	"elbow_l": Vector3(0.6, -1.0, 0.0), "elbow_r": Vector3(0.6, 1.0, 0.0)}
+## Wave 10: the relaxed idle (spec 14.7, "arms closer to the body"): a shoulder roll toward the body added while the
+## crowd stands (RigAnimator param "relax"); men x, women y (the women's hips are closer to the hands). The Quaternius
+## idle holds the wrists about 12 cm out from the hips; 0.12 rad brings them about 5 cm in.
+const RELAX_ROLL := Vector2(0.12, 0.07)
+
+
+## Wave 10: the colour of hair index idx (HAIR_COLORS, or HAIR_GREY_IDX).
+static func hair_color(idx: int) -> Color:
+	return HAIR_GREY if idx == HAIR_GREY_IDX else HAIR_COLORS[clampi(idx, 0, HAIR_COLORS.size() - 1)]
 
 # Kích thước chuẩn (m) cho người cao ~1.68 m, scale theo opts.height
 const HIP_Y: float = 0.86
@@ -76,7 +97,13 @@ const MODEL_DIR: String = "res://assets/models/quaternius/"
 const BODIES_M: Dictionary = {"casual": "men/Casual_2", "hoodie": "men/Casual_Hoodie", "suit": "men/Suit", "worker": "men/Worker"}
 const BODIES_F: Dictionary = {"casual": "women/Casual", "formal": "women/Formal", "worker": "women/Worker"}
 const PRESET_BODY: Dictionary = {"student": "casual", "student_m": "casual", "student_f": "casual", "player": "hoodie", "rider": "casual",
-	"lecturer": "suit", "proctor": "suit", "guard": "worker", "cop": "worker", "vovinam": "casual", "master": "casual", "cook": "worker", "casual": "hoodie"}
+	"lecturer": "suit", "proctor": "suit", "guard": "worker", "cop": "worker", "vovinam": "casual", "master": "casual", "cook": "worker", "casual": "hoodie",
+	# Wave 10 (spec 14.7): the street archetypes
+	"ninja_lead": "casual", "co_do_bo": "casual", "shipper": "hoodie", "ve_so": "casual", "cong_nhan": "worker", "hoc_sinh": "casual",
+	"chu_bung_bia": "casual", "chay_bo": "casual", "xe_om": "hoodie", "ganh_hang": "casual", "van_phong": "suit", "ong_cu": "casual",
+	"bao_ve": "worker", "dan_phong": "worker", "to_truong": "formal"}
+## Wave 10: the women's body of a preset when it differs from PRESET_BODY (a key BODIES_F lacks falls back to "casual").
+const PRESET_BODY_F: Dictionary = {"van_phong": "formal", "to_truong": "formal"}
 const MODEL_HEIGHT: float = 1.86     # chiều cao mô hình gốc (m) → root.scale đưa về ~1.74 m như nhân vật tự dựng
 const MODEL_YAW: float = PI          # mô hình quay mặt về +Z, nhân vật của ta quay mặt về -Z
 ## khớp của ta → xương mô hình
@@ -138,9 +165,15 @@ static func build(opts: Dictionary = {}) -> Node3D:
 			female = false
 		_:
 			female = bool(opts.get("female", rng.randf() < (0.45 if preset in ["student", "casual", "player", "rider"] else 0.3)))
+	if preset in PRESETS_F:
+		female = true
+	elif preset in PRESETS_M:
+		female = false
 	var skin_idx: int = int(opts.get("skin", rng.randi_range(0, SKIN_TONES.size() - 1)))
 	skin_idx = clampi(skin_idx, 0, SKIN_TONES.size() - 1)
 	var hair_idx: int = clampi(int(opts.get("hair_color", rng.randi_range(0, HAIR_COLORS.size() - 1))), 0, HAIR_COLORS.size() - 1)
+	if not opts.has("hair_color") and (preset == "ong_cu" or int(opts.get("variant", -1)) == 5):
+		hair_idx = HAIR_GREY_IDX   # Wave 10: the old faces go grey
 	var hair_style: String = String(opts.get("hair_style", ""))
 	if hair_style == "":
 		hair_style = (HAIR_STYLES_F if female else HAIR_STYLES_M)[rng.randi_range(0, 4)]
@@ -461,14 +494,25 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 			female = false
 		_:
 			female = bool(opts.get("female", rng.randf() < (0.45 if preset in ["student", "casual", "player", "rider"] else 0.3)))
+	if preset in PRESETS_F:
+		female = true
+	elif preset in PRESETS_M:
+		female = false
 	var skin_idx: int = clampi(int(opts.get("skin", rng.randi_range(0, SKIN_TONES.size() - 1))), 0, SKIN_TONES.size() - 1)
 	var hair_idx: int = clampi(int(opts.get("hair_color", rng.randi_range(0, HAIR_COLORS.size() - 1))), 0, HAIR_COLORS.size() - 1)
+	if not opts.has("hair_color") and (preset == "ong_cu" or int(opts.get("variant", -1)) == 5):
+		hair_idx = HAIR_GREY_IDX   # Wave 10: the old faces go grey
 	var hair_style: String = String(opts.get("hair_style", ""))
 	if hair_style == "":
 		hair_style = (HAIR_STYLES_F if female else HAIR_STYLES_M)[rng.randi_range(0, 4)]
 	var height: float = float(opts.get("height", rng.randf_range(0.93, 1.06) * (0.95 if female else 1.0)))
+	if not opts.has("height"):
+		if preset == "hoc_sinh":
+			height *= 0.86 / (0.95 if female else 1.0)   # Wave 10: a pupil, about 1.4-1.6 m (the big PS2 head stays: a kid)
+		elif preset == "ong_cu":
+			height *= 0.97
 	var width: float = float(opts.get("width", rng.randf_range(0.94, 1.06)))
-	var body_key: String = String(opts.get("body", PRESET_BODY.get(preset, "casual")))
+	var body_key: String = String(opts.get("body", PRESET_BODY_F.get(preset, PRESET_BODY.get(preset, "casual")) if female else PRESET_BODY.get(preset, "casual")))
 	var table: Dictionary = BODIES_F if female else BODIES_M
 	if not table.has(body_key):
 		body_key = "casual"
@@ -489,7 +533,8 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 	var hs: float = float(opts.get("head_scale", PS2_HEAD_SCALE_RIG if ps2 else head_scale_default))
 	var wk: float = 1.0
 	if ps2:
-		wk = float(opts.get("body_width", rng.randf_range(0.92, 1.12)))
+		var wk_draw: float = rng.randf_range(0.92, 1.12)
+		wk = float(opts.get("body_width", 1.3 if preset == "chu_bung_bia" else wk_draw))   # Wave 10: the uncle's belly (Anh Duy's width)
 		model.scale = Vector3(wk, 1.0, wk)
 	var sk: Skeleton3D = model.find_child("Skeleton3D", true, false) as Skeleton3D
 	var ap: AnimationPlayer = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -569,7 +614,9 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 	if ps2 and female:
 		# cổ của thân nữ (da) dừng 1-2 cm dưới cằm PS2 ở phía trước (cổ áo thân nam che chỗ này): trụ cổ bằng da nối từ trong cổ
 		# thân lên trong hàm; bán kính 0.035 nằm trong mặt cổ thân (đo ở tư thế nghỉ: trước 0.040, sau 0.036 tính từ trục cằm)
-		_cyl(head_pivot.get_parent(), head_pivot.position + Vector3(0.0, -0.012, 0.0), 0.035, 0.035, 0.08, skin).name = "NeckFill"
+		# Wave 10 (spec 14.7, people_03): the see-through gap stayed at the sides where the neck meets the collar: the fill now
+		# reaches 12 cm down into the collar and widens to 0.042 there (still inside the neck's sides higher up)
+		_cyl(head_pivot.get_parent(), head_pivot.position + Vector3(0.0, -0.045, 0.0), 0.035, 0.042, 0.15, skin).name = "NeckFill"
 	# --- các pivot gắn đồ (tay, ngực) qua BoneAttachment3D
 	for key: String in ["hand_l", "hand_r", "chest", "hips"]:
 		var a := BoneAttachment3D.new()
@@ -620,6 +667,7 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 				else:
 					an.blink_enabled = false
 		an.rng_phase = rng.randf() * TAU
+		an.female = female
 		root.add_child(an)
 		var clip: String = String(opts.get("clip", ""))
 		if clip != "":
@@ -740,6 +788,145 @@ static func _rig_torso_extras_ps2(model: Node3D, sk: Skeleton3D, rig: Dictionary
 		_box(hf, f["belt_knot"], Vector3(0.07, 0.05, 0.02), vb)
 		for side: Array in f["belt_tails"]:
 			_strap(hf, side[0], side[1], 0.03, 0.012, vb, front)
+	_rig_street_extras(model, sk, rig, outfit, rel, f, chest)
+
+
+## Wave 10 (spec 14.7): the drawn seams and the street archetypes' props, placed like the extras above (ChestFit, C frame;
+## hands / arm on limb pivots). Each prop is a few boxes / cylinders; the far tier bakes them into the impostor mesh.
+static func _rig_street_extras(model: Node3D, sk: Skeleton3D, rig: Dictionary, outfit: Dictionary, rel: String, f: Dictionary, chest: Node3D) -> void:
+	var front := Vector3(0.0, 0.0, -1.0)
+	var root: Node3D = model.get_parent() as Node3D
+	var seams: String = String(outfit.get("seams", ""))
+	if seams != "":
+		var sc: Color = outfit.get("seam_color", (outfit["shirt_plain"] as BaseMaterial3D).albedo_color.darkened(0.35))
+		var smi := MeshInstance3D.new()
+		smi.name = "Seams"
+		smi.mesh = _seam_mesh(f, rel, seams)
+		smi.material_override = _mat("seam_" + sc.to_html(false), sc, 0.9)
+		chest.add_child(smi)
+	if outfit.get("belly", false):   # bụng bia: một elip áo nhô ra trước eo (thân đã nới rộng bằng body_width)
+		var bc: Vector3 = f["belt_c"]
+		var ab: Vector2 = f["belt_ab"]
+		_sphere(chest, Vector3(bc.x, bc.y + 0.07, bc.z - ab.y * 0.5), 0.1, outfit["shirt_plain"], Vector3(ab.x * 9.0, 1.5, ab.y * 11.0))
+	var lan: Array = f["lanyard"]   # [[cổ, giữa ngực, đỉnh V] trái, phải]
+	if outfit.get("red_scarf", false):   # khăn quàng đỏ: hai vạt từ cổ xuống nút, hai đuôi buông trước ngực
+		var red: Material = _cloth_mat("red_scarf", Color("#D0262B"))
+		var knot: Vector3 = ((lan[0][1] as Vector3) + (lan[1][1] as Vector3)) * 0.5 + Vector3(0.0, 0.015, 0.0)
+		knot.z = minf((lan[0][1] as Vector3).z, (lan[1][1] as Vector3).z) - 0.006
+		for side: Array in lan:
+			_strap(chest, side[0], knot, 0.035, 0.006, red, front)
+		_box(chest, knot, Vector3(0.04, 0.03, 0.02), red)
+		for sx: float in [-1.0, 1.0]:
+			var tail := Vector3(knot.x + sx * 0.03, (lan[0][2] as Vector3).y - 0.02, (lan[0][2] as Vector3).z - 0.006)
+			_strap(chest, knot, tail, 0.03, 0.005, red, front)
+	if outfit.get("towel", false):   # khăn mặt vắt cổ người chạy bộ: hai đầu buông trước ngực
+		var tw: Material = _cloth_mat("towel", Color("#F4F4F0"))
+		for side: Array in lan:
+			_strap(chest, (side[0] as Vector3) + Vector3(0.0, 0.01, 0.0), side[1], 0.06, 0.012, tw, front)
+			_strap(chest, side[1], (side[1] as Vector3) + Vector3(0.0, -0.08, -0.004), 0.06, 0.012, tw, front)
+	if outfit.get("ticket_board", false):   # bảng vé số ôm trước ngực: khung gỗ, ba xấp vé màu
+		var c: Vector3 = (f["card"] as Vector3) + Vector3(0.0, -0.03, -0.05)
+		_box(chest, c, Vector3(0.2, 0.26, 0.012), _mat("ticket_board", Color("#6B4A2E"), 0.8))
+		var cols: Array[Color] = [Color("#F4B6C8"), Color("#F7E27A"), Color("#A9D8F0")]
+		for i: int in range(3):
+			_box(chest, c + Vector3(0.0, 0.08 - 0.08 * float(i), -0.008), Vector3(0.17, 0.065, 0.004), _mat("tickets_" + cols[i].to_html(false), cols[i], 0.7))
+	if outfit.get("ship_box", false):   # thùng giao hàng đeo lưng (không chữ, không thương hiệu)
+		var bm: Material = outfit.get("box_mat", _mat("ship_box", Color("#1E8C4E"), 0.6))
+		var pc: Vector3 = (f["pack"] as Vector3) + Vector3(0.0, 0.02, 0.1)
+		_box(chest, pc, Vector3(0.40, 0.38, 0.32), bm)
+		_box(chest, pc + Vector3(0.0, 0.19, 0.0), Vector3(0.41, 0.02, 0.33), _mat("ship_box_lid", Color("#222428"), 0.6))
+		for side: Array in f["pack_straps"]:
+			_strap(chest, side[0], side[1], 0.03, 0.012, _mat("ship_strap", Color("#222428"), 0.8), Vector3.UP)
+			_strap(chest, side[1], side[2], 0.03, 0.012, _mat("ship_strap", Color("#222428"), 0.8), Vector3(0.0, 1.0, -1.0))
+			_strap(chest, side[2], side[3], 0.03, 0.012, _mat("ship_strap", Color("#222428"), 0.8), front)
+	if outfit.get("pole", false):   # đòn gánh trên vai phải, hai thúng treo hai đầu
+		var sh: Vector3 = ((f["pack_straps"] as Array)[1] as Array)[1]
+		var pm: Material = _mat("pole_bamboo", Color("#B8955A"), 0.8)
+		var py: float = sh.y + 0.035
+		_cyl(chest, Vector3(sh.x, py, sh.z), 0.018, 0.018, 1.4, pm, Vector3(PI * 0.5, 0.0, 0.0))
+		var basket: Material = _mat("basket", Color("#9C7A45"), 0.9)
+		var goods: Array[Color] = [Color("#E67E22"), Color("#7DBA4A")]
+		for i: int in range(2):
+			var bz: float = sh.z + (0.62 if i == 0 else -0.62)
+			var by: float = py - 0.75
+			_cyl(chest, Vector3(sh.x, (py + by + 0.15) * 0.5, bz), 0.004, 0.004, py - by - 0.15, _mat("rope", Color("#3A2E22"), 0.9))
+			_cyl(chest, Vector3(sh.x, by + 0.075, bz), 0.2, 0.16, 0.15, basket)
+			_hemisphere(chest, Vector3(sh.x, by + 0.15, bz), 0.17, _mat("goods_" + goods[i].to_html(false), goods[i], 0.8), Vector3.ZERO, Vector3(1.0, 0.5, 1.0))
+	if outfit.get("armband", false) and rig.has("shoulder_l"):   # băng đỏ dân phòng trên bắp tay trái
+		_cyl(rig["shoulder_l"], Vector3(0.0, -0.13, 0.0), 0.058, 0.058, 0.065, _cloth_mat("armband", Color("#C0392B")))
+		_cyl(rig["shoulder_l"], Vector3(0.0, -0.13, 0.0), 0.0585, 0.0585, 0.012, _mat("armband_stripe", Color("#F1C40F"), 0.8))
+	if outfit.get("coffee", false) and rig.has("hand_r"):   # cà phê đá trong túi nilon xách tay phải
+		var hp: Node3D = _limb_pivot(root, sk, rig["hand_r"], "Wrist.R", "coffee")
+		if hp:
+			_strap(hp, Vector3(0.0, -0.02, 0.0), Vector3(0.0, -0.1, 0.0), 0.012, 0.003, _mat("bag_handle", Color("#F2F2F2"), 0.6), Vector3(-1.0, 0.0, 0.0))
+			_cyl(hp, Vector3(0.0, -0.16, 0.0), 0.04, 0.034, 0.12, _mat("iced_coffee", Color("#6B4426"), 0.4))
+			_cyl(hp, Vector3(0.0, -0.096, 0.0), 0.042, 0.042, 0.008, _mat("cup_lid", Color("#EDEDED"), 0.5))
+	if outfit.get("helmet_in_hand", false) and rig.has("hand_l"):   # mũ bảo hiểm nửa đầu xách tay trái
+		var lp: Node3D = _limb_pivot(root, sk, rig["hand_l"], "Wrist.L", "helmet")
+		if lp:
+			var hc: Color = outfit.get("helmet_color", Color("#ECF0F1"))
+			var hm: Material = _mat("helmet_" + hc.to_html(false), hc, 0.25, 0.1)
+			var trim: Material = _mat("helmet_trim", Color("#26262B"), 0.6)
+			_hemisphere(lp, Vector3(-0.06, -0.14, 0.0), 0.12, hm, Vector3(0.0, 0.0, PI * 0.5), Vector3(1.0, 0.9, 1.05))
+			_cyl(lp, Vector3(-0.06, -0.14, 0.0), 0.123, 0.123, 0.02, trim, Vector3(0.0, 0.0, PI * 0.5), Vector3(1.0, 1.0, 1.05))
+			_box(lp, Vector3(-0.07, -0.14, -0.15), Vector3(0.012, 0.15, 0.06), trim)   # lưỡi trai ngắn ở mép trước
+			_strap(lp, Vector3(-0.055, -0.03, 0.06), Vector3(-0.05, -0.29, 0.02), 0.014, 0.003, trim, Vector3(-1.0, 0.0, 0.0))   # quai cằm buông
+
+
+## Wave 10: a pivot under the bone attachment att of bone like _rig_attach_pivots' (-Y down the limb toward the child joint,
+## -Z forward, +X the character's right), for the props held in a hand. null when the body lacks the bone.
+static func _limb_pivot(root: Node3D, sk: Skeleton3D, att: Node3D, bone: String, name: String) -> Node3D:
+	var b: int = sk.find_bone(bone)
+	if b < 0 or root == null:
+		return null
+	var rest: Transform3D = _local_xform(sk, root) * sk.get_bone_global_rest(b)
+	var axes := Basis(Quaternion(Vector3.DOWN, (rest.basis * Vector3.UP).normalized()))
+	var pivot := Node3D.new()
+	pivot.name = "Pivot_" + name
+	pivot.transform = rest.affine_inverse() * Transform3D(axes, rest.origin)
+	att.add_child(pivot)
+	return pivot
+
+
+## Wave 10 (spec 14.7): the drawn seams of a shirt ("shirt": the placket down the middle of the front and the outline of the
+## left chest pocket) or a jacket ("zip": the zip line), as flat strips 3 mm in front of the cloth along the measured front
+## (_body_fit "placket" / "pocket"); one mesh, one draw call, cached per body file and kind.
+static func _seam_mesh(f: Dictionary, rel: String, kind: String) -> ArrayMesh:
+	var key: String = "seam_%s_%s" % [rel, kind]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pl: Array = f["placket"]
+	for i: int in range(pl.size() - 1):
+		_seam_strip(st, pl[i], pl[i + 1], 0.012 if kind == "shirt" else 0.006)
+	if kind == "shirt":
+		var pk: Array = f["pocket"]
+		for i: int in range(pk.size()):
+			_seam_strip(st, pk[i], pk[(i + 1) % pk.size()], 0.0045)
+	var mesh: ArrayMesh = st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
+
+
+## One flat strip p0 -> p1, width w, facing the front (-Z).
+static func _seam_strip(st: SurfaceTool, p0: Vector3, p1: Vector3, w: float) -> void:
+	var x: Vector3 = (p1 - p0).cross(Vector3(0.0, 0.0, -1.0)).normalized() * (w * 0.5)
+	if x == Vector3.ZERO:
+		return
+	var q: Array[Vector3] = [p0 - x, p1 - x, p1 + x, p0 + x]
+	for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+		var a: Vector3 = q[tri[0]]
+		var b: Vector3 = q[tri[1]]
+		var c: Vector3 = q[tri[2]]
+		if (c - a).cross(b - a).dot(Vector3(0.0, 0.0, -1.0)) < 0.0:
+			var t: Vector3 = b
+			b = c
+			c = t
+		for v: Vector3 in [a, b, c]:
+			st.set_normal(Vector3(0.0, 0.0, -1.0))
+			st.set_uv(Vector2(0.5, 0.5))
+			st.add_vertex(v)
 
 ## Nút con của BoneAttachment3D att có trục = trục nhân vật ở tư thế nghỉ và gốc tại gốc hệ C (hệ nhân vật chưa nhân bề ngang wk;
 ## c_xf: skeleton -> C): con của nút đặt thẳng bằng toạ độ hệ C, rồi đi theo xương bone.
@@ -891,6 +1078,21 @@ static func _body_fit(rel: String, model: Node3D, sk: Skeleton3D) -> Dictionary:
 	for sx: float in [-1.0, 1.0]:
 		tails.append([Vector3(cen.x + sx * 0.02, ybelt - 0.02, zk), Vector3(cen.x + sx * 0.035, ybelt - 0.2, minf(ztail - 0.008, zk))])
 	f["belt_tails"] = tails
+	# Wave 10 (spec 14.7): the seams' path (_seam_mesh): the placket down the middle of the front from the collar to the
+	# waist (11 points, 4 cm apart: the chord of a convex chest dips under 2 mm), and the left chest pocket's outline (3
+	# points per edge); 3 mm in front of the cloth
+	var plk: Array = []
+	for i: int in range(11):
+		var yp: float = lerpf(on.y - 0.06, oh.y + 0.1, float(i) / 10.0)
+		plk.append(Vector3(mx, yp, _front(pts, mx, yp, 0.03, 0.02, zc, zcard) - 0.003))
+	f["placket"] = plk
+	var pkt: Array = []
+	var corners: Array[Vector2] = [Vector2(-0.10, 0.03), Vector2(-0.035, 0.03), Vector2(-0.035, -0.055), Vector2(-0.10, -0.055)]
+	for i: int in range(4):
+		for k: int in range(3):
+			var q: Vector2 = (corners[i] as Vector2).lerp(corners[(i + 1) % 4], float(k) / 3.0)
+			pkt.append(Vector3(mx + q.x, oc.y + q.y, _front(pts, mx + q.x, oc.y + q.y, 0.025, 0.02, zc, zcard) - 0.003))
+	f["pocket"] = pkt
 	if not _env_misses.is_empty():
 		push_warning("CharacterBuilder: thân %s: %d hộp mẫu không có đỉnh nào, đồ ở đó đặt theo giá trị dự phòng: %s" % [rel, _env_misses.size(), ", ".join(_env_misses)])
 	_body_fit_cache[rel] = f
@@ -1527,6 +1729,164 @@ static func _outfit_for(preset: String, female: bool, rng: RandomNumberGenerator
 			o["shoes"] = "sandal"
 			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
 			o["chef_hat"] = true
+		"ninja_lead":   # Wave 10 (spec 14.7): hooded sun jacket (hood up = a bucket hat in the jacket colour), mask, wrap skirt,
+			# the half helmet carried in the left hand
+			var jc: Color = [Color("#F2A7C3"), Color("#9AD3E6"), Color("#C9B3E6"), Color("#F4D27A")][rng.randi_range(0, 3)]
+			o["shirt"] = _cloth_mat("sun_" + jc.to_html(false), jc)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("sun_collar_" + jc.to_html(false), jc.darkened(0.15))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["trousers"] = _floral_mat("b")
+			o["hat"] = "bucket"
+			o["hat_color"] = jc
+			o["mask"] = true
+			o["mask_color"] = [Color("#2B2B33"), Color("#E8B4C8"), Color("#7FA7C9")][rng.randi_range(0, 2)]
+			o["helmet_in_hand"] = true
+			o["helmet_color"] = [Color("#ECF0F1"), Color("#E74C3C"), Color("#2C3E50")][rng.randi_range(0, 2)]
+			o["seams"] = "zip"
+			o["shoes"] = "sandal"
+			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"co_do_bo", "to_truong":   # Wave 10: the aunty's floral two-piece and nón lá; the block warden's floral blouse
+			var fl: String = "a" if rng.randf() < 0.5 else "b"
+			o["shirt"] = _floral_mat(fl)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _floral_mat(fl)
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			if preset == "co_do_bo":
+				o["trousers"] = _floral_mat(fl)
+				o["hat"] = "non_la"
+			else:
+				o["trousers"] = _cloth_mat("trousers_warden", Color("#2A2A35"))
+				o["glasses"] = rng.randf() < 0.5
+				o["seams"] = "shirt"
+				o["seam_color"] = Color("#3A2E3A")
+			o["shoes"] = "sandal"
+			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"shipper":   # Wave 10: the courier look of StoryCast (hoodie body, a muted jacket, the helmet on) with a box on the back
+			var sc: Color = [Color("#1E8C4E"), Color("#E8762B"), Color("#2E7FC2")][rng.randi_range(0, 2)]
+			o["shirt"] = _cloth_mat("courier_" + sc.to_html(false), sc)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("courier_collar_" + sc.to_html(false), sc.darkened(0.2))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["trousers"] = jeans if rng.randf() < 0.5 else trousers_dark
+			o["helmet"] = true
+			o["helmet_color"] = sc
+			o["ship_box"] = true
+			o["box_mat"] = _mat("ship_box_" + sc.to_html(false), sc.darkened(0.1), 0.6)
+			o["seams"] = "zip"
+			if rng.randf() < 0.5:
+				o["shoes"] = "sandal"
+				o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"ve_so", "ganh_hang":   # Wave 10: the lottery seller with her board of tickets; the vendor with two baskets on a pole
+			var mc: Color = [Color("#8A9A7B"), Color("#4F7CAC"), Color("#6F7F99"), Color("#A86F6F")][rng.randi_range(0, 3)]
+			o["shirt"] = _cloth_mat("plain_" + mc.to_html(false), mc)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("plain_collar_" + mc.to_html(false), mc.darkened(0.15))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["trousers"] = _cloth_mat("trousers_satin", Color("#22222A"))
+			o["hat"] = "non_la"
+			o["ticket_board"] = preset == "ve_so"
+			o["pole"] = preset == "ganh_hang"
+			o["seams"] = "shirt"
+			o["shoes"] = "sandal"
+			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"cong_nhan":   # Wave 10: the worker's orange vest (the Worker body's vest surfaces) and a yellow helmet
+			o["shirt"] = _cloth_mat("worker_shirt", Color("#2F4A6B"))
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("worker_vest", Color("#F07A1A"))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["trousers"] = _cloth_mat("worker_trousers", Color("#3B3F46"))
+			o["helmet"] = true
+			o["helmet_color"] = Color("#F1C40F")
+			o["shoes"] = "leather"
+			o["shoe_mat"] = black_shoe
+			o["sole_mat"] = _mat("sole_dark", Color("#2B2B2B"), 0.6)
+		"hoc_sinh":   # Wave 10: a pupil: white shirt, navy trousers, the red scarf, a backpack
+			o["shirt"] = _cloth_mat("school_white", Color("#F4F4F0"))
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("school_collar", Color("#E4E4DE"))
+			o["trousers"] = _cloth_mat("trousers_navy", Color("#1E2638"))
+			o["red_scarf"] = true
+			o["backpack"] = true
+			var pbc: Color = [Color("#2E86C1"), Color("#C0392B"), Color("#8E44AD"), Color("#16A085")][rng.randi_range(0, 3)]
+			o["backpack_mat"] = _cloth_mat("bp_" + pbc.to_html(false), pbc)
+			o["backpack_pocket_mat"] = _cloth_mat("bp_pocket_" + pbc.to_html(false), pbc.darkened(0.25))
+			o["seams"] = "shirt"
+			o["seam_color"] = Color("#B9B9B2")
+		"chu_bung_bia":   # Wave 10: the uncle's tee over a beer belly (the body is widened, see body_width), sandals
+			var tk: Color = [Color("#E8E4DA"), Color("#7FA6C9"), Color("#9C3B3B")][rng.randi_range(0, 2)]
+			o["shirt"] = _cloth_mat("tank_" + tk.to_html(false), tk)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("tank_collar_" + tk.to_html(false), tk.darkened(0.12))
+			o["trousers"] = _cloth_mat("shorts_khaki", Color("#C8B48A")) if rng.randf() < 0.6 else _cloth_mat("shorts_blue", Color("#3A4A6B"))
+			o["shorts"] = true
+			o["belly"] = true
+			o["shoes"] = "sandal"
+			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"chay_bo":   # Wave 10: a jogger with a towel round the neck
+			var sp: Color = [Color("#E74C3C"), Color("#2ECC71"), Color("#1ABC9C"), Color("#F39C12")][rng.randi_range(0, 3)]
+			o["shirt"] = _cloth_mat("sport_" + sp.to_html(false), sp)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("sport_collar_" + sp.to_html(false), sp.darkened(0.15))
+			o["trousers"] = _cloth_mat("sport_shorts", Color("#22252B"))
+			o["shorts"] = true
+			o["towel"] = true
+		"xe_om":   # Wave 10: the motorbike-taxi man: a faded jacket, the helmet still on
+			var fj: Color = [Color("#5E6B4E"), Color("#6B5848"), Color("#4E5D6B")][rng.randi_range(0, 2)]
+			o["shirt"] = _cloth_mat("faded_" + fj.to_html(false), fj)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("faded_collar_" + fj.to_html(false), fj.darkened(0.15))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["trousers"] = _cloth_mat("trousers_xeom", Color("#2E3038"))
+			o["helmet"] = true
+			o["helmet_color"] = [Color("#2C3E50"), Color("#7F8C8D"), Color("#8E2A2A")][rng.randi_range(0, 2)]
+			o["seams"] = "zip"
+			o["shoes"] = "sandal"
+			o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"van_phong", "ong_cu":   # Wave 10: the office worker (lanyard, iced coffee in a bag); the old man's faded shirt
+			var oc: Color = ([Color("#F5F5F5"), Color("#DCE6F2"), Color("#F2E6DC")] if preset == "van_phong" else [Color("#B8B49A"), Color("#9DB0B8"), Color("#E8E0CC")])[rng.randi_range(0, 2)]
+			o["shirt"] = _cloth_mat("shirt_" + oc.to_html(false), oc)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("collar_" + oc.to_html(false), oc.darkened(0.08))
+			o["sleeve"] = UPPER_ARM_LEN + FOREARM_LEN
+			o["seams"] = "shirt"
+			if preset == "van_phong":
+				o["trousers"] = _cloth_mat("trousers_navy", Color("#1E2638")) if rng.randf() < 0.5 else _cloth_mat("trousers_grey", Color("#4A4E57"))
+				o["lanyard"] = true
+				o["coffee"] = true
+				o["belt"] = true
+				o["belt_mat"] = _mat("belt_leather", Color("#2A1A10"), 0.5)
+				o["shoes"] = "leather"
+				o["shoe_mat"] = black_shoe
+				o["sole_mat"] = _mat("sole_dark", Color("#2B2B2B"), 0.6)
+			else:
+				o["trousers"] = _cloth_mat("trousers_old", Color("#6E6A60"))
+				o["glasses"] = rng.randf() < 0.35
+				o["shoes"] = "sandal"
+				o["shoe_mat"] = _mat("sandal", Color("#5B3A1E"), 0.6)
+		"bao_ve", "dan_phong":   # Wave 10: a guard's pale shirt and cap; the neighbourhood watch's olive shirt, red armband, helmet
+			var uc: Color = Color("#D8DEE6") if preset == "bao_ve" else Color("#6B7A45")
+			o["shirt"] = _cloth_mat("uniform_" + uc.to_html(false), uc)
+			o["shirt_plain"] = o["shirt"]
+			o["collar_mat"] = _cloth_mat("uniform_collar_" + uc.to_html(false), uc.darkened(0.12))
+			o["sleeve"] = 0.15
+			o["trousers"] = _cloth_mat("trousers_uniform", Color("#1C2A4A")) if preset == "bao_ve" else _cloth_mat("trousers_watch", Color("#4A5232"))
+			o["belt"] = true
+			o["belt_mat"] = _mat("belt_black", Color("#151515"), 0.45)
+			o["shoes"] = "leather"
+			o["shoe_mat"] = black_shoe
+			o["sole_mat"] = _mat("sole_dark", Color("#2B2B2B"), 0.6)
+			o["seams"] = "shirt"
+			if preset == "bao_ve":
+				o["epaulettes"] = true
+				o["epaulette_mat"] = _cloth_mat("epaulette", Color("#1C2A4A"))
+				o["cap"] = true
+				o["cap_color"] = Color("#1C2A4A")
+				o["badge"] = true
+			else:
+				o["helmet"] = true
+				o["helmet_color"] = Color("#5C6B3A")
+				o["armband"] = true
 		_: # casual
 			var tee: Color = [Color("#2ECC71"), Color("#9B59B6"), Color("#34495E"), Color("#E67E22"), Color("#ECF0F1"), Color("#3498DB")][rng.randi_range(0, 5)]
 			o["shirt"] = _cloth_mat("tee_" + tee.to_html(false), tee)
@@ -1829,17 +2189,53 @@ static func _cloth_mat(key: String, color: Color) -> StandardMaterial3D:
 	m.albedo_color = color
 	m.roughness = 0.92
 	m.metallic = 0.0
-	var folds: Texture2D = _tex("char_cloth_folds.png")
-	if folds:
-		m.albedo_texture = folds # bóng + nếp gấp vẽ sẵn, nhân với màu vải
-	var n: Texture2D = _tex("char_cloth_n.png")
-	if n:
-		m.normal_enabled = true
-		m.normal_texture = n
-		m.normal_scale = 0.5
-	m.uv1_scale = Vector3(4.0, 4.0, 4.0)
+	if ps2:
+		_flat_cloth(m)
+	else:
+		var folds: Texture2D = _tex("char_cloth_folds.png")
+		if folds:
+			m.albedo_texture = folds # bóng + nếp gấp vẽ sẵn, nhân với màu vải
+		var n: Texture2D = _tex("char_cloth_n.png")
+		if n:
+			m.normal_enabled = true
+			m.normal_texture = n
+			m.normal_scale = 0.5
+		m.uv1_scale = Vector3(4.0, 4.0, 4.0)
+		m.uv1_triplanar = true
+		m.uv1_triplanar_sharpness = 2.0
+	_style_mat(m)
+	_mat_cache[k] = m
+	return m
+
+
+## Wave 10 (spec 14.7, people_06 / people_08): the vice style's cloth is a flat colour in two tones (toon diffuse with a
+## narrow step, no specular, no sky sheen) instead of the "folds" texture, which read as blotchy stains; the seams are
+## drawn as geometry (_seam_mesh).
+static func _flat_cloth(m: StandardMaterial3D) -> void:
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	m.metallic_specular = 0.0
+	m.roughness = 0.35
+
+
+## Wave 10: the floral cloth (char_cloth_floral_<a|b>.png of generate_character_textures.py) for the aunty's two-piece, the
+## block warden's blouse and the wrap skirt.
+static func _floral_mat(which: String) -> StandardMaterial3D:
+	var k: String = "cloth_floral_" + which
+	if _mat_cache.has(k):
+		return _mat_cache[k]
+	var m := StandardMaterial3D.new()
+	var t: Texture2D = _tex("char_cloth_floral_%s.png" % which)
+	if t:
+		m.albedo_texture = t
+	else:
+		m.albedo_color = Color("#9C8FC4") if which == "a" else Color("#7A2230")
+	m.roughness = 0.92
+	m.uv1_scale = Vector3(2.5, 2.5, 2.5)
 	m.uv1_triplanar = true
 	m.uv1_triplanar_sharpness = 2.0
+	if ps2:
+		_flat_cloth(m)
 	_style_mat(m)
 	_mat_cache[k] = m
 	return m
@@ -1935,7 +2331,7 @@ static func _hair_mat(idx: int) -> StandardMaterial3D:
 	if _mat_cache.has(k):
 		return _mat_cache[k]
 	var m := StandardMaterial3D.new()
-	m.albedo_color = HAIR_COLORS[idx]
+	m.albedo_color = hair_color(idx)
 	m.roughness = 0.45
 	m.metallic = 0.15
 	m.anisotropy_enabled = true
@@ -2138,6 +2534,9 @@ class Animator extends Node:
 				p = _loco_pose(1.0)
 				_phase = keep
 				p.erase("breathe")
+				if float(params.get("hands_back", 0.0)) > 0.0:   # Wave 10: ong_cu's far-tier bake keeps his hands behind his back
+					for k: String in CharacterBuilder.HANDS_BACK_POSE.keys():
+						p[k] = CharacterBuilder.HANDS_BACK_POSE[k]
 			"phone_stand":   # đứng xem điện thoại (người đi đường dừng chân): tay, đầu, thân như "phone"; chân để nguyên
 				p["shoulder_l"] = Vector3(0.95, 0.0, 0.18)
 				p["shoulder_r"] = Vector3(0.95, 0.0, -0.18)
@@ -2468,6 +2867,7 @@ class RigAnimator extends Node:
 	var _hips_keyed: Dictionary = {}    # tên animation → có track xoay Hips (cache, xem _hips_roll)
 	const FIDGETS: Array[String] = ["look", "shift", "neutral"]
 	var fidget_count: int = 0           # số động tác vặt khi đứng yên đã bắt đầu (cho test)
+	var female: bool = false            # Wave 10: the relaxed idle's roll (CharacterBuilder.RELAX_ROLL) is smaller for women
 	var _fidget: String = ""
 	var _fidget_t: float = 8.0
 	var _fidget_time: float = 0.0
@@ -2631,6 +3031,16 @@ class RigAnimator extends Node:
 		var free_w: float = (1.0 - clip_weight) if _pack_clip_playing == "" else 0.0
 		_overlay_w = move_toward(_overlay_w, free_w, OVERLAY_EASE * dt)
 		_overlay(sprint * _overlay_w, (float(params.get("lean", 0.0)) + _fidget_sway) * _overlay_w)
+		# Wave 10 (spec 14.7): the crowd's relaxed idle (param "relax": shoulders rolled toward the body while standing) and
+		# ong_cu's hands behind his back (param "hands_back", walking and standing); both fade with the overlay weight
+		var relax: float = float(params.get("relax", 0.0)) * _overlay_w
+		if relax > 0.0 and amp < 0.08:
+			var rr: float = CharacterBuilder.RELAX_ROLL.y if female else CharacterBuilder.RELAX_ROLL.x
+			_add_rot("shoulder_l", Vector3(0.0, 0.0, rr * relax))
+			_add_rot("shoulder_r", Vector3(0.0, 0.0, -rr * relax))
+		var hb: float = float(params.get("hands_back", 0.0)) * _overlay_w
+		if hb > 0.0:
+			_apply_bones(CharacterBuilder.HANDS_BACK_POSE, hb)
 		# --- clip tự dựng: xoay xương theo bảng clip của Animator
 		if clip != "" and _pack_clip_playing == "" and clip_weight > 0.001:
 			var src: Animator = _clip_source()

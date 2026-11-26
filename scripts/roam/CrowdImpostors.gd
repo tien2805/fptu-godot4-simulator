@@ -1,6 +1,6 @@
 # File: res://scripts/roam/CrowdImpostors.gd
 # Tầng xa của đám đông FreeRoam (spec vice-people-and-movement, "Amendment 2026-10-22"): người đi đường ở 90-225 m là
-# "người nộm" – mỗi biến thể (preset + seed + female, 8 biến thể mỗi khu) bake MỘT lần ở tư thế "stride" thành một
+# "người nộm" – mỗi biến thể (preset + seed + female + mặt, 16 biến thể mỗi khu từ Wave 10) bake MỘT lần ở tư thế "stride" thành một
 # ArrayMesh và vẽ bằng một MultiMeshInstance3D (không đổ bóng); người nộm trượt theo cạnh PedWalkGraph, transform cập nhật
 # 10 lần / giây. Cùng danh tính (identity) với Pedestrian nên PedestrianSpawner đổi qua lại hai tầng mà người đi không đổi
 # mặt. Mesh bake lưu tĩnh theo phong cách (vào lại FreeRoam không bake lại). Mảng song song, xoá bằng cách đổi chỗ với
@@ -8,18 +8,31 @@
 class_name CrowdImpostors
 extends Node3D
 
-const VARIANTS_PER_ZONE: int = 8
-## Preset 8 biến thể mỗi khu (chỉ số = PedWalkGraph.ZONE_*): campus 7 sinh viên + 1 giảng viên; dân cư và đường: dân
-## thường (casual) nhiều nhất, có sinh viên ở trọ và giảng viên / dân văn phòng (spec Phần 3: 90/10 và 60/30/10).
+const VARIANTS_PER_ZONE: int = 16
+## Wave 10 (spec 14.7): 16 looks per zone (index = PedWalkGraph.ZONE_*), each [preset, female, face]: face -1 = the
+## head's own draw among the faces 0-2, 0-5 = that face (3-5 = the grubbier overlay faces). Campus keeps its eight looks of
+## before (7 students and a lecturer, female every other one) and adds students, office workers, a guard, a courier; the
+## residential and road zones are the street archetypes of the spec table (silhouette first: hat, mask, belly, bag) with a
+## few students and residents in tees.
 const ZONE_PRESETS: Array = [
-	["student", "student", "student", "student", "student", "student", "student", "lecturer"],
-	["casual", "casual", "casual", "casual", "casual", "student", "student", "lecturer"],
-	["casual", "casual", "casual", "casual", "student", "student", "student", "lecturer"],
+	[["student", false, -1], ["student", true, -1], ["student", false, -1], ["student", true, -1], ["student", false, -1],
+		["student", true, -1], ["student", false, -1], ["lecturer", true, -1], ["student", false, 3], ["student", true, 4],
+		["van_phong", false, 0], ["van_phong", true, 3], ["bao_ve", false, 4], ["shipper", false, 3], ["casual", false, 1],
+		["lecturer", false, 5]],
+	[["casual", false, 0], ["casual", true, 3], ["casual", false, 4], ["student", false, 1], ["student", true, 2],
+		["co_do_bo", true, 3], ["hoc_sinh", false, 0], ["chu_bung_bia", false, 3], ["chay_bo", true, 4], ["ong_cu", false, 5],
+		["ninja_lead", true, 1], ["dan_phong", false, 4], ["to_truong", true, 5], ["shipper", false, 4], ["ganh_hang", true, 5],
+		["bao_ve", false, 3]],
+	[["casual", false, 2], ["casual", true, 0], ["student", false, 4], ["student", true, 1], ["ninja_lead", true, 0],
+		["ninja_lead", true, 4], ["co_do_bo", true, 5], ["shipper", false, 1], ["shipper", false, 3], ["ve_so", true, 5],
+		["cong_nhan", false, 4], ["chu_bung_bia", false, 3], ["xe_om", false, 5], ["ganh_hang", true, 3], ["van_phong", false, 2],
+		["van_phong", true, 4]],
 ]
 const DEFAULT_CAP: int = 200
 const TICK_S: float = 0.1
 
-static var _bake_cache: Dictionary = {}   # "preset|seed|female|ps2" -> [ArrayMesh, Vector3 scale]
+static var _bake_cache: Dictionary = {}   # "preset|seed|female|face|ps2" -> [ArrayMesh, Vector3 scale]
+static var bakes_done: int = 0             # Wave 10: real bakes (cache misses) since start, for the cache test
 
 var graph: PedWalkGraph
 var cap: int = DEFAULT_CAP
@@ -41,26 +54,29 @@ var _acc: float = 0.0
 var _dirty: bool = false
 
 
-## Bảng 24 biến thể (3 khu x 8), cố định giữa các lần chạy: {"v", "zone", "preset", "seed", "female"}.
+## Bảng 48 biến thể (3 khu x 16), cố định giữa các lần chạy: {"v", "zone", "preset", "seed", "female", "face"}.
 static func variants() -> Array:
 	var out: Array = []
 	for z: int in range(ZONE_PRESETS.size()):
 		var list: Array = ZONE_PRESETS[z]
 		for k: int in range(list.size()):
-			out.append({"v": z * VARIANTS_PER_ZONE + k, "zone": z, "preset": String(list[k]), "seed": 7100 + z * 100 + k * 7, "female": k % 2 == 1})
+			var e: Array = list[k]
+			out.append({"v": z * VARIANTS_PER_ZONE + k, "zone": z, "preset": String(e[0]), "seed": 7100 + z * 100 + k * 7,
+				"female": bool(e[1]), "face": int(e[2])})
 	return out
 
 
 ## Bake một biến thể: nhân vật rigged (người PS2 ở Vice City) ở tư thế "stride" -> [ArrayMesh, root.scale].
 ## Lưu tĩnh theo preset / seed / female / phong cách (CharacterBuilder.ps2).
 static func bake_variant(ident: Dictionary) -> Array:
-	var key: String = "%s|%d|%s|%s" % [String(ident.get("preset", "student")), int(ident.get("seed", 0)), str(ident.get("female", "-")), str(CharacterBuilder.ps2)]
+	var key: String = "%s|%d|%s|%d|%s" % [String(ident.get("preset", "student")), int(ident.get("seed", 0)), str(ident.get("female", "-")), int(ident.get("face", -1)), str(CharacterBuilder.ps2)]
 	if _bake_cache.has(key):
 		return _bake_cache[key]
+	bakes_done += 1
 	var o: Dictionary = Pedestrian.model_opts(ident)
 	o["animate"] = false
 	var rig: Node3D = CharacterBuilder.build(o)
-	CharacterBuilder.pose(rig, "stride")
+	CharacterBuilder.pose(rig, "stride", 0.0, Pedestrian.pose_params(ident))
 	var mesh: ArrayMesh = CharacterBuilder.bake(rig)
 	var s: Vector3 = rig.scale
 	rig.free()

@@ -120,7 +120,15 @@ static func model_opts(ident: Dictionary) -> Dictionary:
 	var o: Dictionary = {"preset": String(ident.get("preset", "student")), "seed": int(ident.get("seed", 0)), "rigged": true}
 	if ident.has("female"):
 		o["female"] = bool(ident["female"])
+	if int(ident.get("face", -1)) >= 0:
+		o["variant"] = int(ident["face"])   # Wave 10: the face of the look (3-5 = the overlay faces)
 	return o
+
+
+## Wave 10 (spec 14.7): the animator params of a look, also used for its far-tier bake: the old man walks with his hands
+## behind his back. The crowd's relaxed idle ("relax") is set on every near pedestrian in setup().
+static func pose_params(ident: Dictionary) -> Dictionary:
+	return {"hands_back": 1.0} if String(ident.get("preset", "")) == "ong_cu" else {}
 
 
 ## Tốc độ đi (m/s) theo kiểu đi và wseed – cố định, nên người nộm và người đi đường cùng danh tính đi cùng tốc độ.
@@ -179,7 +187,7 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		cs.shape = cap
 		cs.position = Vector3(0.0, HEIGHT * 0.5, 0.0)
 		add_child(cs)
-	var key: String = "%s|%d|%s" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-"))]
+	var key: String = "%s|%d|%s|%d" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-")), int(identity.get("face", -1))]
 	if model != null and String(model.get_meta("ped_key", "")) == key:
 		CharacterBuilder.stop_clip(model)
 		CharacterBuilder.set_expression(model, "open")
@@ -193,6 +201,10 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 	model = CharacterBuilder.build(o)
 	model.set_meta("ped_key", key)
 	add_child(model)
+	CharacterBuilder.set_param(model, "relax", 1.0)
+	var pp: Dictionary = pose_params(identity)
+	for k: String in pp.keys():
+		CharacterBuilder.set_param(model, k, float(pp[k]))
 
 
 ## Đổi tầng (PedestrianSpawner): tầng giữa không vật lý, không va chạm, không đổ bóng; về tầng gần thì đặt lại lên sàn.
