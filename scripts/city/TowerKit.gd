@@ -90,6 +90,11 @@ const COUNTERWEIGHT: Color = Color("#8C8C88")
 const HOARDING: Color = Color("#2E7DBA")
 const HOARDING_H: float = 2.4
 const CINE_CLEAR_M: float = 45.0
+## VinMall pleats and the raised parapet (see _emit_mall).
+const PLEAT_M: float = 3.0
+const PLEAT_OUT: float = 0.8
+const PLEAT_SECTION_M: float = 20.0
+const MALL_RAISED_H: float = 3.0
 
 ## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
 ## 4 vertices + 6 indices written in one call: the kit's build time is mostly these quads).
@@ -240,6 +245,8 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 		top_ring = st[0]["ring"]
 	if skin == "ginza":
 		_emit_ginza(W, ctx, base)
+	if skin == "mall":
+		_emit_mall(W, pb, ctx, base)
 	# roof, parapet, plant room
 	var n0: int = rb.n
 	for piece: PackedVector2Array in MapBuilder._subtract([top_ring], inners):
@@ -609,6 +616,72 @@ static func _front_distance(sg: Dictionary) -> float:
 # ===========================================================================
 # SHAPES (Beverly corners, Origami steps, Ginza cornice and dormers)
 # ===========================================================================
+
+## VinMall (R3, spec 13.4): pleat pyramids (PLEAT_M base, PLEAT_OUT deep) over a PLEAT_SECTION_M wide section at the
+## south-west end of every south- and west-facing face (above the ground storey), on the swatch row with UV2 into an
+## emission row 0 cell (base corners to the cell corners, apex to its middle: the cyan night lines); the raised parapet
+## over the middle third of the longest face (trim surface).
+static func _emit_mall(W: Walls, pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> void:
+	var s: Dictionary = ctx["s"]
+	var row: int = int(s["swatch"])
+	var v0: float = _row_v0(row)
+	var v1: float = _row_v1(row)
+	var vm: float = (v0 + v1) * 0.5
+	var ys: PackedFloat32Array = ctx["ys"]
+	var h: float = ctx["height"]
+	var y_lo: float = ys[1] if ys.size() > 2 else 0.0
+	var rows_n: int = floori((h - y_lo) / PLEAT_M)
+	var longest: Dictionary = {}
+	for sg: Dictionary in rd["segs"]:
+		var out: Vector2 = sg["out"]
+		if longest.is_empty() or float(sg["len"]) > float(longest["len"]):
+			longest = sg
+		var south: bool = out.y > 0.7
+		var west: bool = out.x < -0.7
+		if not (south or west) or float(sg["len"]) < PLEAT_M * 2.0:
+			continue
+		var a: Vector2 = sg["a"]
+		var c: Vector2 = sg["c"]
+		var d: Vector2 = (c - a) / float(sg["len"])
+		# start at the south-west end: the west end of a south face, the south end of a west face
+		var from_a: bool = (a.x < c.x) if south else (a.y > c.y)
+		var start: Vector2 = a if from_a else c
+		var step: Vector2 = d if from_a else -d
+		var cols: int = mini(floori(PLEAT_SECTION_M / PLEAT_M), floori(float(sg["len"]) / PLEAT_M))
+		var o3 := Vector3(out.x, 0.0, out.y)
+		for i: int in range(cols):
+			for j: int in range(rows_n):
+				var p0: Vector2 = start + step * (float(i) * PLEAT_M)
+				var p1: Vector2 = start + step * (float(i + 1) * PLEAT_M)
+				var y0: float = y_lo + float(j) * PLEAT_M
+				var y1: float = y0 + PLEAT_M
+				var q0 := Vector3(p0.x, y0, p0.y)
+				var q1 := Vector3(p1.x, y0, p1.y)
+				var q2 := Vector3(p1.x, y1, p1.y)
+				var q3 := Vector3(p0.x, y1, p0.y)
+				var mid: Vector2 = p0.lerp(p1, 0.5) + out * PLEAT_OUT
+				var apex := Vector3(mid.x, (y0 + y1) * 0.5, mid.y)
+				var cx: float = float((i + j) % 8) / 8.0
+				var c0 := Vector2(cx, 0.0)
+				var c1 := Vector2(cx + 0.125, 0.0)
+				var c2 := Vector2(cx + 0.125, 0.125)
+				var c3 := Vector2(cx, 0.125)
+				var cm := Vector2(cx + 0.0625, 0.0625)
+				var u0: float = float(i) / 6.0
+				var u1: float = float(i + 1) / 6.0
+				var um: float = (u0 + u1) * 0.5
+				var side := Vector3(step.x, 0.0, step.y)
+				# bottom, right, top, left faces of the pyramid (wound to face out and toward their side)
+				W.tri(q0, q1, apex, Vector2(u0, v1), Vector2(u1, v1), Vector2(um, vm), c3, c2, cm, o3 + Vector3.DOWN)
+				W.tri(q1, q2, apex, Vector2(u1, v1), Vector2(u1, v0), Vector2(um, vm), c2, c1, cm, o3 + side)
+				W.tri(q2, q3, apex, Vector2(u1, v0), Vector2(u0, v0), Vector2(um, vm), c1, c0, cm, o3 + Vector3.UP)
+				W.tri(q3, q0, apex, Vector2(u0, v0), Vector2(u0, v1), Vector2(um, vm), c0, c3, cm, o3 - side)
+	if not longest.is_empty():
+		var a: Vector2 = longest["a"]
+		var c: Vector2 = longest["c"]
+		pb.col = TowerSkins.color(ctx["skin"], "crown")
+		_slab(pb, a.lerp(c, 1.0 / 3.0), a.lerp(c, 2.0 / 3.0), longest["out"], -PARAPET_T, PARAPET_T, h, h + MALL_RAISED_H)
+
 
 ## Opus One: the open frame of storeys k_from .. levels - 1: a slab under every storey (its edge faces, top and soffit)
 ## and columns every COLUMN_EVERY_M round the outline, all on the swatch row (walls surface). The roof slab is the roof.

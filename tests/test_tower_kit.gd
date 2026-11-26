@@ -275,6 +275,25 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 			var outer: PackedVector2Array = MapBuilder._open(MapData.poly(b["outer"]))
 			if (TowerKit._round_corners(outer)[1] as PackedByteArray).count(0) > 0:
 				rounded += 1
+		if skin == "mall":
+			var wa: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(0))
+			var wuv: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV]
+			var wuv2: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV2]
+			var pleats: int = 0
+			var east: int = 0
+			for t: int in range(0, wuv.size(), 3):
+				var r: int = int(floor(wuv[t].y * TowerSkins.ROWS + 0.001))
+				if r == int(TowerSkins.SKINS["mall"]["swatch"]) and wuv2[t].y < 0.126 and wuv2[t + 1].y < 0.126 and wuv2[t + 2].y < 0.126:
+					pleats += 1
+				if r == int(TowerSkins.SKINS["mall"]["east_row"]):
+					east += 1
+			_check(pleats >= 200, "%s: pleat pyramids on the swatch row, UV2 in the night-line row (%d triangles)" % [tag, pleats])
+			_check(east > 0, "%s: the plain east part on its row (%d triangles)" % [tag, east])
+			var pv: PackedVector3Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(2))[Mesh.ARRAY_VERTEX]
+			var raised: bool = false
+			for v: Vector3 in pv:
+				raised = raised or v.y > h + TowerKit.MALL_RAISED_H - 0.01
+			_check(raised, "%s: the raised parapet over the middle of the longest face" % tag)
 		if skin == "ginza":
 			var wv: PackedVector3Array = (mi.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			var above: int = 0
