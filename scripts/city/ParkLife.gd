@@ -27,7 +27,9 @@ extends Node3D
 const TREE_SETS: Dictionary = {"A": 1.6, "B": 2.4, "C": 3.2}
 const TREE_ORDER: Array[String] = ["A", "B", "C"]
 const TREE_DEFAULT: String = "B"
-const NEAR_M: float = 350.0             # [F10] at night cycles "cây đèn" within this distance of `light_park`
+const NEAR_M: float = 120.0             # [F10] at night cycles "cây đèn" within this distance of `light_park`:
+                                        # the plaza (about 120 x 100 m) and its edge; the night market (127.7 m), the
+                                        # mall entrance and the rs_mall camera keep the city night sets
 const STATIC_GLOW: float = 1.6          # kerb rings, globes, lamps (= ViceStyle.SIGN_ENERGY_DEFAULT)
 const CINE_CLEAR_M: float = 45.0
 const MAX_SHAPES: int = 30

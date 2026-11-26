@@ -98,6 +98,14 @@ func _part_a() -> void:
 	var lpk: Array = md.landmark("light_park")
 	_check(ParkLife.near(Vector2(float(lpk[0]), float(lpk[1])) + Vector2(100, 0)), "near the Light Park")
 	_check(not ParkLife.near(Vector2(0, 0)), "not near at the campus")
+	_check(ParkLife.near(Vector2(3700.0, 140.0)), "near at the rs_lightpark camera")
+	var me: Array = md.landmark("mall_entrance")
+	_check(not ParkLife.near(Vector2(float(me[0]), float(me[1]))), "the mall entrance keeps the city night sets")
+	_check(not ParkLife.near(Vector2(3570.0, -110.0)), "the rs_mall camera keeps the city night sets")
+	var nm: Array = md.landmark("night_market")
+	var lpc := Vector2(float(lpk[0]), float(lpk[1]))
+	var nm_near := Vector2(clampf(lpc.x, float(nm[0]), float(nm[2])), clampf(lpc.y, float(nm[1]), float(nm[3])))
+	_check(not ParkLife.near(nm_near), "the whole night market keeps the city night sets (nearest corner %.1f m)" % lpc.distance_to(nm_near))
 
 
 ## Every piece of `kind` is at least `margin` clear of roads, footways, buildings, water, the night market.
