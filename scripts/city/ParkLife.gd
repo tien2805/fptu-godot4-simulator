@@ -35,7 +35,7 @@ const CINE_CLEAR_M: float = 45.0
 const MAX_SHAPES: int = 30
 const LED_PITCH_M: float = 0.35         # one LED dot per 0.35 m on the super trees
 const CELL_M: float = 32.0
-const MAX_MARGIN_M: float = 12.0        # spot_free() margins above this are not indexed
+const MAX_MARGIN_M: float = 12.0        # spot_free() margins up to this use the grid; above it every road is scanned
 const BOUNDS: Rect2 = Rect2(3250.0, -400.0, 1500.0, 1250.0)
 
 # super trees (SV5.2)
@@ -554,14 +554,20 @@ func spot_free(p: Vector2, margin: float = 1.0, allow: Array = []) -> bool:
 			return false
 	if _market.size != Vector2.ZERO and _market.grow(margin).has_point(p):
 		return false
-	var key := Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M))
-	if _grid.has(key):
-		var m: float = minf(margin, MAX_MARGIN_M)
-		for k: int in (_grid[key] as PackedInt32Array):
-			var s: Array = _segs[k]
+	if margin > MAX_MARGIN_M:
+		# a big footprint (the big top's 18 m): the grid only reaches MAX_MARGIN_M, so scan every indexed road
+		for s: Array in _segs:
 			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
-			if p.distance_to(q) < float(s[2]) + m:
+			if p.distance_to(q) < float(s[2]) + margin:
 				return false
+	else:
+		var key := Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M))
+		if _grid.has(key):
+			for k: int in (_grid[key] as PackedInt32Array):
+				var s: Array = _segs[k]
+				var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
+				if p.distance_to(q) < float(s[2]) + margin:
+					return false
 	for e: Array in _polys:
 		if allow.has(e[2]):
 			continue
@@ -589,14 +595,14 @@ func road_gap(p: Vector2) -> float:
 	return best
 
 
-## The distance from p to the nearest carriageway edge (the painted road only, no kerb or apron), INF when none is near.
+## The distance from p to the nearest road surface edge, INF when none is near: the painted carriageway (no kerb or
+## apron) and the footway ribbons (their half width) both count.
 func carriage_gap(p: Vector2) -> float:
 	var best: float = INF
 	for s: Array in _segs:
-		if float(s[3]) < 0.0:
-			continue
+		var half: float = float(s[3]) if float(s[3]) >= 0.0 else float(s[2])
 		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
-		best = minf(best, p.distance_to(q) - float(s[3]))
+		best = minf(best, p.distance_to(q) - half)
 	return best
 
 

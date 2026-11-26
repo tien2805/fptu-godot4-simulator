@@ -143,11 +143,38 @@ func _part_c() -> void:
 		_check(pl.carriage_gap(q) >= ParkLife.TENT_ROAD_CLEAR + ParkLife.TENT_R,
 				"big top 25 m clear of every carriageway (edge gap %.1f m)" % (pl.carriage_gap(q) - ParkLife.TENT_R))
 		_check(pl.spot_free(q, ParkLife.TENT_R), "big top footprint clear")
+		_check(pl.road_gap(q) - ParkLife.TENT_R > 0.0, "big top edge off every road, footway and apron (%.1f m)" % (pl.road_gap(q) - ParkLife.TENT_R))
+	# a margin above the grid's MAX_MARGIN_M is still honoured: a spot just beyond 12 m of a road but inside 18 m
+	var probe: Vector2 = _probe_near_road(15.0)
+	if _check(probe != Vector2.INF, "a probe point 15 m from a road edge"):
+		_check(pl.spot_free(probe, 1.0) and not pl.spot_free(probe, ParkLife.TENT_R), "spot_free honours an 18 m margin")
 	for k: String in ["lawn_palm", "mast", "carousel", "teepee"]:
 		_all_free(k, 0.5)
 	var lawn: Node = pl.get_node_or_null("Lawn")
 	_check(lawn is MeshInstance3D and (lawn as MeshInstance3D).mesh.get_surface_count() <= 3, "Lawn mesh, <= 3 surfaces")
 	_check(pl.get_node_or_null("LawnPalms") is MultiMeshInstance3D, "lawn palms as one MultiMesh")
+
+
+## A point `gap` m from the nearest road edge (kerb and apron included) in the park, Vector2.INF when none is found.
+func _probe_near_road(gap: float) -> Vector2:
+	var lw: Array = md.landmark("central_lawn")
+	var c := Vector2(float(lw[0]), float(lw[1]))
+	for k: int in range(72):
+		var dir := Vector2.from_angle(TAU * float(k) / 72.0)
+		var lo: float = 0.0
+		var hi: float = 400.0
+		if pl.road_gap(c + dir * hi) > 0.0:
+			continue
+		for _i: int in range(40):
+			var mid: float = (lo + hi) * 0.5
+			if pl.road_gap(c + dir * mid) > gap:
+				lo = mid
+			else:
+				hi = mid
+		var p: Vector2 = c + dir * lo
+		if absf(pl.road_gap(p) - gap) < 0.2 and pl.spot_free(p, 1.0):
+			return p
+	return Vector2.INF
 
 
 func _part_d() -> void:
