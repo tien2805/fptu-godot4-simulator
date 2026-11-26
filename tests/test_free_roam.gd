@@ -70,6 +70,7 @@ var deck_i: int = 0
 var deck_min_y: float = 0.0
 var jump_y0: float = 0.0
 var deck_jumped: bool = false
+var sprint_peak: float = 0.0     # review nit: the canal sprint really passed 5 m/s (the stamina drain)
 var jump_peak_y: float = 0.0     # đỉnh y của người chơi trong cú nhảy đang kiểm (nhảy thật phải lên > 0,5 m)
 var deck_dry_spot := Vector3.ZERO   # giữa mặt đường qua cống
 var deck_wet_spot := Vector3.ZERO   # dưới kênh, cạnh đường qua cống
@@ -521,9 +522,11 @@ func _process(_delta: float) -> bool:
 				_place_facing(Vector3(s2.x, 0.0, s2.y), Vector3(-canal_n.x, 0.0, -canal_n.y))
 				player.set("input_override", Vector2(0.0, -1.0))
 				player.set("sprint_override", true)
+				sprint_peak = 0.0
 				mark = pf
 				phase = 83
 		83:
+			sprint_peak = maxf(sprint_peak, float(player.get("horizontal_speed")))
 			if pf >= mark + 60:
 				var pp: Vector3 = player.global_position
 				var bar: ProgressBar = roam.get("stamina_bar")
@@ -534,6 +537,8 @@ func _process(_delta: float) -> bool:
 				if not _check(not bar.get_global_rect().intersects(hint_panel.get_global_rect()), "the stamina bar sits above the bottom hint panel, not over it"):
 					return true
 				_release_input()
+				if not _check(sprint_peak > 5.0, "the canal sprint really passed the 5 m/s the stamina drains at (peak %.2f m/s)" % sprint_peak):
+					return true
 				var past: float = -(_xz(pp) - canal_mid).dot(canal_n)
 				print("  sprinted 60 frames at the canal from 2.5 m: player at %s (%.2f m past the edge line)" % [str(pp), past])
 				if not _check(not _in_water(_xz(pp)) and pp.y > -0.15 and past < 0.0, "bank walls stop the player walking into the canal (%.2f m past the edge)" % past):
