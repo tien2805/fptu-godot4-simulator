@@ -155,6 +155,9 @@ const T_SLEEP_ASK: String = "Buổi hôm nay chưa dùng. Ngủ tới %s luôn? 
 const T_FREE_TOAST: String = "Ban ngày tự do: mở điện thoại [P], tab Hôm nay (đi học, nhắn bạn, ngủ tới tối)"
 var sleep_confirm: PanelContainer = null
 var sleep_confirm_label: Label = null
+## Where the sleep confirm was opened (the player on the ground plane) and for which beat (review B1).
+var _sleep_at: Vector2 = Vector2.ZERO
+var _sleep_step: String = ""
 ## Wave 9: the class marker picked in the phone ("Chỉ đường"): the guidance of a free beat points at it (null = none).
 var picked_target: Node3D = null
 var picked_title: String = ""
@@ -695,6 +698,7 @@ func _on_step(_id: String) -> void:
 func refresh() -> void:
 	if director == null:
 		return
+	cancel_sleep()   # Wave 9 review B1: the sleep confirm never outlives the beat it asked about
 	if roam.get("cine_player") == null:
 		roam.call("set_time_of_day", String(director.get("tod")))
 	_sync_yard()
@@ -766,6 +770,7 @@ func _prepare_upcoming() -> void:
 
 func run_step() -> void:
 	_run_t = -1.0
+	cancel_sleep()
 	if director == null or busy:
 		return
 	if roam.get("cine_player") != null:
@@ -1450,6 +1455,9 @@ func open_sleep_confirm(b: Dictionary) -> void:
 		sleep_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sleep_confirm.add_child(sleep_confirm_label)
 	sleep_confirm_label.text = T_SLEEP_ASK % ("trưa" if String(b.get("after_tod", "")) == "noon" else "tối")
+	var p: Vector3 = roam.call("roam_position")
+	_sleep_at = Vector2(p.x, p.z)
+	_sleep_step = String(director.get("step"))
 	sleep_confirm.visible = true
 
 
@@ -1457,11 +1465,32 @@ func sleep_confirm_open() -> bool:
 	return sleep_confirm != null and sleep_confirm.visible
 
 
-## [Enter] on the sleep confirm: the slot is slept away and the night (or noon) comes.
+## The sleep confirm still means what it asked (review B1): the same beat, the player still at the bed (within the
+## marker radius of where it opened), plain free roam (no cinematic, mission, call or side activity holding the screen),
+## no phone or map on top, no wanted stars, and the slot still unused.
+func sleep_still_valid() -> bool:
+	if director == null or not hud_should_show() or HudSlots.quiet() or wanted_blocked():
+		return false
+	if phone != null and phone.is_open():
+		return false
+	var map: Control = roam.get("map_overlay")
+	if map != null and map.visible:
+		return false
+	if String(director.get("step")) != _sleep_step or not bool(director.call("in_free_beat")) or bool(director.call("slot_used")):
+		return false
+	var p: Vector3 = roam.call("roam_position")
+	var radius: float = MOUNTED_RADIUS if bool(roam.get("mounted")) else MARKER_RADIUS
+	return Vector2(p.x, p.z).distance_to(_sleep_at) <= radius
+
+
+## [Enter] on the sleep confirm: the slot is slept away and the night (or noon) comes. Refused (and closed) when the
+## confirm no longer holds (sleep_still_valid).
 func confirm_sleep() -> bool:
 	if not sleep_confirm_open():
 		return false
 	sleep_confirm.visible = false
+	if not sleep_still_valid():
+		return false
 	director.set("spawn", null)
 	return bool(director.call("end_free_beat"))
 
@@ -1526,6 +1555,9 @@ func _tick_time_card(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not sleep_confirm_open() or not (event is InputEventKey):
 		return
+	if not sleep_still_valid():
+		cancel_sleep()   # walked off, a cinematic, the phone...: the key goes on to whoever reads it (review B1)
+		return
 	var k: InputEventKey = event
 	if not k.pressed or k.echo:
 		return
@@ -1559,6 +1591,8 @@ func _update_active() -> void:
 				found = id
 				break
 	active_marker = found
+	if sleep_confirm_open() and not sleep_still_valid():
+		cancel_sleep()   # review B1: off the bed, the phone, a cinematic, wanted stars or a new beat close it
 
 
 func _process(delta: float) -> void:

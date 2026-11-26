@@ -24,6 +24,8 @@ var sr: StoryRoam
 var phase: int = 0
 var frames: int = 0
 var total: int = 0
+## Seconds in the current phase (review S5: wait on a condition with a timeout, not on a frame count, for the 4 Hz ticks).
+var waited: float = 0.0
 var xf := Transform3D(Basis.IDENTITY, Vector3(12.0, 0.0, -7.0))
 
 
@@ -79,6 +81,45 @@ func _end() -> bool:
 		print("❌ FAILED: %d issues" % fails.size())
 		quit(1)
 	return true
+
+
+## Review B1: the bed's sleep confirm closes when the player walks off, under a cinematic and with the phone open, and
+## its [Enter] then sleeps nothing; at the bed [Enter] sleeps the slot away (the night beat).
+func _sleep_confirm() -> void:
+	var step: String = String(sd.get("step"))
+	var bed: Vector2 = sr.marker_pos.get(step, Vector2.ZERO)
+	var pl: ThirdPersonController = fr.get("player")
+	pl.teleport(Vector3(bed.x, 0.2, bed.y), 0.0)
+	_check(sr.start_marker(step) and sr.sleep_confirm_open(), "the bed asks before sleeping the slot away")
+	pl.teleport(Vector3(bed.x + 10.0, 0.2, bed.y), 0.0)
+	sr._input(_enter())
+	_check(not sr.sleep_confirm_open() and String(sd.get("step")) == step and not bool(sd.call("slot_used")), "10 m from the bed, [Enter] sleeps nothing and the confirm closes")
+	pl.teleport(Vector3(bed.x, 0.2, bed.y), 0.0)
+	sr.start_marker(step)
+	var dummy := CinePlayer.new()
+	fr.set("cine_player", dummy)
+	sr._input(_enter())   # the cinematic's skip key
+	fr.set("cine_player", null)
+	dummy.free()
+	_check(not sr.sleep_confirm_open() and String(sd.get("step")) == step and not bool(sd.call("slot_used")), "[Enter] under a cinematic sleeps nothing")
+	sr.start_marker(step)
+	sr.phone.open()
+	sr._input(_enter())
+	sr.phone.close()
+	_check(not sr.sleep_confirm_open() and String(sd.get("step")) == step and not bool(sd.call("slot_used")), "[Enter] with the phone open sleeps nothing")
+	sr.start_marker(step)
+	sr._update_active()
+	_check(sr.sleep_confirm_open(), "the confirm stays open while the player stays at the bed")
+	sr._input(_enter())
+	_check(String(sd.get("step")) == "d3_sneak" and String(sd.call("slot_of", 3)) == "sleep", "at the bed [Enter] sleeps the slot away (%s)" % String(sd.call("slot_of", 3)))
+
+
+func _enter() -> InputEventKey:
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_ENTER
+	k.keycode = KEY_ENTER
+	k.pressed = true
+	return k
 
 
 func _ctx() -> Dictionary:
@@ -259,6 +300,7 @@ func _free_days() -> void:
 func _next(p: int) -> void:
 	phase = p
 	frames = 0
+	waited = 0.0
 
 
 func _roam() -> void:
@@ -270,6 +312,7 @@ func _roam() -> void:
 func _process(_d: float) -> bool:
 	frames += 1
 	total += 1
+	waited += _d
 	if total > 20000:
 		_check(false, "timeout in phase %d" % phase)
 		return _end()
@@ -310,7 +353,8 @@ func _process(_d: float) -> bool:
 			sr = fr.get("story_roam")
 			_next(3)
 		3:
-			if frames < 20:
+			var up: bool = sr != null and is_instance_valid(sr) and sr.classes != null and sr.classes.shown
+			if frames < 20 or (not up and waited < 5.0):
 				return false
 			if not _check(sr != null and sr.classes != null, "the story roam has its classes"):
 				return _end()
@@ -332,12 +376,13 @@ func _process(_d: float) -> bool:
 			_check(String(st.get("title", "")) == "Võ đường Vovinam" and not bool(st.get("bed", true)), "the xe ôm names the class: %s" % str(st.get("title")))
 			_check(sr.travel.arrival_xf("class:vovinam").origin.distance_to((sr.classes.markers["vovinam"] as Node3D).global_position) < 9.0, "the trip ends beside the class")
 			_check(sr.blips().size() >= 5 + 1, "the radar has the class blips with the bed")
-			sd.call("end_free_beat")
+			_sleep_confirm()
 			_next(4)
 		4:
-			if frames < 10:
-				return false
-			_check(String(sd.get("step")) == "d3_sneak" and not sr.classes.shown and sr.picked_class == "", "at night the classes hide, the pick is cleared")
+			var hid: bool = String(sd.get("step")) == "d3_sneak" and not sr.classes.shown and sr.picked_class == ""
+			if frames < 3 or (not hid and waited < 3.0):
+				return false   # run_step after 0.05 s, StoryClasses' 4 Hz tick
+			_check(hid, "at night the classes hide, the pick is cleared (after %.2f s)" % waited)
 			_check(sr.time_card != null and sr.time_card.visible and sr.time_card.text == "TỐI NGÀY 3", "the TỐI NGÀY 3 card")
 			_check(sr.travel.target_id() == "d3_sneak", "the travel is back on the mission marker")
 			fr.queue_free()
