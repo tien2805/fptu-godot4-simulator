@@ -1,0 +1,206 @@
+# File: res://tests/test_landmarks.gd
+# Headless test of stream landmarks of the wave "phố thật" (plan docs/superpowers/plans/2026-11-19-rs-landmarks.md,
+# brief 2026-11-19-real-streets-brief.md "Stream landmarks"): Landmarks.build(MapData) on the shipped map.
+#   A. Every landmark of the brief and of the SV13 route list is built at its key (or the stated fallback).
+#   B. The rules for all of them: no collider in a carriageway plus its apron or on a footway, none within 8 m of a story
+#      anchor or bus stop, nothing within 45 m of a baked cinematic stage, at most 40 collision shapes, at most 5 TextMesh
+#      texts, every mesh with a visibility range, the night overlays in group vice_neon and hidden at build, nothing
+#      processing (no script ticks), shader animation on TIME only, the plain texts.
+#   C. Per landmark: the gate (24 m span, 7.7 m under the beam, pylons clear of footprints) ...
+#   D. The atlas contract: Landmarks.ATLAS_CELLS equals CELLS of tools/generate_landmark_textures.py; the textures exist at
+#      1024 and 512 px.
+# Run:  bash tools/gdtest.sh tests/test_landmarks.gd
+extends SceneTree
+
+var fails: Array[String] = []
+var lm: Landmarks
+
+
+func _check(ok: bool, msg: String) -> void:
+	if not ok:
+		fails.append(msg)
+		print("  x ", msg)
+	else:
+		print("  ok ", msg)
+
+
+func _initialize() -> void:
+	print("== test_landmarks")
+	var md: MapData = MapData.load_default()
+	_check(md != null, "map data loads")
+	if md == null:
+		_finish()
+		return
+	lm = Landmarks.build(md)
+	print("  build_ms = %d, colliders = %d, texts = %s" % [lm.build_ms, lm.collider_count, str(lm.texts)])
+	_landmarks_present(md)
+	_rules()
+	_gate(md)
+	_atlas()
+	_finish()
+
+
+func _finish() -> void:
+	if lm != null and is_instance_valid(lm):
+		lm.free()
+	if fails.is_empty():
+		print("SUCCESS test_landmarks")
+	else:
+		print("FAIL test_landmarks: %d" % fails.size())
+		for f: String in fails:
+			print("   - ", f)
+	quit(0 if fails.is_empty() else 1)
+
+
+# ---------------------------------------------------------------------------------------------------------------- A
+const EXPECTED: Array[String] = ["Gate"]
+
+
+func _landmarks_present(_md: MapData) -> void:
+	for n: String in EXPECTED:
+		_check(lm.get_node_or_null(n) != null, "landmark %s is built" % n)
+
+
+# ---------------------------------------------------------------------------------------------------------------- B
+func _rules() -> void:
+	_check(lm.collider_count <= Landmarks.MAX_COLLIDERS, "at most %d collision shapes (%d)" % [Landmarks.MAX_COLLIDERS, lm.collider_count])
+	_check(lm.texts.size() <= Landmarks.TEXT_MAX, "at most %d TextMesh texts (%d)" % [Landmarks.TEXT_MAX, lm.texts.size()])
+	_check(lm.build_ms < 400, "built in %d ms (budget 150 ms in free roam; 400 here, headless and shared)" % lm.build_ms)
+	var bad_text: Array[String] = []
+	for s: String in lm.texts:
+		for i: int in range(s.length()):
+			var u: int = s.unicode_at(i)
+			if u > 0x24F and not (u >= 0x1E00 and u <= 0x1EFF):
+				bad_text.append(s)
+				break
+	_check(bad_text.is_empty(), "texts are plain letters (no emoji or symbols): %s" % str(bad_text))
+	var shapes: int = 0
+	var bad_col: Array[String] = []
+	var bad_vis: Array[String] = []
+	var bad_cine: Array[String] = []
+	var bad_glow: Array[String] = []
+	var ticking: Array[String] = []
+	var stack: Array[Node] = [lm]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch: Node in n.get_children():
+			stack.append(ch)
+		if n.is_processing() or n.is_physics_processing():
+			ticking.append(str(n.get_path()))
+		if n is CollisionShape3D:
+			shapes += 1
+			var cs := n as CollisionShape3D
+			var w: Vector3 = _wx(cs).origin
+			var p := Vector2(w.x, w.z)
+			var samples: PackedVector2Array = _footprint(cs)
+			var worst: float = INF
+			for q: Vector2 in samples:
+				worst = minf(worst, lm.road_gap(q, 4.0))
+			var why: String = ""
+			if worst < 0.0:
+				why += " on a road, apron or footway (%.1f m)" % worst
+			if lm.anchor_gap(p) < Landmarks.ANCHOR_CLEAR_M:
+				why += " near an anchor (%.1f m)" % lm.anchor_gap(p)
+			if lm.cine_gap(p) < Landmarks.CINE_CLEAR_M:
+				why += " near a stage (%.1f m)" % lm.cine_gap(p)
+			if why != "":
+				bad_col.append("%s at (%.1f, %.1f)%s" % [str(lm.get_path_to(cs)), p.x, p.y, why])
+		if n is GeometryInstance3D:
+			var gi := n as GeometryInstance3D
+			if gi.visibility_range_end <= 0.0:
+				bad_vis.append(str(lm.get_path_to(gi)))
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+				var bb: AABB = _wx(gi) * (gi as MeshInstance3D).mesh.get_aabb()
+				var rect := Rect2(Vector2(bb.position.x, bb.position.z), Vector2(bb.size.x, bb.size.z))
+				for q: Vector2 in NightRoads.cine_clear_points():
+					var cl := Vector2(clampf(q.x, rect.position.x, rect.end.x), clampf(q.y, rect.position.y, rect.end.y))
+					if cl.distance_to(q) < Landmarks.CINE_CLEAR_M:
+						bad_cine.append("%s (%.1f m)" % [str(lm.get_path_to(gi)), cl.distance_to(q)])
+						break
+			if String(gi.name).begins_with("Glow") or String(gi.name).ends_with("Glow"):
+				if not gi.is_in_group(&"vice_neon") or gi.visible:
+					bad_glow.append(str(lm.get_path_to(gi)))
+	_check(shapes == lm.collider_count, "collider count matches the shapes (%d)" % shapes)
+	_check(bad_col.is_empty(), "every collider is off the roads and footways, 8 m from anchors, 45 m from stages: %s" % str(bad_col))
+	_check(bad_vis.is_empty(), "every mesh has a visibility range: %s" % str(bad_vis))
+	_check(bad_cine.is_empty(), "no mesh within 45 m of a baked cinematic stage: %s" % str(bad_cine))
+	_check(bad_glow.is_empty(), "night overlays are in vice_neon and hidden at build: %s" % str(bad_glow))
+	_check(ticking.is_empty(), "nothing processes per frame: %s" % str(ticking))
+
+
+## The transform of n in the map frame (the Landmarks node sits at the origin; works outside the tree).
+func _wx(n: Node3D) -> Transform3D:
+	var t: Transform3D = n.transform
+	var p: Node = n.get_parent()
+	while p != null and p is Node3D:
+		t = (p as Node3D).transform * t
+		p = p.get_parent()
+	return t
+
+
+## Map points covering a collision shape's footprint (a grid of at most 1.5 m on boxes, a ring on cylinders).
+func _footprint(cs: CollisionShape3D) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var xf: Transform3D = _wx(cs)
+	if cs.shape is BoxShape3D:
+		var s: Vector3 = (cs.shape as BoxShape3D).size
+		var nx: int = maxi(1, ceili(s.x / 1.5))
+		var nz: int = maxi(1, ceili(s.z / 1.5))
+		for i: int in range(nx + 1):
+			for j: int in range(nz + 1):
+				var w: Vector3 = xf * Vector3(-s.x * 0.5 + s.x * float(i) / float(nx), 0.0, -s.z * 0.5 + s.z * float(j) / float(nz))
+				out.append(Vector2(w.x, w.z))
+	elif cs.shape is CylinderShape3D:
+		var r: float = (cs.shape as CylinderShape3D).radius
+		out.append(Vector2(xf.origin.x, xf.origin.z))
+		for k: int in range(8):
+			var a: float = TAU * float(k) / 8.0
+			out.append(Vector2(xf.origin.x + cos(a) * r, xf.origin.z + sin(a) * r))
+	else:
+		out.append(Vector2(xf.origin.x, xf.origin.z))
+	return out
+
+
+# ---------------------------------------------------------------------------------------------------------------- C
+func _gate(md: MapData) -> void:
+	var f: Node3D = lm.get_node_or_null("Gate")
+	if f == null:
+		return
+	var g: Array = md.landmark("vgp_gate")
+	var key := Vector2(float(g[0]), float(g[1]))
+	var at := Vector2(f.position.x, f.position.z)
+	var slide: float = float(f.get_meta("gate_slide_m", -1.0))
+	print("  gate at (%.1f, %.1f), slid %.1f m along Cầu Vồng 5 from the key" % [at.x, at.y, slide])
+	_check(at.distance_to(key) <= 40.0, "the gate stands within 40 m of vgp_gate (%.1f m)" % at.distance_to(key))
+	var a: Vector2 = Landmarks.map_point(f, Vector3(-Landmarks.GATE_HALF_SPAN, 0, 0))
+	var b: Vector2 = Landmarks.map_point(f, Vector3(Landmarks.GATE_HALF_SPAN, 0, 0))
+	_check(absf(a.distance_to(b) - 24.0) < 0.01, "pylons 24 m apart")
+	_check(lm.building_gap(a, 6.0) >= Landmarks.GATE_PYLON_CLEAR and lm.building_gap(b, 6.0) >= Landmarks.GATE_PYLON_CLEAR, "both pylons clear of footprints")
+	var rd: Dictionary = lm.nearest_road(at)
+	_check(not rd.is_empty() and int(rd["id"]) == 1034992776 and float(rd["dist"]) < 1.0, "the gate spans Cầu Vồng 5 on its centreline")
+	_check(Landmarks.GATE_GEM_Y - Landmarks.GATE_BEAM.y * 0.5 >= 7.69, "7.7 m clear under the beam")
+	_check(lm.texts.has("VINHOMES GRAND PARK"), "VINHOMES GRAND PARK on the beam")
+	var t: MeshInstance3D = f.get_node_or_null("TextOut") as MeshInstance3D
+	_check(t != null and f.get_node_or_null("TextIn") != null, "the name on both faces")
+	if t != null:
+		var bb: AABB = t.mesh.get_aabb()
+		var wide: float = bb.size.x * t.transform.basis.x.length()
+		_check(bb.size.y > 0.9 and bb.size.y < 1.6 and wide > 8.0 and wide < 17.0, "letters about 1.1 m tall, the name fits between the caps (%s, %.1f m wide)" % [str(bb.size), wide])
+	_check(f.get_node_or_null("Glow") != null, "the facets glow at night")
+
+
+# ---------------------------------------------------------------------------------------------------------------- D
+func _atlas() -> void:
+	var src: String = FileAccess.get_file_as_string("res://tools/generate_landmark_textures.py")
+	var re := RegEx.new()
+	re.compile("\"(\\w+)\": \\((\\d+), (\\d+), (\\d+), (\\d+)\\)")
+	var py: Dictionary = {}
+	for m: RegExMatch in re.search_all(src):
+		py[m.get_string(1)] = [int(m.get_string(2)), int(m.get_string(3)), int(m.get_string(4)), int(m.get_string(5))]
+	_check(py.size() == Landmarks.ATLAS_CELLS.size(), "the generator has %d cells (%d)" % [Landmarks.ATLAS_CELLS.size(), py.size()])
+	for k: String in Landmarks.ATLAS_CELLS.keys():
+		_check(py.get(k, []) == Landmarks.ATLAS_CELLS[k], "atlas cell %s agrees" % k)
+	var a: Texture2D = FPTUCampusBuilder.load_texture(Landmarks.TEX_ATLAS)
+	var e: Texture2D = FPTUCampusBuilder.load_texture(Landmarks.TEX_ATLAS_E)
+	_check(a != null and a.get_width() == 1024 and a.get_height() == 1024, "landmark_atlas.png is 1024 px")
+	_check(e != null and e.get_width() == 512 and e.get_height() == 512, "landmark_atlas_e.png is 512 px")

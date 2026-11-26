@@ -11,16 +11,16 @@ Worktree `.claude/worktrees/rs-landmarks`, branch `rs-landmarks`, from 2a069af (
 ## Files this stream owns
 
 New `scripts/city/Landmarks.gd` (attached through `RoamExtras`; step 0 added its path), new
-`generate_landmark_textures.py` and its `assets/textures/landmark_*` (with `.png.import` stubs `importer="keep"`), new
+`tools/generate_landmark_textures.py` (under tools/, coordinator) and its `assets/textures/landmark_*` (with `.png.import` stubs `importer="keep"`), new
 `tests/test_landmarks.gd`. Nothing else is edited (no `FreeRoam.gd`, no `RoadManager.gd`, no shot rows: the step 0 rows
 are reused; local close-up rows used only for looking are not committed).
 
 ## How to resume
 
 - `git log --oneline 2a069af..rs-landmarks` lists the tasks done (task id in the subject).
-- `python generate_landmark_textures.py` rewrites the atlas and its emission map (deterministic).
+- `python tools/generate_landmark_textures.py` rewrites the atlas and its emission map (deterministic).
 - Godot: `bash tools/gdtest.sh --import <log>` once (new class_name); then `--check`, `tests/smoke_all_stages.gd`,
-  `tests/test_landmarks.gd` and the named tests, logs in `<scratchpad>/logs/rs-landmarks/`. One Godot at a time.
+  `tests/test_landmarks.gd` and the named tests, logs in `.claude/logs/rs-landmarks/` (main checkout). One Godot at a time.
 - Shots: `SHOTS_OUT=<main>/docs/shots/rs-landmarks bash tools/shots/run.sh rs`. The bike rows of `rs` only work for the
   first bike row of a Godot run (a later row teleports the player but the mounted bike stays where it was), so the
   route rows are taken one per run with `SHOTS=<id>`.
@@ -44,8 +44,8 @@ the test checks every shape.
 
 ## Tasks
 
-- [ ] **L0. Plan.** This file.
-- [ ] **L1. Kit, textures, the diamond gate.** `Landmarks.gd` (kit, materials, map queries, attach), the atlas generator,
+- [x] **L0. Plan.** This file.
+- [x] **L1. Kit, textures, the diamond gate.** `Landmarks.gd` (kit, materials, map queries, attach), the atlas generator,
   the gate at `vgp_gate` (SV7.3, brief item 1): two pylons 24 m apart, three golden legs each, the gem caps, the beam with
   14 rhombi and "VINHOMES GRAND PARK" on both faces, a teal rhombus (not the real logo), the beds; night facets. The north
   pylon of the key's spot stands in a Microsoft footprint, so the gate slides along Cầu Vồng 5 into VGP until both pylons
