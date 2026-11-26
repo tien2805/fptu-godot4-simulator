@@ -334,15 +334,33 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 			var wa: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(0))
 			var wuv: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV]
 			var wuv2: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV2]
+			var wv: PackedVector3Array = wa[Mesh.ARRAY_VERTEX]
 			var pleats: int = 0
 			var east: int = 0
+			# S3: the pleats only on the two corner sections at the south-west corner, clear of the entrance canopy
+			var mo: PackedVector2Array = MapBuilder._open(MapData.poly(b["outer"]))
+			var sw: Vector2 = mo[0]
+			for q: Vector2 in mo:
+				if q.y - q.x > sw.y - sw.x:
+					sw = q
+			var canopy: Array = TowerKit._mall_canopy()
+			var far: int = 0
+			var on_canopy: int = 0
 			for t: int in range(0, wuv.size(), 3):
 				var r: int = int(floor(wuv[t].y * TowerSkins.ROWS + 0.001))
 				if r == int(TowerSkins.SKINS["mall"]["swatch"]) and wuv2[t].y < 0.126 and wuv2[t + 1].y < 0.126 and wuv2[t + 2].y < 0.126:
 					pleats += 1
+					for q: int in range(3):
+						var p2 := Vector2(wv[t + q].x, wv[t + q].z)
+						if p2.distance_to(sw) > TowerKit.PLEAT_SECTION_M + TowerKit.PLEAT_OUT + 0.1:
+							far += 1
+						if TowerKit._near_canopy(canopy, [p2]):
+							on_canopy += 1
 				if r == int(TowerSkins.SKINS["mall"]["east_row"]):
 					east += 1
-			_check(pleats >= 200, "%s: pleat pyramids on the swatch row, UV2 in the night-line row (%d triangles)" % [tag, pleats])
+			_check(pleats >= 100, "%s: pleat pyramids on the swatch row, UV2 in the night-line row (%d triangles)" % [tag, pleats])
+			_check(far == 0, "%s: pleats only on the corner sections at %s (%d vertices farther)" % [tag, sw, far])
+			_check(not canopy.is_empty() and on_canopy == 0, "%s: pleats clear of the mall_plaza canopy (%d vertices)" % [tag, on_canopy])
 			_check(east > 0, "%s: the plain east part on its row (%d triangles)" % [tag, east])
 			var pv: PackedVector3Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(2))[Mesh.ARRAY_VERTEX]
 			var raised: bool = false

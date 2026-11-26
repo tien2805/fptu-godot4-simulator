@@ -104,6 +104,7 @@ const CINE_CLEAR_M: float = 45.0
 const PLEAT_M: float = 3.0
 const PLEAT_OUT: float = 0.8
 const PLEAT_SECTION_M: float = 20.0
+const PLEAT_CLEAR_M: float = 1.0
 const MALL_RAISED_H: float = 3.0
 
 ## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
@@ -679,10 +680,12 @@ static func _front_distance(sg: Dictionary) -> float:
 # SHAPES (Beverly corners, Origami steps, Ginza cornice and dormers)
 # ===========================================================================
 
-## VinMall (R3, spec 13.4): pleat pyramids (PLEAT_M base, PLEAT_OUT deep) over a PLEAT_SECTION_M wide section at the
-## south-west end of every south- and west-facing face (above the ground storey), on the swatch row with UV2 into an
-## emission row 0 cell (base corners to the cell corners, apex to its middle: the cyan night lines); the raised parapet
-## over the middle third of the longest face (trim surface).
+## VinMall (R3, spec 13.4, SV4): pleat pyramids (PLEAT_M base, PLEAT_OUT deep) over the two corner sections facing
+## south and west: from the outline vertex where a south face meets a west face (the largest z - x), PLEAT_SECTION_M
+## along each of the two faces (above the ground storey), stopping PLEAT_CLEAR_M short of the landmarks entrance canopy
+## (MapData landmark "mall_plaza" [x, z, yaw, width, depth]). On the swatch row with UV2 into an emission row 0 cell
+## (base corners to the cell corners, apex to its middle: the cyan night lines); the raised parapet over the middle
+## third of the longest face (trim surface).
 static func _emit_mall(W: Walls, pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> void:
 	var s: Dictionary = ctx["s"]
 	var row: int = int(s["swatch"])
@@ -693,23 +696,44 @@ static func _emit_mall(W: Walls, pb: MapBuilder.Batch, ctx: Dictionary, rd: Dict
 	var h: float = ctx["height"]
 	var y_lo: float = ys[1] if ys.size() > 2 else 0.0
 	var rows_n: int = floori((h - y_lo) / PLEAT_M)
+	var segs: Array = rd["segs"]
 	var longest: Dictionary = {}
-	for sg: Dictionary in rd["segs"]:
-		var out: Vector2 = sg["out"]
+	for sg: Dictionary in segs:
 		if longest.is_empty() or float(sg["len"]) > float(longest["len"]):
 			longest = sg
-		var south: bool = out.y > 0.7
-		var west: bool = out.x < -0.7
-		if not (south or west) or float(sg["len"]) < PLEAT_M * 2.0:
+	# the south-west corner: a south face meeting a west face, the largest z - x
+	var corner: Vector2 = Vector2.ZERO
+	var pair: Array = []
+	var best: float = -INF
+	for j: int in range(segs.size()):
+		var s0: Dictionary = segs[j]
+		var s1: Dictionary = segs[(j + 1) % segs.size()]
+		if (s0["c"] as Vector2).distance_to(s1["a"]) > 0.01:
 			continue
+		var so: Array = [_faces_south(s0), _faces_south(s1)]
+		var we: Array = [_faces_west(s0), _faces_west(s1)]
+		if not ((so[0] and we[1]) or (we[0] and so[1])):
+			continue
+		var v: Vector2 = s0["c"]
+		if v.y - v.x > best:
+			best = v.y - v.x
+			corner = v
+			pair = [s0, s1]
+	var canopy: Array = _mall_canopy()
+	for sg: Dictionary in pair:
+		var out: Vector2 = sg["out"]
 		var a: Vector2 = sg["a"]
 		var c: Vector2 = sg["c"]
-		var d: Vector2 = (c - a) / float(sg["len"])
-		# start at the south-west end: the west end of a south face, the south end of a west face
-		var from_a: bool = (a.x < c.x) if south else (a.y > c.y)
+		var from_a: bool = a.distance_to(corner) < 0.01
 		var start: Vector2 = a if from_a else c
-		var step: Vector2 = d if from_a else -d
+		var step: Vector2 = ((c - a) if from_a else (a - c)) / float(sg["len"])
 		var cols: int = mini(floori(PLEAT_SECTION_M / PLEAT_M), floori(float(sg["len"]) / PLEAT_M))
+		for i: int in range(cols):
+			var e0: Vector2 = start + step * (float(i) * PLEAT_M)
+			var e1: Vector2 = start + step * (float(i + 1) * PLEAT_M)
+			if _near_canopy(canopy, [e0, e1, e0 + out * PLEAT_OUT, e1 + out * PLEAT_OUT]):
+				cols = i
+				break
 		var o3 := Vector3(out.x, 0.0, out.y)
 		for i: int in range(cols):
 			for j: int in range(rows_n):
@@ -743,6 +767,35 @@ static func _emit_mall(W: Walls, pb: MapBuilder.Batch, ctx: Dictionary, rd: Dict
 		var c: Vector2 = longest["c"]
 		pb.col = TowerSkins.color(ctx["skin"], "crown")
 		_slab(pb, a.lerp(c, 1.0 / 3.0), a.lerp(c, 2.0 / 3.0), longest["out"], -PARAPET_T, PARAPET_T, h, h + MALL_RAISED_H)
+
+
+static func _faces_south(sg: Dictionary) -> bool:
+	return (sg["out"] as Vector2).y > 0.7 and float(sg["len"]) >= PLEAT_M * 2.0
+
+
+static func _faces_west(sg: Dictionary) -> bool:
+	return (sg["out"] as Vector2).x < -0.7 and float(sg["len"]) >= PLEAT_M * 2.0
+
+
+## The landmarks entrance canopy [centre, x axis, z axis, half width, half depth] from "mall_plaza", [] without it.
+static func _mall_canopy() -> Array:
+	var md: MapData = MapData.load_default()
+	var lm: Variant = md.landmark("mall_plaza") if md != null else null
+	if not (lm is Array) or (lm as Array).size() < 5:
+		return []
+	var yaw: float = deg_to_rad(float(lm[2]))
+	return [Vector2(float(lm[0]), float(lm[1])), Vector2(cos(yaw), -sin(yaw)), Vector2(sin(yaw), cos(yaw)), float(lm[3]) * 0.5, float(lm[4]) * 0.5]
+
+
+## Any of the points within PLEAT_CLEAR_M of the canopy rectangle.
+static func _near_canopy(canopy: Array, pts: Array) -> bool:
+	if canopy.is_empty():
+		return false
+	for p: Vector2 in pts:
+		var r: Vector2 = p - (canopy[0] as Vector2)
+		if absf(r.dot(canopy[1])) <= float(canopy[3]) + PLEAT_CLEAR_M and absf(r.dot(canopy[2])) <= float(canopy[4]) + PLEAT_CLEAR_M:
+			return true
+	return false
 
 
 ## Opus One: the open frame of storeys k_from .. levels - 1: a slab under every storey (its edge faces, top and soffit)
