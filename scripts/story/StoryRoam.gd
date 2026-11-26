@@ -152,6 +152,8 @@ const YARD_MISSIONS: Array[String] = ["sneak", "gunfight", "crates", "forklift"]
 const MARKER_KINDS: Array[String] = ["stage", "bed", "mission", "fight", "horror", "cine", "lair", "free"]
 ## Wave 9: the sleep confirm of a free beat with its slot unused.
 const T_SLEEP_ASK: String = "Buổi hôm nay chưa dùng. Ngủ tới %s luôn?  [Enter] Ngủ   [Esc] Thôi"
+const T_SLEEP_ASK_NEXT: String = "Buổi hôm nay chưa dùng. Đi ngủ sang ngày tự do mới?  [Enter] Ngủ   [Esc] Thôi"
+const T_BED_NEXT: String = "Đi ngủ (sang ngày tự do mới)"
 const T_FREE_TOAST: String = "Ban ngày tự do: mở điện thoại [P], tab Hôm nay (đi học, nhắn bạn, ngủ tới tối)"
 var sleep_confirm: PanelContainer = null
 var sleep_confirm_label: Label = null
@@ -165,11 +167,18 @@ var picked_title: String = ""
 ## StoryTravel's target in a free beat ("class:<id>").
 var classes: StoryClasses = null
 var picked_class: String = ""
-## Wave 9: the "TỐI NGÀY 3" card when a free beat ends (StoryDirector.take_time_card), faded over TIME_CARD_S.
+## Wave 9: the "TỐI NGÀY 3" card when a free beat ends (StoryDirector.take_time_card): the screen comes back from dark
+## over TIME_FADE_S (spec 5.3: night falls with a one-second fade), the card holds TIME_CARD_HOLD_S ("NGÀY TỰ DO N":
+## TIME_CARD_DAY_S, spec 5.6) and fades over TIME_CARD_S. A centre popup (no slot, no fixed position).
 const TIME_CARD_S: float = 1.0
 const TIME_CARD_HOLD_S: float = 1.2
+const TIME_CARD_DAY_S: float = 3.0
+const TIME_FADE_S: float = 1.0
+const TIME_FADE_ALPHA: float = 0.92
 var time_card: Label = null
+var time_fade: ColorRect = null
 var _time_card_t: float = -1.0
+var _time_fade_t: float = -1.0
 
 
 func setup(r: Node3D) -> void:
@@ -315,7 +324,7 @@ func _rebuild_markers() -> void:
 	var b: Dictionary = director.call("beat") if director else {}
 	var kind: String = String(b.get("kind", ""))
 	if mission_node == null and kind in MARKER_KINDS and anchors.has(String(b.get("anchor", ""))):
-		var title: String = bed_label(b) if kind == "free" else String(b.get("title", ""))
+		var title: String = bed_label(b, _bed_next_day()) if kind == "free" else String(b.get("title", ""))
 		_add_marker(String(b["id"]), anchors[String(b["anchor"])]["pos"], title, kind)
 	if mission_node == null and director:
 		for sd: Dictionary in b.get("side", []):
@@ -1426,9 +1435,17 @@ func start_marker(id: String) -> bool:
 # ---------------------------------------------------------------------------
 # Wave 9: the free beat (the daytime slot)
 # ---------------------------------------------------------------------------
-## The bed marker's label of free beat b: "Ngủ tới tối" (a morning-only beat: "Ngủ tới trưa").
-static func bed_label(b: Dictionary) -> String:
+## The bed marker's label of free beat b: "Ngủ tới tối" (a morning-only beat: "Ngủ tới trưa"; a free day's evening:
+## "Đi ngủ (sang ngày tự do mới)").
+static func bed_label(b: Dictionary, next_day: bool = false) -> String:
+	if next_day:
+		return T_BED_NEXT
 	return "Ngủ tới trưa" if String(b.get("after_tod", "")) == "noon" else "Ngủ tới tối"
+
+
+## A free day after an ending, at night: the bed goes on to the next free day.
+func _bed_next_day() -> bool:
+	return director != null and String(director.get("step")) == StoryMissions.FREE_DAY and String(director.get("tod")) == "night"
 
 
 func open_sleep_confirm(b: Dictionary) -> void:
@@ -1454,7 +1471,7 @@ func open_sleep_confirm(b: Dictionary) -> void:
 		sleep_confirm_label = _label("", 20, Color("#FFE6F3"))
 		sleep_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sleep_confirm.add_child(sleep_confirm_label)
-	sleep_confirm_label.text = T_SLEEP_ASK % ("trưa" if String(b.get("after_tod", "")) == "noon" else "tối")
+	sleep_confirm_label.text = T_SLEEP_ASK_NEXT if _bed_next_day() else T_SLEEP_ASK % ("trưa" if String(b.get("after_tod", "")) == "noon" else "tối")
 	var p: Vector3 = roam.call("roam_position")
 	_sleep_at = Vector2(p.x, p.z)
 	_sleep_step = String(director.get("step"))
@@ -1527,23 +1544,41 @@ func pick_class(id: String) -> bool:
 	return true
 
 
-## The card "TỐI NGÀY 3" / "TRƯA NGÀY 4" / "NGÀY TỰ DO 2": in at once, held TIME_CARD_HOLD_S, faded over TIME_CARD_S.
+## The card "TỐI NGÀY 3" / "TRƯA NGÀY 4" / "NGÀY TỰ DO 2": the screen fades back in from dark over TIME_FADE_S, the card
+## is in at once, held TIME_CARD_HOLD_S (TIME_CARD_DAY_S for "NGÀY TỰ DO"), faded over TIME_CARD_S.
 func show_time_card(text: String) -> void:
 	if time_card == null:
+		time_fade = ColorRect.new()
+		time_fade.name = "TimeFade"
+		time_fade.color = Color(0.0, 0.0, 0.02, 1.0)
+		time_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		time_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		time_fade.visible = false
+		ui.add_child(time_fade)
 		time_card = _label("", 46, Color("#FFE6F3"))
 		time_card.name = "TimeCard"
 		time_card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		time_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		time_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		time_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		time_card.offset_top = 150.0
+		time_card.grow_vertical = Control.GROW_DIRECTION_BOTH
 		ui.add_child(time_card)
 	time_card.text = text
 	time_card.modulate.a = 1.0
 	time_card.visible = true
-	_time_card_t = TIME_CARD_HOLD_S + TIME_CARD_S
+	_time_card_t = (TIME_CARD_DAY_S if text.begins_with("NGÀY TỰ DO") else TIME_CARD_HOLD_S) + TIME_CARD_S
+	time_fade.modulate.a = TIME_FADE_ALPHA
+	time_fade.visible = true
+	_time_fade_t = TIME_FADE_S
 
 
 func _tick_time_card(delta: float) -> void:
+	if _time_fade_t >= 0.0:
+		_time_fade_t -= delta
+		if _time_fade_t <= 0.0:
+			_time_fade_t = -1.0
+			time_fade.visible = false
+		else:
+			time_fade.modulate.a = TIME_FADE_ALPHA * _time_fade_t / TIME_FADE_S
 	_time_card_t -= delta
 	if _time_card_t <= 0.0:
 		_time_card_t = -1.0

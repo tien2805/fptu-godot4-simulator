@@ -14,7 +14,9 @@
 # Outside a free beat the page says when the next slot is and keeps the GPA line. On a free day after an ending
 # (StoryMissions.FREE_DAY) there is no GPA. "Chỉ đường" closes the phone and points the guidance (and the GPS line) at
 # the class (StoryRoam.pick_target); "Gọi xe ôm tới lớp" does that and calls the xe ôm (StoryTravel.call_ride) under its
-# rules; "[Làm luôn]" starts Đồ án within StoryClasses.HOME_M of the BE6 door.
+# rules; "[Làm luôn]" starts Đồ án within StoryClasses.HOME_M of the BE6 door. Sleep, "Làm luôn" and the xe ôm run the
+# checks of the markers (blocked(): wanted stars, a mission, a side activity or the call holding the screen, a
+# cinematic): the buttons are off with the reason on the page, and the handlers refuse with a hint (review S3).
 # Registered through PhonePages by StoryRoam (ensure()); the build function is static. No GameFX / StageManager /
 # StoryDirector identifiers here.
 class_name TodayPage
@@ -28,6 +30,10 @@ const T_SLOT: String = "Buổi ban ngày: %s"
 const T_UNUSED: String = "CHƯA DÙNG"
 const T_NOT_NOW: String = "Buổi ban ngày tới: sáng mai, sau cảnh buổi sáng."
 const T_NO_SLOT: String = "Hôm nay không có buổi ban ngày."
+const T_NO_MORE: String = "Không còn buổi ban ngày nào trước phiên họp."
+const T_BUSY: String = "Đang bận việc khác: xong việc đó rồi hãy làm"
+const T_SLEEP_NEXT_HEAD: String = "[3] ĐI NGỦ"
+const T_SLEEP_NEXT: String = "Đi ngủ (sang ngày tự do mới)"
 const T_CLASS_HEAD: String = "[1] ĐI HỌC"
 const T_MAIN: String = "Tiết chính hôm nay: %s (thưởng x1,5)"
 const T_MAIN_ANY: String = "Tiết chính hôm nay: lớp nào cũng được (thưởng x1,5)"
@@ -73,6 +79,38 @@ static func _story(phone: StoryPhone) -> StoryRoam:
 	return sr as StoryRoam if is_instance_valid(sr) else null
 
 
+## Review S3: why the page's Ngủ / Làm luôn / Gọi xe ôm buttons are refused now, with StoryRoam.start_marker's checks
+## ("" = clear): wanted stars, a mission, a side activity or the call holding the screen (HudSlots.quiet, busy), a
+## cinematic.
+static func blocked(phone: StoryPhone) -> String:
+	var sr: StoryRoam = _story(phone)
+	if sr == null:
+		return ""
+	if sr.wanted_blocked():
+		return StoryRoam.BLOCKED_HINT
+	if sr.busy or (sr.mission_node != null and is_instance_valid(sr.mission_node)) or HudSlots.quiet():
+		return T_BUSY
+	if sr.roam != null and sr.roam.get("cine_player") != null:
+		return T_BUSY
+	return ""
+
+
+## A refused button: the reason as the roam's hint. true when refused.
+static func _refuse(phone: StoryPhone) -> bool:
+	var why: String = blocked(phone)
+	if why == "":
+		return false
+	var sr: StoryRoam = _story(phone)
+	if sr != null and sr.roam != null:
+		sr.roam.call("flash_hint", why)
+	return true
+
+
+## The free day's evening: the bed goes on to the next free day.
+static func _next_day(d: Node) -> bool:
+	return String(d.get("step")) == StoryMissions.FREE_DAY and String(d.get("tod")) == "night"
+
+
 static func _classes(phone: StoryPhone) -> StoryClasses:
 	var sr: StoryRoam = _story(phone)
 	return sr.classes if sr != null and is_instance_valid(sr.classes) else null
@@ -98,7 +136,7 @@ static func gpa_line(d: Node) -> String:
 	if d == null or String(d.get("step")) == StoryMissions.FREE_DAY:
 		return ""
 	var w: Dictionary = d.get("week")
-	var n: int = StoryWeek.sessions(w)
+	var n: int = StoryWeek.counted_sessions(w)
 	var g: String = StoryWeek.fmt_gpa(StoryWeek.gpa_so_far(w))
 	return (T_GPA_OK if StoryWeek.passes(w) else T_GPA) % [g, n]
 
@@ -131,13 +169,18 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 		list.add_child(_label(T_TONIGHT % ["Trưa nay" if noon else "Tối nay", String(b["tonight"]), String(b.get("tonight_note", ""))], 15, PINK.lerp(Color.WHITE, 0.3)))
 	if not in_free:
 		var day: int = int(d.get("day"))
-		list.add_child(_label(T_NOT_NOW if day >= 0 and day < 6 else T_NO_SLOT, 15, MUTED))
+		list.add_child(_label(T_NOT_NOW if day >= 0 and day < 6 else T_NO_MORE, 15, MUTED))
 		var gl: String = gpa_line(d)
 		if gl != "":
 			list.add_child(_label(gl, 15, CYAN))
 		return
 	var used: bool = bool(d.call("slot_used"))
 	list.add_child(_label(slot_line(d), 16, TEXT if not used else MUTED))
+	var why: String = blocked(phone)
+	if why != "":
+		var bl: Label = _label(why, 14, PINK)
+		bl.name = "Blocked"
+		list.add_child(bl)
 	var cl: StoryClasses = _classes(phone)
 	# [1] the classes
 	list.add_child(_label(T_CLASS_HEAD, 16, CYAN))
@@ -161,7 +204,7 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 		if bool((StoryClasses.CLASSES[id] as Dictionary).get("home", false)):
 			var near: bool = cl != null and cl.near_home()
 			var hbtn: Button = _button(T_HOME_GO if near else T_HOME_FAR, "Home_" + id)
-			hbtn.disabled = not can or not near or cl == null
+			hbtn.disabled = not can or not near or cl == null or why != ""
 			hbtn.pressed.connect(_do_home.bind(phone, id))
 			hb.add_child(hbtn)
 			var gb: Button = _button(T_GO, "Guide_" + id)
@@ -174,7 +217,7 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 		g.pressed.connect(_guide.bind(phone, id))
 		hb.add_child(g)
 		var rb: Button = _button(T_RIDE, "Ride_" + id)
-		rb.disabled = not can or cl == null
+		rb.disabled = not can or cl == null or why != ""
 		rb.pressed.connect(_ride.bind(phone, id))
 		hb.add_child(rb)
 	# [2] the allies (stream allies)
@@ -185,8 +228,10 @@ static func build(list: VBoxContainer, phone: StoryPhone) -> void:
 		list.add_child(_label(T_ALLY_NONE, 14, MUTED))
 	# [3] sleep / wait
 	var until: String = "trưa" if String(b.get("after_tod", "")) == "noon" else "tối"
-	list.add_child(_label(T_SLEEP_HEAD % until.to_upper(), 16, CYAN))
-	var sb: Button = _button((T_WAIT if used else T_SLEEP) % until, "Sleep")
+	var next_day: bool = _next_day(d)
+	list.add_child(_label(T_SLEEP_NEXT_HEAD if next_day else T_SLEEP_HEAD % until.to_upper(), 16, CYAN))
+	var sb: Button = _button(T_SLEEP_NEXT if next_day else (T_WAIT if used else T_SLEEP) % until, "Sleep")
+	sb.disabled = why != ""
 	sb.pressed.connect(_sleep.bind(phone))
 	list.add_child(sb)
 	var gl2: String = gpa_line(d)
@@ -205,7 +250,7 @@ static func _guide(phone: StoryPhone, id: String) -> void:
 
 static func _ride(phone: StoryPhone, id: String) -> void:
 	var sr: StoryRoam = _story(phone)
-	if sr == null:
+	if sr == null or _refuse(phone):
 		return
 	sr.pick_class(id)
 	if sr.travel != null and is_instance_valid(sr.travel):
@@ -216,7 +261,7 @@ static func _ride(phone: StoryPhone, id: String) -> void:
 
 static func _do_home(phone: StoryPhone, id: String) -> void:
 	var cl: StoryClasses = _classes(phone)
-	if cl == null or not cl.near_home():
+	if cl == null or not cl.near_home() or _refuse(phone):
 		return
 	phone.close()
 	cl.launch(id)
@@ -225,7 +270,7 @@ static func _do_home(phone: StoryPhone, id: String) -> void:
 ## [3]: sleep the slot away (the button is the confirmation) or, after the slot, wait for the night.
 static func _sleep(phone: StoryPhone) -> void:
 	var d: Node = phone.director
-	if d == null:
+	if d == null or _refuse(phone):
 		return
 	phone.close()
 	d.set("spawn", null)
