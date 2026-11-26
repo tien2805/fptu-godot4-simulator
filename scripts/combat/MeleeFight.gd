@@ -366,6 +366,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		state = "won"
 		_finish()
+		_duck_fight_end()
 		won.emit()
 
 
@@ -377,6 +378,17 @@ func _finish() -> void:
 		if combat.boss != null and enemies.has(combat.boss):
 			combat.boss = null                   # the boss bar goes with the fight (won / stop)
 	_lock_weapons(false)
+
+
+## The music dips for the win (integrator line, w8-sound): -8 dB at once, back over 0.8 s after 1.2 s.
+func _duck_fight_end() -> void:
+	var fx: Node = get_node_or_null(^"/root/GameFX")
+	var md: Object = fx.get("music") if fx else null
+	if md and is_inside_tree():
+		md.call("duck_request", "fight_end", -8.0, 0.1)
+		get_tree().create_timer(1.2, true).timeout.connect(func() -> void:
+			if is_instance_valid(md):
+				md.call("duck_release", "fight_end", 0.8))
 
 
 ## Force unarmed: Tay không equipped and the WeaponDirector locked (wheel and scroll blocked through its is_blocked()).
