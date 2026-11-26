@@ -1092,4 +1092,15 @@ const SHOTS: Array = [
 	{"id": "d7_control_card", "group": "w9-dojo", "scene": "lair", "beat": "d7_warehouse", "session": "w9d_d7", "cam": "game", "hud": true,
 		"steps": [["run", 20]], "settle": 2, "closes": true,
 		"place": "Day 7: the warehouse floor", "desc": "Day 7: the two-second control card XE NANG (the forklift lines)"},
+	# --- w10-sound2 ---
+	{"id": "karaoke_night", "group": "w10-sound2", "tod": "night", "cam": "free", "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["run", 40], ["call", "/root/FreeRoam/RoamAmbience/AudioJokes", "shot_pose"], ["run", 30]],
+		"pos": ["player", 1.2, 1.8, -2.2], "look": ["player", 0, 0.8, 3.2], "fov": 55.0, "settle": 200,
+		"place": "the Tra Da Co Sau Hong cart across the road from BE6, night", "desc": "The karaoke beside the tra da cart: the loa keo keo with its pink LED strip and the plastic stools"},
+	{"id": "karaoke_prompt", "group": "w10-sound2", "tod": "night", "cam": "player", "hud": true, "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["run", 40], ["call", "/root/FreeRoam/RoamAmbience/AudioJokes", "shot_pose"], ["move", ["player", 0, 0, 1.6]], ["run", 30]],
+		"settle": 200, "place": "the Tra Da Co Sau Hong cart across the road from BE6, night", "desc": "The [E] Da loa prompt by the karaoke speaker"},
+	{"id": "radio_dj", "group": "w10-sound2", "tod": "morning", "cam": "bike", "hud": true, "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["call", "/root/FreeRoam/BikeRadio", "cycle"], ["run", 90]], "settle": 4, "closes": true,
+		"place": "BE6 plaza, on the bike", "desc": "The bike radio: [N] tuned to the first station, its DJ line typed at the bottom"},
 ]
