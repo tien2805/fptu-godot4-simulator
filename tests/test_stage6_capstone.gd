@@ -2,6 +2,11 @@
 # Test headless Màn 6: bot gõ chữ (có cố tình gõ sai 1 lần), đổi người bằng Tab, dùng skill,
 # gọi dậy bạn seen không rep (mash Space), resolve 3 git conflict (1 lần sai), gõ lệnh push cuối.
 # Kỳ vọng: không lỗi script, kết thúc THẮNG (Cóc Vàng).
+# Wave 9 fix round (spec 8.6): then the tuning bot, a typist at 45 words a minute (0.27 s a character) with 5 % typos,
+# who reads a conflict in 1.5 s and picks the right block 80 % of the time, uses the skills and wakes the sleeper. It
+# plays SIM_RUNS shifts per level, 1 to 5, on Thường and Dễ, stepped by hand (the stage's _process is called with a
+# fixed step), and prints "SIM6 ..." lines: wins, the mean final score (with the time bonus) and the ranks against the
+# level's thresholds. Bounds: level 1 Thường is won most of the time, Dễ is no harder than Thường.
 # Chạy:  godot --headless --path . --script tests/test_stage6_capstone.gd
 extends SceneTree
 
@@ -133,8 +138,9 @@ func _process(_delta: float) -> bool:
 		print("  Kết thúc sau %d frame: %s" % [frames, title])
 		print("  words=%d typos=%d hits=%d conflicts_right=%d awake4=%s" % [stage.get("words_destroyed"), stage.get("typos"), stage.get("hits_taken"), stage.get("conflicts_right"), str((stage.get("members") as Array)[3]["awake"])])
 		if shell_ok and state == 4 and int(stage.get("typos")) >= 1 and int(stage.get("conflicts_right")) == 2:
-			print("✅ SUCCESS: TYPING BATTLE, PHONE WAKE-UP, GIT CONFLICTS AND FINAL PUSH ALL WORK")
-			quit(0)
+			started = false
+			_sims()
+			return false              # keep the tree running: the sims quit when done
 		else:
 			print("❌ FAILED: unexpected ending (state %d)" % state)
 			quit(1)
@@ -160,3 +166,167 @@ func _check_shell(won: bool) -> void:
 		shell_ok = false
 		print("  ✗ level 1: spawn gap x1.0, S at 2600")
 
+
+# ---------------------------------------------------------------------------
+# THE TUNING BOT (spec 8.6): 45 wpm, 5 % typos
+# ---------------------------------------------------------------------------
+const SIM_RUNS: int = 3
+const SIM_DT: float = 1.0 / 60.0
+const CHAR_S: float = 60.0 / (45.0 * 5.0)
+const TYPO: float = 0.05
+const GIT_READ_S: float = 1.5
+const GIT_RIGHT: float = 0.8
+
+
+class Typist:
+	var st
+	var rng := RandomNumberGenerator.new()
+	var next_key: float = 0.0
+	var next_skill: float = 3.0
+	var git_seen: float = -1.0
+	var git_idx: int = -1
+	var t: float = 0.0
+
+	func _init(stage_node: Variant, seed_v: int) -> void:
+		st = stage_node
+		rng.seed = seed_v
+
+	func _key(keycode: int, unicode: int = 0) -> void:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = keycode
+		ev.keycode = keycode
+		ev.unicode = unicode
+		ev.pressed = true
+		st.call("_unhandled_input", ev)
+
+	func _char(ch: String) -> void:
+		if ch == " ":
+			_key(KEY_SPACE, 32)
+		else:
+			_key(KEY_A, ch.unicode_at(0))
+
+	func step(dt: float) -> void:
+		t += dt
+		var state: int = st.get("state")
+		if state == 2:
+			var idx: int = st.get("conflict_idx")
+			if idx != git_idx:
+				git_idx = idx
+				git_seen = t
+			if t - git_seen >= GIT_READ_S:
+				var c: Dictionary = (st.get("conflicts") as Array)[idx]
+				var pick: int = int(c["correct"])
+				if rng.randf() >= GIT_RIGHT:
+					pick = KEY_RIGHT if pick == KEY_LEFT else KEY_LEFT
+				git_seen = t + 100.0
+				_key(pick)
+			return
+		if state != 1 and state != 3:
+			return
+		if bool(st.get("phone_active")):
+			if t >= next_key:
+				next_key = t + 0.125              # mashing [Space] at 8 a second
+				_key(KEY_SPACE, 32)
+			return
+		var members: Array = st.get("members")
+		if t >= next_skill:
+			next_skill = t + 4.0
+			if not bool(members[3]["awake"]) and float(st.get("phone_cd")) <= 0.0 and not bool(members[3]["down"]):
+				st.call("_select_member", 3)
+			_key(KEY_ENTER)
+			_key(KEY_TAB)
+			next_key = maxf(next_key, t + 0.3)
+			return
+		if t < next_key:
+			return
+		next_key = t + CHAR_S
+		var typed: String = st.get("typed")
+		var target: Dictionary = {}
+		if state == 3 and not (st.get("final_bullet") as Dictionary).is_empty():
+			target = st.get("final_bullet")
+		var locked: Dictionary = st.get("locked")
+		if target.is_empty() and not locked.is_empty() and not bool(locked.get("dead", false)):
+			target = locked
+		if target.is_empty():
+			var best_y: float = -1.0
+			for b: Dictionary in st.get("bullets"):
+				if not bool(b.get("dead", false)) and float(b["y"]) > best_y:
+					best_y = float(b["y"])
+					target = b
+		if target.is_empty():
+			return
+		var word: String = str(target["word"]).to_lower()
+		if not word.begins_with(typed):
+			_key(KEY_ESCAPE)
+			return
+		if typed.length() >= word.length():
+			return
+		var ch: String = word[typed.length()]
+		if rng.randf() < TYPO:
+			ch = "q" if ch != "q" else "j"
+		_char(ch)
+
+
+func _sims() -> void:
+	Engine.time_scale = 1.0
+	var packed: PackedScene = load("res://scenes/Stage6_CapstoneBoss.tscn")
+	var win_rate: Dictionary = {}
+	for easy: bool in [false, true]:
+		for lv: int in range(1, 6):
+			StageShell.force_level = lv
+			Difficulty.set_easy(easy)
+			var wins: int = 0
+			var score_sum: float = 0.0
+			var ranks: Dictionary = {"S": 0, "A": 0, "B": 0, "C": 0, "fail": 0}
+			var why: Dictionary = {}
+			var th: Vector3 = Vector3.ZERO
+			for r: int in SIM_RUNS:
+				seed(9000 + lv * 37 + r * 101 + (5000 if easy else 0))
+				if is_instance_valid(stage):
+					stage.queue_free()
+					await process_frame
+				stage = packed.instantiate()
+				root.add_child(stage)
+				await process_frame
+				stage.set_process(false)
+				th = stage.call("rank_thresholds")
+				var bot := Typist.new(stage, 77 + lv * 13 + r)
+				var steps: int = 0
+				while int(stage.get("state")) != 4 and int(stage.get("state")) != 5 and steps < 60 * 200:
+					bot.step(SIM_DT)
+					stage.call("_process", SIM_DT)
+					steps += 1
+					if steps % 120 == 0:
+						await process_frame
+				var state: int = stage.get("state")
+				Engine.time_scale = 1.0           # the win's slow motion
+				if state == 4:
+					wins += 1
+					var final: int = int(stage.get("score")) + int(maxf(0.0, float(stage.get("time_left"))) * 15.0)
+					score_sum += float(final)
+					ranks[root.get_node("GameFX").call("rank_for", float(final), th.x, th.y, th.z)] += 1
+				else:
+					ranks["fail"] += 1
+					var reason: String = "deadline" if float(stage.get("time_left")) <= 0.0 else ("down" if int(stage.call("_down_count")) >= 2 else "timeout")
+					why[reason] = int(why.get(reason, 0)) + 1
+			var key: String = "%s/%d" % ["de" if easy else "thuong", lv]
+			win_rate[key] = float(wins) / float(SIM_RUNS)
+			print("SIM6 %s level %d: won %d/%d, mean score %d, ranks %s (S %d, A %d, B %d), fails %s" % ["Dễ" if easy else "Thường", lv,
+				wins, SIM_RUNS, int(score_sum / maxf(1.0, float(wins))), str(ranks), int(th.x), int(th.y), int(th.z), str(why)])
+	StageShell.force_level = 0
+	Difficulty.set_easy(false)
+	if is_instance_valid(stage):
+		stage.queue_free()
+	# Dễ no harder over the five levels (three shifts a level is noisy: one shift of slack in the total)
+	var de_sum: float = 0.0
+	var th_sum: float = 0.0
+	for lv: int in range(1, 6):
+		de_sum += float(win_rate["de/%d" % lv]) * float(SIM_RUNS)
+		th_sum += float(win_rate["thuong/%d" % lv]) * float(SIM_RUNS)
+	var ok: bool = float(win_rate["thuong/1"]) >= 0.6 and float(win_rate["de/1"]) >= 0.6 and de_sum >= th_sum - 1.0
+	if ok:
+		print("✅ SUCCESS: TYPING BATTLE, PHONE WAKE-UP, GIT CONFLICTS AND FINAL PUSH ALL WORK; TUNING BOT RUN")
+		quit(0)
+	else:
+		print("❌ FAILED: tuning bot bounds (level 1 Thường won most of the time, Dễ no harder): %s" % str(win_rate))
+		quit(1)

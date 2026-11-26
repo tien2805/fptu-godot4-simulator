@@ -8,7 +8,9 @@
 #   - Cuối cùng gõ "git push origin main" để nộp đồ án. 2 thành viên gục hoặc hết giờ 23:59 = thua.
 # Wave 9 (spec 8.6 interim): the level (StageShell.level(): 1 outside a class) scales the spawn gap (x1.0 / 0.93 /
 #   0.86 / 0.8 / 0.74) and raises the rank thresholds 8 % per level (2 600 / 1 900 / 1 200 at level 1); Dễ spawns 25 %
-#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does). The result goes through StageShell.finish.
+#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does), and the boss has 25 % less HP so the
+#   fewer words still reach the Git phase in time (boss_max_hp). Typing "git push origin main" always submits (wins).
+#   Tuned with the 45 wpm / 5 % typo bot of tests/test_stage6_capstone.gd. The result goes through StageShell.finish.
 class_name Stage6_CapstoneBoss
 extends Node3D
 
@@ -66,6 +68,8 @@ var state: int = State.INTRO
 var intro_timer: float = 2.0
 var time_left: float = BATTLE_TIME
 var boss_hp: float = BOSS_MAX_HP
+## This shift's boss HP (boss_max_hp(): Dễ spawns fewer words, so the boss has that much less HP).
+var boss_max: float = BOSS_MAX_HP
 var score: int = 0
 var combo: int = 0
 var max_combo: int = 0
@@ -111,6 +115,12 @@ static func gap_k() -> float:
 	return LEVEL_GAP[StageShell.level() - 1] * float(Difficulty.pick(1.0, EASY_GAP_K))
 
 
+## Boss HP of the shift: BOSS_MAX_HP, divided by Dễ's spawn factor (the damage comes only from the words; with 25 %
+## fewer words a Dễ shift at level 1 could not reach the Git phase before 23:59, tuning bot, fix round S10).
+static func boss_max_hp() -> float:
+	return BOSS_MAX_HP / float(Difficulty.pick(1.0, EASY_GAP_K))
+
+
 ## Fall time factor (Dễ: words fall slower).
 static func fall_k() -> float:
 	return float(Difficulty.pick(1.0, EASY_FALL_K))
@@ -126,6 +136,8 @@ func _ready() -> void:
 	modal_overlay.visible = false
 	git_panel.visible = false
 	resolve_btn.visible = false
+	boss_max = boss_max_hp()
+	boss_hp = boss_max
 
 	_apply_laptop_texture()
 	_init_members()
@@ -410,9 +422,9 @@ func _log(text: String) -> void:
 	combat_log.text = "\n".join(log_lines)
 
 func _update_boss_ui() -> void:
-	boss_hp_bar.value = boss_hp / BOSS_MAX_HP * 100.0
-	GameFX.music_tension(0.3 + 0.7 * (1.0 - boss_hp / BOSS_MAX_HP))
-	boss_name_lbl.text = "QUÁI VẬT DEADLINE 23:59 · HP %d/%d · COMBO x%d (%d) · ĐIỂM %d" % [int(boss_hp), int(BOSS_MAX_HP), _mult(), combo, score]
+	boss_hp_bar.value = boss_hp / boss_max * 100.0
+	GameFX.music_tension(0.3 + 0.7 * (1.0 - boss_hp / boss_max))
+	boss_name_lbl.text = "QUÁI VẬT DEADLINE 23:59 · HP %d/%d · COMBO x%d (%d) · ĐIỂM %d" % [int(boss_hp), int(boss_max), _mult(), combo, score]
 
 func _mult() -> int:
 	return TypingCore.mult(combo)   # shared rules with the story mode (StoryHack, Phase C)
@@ -676,6 +688,10 @@ func _destroy_bullet(b: Dictionary, by_typing: bool) -> void:
 		words_destroyed += 1
 	score += dmg
 	boss_hp = maxf(0.0, boss_hp - float(dmg))
+	if bool(b.get("final", false)):
+		# "git push origin main" submits the project: the push wins whatever HP is left (it used to need enough combo
+		# damage, and FINAL_PUSH spawns no more bullets, so a low combo hung the fight until 23:59; fix round S10)
+		boss_hp = 0.0
 	GameFX.play_sfx("explode", -8.0, randf_range(0.9, 1.3))
 	var node: Control = b["node"]
 	if is_instance_valid(node):
@@ -852,7 +868,7 @@ func _phone_end(success: bool) -> void:
 # PHA GIT CONFLICT & FINAL PUSH
 # ===========================================================================
 func _check_boss_phase() -> void:
-	if state == State.BATTLE and boss_hp <= BOSS_MAX_HP * 0.4:
+	if state == State.BATTLE and boss_hp <= boss_max * 0.4:
 		_start_git_phase()
 	elif state == State.FINAL_PUSH and boss_hp <= 0.0:
 		_win()
@@ -891,7 +907,7 @@ func _resolve_conflict(choice: int) -> void:
 	var c: Dictionary = conflicts[conflict_idx]
 	if choice == int(c["correct"]):
 		conflicts_right += 1
-		var dmg: float = BOSS_MAX_HP * 0.12
+		var dmg: float = boss_max * 0.12
 		boss_hp = maxf(1.0, boss_hp - dmg)
 		score += int(dmg)
 		GameFX.play_sfx("success", -2.0)
@@ -1002,7 +1018,7 @@ func _lose(reason: String) -> void:
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
 	StageShell.finish(StageManager.StageID.STAGE_6_CAPSTONE, {"won": false, "score": score, "host": self,
 		"title": "Đồ án Capstone · cấp %d" % StageShell.level(), "detail": reason, "tip": reason,
-		"lines": [["Boss còn", "%d%% HP" % int(boss_hp / BOSS_MAX_HP * 100.0), ""],
+		"lines": [["Boss còn", "%d%% HP" % int(boss_hp / boss_max * 100.0), ""],
 			["Đạn lỗi bắn hạ", "%d · combo cao nhất %d" % [words_destroyed, max_combo], ""]]})
 
 func _on_extra_pressed() -> void:
