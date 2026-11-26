@@ -16,6 +16,9 @@
 #   build_today_row(list, phone)      the "[2] NHẮN BẠN" row of stream week's "Hôm nay" page: one button per ally
 #   register_groups()                 the completion group "ally" (12; PrankWheel.register_groups calls it)
 #   revive_left(director) / use_revive(director)   "Chí cốt" (Phúc rank 3): once per story day
+#   wire_today()                      TodayPage.ally_builder = build_today_row (stream week's page; skipped without it)
+#   retake(director, id, info)        "Kèm cặp" (Linh rank 3, class_retake): once a week a class already passed today is
+#                                     taken again and the better grade stands (stream week's use_slot calls it first)
 # The day's slot and the run's hangouts live in stream week's director.week ({"slots": {day: use}, "hangouts": [...],
 # "revive_day": d}); a director without `week` (this stream's branch alone, old tests) keeps the hangouts and the revive
 # day in flags. Static only, no autoload identifiers (class_name scripts compile before the autoloads in tests).
@@ -113,8 +116,11 @@ static func in_free_beat(director: Object) -> bool:
 	return b is Dictionary and String((b as Dictionary).get("kind", "")) == "free"
 
 
-## The day's slot is used (week.slots[day] != "").
+## The day's slot is used: the director's own answer (stream week: slot_used(), which also knows a free day's
+## flags.free_slot), else week.slots[day] != "".
 static func slot_used(director: Object) -> bool:
+	if director != null and director.has_method("slot_used"):
+		return bool(director.call("slot_used"))
 	var w: Variant = director.get("week") if director != null else null
 	if not (w is Dictionary):
 		return false
@@ -169,9 +175,10 @@ static func hangouts(director: Object) -> Array:
 	return []
 
 
-## Commits a hangout and returns what PhoneChat plays (see the header). Nothing is changed when it is refused.
-static func start(id: String, director: Object, roam: Object = null) -> Dictionary:
-	var why: String = available(id, director, roam)
+## Commits a hangout and returns what PhoneChat plays (see the header). Nothing is changed when it is refused. force (the
+## screenshot tool only) skips the availability rules, never the rank cap.
+static func start(id: String, director: Object, roam: Object = null, force: bool = false) -> Dictionary:
+	var why: String = available(id, director, roam) if not force or director == null else (T_MAX if rank(id) >= MAX_RANK else "")
 	if why != "":
 		return {"ok": false, "reason": why, "id": id}
 	var before: int = rank(id)
@@ -206,6 +213,8 @@ static func maybe_invite(director: Object) -> String:
 	if not (fl is Dictionary):
 		return ""
 	var flag: String = "ally_invite_" + String(director.get("step"))
+	if free_days(director):
+		flag += "_%d" % int((fl as Dictionary).get("free_days", 0))   # the free days after an ending share one step
 	if (fl as Dictionary).has(flag):
 		return ""
 	var best: String = ""
@@ -274,6 +283,67 @@ static func build_today_row(list: VBoxContainer, phone: StoryPhone) -> void:
 		l.add_theme_color_override("font_color", Color("#B8A9D9"))
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(l)
+
+
+## Stream week's "Hôm nay" page asks TodayPage.ally_builder for the "[2] NHẮN BẠN" block; set it when that page exists
+## (this stream's branch alone has none). Idempotent; StoryPhone.setup calls it.
+static func wire_today() -> void:
+	const PAGE: String = "res://scripts/story/TodayPage.gd"
+	if not ResourceLoader.exists(PAGE):
+		return
+	wire_into(load(PAGE) as Script)
+
+
+## Sets a page script's static `ally_builder` to build_today_row when it is still unset. true = set (tests).
+static func wire_into(s: Script) -> bool:
+	if s == null:
+		return false
+	var cur: Variant = s.get("ally_builder")
+	if not (cur is Callable) or (cur as Callable).is_valid():
+		return false
+	s.set("ally_builder", StoryAllies.build_today_row)
+	return true
+
+
+# ---------------------------------------------------------------------------
+# "Kèm cặp" (Linh rank 3, Perks class_retake): one retake a week (spec 6.2, 7.4)
+# ---------------------------------------------------------------------------
+const GRADE_ORDER: Array[String] = ["C", "B", "A", "S"]
+
+
+## A retake of class `id` is open now: the ability, not used this week, and today's slot holds that class.
+static func retake_open(director: Object, id: String) -> bool:
+	if director == null or not Perks.on("class_retake"):
+		return false
+	var w: Variant = director.get("week")
+	if not (w is Dictionary) or bool((w as Dictionary).get("retake", false)):
+		return false
+	var slots: Variant = (w as Dictionary).get("slots", {})
+	var use: String = String((slots as Dictionary).get(day_of(director), "")) if slots is Dictionary else ""
+	return use.begins_with("class:%s:" % id)
+
+
+## Stream week's named line in StoryDirector.use_slot, before its "slot used" refusal:
+##   if kind == "class" and slot_used() and StoryAllies.retake(self, id, info): save_game(); return true
+## Records the retake (week.retake = true) and keeps the better grade of today's class in week.classes and the slot.
+## false = no retake here (the caller refuses as before).
+static func retake(director: Object, id: String, info: Dictionary) -> bool:
+	if not retake_open(director, id):
+		return false
+	var w: Dictionary = director.get("week")
+	var d: int = day_of(director)
+	var rank_new: String = String(info.get("rank", "C"))
+	var level: int = int(info.get("level", 1))
+	w["retake"] = true
+	var classes: Variant = w.get("classes", [])
+	if classes is Array:
+		for c: Variant in classes:
+			if c is Dictionary and int((c as Dictionary).get("day", -1)) == d and String((c as Dictionary).get("id", "")) == id:
+				if GRADE_ORDER.find(rank_new) > GRADE_ORDER.find(String((c as Dictionary).get("rank", "C"))):
+					(c as Dictionary)["rank"] = rank_new
+					(c as Dictionary)["level"] = maxi(level, int((c as Dictionary).get("level", 1)))
+					(w["slots"] as Dictionary)[d] = "class:%s:%d:%s" % [id, int((c as Dictionary)["level"]), rank_new]
+	return true
 
 
 ## The completion group (spec 4.2): 12 ranks, ticked by start() ([done] ally phuc_1 ...).

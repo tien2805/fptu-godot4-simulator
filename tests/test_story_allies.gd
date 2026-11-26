@@ -86,6 +86,7 @@ func _run() -> void:
 	_chat()
 	_today_row()
 	_revive()
+	_week_hooks()
 
 
 func _scenes() -> void:
@@ -385,3 +386,56 @@ static func _read(how: String, key: String) -> Variant:
 		"mul":
 			return Perks.mul(key)
 	return Perks.on(key)
+
+
+## Stream week's seams (its review): the Hôm nay page's builder, the director's own slot_used, an invitation on every
+## free day after an ending, the Kèm cặp retake.
+func _week_hooks() -> void:
+	var gs := GDScript.new()
+	gs.source_code = "extends RefCounted
+static var ally_builder: Callable = Callable()
+"
+	gs.reload()
+	_check(StoryAllies.wire_into(gs) and (gs.get("ally_builder") as Callable).is_valid(), "wire_into sets the page's ally_builder")
+	_check(not StoryAllies.wire_into(gs), "and leaves a set builder alone")
+	StoryAllies.wire_today()   # no TodayPage on this branch: nothing happens, nothing breaks
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("allies_hooks.cfg")
+	var dsrc := GDScript.new()
+	dsrc.source_code = "extends \"res://tests/support/ally_director.gd\"
+var used_flag: bool = false
+func slot_used() -> bool:
+	return used_flag
+"
+	dsrc.reload()
+	var d: Node = Node.new()
+	d.set_script(dsrc)
+	root.add_child(d)
+	d.call("enter_free", 2)
+	_check(not StoryAllies.slot_used(d), "slot_used asks the director (false)")
+	d.set("used_flag", true)
+	_check(StoryAllies.slot_used(d) and StoryAllies.available("duy", d) == StoryAllies.T_USED, "slot_used asks the director (a free day's free_slot counts)")
+	d.set("used_flag", false)
+	# free days after an ending: one step, one invitation per day
+	var fl: Dictionary = d.get("flags")
+	fl["free_days"] = 1
+	d.set("step", "free_day")
+	_check(StoryAllies.maybe_invite(d) != "", "free day 1 invites")
+	_check(StoryAllies.maybe_invite(d) == "", "once")
+	fl["free_days"] = 2
+	_check(StoryAllies.maybe_invite(d) != "", "free day 2 invites again")
+	# Kèm cặp
+	var w: Dictionary = d.get("week")
+	(w["slots"] as Dictionary)[2] = "class:do_an:1:C"
+	(w["classes"] as Array).append({"day": 2, "id": "do_an", "level": 1, "rank": "C"})
+	Perks.enabled = true
+	_check(not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "A"}), "no retake without Kèm cặp")
+	Progress.unlock("ally.linh_3", true)
+	_check(not StoryAllies.retake(d, "vovinam", {"level": 1, "rank": "A"}), "a retake is of today's class only")
+	_check(StoryAllies.retake(d, "do_an", {"level": 1, "rank": "A"}) and bool(w["retake"]), "Kèm cặp: the class again")
+	_check(String((w["classes"] as Array)[0]["rank"]) == "A" and String((w["slots"] as Dictionary)[2]) == "class:do_an:1:A" and (w["classes"] as Array).size() == 1, "the better grade stands, once")
+	_check(not StoryAllies.retake(d, "do_an", {"level": 1, "rank": "S"}), "once a week")
+	w["retake"] = false
+	_check(StoryAllies.retake(d, "do_an", {"level": 1, "rank": "B"}) and String((w["classes"] as Array)[0]["rank"]) == "A", "a worse retake keeps the better grade")
+	Perks.enabled = false
+	d.queue_free()

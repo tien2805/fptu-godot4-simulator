@@ -75,6 +75,7 @@ func setup(sd: Node, block: Object = null, roam_node: Node = null) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 	_build()
+	StoryAllies.wire_today()   # w9-allies: stream week's Hôm nay page fills [2] NHẮN BẠN from StoryAllies
 	if director != null and director.has_signal("step_changed") and not director.is_connected("step_changed", _on_step):
 		director.connect("step_changed", _on_step)   # w9-allies: the morning invitation of a free beat
 	_on_step.call_deferred("")
@@ -96,7 +97,7 @@ func _on_step(_id: String) -> void:
 func start_hangout(id: String, opts: Dictionary = {}) -> bool:
 	if chat != null and is_instance_valid(chat):
 		return false
-	var res: Dictionary = StoryAllies.start(id, director, roam)
+	var res: Dictionary = StoryAllies.start(id, director, roam, bool(opts.get("force", false)))
 	if not bool(res.get("ok", false)):
 		refusal = String(res.get("reason", ""))
 		select_thread(StoryAllies.name_of(id))
