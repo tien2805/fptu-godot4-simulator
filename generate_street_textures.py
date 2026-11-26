@@ -106,12 +106,14 @@ SWATCHES = [WHITE, (170, 170, 166), (80, 82, 86), BLACK, RED, YELLOW, BLUE, (120
 
 
 def font(size, bold=True):
-    for name in (["arialbd.ttf", "segoeuib.ttf"] if bold else ["arial.ttf", "segoeui.ttf"]):
+    names = ["arialbd.ttf", "segoeuib.ttf"] if bold else ["arial.ttf", "segoeui.ttf"]
+    for name in names:
         try:
             return ImageFont.truetype(name, size)
         except Exception:
             pass
-    return ImageFont.load_default()
+    # PIL's default font has no Vietnamese diacritics: never draw the atlas with it
+    raise SystemExit("generate_street_textures: none of %s found (Windows fonts with Vietnamese glyphs needed)" % names)
 
 
 def fit_font(draw, text, max_w, max_h, size, bold=True):

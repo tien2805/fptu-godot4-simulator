@@ -175,7 +175,7 @@ func _initialize() -> void:
 		if n is GeometryInstance3D:
 			n_geo += 1
 			var gi := n as GeometryInstance3D
-			if gi.visibility_range_end <= 0.0 or gi.visibility_range_end > 450.0:
+			if gi.visibility_range_end <= 0.0 or gi.visibility_range_end > 300.0:   # brief: visibility 300 m
 				no_range += 1
 	_check(n_geo > 20 and no_range == 0, "every mesh has a visibility range (%d of %d without)" % [no_range, n_geo])
 	# density sets

@@ -30,7 +30,7 @@ const VIS_MARGIN: float = 30.0
 ## Main-thread work per frame of the sliced commit (attach); a step that starts under it may run past it.
 const COMMIT_SLICE_MS: float = 5.0
 const GROUND_VIS_M: float = 220.0
-const INFILL_VIS_M: float = 450.0
+const INFILL_VIS_M: float = 300.0
 const LABEL_VIS_M: float = 70.0
 const HASH_M: float = 32.0
 const ROUTE_REACH: float = 30.0
@@ -1264,10 +1264,10 @@ func _standing_sign(g: Geo, p: Vector2, dir: Vector2, cell: int) -> void:
 	var d3: Vector3 = _v3(dir)
 	var r: Rect2 = _lb(cell % LIGHTBOXES)
 	var across := Vector2(-dir.y, dir.x)
-	g.face(_v3(p + dir * 0.06), d3, 0.4, 0.8, 3.2, r)
-	g.face(_v3(p - dir * 0.06), -d3, 0.4, 0.8, 3.2, r)
-	g.obox(_v3(p), _v3(across), 0.06, 0.42, 3.2, 3.26, _sw(SW_DGREY), _sw(SW_DGREY))
-	for s: float in [-0.36, 0.36]:
+	g.face(_v3(p + dir * 0.06), d3, 0.6, 0.8, 3.2, r)
+	g.face(_v3(p - dir * 0.06), -d3, 0.6, 0.8, 3.2, r)
+	g.obox(_v3(p), _v3(across), 0.06, 0.62, 3.2, 3.26, _sw(SW_DGREY), _sw(SW_DGREY))
+	for s: float in [-0.54, 0.54]:
 		g.obox(_v3(p + across * s), d3, 0.04, 0.04, 0.0, 0.8, _sw(SW_LGREY), _sw(SW_LGREY))
 	stats["standing"] = int(stats.get("standing", 0)) + 1
 
@@ -1362,15 +1362,19 @@ func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
 			if _put("bike", a + dir * u + n * off, yaw + rng.randf_range(-0.1, 0.1), _paint(rng), k < base_cut, BIKE_R, int(f["bid"])):
 				kept.append(u)
 		_bike_cols(a + n * off, dir, kept)
-	# café sets before the drinks and food podium bays (PodiumPlan's bays on the stored ring, moved with the front)
+	# café sets before one drinks or food podium bay in two (PodiumPlan's bays on the stored ring, moved with the front)
 	var bl: Array = PodiumPlan.bays(_bld_by_id[int(f["bid"])])
 	if int(f["edge"]) < bl.size():
 		var be: Dictionary = bl[int(f["edge"])]
 		var sh: Vector2 = a - (be["a"] as Vector2)
+		var nth: int = 0
 		for b: int in range(int(be["count"])):
 			var kind: String = PodiumPlan.bay_kind(int(f["bid"]), int(f["edge"]), b)
 			if kind != "drinks" and kind != "food":
 				continue
+			nth += 1
+			if nth % 2 == 0:
+				continue   # brief item 6: one drinks or food bay in two
 			var p: Vector2 = PodiumPlan.bay_mid(be, b) + sh + n * 2.2
 			_put("set", p, atan2(dir.x, dir.y), _stool_col(rng), rng.randf() < BASE_SHARE, 1.3, int(f["bid"]))
 	if st["zone"] == "vgp" and rng.randf() < 0.3:
@@ -1832,7 +1836,8 @@ func _shed(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> void
 			var corr: Rect2 = _corr(CORR_BLUE, 0.0, 1.0, 0.0, 1.0)
 			g.obox(_v3(p), n3, 3.0, 2.5, 0.0, 3.0, corr, corr)
 			g.slab(_v3(p, 3.0), n3, 3.3, 2.9, 0.5, _corr(CORR_BLUE))
-			g.face(_v3(p - nrm * 2.51), n3, 1.4, 0.0, 2.6, _sw(SW_DGREY))
+			g.face(_v3(p - nrm * 2.51), n3, 1.4, 0.0, 2.6, _corr(CORR_GREEN, 0.0, 1.0, 0.0, 1.0))   # roll-up shutter
+			g.face(_v3(p - nrm * 2.53), n3, 2.4, 2.65, 3.25, _bd(31))   # VẬT LIỆU XÂY DỰNG
 			_add_col(p, d, Vector3(6.0, 3.0, 5.0), 0.0)
 			stats["sheds"] = int(stats.get("sheds", 0)) + 1
 			_mark(si, side, gap.x, gap.y)
@@ -2184,7 +2189,8 @@ func _build_market() -> void:
 			break
 		var p: Vector2 = spots[i][3]
 		# one stall in three is an extra (phố đông only), so phố thưa thins the market instead of cutting rows off
-		var truck: bool = trucks < 3 and i % 9 == 4
+		# a truck is 5 m long: both ends clear of the kerb and every wall too
+		var truck: bool = trucks < 3 and i % 9 == 4 and _ground_ok(p + Vector2(2.5, 0.0), 0.6) and _ground_ok(p - Vector2(2.5, 0.0), 0.6)
 		var is_extra: bool = stalls % 3 == 2 and not truck
 		var g: Geo = extra if is_extra else base
 		if truck:
