@@ -92,6 +92,8 @@ func _part_a() -> void:
 	_check(ParkLife.pick("A") and is_equal_approx(float(mat.get_shader_parameter("tree_energy")), 1.6), "A = 1.6")
 	_check(not ParkLife.pick("D"), "unknown set refused")
 	_check(ParkLife.describe() == "LOOK · cây đèn A · 1,6", "label text (%s)" % ParkLife.describe())
+	_check(LookSwitch.pick("tree", "C", false) and ParkLife.tree_set == "C", "LookSwitch row: tree set C")
+	_check(not LookSwitch.pick("tree", "Z", false) and ParkLife.tree_set == "C", "LookSwitch refuses an unknown tree set")
 	ParkLife.pick("B")
 	var lpk: Array = md.landmark("light_park")
 	_check(ParkLife.near(Vector2(float(lpk[0]), float(lpk[1])) + Vector2(100, 0)), "near the Light Park")

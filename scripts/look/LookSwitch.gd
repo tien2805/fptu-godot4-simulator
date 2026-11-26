@@ -6,6 +6,8 @@
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
 #   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
+#   - phố thật parks (named line): at night within ParkLife.NEAR_M of the Light Park, the "cây đèn" sets of
+#     ParkLife.TREE_SETS instead (the super-tree LED energy: A 1.6, B 2.4 default, C 3.2).
 # Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
 # when SaveFile.user_files_ok() (never headless, never in a test). It applies everywhere: ViceStyle._night_layers and
@@ -53,6 +55,7 @@ static func ensure_loaded() -> void:
 			night_set = n if NIGHT_SETS.has(n) else NIGHT_DEFAULT
 			var g: String = String(cfg.get_value("look", "ground", MapBuilder.GROUND_SET_DEFAULT))
 			MapBuilder.ground_set = g if MapBuilder.GROUND_SETS.has(g) else MapBuilder.GROUND_SET_DEFAULT
+			ParkLife.pick(String(cfg.get_value("look", "tree", ParkLife.TREE_DEFAULT)))
 	_apply()
 
 
@@ -69,6 +72,9 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 			if not MapBuilder.GROUND_SETS.has(set_id):
 				return false
 			MapBuilder.ground_set = set_id
+		"tree":
+			if not ParkLife.pick(set_id):
+				return false
 		_:
 			return false
 	_apply()
@@ -102,6 +108,7 @@ static func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "night", night_set)
 	cfg.set_value("look", "ground", MapBuilder.ground_set)
+	cfg.set_value("look", "tree", ParkLife.tree_set)
 	SaveFile.write(cfg, cfg_path)
 
 
@@ -152,6 +159,9 @@ func cycle() -> void:
 	var text: String
 	if not MapBuilder.vice_ground():
 		text = NOTE_CLASSIC
+	elif _is_night() and _near_light_park():
+		pick("tree", ParkLife.next_set())
+		text = ParkLife.describe()
 	elif _is_night():
 		var i: int = NIGHT_ORDER.find(night_set)
 		pick("night", NIGHT_ORDER[(i + 1) % NIGHT_ORDER.size()])
@@ -171,6 +181,12 @@ func _in_cine_preview() -> bool:
 	var p: Node = roam.get_parent() if roam else null
 	var sc: Script = p.get_script() as Script if p else null
 	return sc != null and sc.resource_path == CINE_PREVIEW
+
+
+## True when the roam's player stands within ParkLife.NEAR_M of the Light Park (phố thật parks).
+func _near_light_park() -> bool:
+	var pl: Node3D = roam.get("player") as Node3D if roam else null
+	return pl != null and ParkLife.near(Vector2(pl.global_position.x, pl.global_position.z))
 
 
 func _is_night() -> bool:
