@@ -61,6 +61,9 @@ temp folder and gets wiped after about a week: never keep rules, backups or anyt
   tests/preview_x.gd`.
 - Run tests one at a time when another agent is also running Godot. Flaky tests and the re-run rule are in
   `docs/qa/FLAKY_TESTS.md`; `tools/rerun_failed.sh` re-runs failures alone.
+- Run `tests/test_*.gd` plain, never under `--fixed-fps` (the integrator's `.claude/tools/godot_args.sh`, or a `GODOT=`
+  that points at it): headless frames then run faster than real time and every wall-clock wait in a test breaks (19
+  false failures on 2026-11-26). That wrapper is for the sims (`tests/sim_*.gd`) only.
 - Perf gates (`tests/test_*_perf.gd`, under 3 ms per physics frame) count only when run alone, on AC power, with no other
   Godot process. Check the power state with
   `powershell -NoProfile -Command "(Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus).PowerOnline"`.
