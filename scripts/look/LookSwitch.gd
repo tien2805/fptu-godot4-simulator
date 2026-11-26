@@ -6,6 +6,8 @@
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
 #   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
+# [Shift+F10] picks what [F10] drives: "tự động" (the two rows above, by the time of day) or one row of SET_TABLE
+# (wave "phố thật": "tòa", the tower skins A đúng màu / B nắng chiều, TowerSkins.set_look; both art styles).
 # Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
 # when SaveFile.user_files_ok() (never headless, never in a test). It applies everywhere: ViceStyle._night_layers and
@@ -28,9 +30,22 @@ const NOTE_CLASSIC: String = "LOOK · chỉ có ở Xavalo City"
 const CINE_PREVIEW: String = "res://scripts/cine/CinePreview.gd"
 const LABEL_S: float = 2.0
 const KEY: Key = KEY_F10
+## Extra look rows ([Shift+F10] makes [F10] cycle one of them): kind -> label, the set ids in order with their names, the
+## default, and the static method that applies a set id (called through load(target), so a row adds no class
+## dependency). Saved in user://look.cfg under its kind.
+const SET_TABLE: Dictionary = {
+	"toa": {"label": "tòa", "sets": {"A": "đúng màu", "B": "nắng chiều"}, "default": "A",
+		"target": "res://scripts/city/TowerSkins.gd", "method": "set_look"},
+}
+## What [F10] drives: DRIVE_AUTO (night or ground by the time of day) or a SET_TABLE kind.
+const DRIVE_AUTO: String = "auto"
 
 ## The night set in use (NIGHT_SETS key). The ground set lives in MapBuilder.ground_set.
 static var night_set: String = NIGHT_DEFAULT
+## The pick of every SET_TABLE row (kind -> set id).
+static var extra: Dictionary = {}
+## What [F10] cycles now (DRIVE_AUTO or a SET_TABLE kind); not saved.
+static var drive: String = DRIVE_AUTO
 static var _loaded: bool = false
 ## The file. Tests set a temp path (and clear _loaded to read it again).
 static var cfg_path: String = CFG_PATH
@@ -53,6 +68,10 @@ static func ensure_loaded() -> void:
 			night_set = n if NIGHT_SETS.has(n) else NIGHT_DEFAULT
 			var g: String = String(cfg.get_value("look", "ground", MapBuilder.GROUND_SET_DEFAULT))
 			MapBuilder.ground_set = g if MapBuilder.GROUND_SETS.has(g) else MapBuilder.GROUND_SET_DEFAULT
+			for kind: String in SET_TABLE.keys():
+				var e: String = String(cfg.get_value("look", kind, SET_TABLE[kind]["default"]))
+				if (SET_TABLE[kind]["sets"] as Dictionary).has(e):
+					extra[kind] = e
 	_apply()
 
 
@@ -70,7 +89,9 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 				return false
 			MapBuilder.ground_set = set_id
 		_:
-			return false
+			if not SET_TABLE.has(kind) or not (SET_TABLE[kind]["sets"] as Dictionary).has(set_id):
+				return false
+			extra[kind] = set_id
 	_apply()
 	if save:
 		_save()
@@ -79,11 +100,28 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 
 ## The label text of the current pick of `kind` ("LOOK · đêm B · cửa sổ 0,8 · biển 1,6", "LOOK · nền A · ô liu bụi").
 static func describe(kind: String) -> String:
+	if SET_TABLE.has(kind):
+		var id: String = extra_set(kind)
+		return "LOOK · %s %s · %s" % [String(SET_TABLE[kind]["label"]), id, String(SET_TABLE[kind]["sets"][id])]
+	if kind == DRIVE_AUTO:
+		return "LOOK · F10 đổi: tự động (đêm / nền)"
 	if kind == "night":
 		var s: Dictionary = NIGHT_SETS[night_set]
 		return "LOOK · đêm %s · cửa sổ %s · biển %s" % [night_set, _num(float(s["windows"])), _num(float(s["signs"]))]
 	var g: Dictionary = MapBuilder.GROUND_SETS[MapBuilder.ground_set]
 	return "LOOK · nền %s · %s" % [MapBuilder.ground_set, String(g["name"])]
+
+
+## The pick of a SET_TABLE row (its default when none was made).
+static func extra_set(kind: String) -> String:
+	return String(extra.get(kind, SET_TABLE[kind]["default"]))
+
+
+## [Shift+F10]: the next thing [F10] drives (DRIVE_AUTO, then every SET_TABLE kind); returns it.
+static func next_drive() -> String:
+	var order: Array = [DRIVE_AUTO] + SET_TABLE.keys()
+	drive = String(order[(order.find(drive) + 1) % order.size()])
+	return drive
 
 
 static func _num(v: float) -> String:
@@ -94,6 +132,11 @@ static func _apply() -> void:
 	var s: Dictionary = NIGHT_SETS[night_set]
 	ViceStyle.set_night_energies(float(s["windows"]), float(s["signs"]))
 	MapBuilder.set_ground_set(MapBuilder.ground_set)
+	for kind: String in SET_TABLE.keys():
+		var row: Dictionary = SET_TABLE[kind]
+		var target: Script = load(String(row["target"])) as Script
+		if target != null:
+			target.call(String(row["method"]), extra_set(kind))
 
 
 static func _save() -> void:
@@ -102,6 +145,8 @@ static func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "night", night_set)
 	cfg.set_value("look", "ground", MapBuilder.ground_set)
+	for kind: String in SET_TABLE.keys():
+		cfg.set_value("look", kind, extra_set(kind))
 	SaveFile.write(cfg, cfg_path)
 
 
@@ -142,15 +187,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if roam == null or roam.get("cine_player") != null or _in_cine_preview():
 		return   # a cinematic owns F10 (CinePlayer debug overlay), and so does the CinePreview dev scene
-	cycle()
+	if k.shift_pressed:
+		next_drive()
+		_show(describe(drive))
+	else:
+		cycle()
 	get_viewport().set_input_as_handled()
 
 
-## One press of [F10]: the next night set at night, the next ground set by day (Xavalo City art style only, classic
+## One press of [F10]: the next set of the SET_TABLE row it drives ([Shift+F10]); otherwise the next night set at night, the next ground set by day (Xavalo City art style only, classic
 ## shows NOTE_CLASSIC); shows the label.
 func cycle() -> void:
 	var text: String
-	if not MapBuilder.vice_ground():
+	if SET_TABLE.has(drive):
+		var ids: Array = (SET_TABLE[drive]["sets"] as Dictionary).keys()
+		pick(drive, String(ids[(ids.find(extra_set(drive)) + 1) % ids.size()]))
+		text = describe(drive)
+	elif not MapBuilder.vice_ground():
 		text = NOTE_CLASSIC
 	elif _is_night():
 		var i: int = NIGHT_ORDER.find(night_set)
@@ -160,6 +213,10 @@ func cycle() -> void:
 		var keys: Array = MapBuilder.GROUND_SETS.keys()
 		pick("ground", String(keys[(keys.find(MapBuilder.ground_set) + 1) % keys.size()]))
 		text = describe("ground")
+	_show(text)
+
+
+func _show(text: String) -> void:
 	if label:
 		label.text = text
 		label.visible = true

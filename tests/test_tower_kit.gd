@@ -381,6 +381,14 @@ func _check_night() -> void:
 	_check(mb.detail_enabled and mb.albedo_color.r < 0.99, "look B tints the skins")
 	TowerSkins.set_look("A")
 	_check(not mb.detail_enabled and mb.albedo_color == Color.WHITE, "look A is the table as drawn")
+	# the LookSwitch row "tòa": pick applies it, [Shift+F10] moves [F10] from auto to the row and back, defaults kept
+	_check(LookSwitch.extra_set("toa") == "A" and LookSwitch.drive == LookSwitch.DRIVE_AUTO, "LookSwitch defaults: tòa A, F10 auto")
+	_check(LookSwitch.pick("toa", "B", false) and TowerSkins.look == "B" and mb.detail_enabled, "LookSwitch tòa B tints the skins")
+	_check(LookSwitch.describe("toa") == "LOOK · tòa B · nắng chiều", "describe tòa (got %s)" % LookSwitch.describe("toa"))
+	_check(not LookSwitch.pick("toa", "Z", false), "an unknown tòa set is refused")
+	_check(LookSwitch.next_drive() == "toa" and LookSwitch.next_drive() == LookSwitch.DRIVE_AUTO, "Shift+F10 cycles auto -> tòa -> auto")
+	LookSwitch.pick("toa", "A", false)
+	_check(TowerSkins.look == "A" and not mb.detail_enabled, "LookSwitch tòa A restores the table")
 
 
 ## Watchdog: if _initialize aborts before quit(), do not idle forever.
