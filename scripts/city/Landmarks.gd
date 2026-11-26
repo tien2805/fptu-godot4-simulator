@@ -467,18 +467,19 @@ func _mesh_node(parent: Node3D, node_name: String, mesh: Mesh, range_m: float, s
 
 
 ## Commits the kits of a landmark: Body (solid), Atlas, Glow, GlowAtlas, Water kits by name; empty kits are skipped.
-func _commit(parent: Node3D, kits: Dictionary, range_m: float, shadows: bool = true) -> void:
+## `glow_k` scales the night overlays' energy (the mall keeps its street under the night brightness range).
+func _commit(parent: Node3D, kits: Dictionary, range_m: float, shadows: bool = true, glow_k: float = 1.0) -> void:
 	var body: Kit = kits.get("body")
 	if body != null and not body.empty():
 		_mesh_node(parent, "Body", body.mesh(_mat_solid()), range_m, shadows)
 	var atlas: Kit = kits.get("atlas")
 	if atlas != null and not atlas.empty():
 		_mesh_node(parent, "Atlas", atlas.mesh(_mat_atlas()), range_m, false)
-		var ge: MeshInstance3D = _mesh_node(parent, "GlowAtlas", atlas.mesh(_mat_glow_atlas(_energy)), range_m, false)
+		var ge: MeshInstance3D = _mesh_node(parent, "GlowAtlas", atlas.mesh(_mat_glow_atlas(_energy * glow_k)), range_m, false)
 		_night(ge)
 	var glow: Kit = kits.get("glow")
 	if glow != null and not glow.empty():
-		_night(_mesh_node(parent, "Glow", glow.mesh(_mat_glow(_energy)), range_m, false))
+		_night(_mesh_node(parent, "Glow", glow.mesh(_mat_glow(_energy * glow_k)), range_m, false))
 	var water: Kit = kits.get("water")
 	if water != null and not water.empty():
 		_mesh_node(parent, "Water", water.mesh(_mat_water()), range_m, false)
@@ -493,7 +494,7 @@ static func _night(n: Node) -> void:
 ## A TextMesh of `s` with capital letters `h` m tall, centred at xf (its front faces +Z of xf). Its night copy (additive,
 ## `col` at sign energy) sits 0.02 m in front. Returns the day node.
 func _text(parent: Node3D, node_name: String, s: String, h: float, col: Color, xf: Transform3D, range_m: float,
-		mesh: TextMesh = null) -> TextMesh:
+		mesh: TextMesh = null, glow_k: float = 1.0) -> TextMesh:
 	var tm: TextMesh = mesh
 	if tm == null:
 		tm = TextMesh.new()
@@ -508,7 +509,7 @@ func _text(parent: Node3D, node_name: String, s: String, h: float, col: Color, x
 	day.material_override = _mat_text(col)
 	var nt: MeshInstance3D = _mesh_node(parent, node_name + "Glow", tm, range_m, false)
 	nt.transform = xf.translated_local(Vector3(0.0, 0.0, 0.02))
-	nt.material_override = _mat_glow_tint(col, _energy)
+	nt.material_override = _mat_glow_tint(col, _energy * glow_k)
 	_night(nt)
 	return tm
 
@@ -995,6 +996,7 @@ const MALL_CANOPY_Y: float = 6.0
 const MALL_CANOPY_D: float = 8.0
 const MALL_DARK: Color = Color("#3C3F44")
 const MALL_TEXT_H: float = 2.4
+const MALL_GLOW: float = 0.7          # the mall's night overlays at 0.7 of the sign energy (rs_mall_night stays <= 80)
 const MALL_PLAZA: Vector2 = Vector2(40.0, 25.0)
 const TILE_A: Color = Color("#D8C9A8")
 const TILE_B: Color = Color("#A9A9A4")
@@ -1049,7 +1051,7 @@ func _build_mall() -> void:
 			var tone: Color = MALL_DARK.lightened(0.07 * float((i * 2 + j) % 3))
 			_pyramid(body, x0, z0, x0 + cell, z0 - cz, y0 + 0.4, mid + Vector3(0.0, y0 + 1.1, 0.0), tone)
 			_pyramid(body, x0, z0, x0 + cell, z0 - cz, y0, mid + Vector3(0.0, y0 - 0.5, 0.0), tone.darkened(0.2))
-			if (i + j) % 3 == 0:     # a few lit facets on the street face at night
+			if (i + j) % 5 == 0:     # a few lit facets on the street face at night
 				glow.tri_out(Vector3(x0, y0 + 0.42, z0 - cz), mid + Vector3(0.0, y0 + 1.12, 0.0), Vector3(x0 + cell, y0 + 0.42, z0 - cz),
 					Color("#7FE8FF"), mid + Vector3(0.0, y0 + 0.42, 0.0))
 	for k: int in range(4):
@@ -1062,7 +1064,7 @@ func _build_mall() -> void:
 		body.box(Transform3D.IDENTITY, Vector3(-7.0 + float(k) * 2.0, 2.2, -0.2), Vector3(0.12, 4.4, 0.06), Color("#C9D1D6"))
 	# the name standing on the canopy's street edge
 	_text(f, "Text", "VinMall Grand Park", MALL_TEXT_H, Color("#FFFFFF"),
-		Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, y0 + 1.25 + MALL_TEXT_H * 0.5, -dz + 0.3)), VIS_MID)
+		Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, y0 + 1.25 + MALL_TEXT_H * 0.5, -dz + 0.3)), VIS_MID, null, MALL_GLOW)
 	# four poster banners on the wall, two each side of the canopy
 	for k: int in range(POSTER_X.size()):
 		var x: float = POSTER_X[k]
@@ -1076,7 +1078,7 @@ func _build_mall() -> void:
 	for i: int in range(-half, half):
 		for j: int in range(cols[i + half]):
 			up_quad(body, float(i), -float(j), float(i + 1), -float(j + 1), 0.045, TILE_A if (i + j) % 2 == 0 else TILE_B)
-	_commit(f, {"body": body, "atlas": atlas, "glow": glow}, VIS_MID)
+	_commit(f, {"body": body, "atlas": atlas, "glow": glow}, VIS_MID, true, MALL_GLOW)
 
 
 ## A four-sided pyramid on the local rectangle (x0, z0)-(x1, z1) at height y with its tip at `tip`.

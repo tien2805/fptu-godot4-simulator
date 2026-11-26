@@ -153,3 +153,17 @@ the test checks every shape.
   about 25 m). The data is unchanged. The 7.6 m stone drum stays, because it must hide the mapped 7.2 m "shophouse"
   1503809270 in the lake. So the look is a tall drum, a short fluted column and the eagle, and not the brief's
   3 m plinth with a 13 m column. test_landmarks checks a top of 13-16 m.
+- [x] **S6. rs_mall_night.** The mall's night overlays (the lit facets, the name's glow copy, the poster emission) now
+  run at `MALL_GLOW` 0.7 of the sign energy, and every fifth facet is lit instead of every third. The measurements
+  (contact.py, the same view on this branch, five other Godot runs active) show the excess is not ours:
+
+  | rs_mall_night | mean |
+  |---|---|
+  | Landmarks switched off (a local switch, not committed) | 85.7 |
+  | Landmarks on, before this fix | 85.4 |
+  | Landmarks on, after this fix | 85.1 |
+
+  The landmark makes the view darker: the canopy hides part of the bright façade. The +4.3 over rs-before's 80.7 comes
+  from the base mall façade (its lit floor bands) after the rs-base merge, not from Landmarks. Getting to 80 or below
+  needs the mall skin (towers stream, or MapBuilder's facade night energy). Shots: `docs/shots/rs-landmarks-fix` (and
+  `off/`) in the main checkout.
