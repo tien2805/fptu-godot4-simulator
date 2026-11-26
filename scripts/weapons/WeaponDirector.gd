@@ -115,6 +115,7 @@ var locked_slots: Dictionary = {}        # Phase C: slot -> true, cannot be equi
 ## Wave 8 (spec 16.5 batch 1): the pistol / shotgun stance of the player's upper body (null: none on this body).
 var gun_layer: AnimLibrary.GunLayer = null
 var _gun_layer_tried: bool = false
+var _gun_layer_body: int = 0                  # fix round (review nit): the body that try was for (instance id)
 var _hip_t: float = -99.0
 ## Wave 8 (spec 16.4): the pistol's bloom now (degrees), the trigger's rest since the last shot, headshots landed.
 var bloom_deg: float = 0.0
@@ -319,9 +320,13 @@ func _drive_gun_layer() -> void:
 		gun_layer = null                     # (a rebuilt body: make it again)
 		_gun_layer_tried = false
 	if gun_layer == null:
+		if _gun_layer_tried and player.model != null and player.model.get_instance_id() != _gun_layer_body:
+			_gun_layer_tried = false             # fix round (review nit): another body (an outfit swap) gets its own try
 		if not gun or _gun_layer_tried or player.model == null:
 			return
 		_gun_layer_tried = true
+		_gun_layer_body = player.model.get_instance_id()
+		AnimLibrary.ensure(player.model)         # a swapped-in body may not hold the library yet (the build gave the first one)
 		gun_layer = AnimLibrary.gun_layer(player.model)
 		if gun_layer == null:
 			return
