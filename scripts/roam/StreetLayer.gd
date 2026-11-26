@@ -177,6 +177,10 @@ var _infill_batches: Dictionary = {}          # Vector2i cell -> [walls, roof, p
 var _infill_n: int = 0
 var _route_idx: SegIndex = null
 var _bld_by_id: Dictionary = {}
+var _s_idx: SegIndex = null                   # snapshot of the scope caches for the worker (see _prep_main)
+var _s_vin_c: Vector2 = Vector2.ZERO
+var _s_vin_r: float = 0.0
+var _s_cine: PackedVector2Array = PackedVector2Array()
 var _bld_scoped: Dictionary = {}              # id -> true: a building with a point in scope (it gets fronts)
                    # [Vector3 pos, Basis, float w, float h, String text]
 
@@ -247,6 +251,21 @@ static func in_scope(p: Vector2, m: MapData = null) -> bool:
 	if p.distance_to(_vin_c) <= _vin_r:
 		return true
 	return _scope_idx.within(p)
+
+
+## in_scope on the snapshot (worker side; never prepares).
+func _scoped(p: Vector2) -> bool:
+	return p.distance_to(_s_vin_c) <= _s_vin_r or _s_idx.within(p)
+
+
+## owns_poi on the snapshot (worker side).
+func _owns(p: Dictionary) -> bool:
+	if not SHOP_KINDS.has(str(p.get("kind", ""))):
+		return false
+	if str(p.get("display", p.get("name", ""))) == "" and str(p.get("name", "")) == "":
+		return false
+	var q := Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0)))
+	return _scoped(q) and _cine_clear(q, POI_CINE_M)
 
 
 ## True when the street layer puts this POI's name on a sign (MapBuilder._build_pois then builds no floating label):
@@ -347,6 +366,12 @@ static func prop_material() -> StandardMaterial3D:
 ## spots) and the keep-clear discs; everything after only reads them.
 func _prep_main(extra_keep: Array) -> void:
 	_prep_scope(md)
+	# the worker reads this snapshot, never the statics (a main-thread in_scope / owns_poi call with another MapData
+	# during the build would rebuild them)
+	_s_idx = _scope_idx
+	_s_vin_c = _vin_c
+	_s_vin_r = _vin_r
+	_s_cine = _cine_pts
 	MapBuilder._prepare_road_index(md)
 	MapBuilder._prepare_water_hash(md)
 	MapBuilder._mat_for_style("shophouse")
@@ -545,13 +570,13 @@ func _prep_buildings() -> void:
 		var bb := Rect2(lo, hi - lo)
 		# every building that touches a cell of the scope index (segments hashed with their reach) goes in the index,
 		# so a prop never stands in a neighbour; only those with a point in scope get fronts
-		var near: bool = bb.get_center().distance_to(_vin_c) <= _vin_r + 120.0
-		var cs: float = _scope_idx.cell
+		var near: bool = bb.get_center().distance_to(_s_vin_c) <= _s_vin_r + 120.0
+		var cs: float = _s_idx.cell
 		for gx: int in range(floori(lo.x / cs), floori(hi.x / cs) + 1):
 			if near:
 				break
 			for gy: int in range(floori(lo.y / cs), floori(hi.y / cs) + 1):
-				if _scope_idx.hash.has(Vector2i(gx, gy)):
+				if _s_idx.hash.has(Vector2i(gx, gy)):
 					near = true
 					break
 		if not near:
@@ -574,7 +599,7 @@ func _prep_buildings() -> void:
 		else:
 			_bld.add(o, id)
 		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
-			if in_scope(c, md):
+			if _scoped(c):
 				_bld_scoped[id] = true
 				break
 
@@ -588,7 +613,7 @@ func _prep_areas() -> void:
 		if float(a.get("area", 0.0)) > MapBuilder.BIG_AREA_SKIP_M2:
 			continue
 		var o: PackedVector2Array = MapBuilder._open(MapData.poly(a.get("outer", [])))
-		if o.size() >= 3 and in_scope(MapBuilder._bbox(o).get_center(), md):
+		if o.size() >= 3 and _scoped(MapBuilder._bbox(o).get_center()):
 			_areas.add(o, int(a.get("id", 0)))
 
 
@@ -639,7 +664,7 @@ func _prep_streets() -> void:
 			continue
 		var any_in: bool = false
 		for p: Vector2 in pts:
-			if in_scope(p, md):
+			if _scoped(p):
 				any_in = true
 				break
 		if not any_in:
@@ -1530,10 +1555,10 @@ func _line(si: int, side: int, off: float, every: float, jitter: float, tr_every
 		var d: Vector2 = at[1]
 		var nrm: Vector2 = _left(d) * float(side)
 		var p: Vector2 = p0 + nrm * off
-		var ok: bool = in_scope(p, md) and _ground_ok(p, 0.25) and not _keep.hits(p, 0.0)
+		var ok: bool = _scoped(p) and _ground_ok(p, 0.25) and not _keep.hits(p, 0.0)
 		if not ok:
 			var p2: Vector2 = p0 + nrm * (w * 0.5 + KERB_W + 0.5)
-			if in_scope(p2, md) and _ground_ok(p2, 0.25):
+			if _scoped(p2) and _ground_ok(p2, 0.25):
 				p = p2
 				ok = true
 		if ok:
@@ -1547,7 +1572,7 @@ func _line(si: int, side: int, off: float, every: float, jitter: float, tr_every
 				var wp: Vector2 = p0 - nrm * off
 				if not _ground_ok(wp, 0.25):
 					wp = p0 - nrm * (w * 0.5 + KERB_W + 0.5)
-				if _ground_ok(wp, 0.25) and in_scope(wp, md):
+				if _ground_ok(wp, 0.25) and _scoped(wp):
 					_pole(_g(wp), wp, -nrm, nrm, false, false)
 					_bundle(_g((p + wp) * 0.5), p, wp, maxi(4, wires / 2), 1.3)
 			prev = p
@@ -1582,7 +1607,7 @@ func _build_banners() -> void:
 			if not close:
 				continue
 			var p: Vector2 = e + inn * 9.0
-			if _keep.hits(p, 3.0) or not in_scope(p, md):
+			if _keep.hits(p, 3.0) or not _scoped(p):
 				continue
 			var across := Vector2(-inn.y, inn.x)
 			var hw: float = maxf(2.6, float(st["w"]) * 0.5 + 0.8)
@@ -1903,7 +1928,7 @@ func _along(si: int, side: int, gap: Vector2, off: float, piece: float, emit: Ca
 		var nrm1: Vector2 = _left(a1[1]) * float(side)
 		var p: Vector2 = (a0[0] as Vector2) + nrm * off
 		var q: Vector2 = (a1[0] as Vector2) + nrm1 * off
-		if in_scope(p, md) and _ground_ok(p, 0.15) and _ground_ok(q, 0.15) and _ground_ok((p + q) * 0.5, 0.15):
+		if _scoped(p) and _ground_ok(p, 0.15) and _ground_ok(q, 0.15) and _ground_ok((p + q) * 0.5, 0.15):
 			emit.call(_g(p), p, q, nrm)
 			n += 1
 		s += piece
@@ -2071,7 +2096,7 @@ func _lot_ok(q: PackedVector2Array, fc: Vector2, nrm: Vector2, depth: float) -> 
 	for k: int in range(4):
 		probes.append(q[k].lerp(cen, 0.08))
 	for p: Vector2 in probes:
-		if not in_scope(p, md) or MapBuilder._near_carriageway(p, 0.6) or _bld.inside(p, 0) or MapBuilder._in_water(p):
+		if not _scoped(p) or MapBuilder._near_carriageway(p, 0.6) or _bld.inside(p, 0) or MapBuilder._in_water(p):
 			return false
 		if _areas.inside(p, 0) or _keep.hits(p, 0.0):
 			return false
@@ -2217,7 +2242,7 @@ static func _bulb_material() -> StandardMaterial3D:
 func _build_poi_signs() -> void:
 	var n: int = 0
 	for p: Dictionary in md.pois():
-		if not owns_poi(p, md):
+		if not _owns(p):
 			continue
 		var text: String = str(p.get("display", ""))
 		if text == "":
@@ -2346,8 +2371,8 @@ func _commit_label(i: int) -> void:
 
 
 ## True when p is at least `m` from every baked cinematic stage.
-static func _cine_clear(p: Vector2, m: float) -> bool:
-	for c: Vector2 in _cine_pts:
+func _cine_clear(p: Vector2, m: float) -> bool:
+	for c: Vector2 in _s_cine:
 		if p.distance_to(c) < m:
 			return false
 	return true
@@ -2401,9 +2426,9 @@ func _clip_cells() -> void:
 	var dropped: int = 0
 	for key: Vector2i in _geo.keys():
 		var cell_c := Vector2((float(key.x) + 0.5) * CELL_M, (float(key.y) + 0.5) * CELL_M)
-		for q: Vector2 in _cine_pts:
+		for q: Vector2 in _s_cine:
 			if q.distance_to(cell_c) < CINE_CLEAR + CELL_M:
-				dropped += (_geo[key] as Geo).clear_discs(_cine_pts, CINE_CLEAR + 0.5)
+				dropped += (_geo[key] as Geo).clear_discs(_s_cine, CINE_CLEAR + 0.5)
 				break
 	stats["cine_tris_dropped"] = dropped
 
