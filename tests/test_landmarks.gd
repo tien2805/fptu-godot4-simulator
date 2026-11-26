@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_lumiere()
 	_rainbow()
 	_route_pieces(md)
+	_keepout(md)
 	_atlas()
 	_finish()
 
@@ -360,6 +361,61 @@ func _route_pieces(md: MapData) -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------------- D
+func _keepout(md: MapData) -> void:
+	var t0: int = Time.get_ticks_usec()
+	var ko: Array = Landmarks.keepout(md)
+	var ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	print("  keepout: %d discs in %.1f ms (cached afterwards)" % [ko.size(), ms])
+	print("  keepout discs: ", ko)
+	var shaped: bool = true
+	for k: Variant in ko:
+		if not (k is Array and (k as Array).size() == 2 and k[0] is Vector2 and float(k[1]) > 0.0):
+			shaped = false
+	_check(shaped and ko.size() >= 12, "keepout() returns [Vector2, radius] discs, one or more per landmark")
+	_check(Landmarks.keepout(md).size() == ko.size(), "keepout() is cached per map")
+	var gate: Node3D = lm.get_node_or_null("Gate")
+	if gate != null:
+		var gp := Vector2(gate.position.x, gate.position.z)
+		var r: float = _disc_r(ko, gp)
+		_check(r >= Landmarks.GATE_HALF_SPAN + Landmarks.GATE_GEM_R, "the gate disc covers the span and the caps (r %.0f)" % r)
+	var want: Dictionary = {}
+	var f: Node3D = lm.get_node_or_null("Lumiere")
+	if f != null:
+		want["the Lumière monolith"] = Landmarks.map_point(f, Vector3(-6.0, 0.0, 0.0))
+	f = lm.get_node_or_null("MallFront")
+	if f != null:
+		want["the mall canopy"] = Landmarks.map_point(f, Vector3(0.0, 0.0, -4.0))
+	for n: String in ["GoldenEagle", "EagleName", "D2AArch", "GlorySign", "OasisSign", "TelecomMast", "BeverlyIsland"]:
+		var nd: Node3D = lm.get_node_or_null(n)
+		if nd != null:
+			want[n] = Vector2(nd.position.x, nd.position.z)
+	f = lm.get_node_or_null("D1Gantry")
+	if f != null:
+		for x: float in f.get_meta("posts", []):
+			want["gantry post %.1f" % x] = Landmarks.map_point(f, Vector3(x, 0.0, 0.0))
+	var missed: Array[String] = []
+	for k: String in want:
+		if _disc_r(ko, want[k]) <= 0.0:
+			missed.append(k)
+	_check(missed.is_empty(), "every built landmark sits inside a keep-out disc (missed: %s)" % str(missed))
+	var en: Node3D = lm.get_node_or_null("EagleName")
+	if en != null:          # the view disc on the road edge in front of the name, toward the column
+		var view: bool = false
+		for k: Array in ko:
+			var c: Vector2 = k[0]
+			if float(k[1]) >= Landmarks.KEEP_EAGLE_VIEW_R and c.distance_to(Vector2(en.position.x, en.position.z)) < 80.0 					and lm.road_gap(c, 3.0) < 0.5:
+				view = true
+		_check(view, "a view disc on the road edge in front of GOLDEN EAGLE")
+
+
+## The radius of the first disc holding q (0 when none).
+func _disc_r(ko: Array, q: Vector2) -> float:
+	for k: Array in ko:
+		if (k[0] as Vector2).distance_to(q) <= float(k[1]):
+			return float(k[1])
+	return 0.0
+
+
 func _atlas() -> void:
 	var src: String = FileAccess.get_file_as_string("res://generate_landmark_textures.py")
 	var re := RegEx.new()

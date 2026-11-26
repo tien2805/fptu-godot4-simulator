@@ -207,6 +207,89 @@ static func site_points(m: MapData) -> Array[Vector2]:
 	return out
 
 
+## Keep-out discs [Vector2 centre, float radius] round the landmarks that street trees, verge palms and street props
+## must not cover or stand in (the integrator hands them to RoadDress._context, MapBuilder._palm_context and
+## StreetLayer's extra_keep): the gate (its span and caps), the mall canopy, the D2A arch, the Glory Heights sign, the
+## eagle column, its name and the road edge on the line column -> name, the Oasis sign, the Lumière monolith and the road side in
+## front of it, the telecom mast, the D1 gantry posts and the Beverly island. Builds nothing: it indexes the map once
+## per MapData (about the index cost of build) and runs the same spot searches as the builders, so the discs sit where
+## build() puts the pieces. Cached per MapData.
+static func keepout(m: MapData) -> Array:
+	if m == null:
+		return []
+	if _ko_md != m:
+		var n := Landmarks.new()
+		n.md = m
+		n._index()
+		_ko = n._keepout()
+		_ko_md = m
+		n.free()
+	return _ko.duplicate()
+
+
+static var _ko_md: MapData = null
+static var _ko: Array = []
+const KEEP_GATE_R: float = 18.0
+const KEEP_MALL_R: float = 14.0
+const KEEP_ARCH_R: float = 7.0
+const KEEP_SIGN_R: float = 6.0
+const KEEP_EAGLE_R: float = 8.0
+const KEEP_EAGLE_VIEW_R: float = 10.0
+const KEEP_LUMIERE_R: float = 8.0
+const KEEP_MAST_R: float = 6.0
+const KEEP_POST_R: float = 3.0
+const KEEP_ISLAND_R: float = 10.0
+
+
+func _keepout() -> Array:
+	var out: Array = []
+	var g: Variant = md.landmark("vgp_gate")
+	if g is Array and (g as Array).size() >= 2:
+		out.append([Vector2(float(g[0]), float(g[1])), KEEP_GATE_R])
+	var e: Variant = md.landmark("mall_entrance")
+	if e is Array and (e as Array).size() >= 3:
+		out.append([to_map(Vector2(float(e[0]), float(e[1])), deg_to_rad(float(e[2])), Vector3(0.0, 0.0, -MALL_CANOPY_D * 0.6)), KEEP_MALL_R])
+	var ar: Array = _arch_spot()
+	if not ar.is_empty():
+		out.append([ar[0], KEEP_ARCH_R])
+	for k: String in ["glory_sign", "oasis_sign"]:
+		var sg: Variant = md.landmark(k)
+		if sg is Array and (sg as Array).size() >= 2:
+			out.append([Vector2(float(sg[0]), float(sg[1])), KEEP_SIGN_R])
+	var eg: Variant = md.landmark("golden_eagle")
+	if eg is Array and (eg as Array).size() >= 2:
+		var p: Vector2 = _eagle_spot(eg)
+		out.append([p, KEEP_EAGLE_R])
+		var bk: Array = _eagle_bank(p, _ring_of(EAGLE_WATER, true))
+		if not bk.is_empty():
+			var q: Vector2 = bk[0]
+			out.append([q, KEEP_SIGN_R])
+			var d: Vector2 = bk[1]
+			for t: int in range(0, 80, 2):   # the road met on the line column -> name -> on: where a verge palm hides the column
+				if road_gap(q + d * float(t), 3.0) < 0.0:
+					out.append([q + d * float(t), KEEP_EAGLE_VIEW_R])
+					break
+	var lu: Array = _lumiere_spot()
+	if not lu.is_empty():              # the monolith stands at local (-6, 0, 0) and faces D1 (+Z)
+		out.append([to_map(lu[0], lu[1], Vector3(-6.0, 0.0, 3.0)), KEEP_LUMIERE_R])
+	var ms: Array = _mast_spot()
+	if not ms.is_empty():
+		out.append([ms[0], KEEP_MAST_R])
+	var gt: Array = _gantry_spot()
+	if not gt.is_empty():
+		for x: float in gt[2]:
+			out.append([to_map(gt[0], gt[1], Vector3(x, 0.0, 0.0)), KEEP_POST_R])
+	var isl: Array = _island_spot()
+	if not isl.is_empty():
+		out.append([isl[0], KEEP_ISLAND_R])
+	return out
+
+
+## A local frame point (origin p, yaw as _frame) on the map plane.
+static func to_map(p: Vector2, yaw: float, local: Vector3) -> Vector2:
+	return p + Vector2(cos(yaw), -sin(yaw)) * local.x + Vector2(sin(yaw), cos(yaw)) * local.z
+
+
 func _near_site(q: Vector2) -> bool:
 	return _site_cells.has(Vector2i(floori(q.x / GRID_M), floori(q.y / GRID_M)))
 
@@ -999,20 +1082,12 @@ const HOARD_SEARCH_M: float = 6.0
 
 
 func _build_arch() -> void:
-	var a: Variant = md.landmark("d2a_arch")
-	if not (a is Array and (a as Array).size() >= 3):
+	var sp: Array = _arch_spot()
+	if sp.is_empty():
 		return
-	var p := Vector2(float(a[0]), float(a[1]))
-	var yaw: float = deg_to_rad(float(a[2]))
-	var fwd := Vector2(-sin(yaw), -cos(yaw))
-	var right := Vector2(cos(yaw), -sin(yaw))
-	var slid: float = -1.0
-	for k: int in range(12):        # move away from D2A while a post would stand on a footway or against a wall
-		var q: Vector2 = p + fwd * float(k)
-		if _post_ok(q + right * ARCH_HALF) and _post_ok(q - right * ARCH_HALF):
-			p = q
-			slid = float(k)
-			break
+	var p: Vector2 = sp[0]
+	var yaw: float = sp[1]
+	var slid: float = sp[2]
 	var f: Node3D = _frame("D2AArch", p, yaw)
 	f.set_meta("slide_m", slid)
 	var body := Kit.new()
@@ -1028,6 +1103,22 @@ func _build_arch() -> void:
 		body.box(Transform3D.IDENTITY, Vector3(c.x, (ARCH_H + c.y) * 0.5, c.z * 0.5), Vector3(0.12, c.y - ARCH_H, 0.12), ARCH_POST)
 	_commit(f, {"body": body}, VIS_MID)
 	_build_hoarding()
+
+
+## The arch's spot: [map point, yaw, slide m (-1 = no clear spot, built at the key without colliders)] ([] = no key).
+func _arch_spot() -> Array:
+	var a: Variant = md.landmark("d2a_arch")
+	if not (a is Array and (a as Array).size() >= 3):
+		return []
+	var p := Vector2(float(a[0]), float(a[1]))
+	var yaw: float = deg_to_rad(float(a[2]))
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	for k: int in range(12):        # move away from D2A while a post would stand on a footway or against a wall
+		var q: Vector2 = p + fwd * float(k)
+		if _post_ok(q + right * ARCH_HALF) and _post_ok(q - right * ARCH_HALF):
+			return [q, yaw, float(k)]
+	return [p, yaw, -1.0]
 
 
 func _hoard_ok(q: Vector2) -> bool:
@@ -1297,10 +1388,7 @@ func _build_eagle() -> void:
 	if not (g is Array and (g as Array).size() >= 2):
 		return
 	var water: PackedVector2Array = _ring_of(EAGLE_WATER, true)
-	var p := Vector2(float(g[0]), float(g[1]))
-	for b: Array in _blds:          # stand on the mapped plinth when it is there (it hides inside ours)
-		if int(b[2]) == EAGLE_PLINTH_ID:
-			p = _centroid(b[0])
+	var p: Vector2 = _eagle_spot(g)
 	var f: Node3D = _frame("GoldenEagle", p, 0.0)
 	var body := Kit.new()
 	var glow := Kit.new()
@@ -1337,6 +1425,14 @@ func _build_eagle() -> void:
 	_eagle_palms(p, water, view)
 
 
+## The column's map point: the mapped plinth's centroid when it is there (it hides inside ours), else the key.
+func _eagle_spot(g: Array) -> Vector2:
+	for b: Array in _blds:
+		if int(b[2]) == EAGLE_PLINTH_ID:
+			return _centroid(b[0])
+	return Vector2(float(g[0]), float(g[1]))
+
+
 ## The eagle: a gold body, head and beak, two raised wings (about 7 m span) and a tail, facing -Z.
 static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
 	var gold: Color = EAGLE_GOLD
@@ -1360,8 +1456,24 @@ static func _eagle(body: Kit, glow: Kit, c: Vector3) -> void:
 
 ## Puts the name on the first clear bank south of the column; returns the bearing to it (zero when none).
 func _eagle_text(p: Vector2, water: PackedVector2Array) -> Vector2:
-	if water.size() < 3:
+	var bk: Array = _eagle_bank(p, water)
+	if bk.is_empty():
 		return Vector2.ZERO
+	var q: Vector2 = bk[0]
+	var d: Vector2 = bk[1]
+	var f: Node3D = _frame("EagleName", q, yaw_of(-d))         # the frame's -Z looks back at the column
+	f.set_meta("bearing_deg", bk[2])
+	var body := Kit.new()
+	body.box(Transform3D.IDENTITY, Vector3(0, 0.3, 0), Vector3(8.4, 0.6, 0.7), STONE)
+	_text(f, "Text", "GOLDEN EAGLE", EAGLE_TEXT_H, EAGLE_GOLD, Transform3D(Basis.IDENTITY, Vector3(0, 0.6 + EAGLE_TEXT_H * 0.55, 0.0)), VIS_NEAR)
+	_commit(f, {"body": body}, VIS_NEAR, false)
+	return d
+
+
+## The first clear bank south of the column (0, +-25, +-50, +-80 degrees): [map point, bearing, degrees] ([] = none).
+func _eagle_bank(p: Vector2, water: PackedVector2Array) -> Array:
+	if water.size() < 3:
+		return []
 	for deg: float in [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0]:
 		var d := Vector2(sin(deg_to_rad(deg)), cos(deg_to_rad(deg)))      # +z is south
 		var t: float = 2.0
@@ -1373,14 +1485,8 @@ func _eagle_text(p: Vector2, water: PackedVector2Array) -> Vector2:
 		var side := Vector2(d.y, -d.x)
 		if road_gap(q, 3.0) < 0.5 or building_gap(q, 3.0) < 1.0 or road_gap(q + side * 4.0, 3.0) < 0.5 or road_gap(q - side * 4.0, 3.0) < 0.5:
 			continue
-		var f: Node3D = _frame("EagleName", q, yaw_of(-d))         # the frame's -Z looks back at the column
-		f.set_meta("bearing_deg", deg)
-		var body := Kit.new()
-		body.box(Transform3D.IDENTITY, Vector3(0, 0.3, 0), Vector3(8.4, 0.6, 0.7), STONE)
-		_text(f, "Text", "GOLDEN EAGLE", EAGLE_TEXT_H, EAGLE_GOLD, Transform3D(Basis.IDENTITY, Vector3(0, 0.6 + EAGLE_TEXT_H * 0.55, 0.0)), VIS_NEAR)
-		_commit(f, {"body": body}, VIS_NEAR, false)
-		return d
-	return Vector2.ZERO
+		return [q, d, deg]
+	return []
 
 
 ## The grove keeps 14 m round the column and a 80-degree view lane open toward the name, so the column shows.
@@ -1762,30 +1868,11 @@ const GRANITE: Color = Color("#2B2B2E")
 
 
 func _build_lumiere() -> void:
-	var rd: Dictionary = nearest_road(LUMIERE_KEY, 20.0)
-	if rd.is_empty():
+	var sp: Array = _lumiere_spot()
+	if sp.is_empty():
 		return
-	var dir: Vector2 = rd["dir"]
-	var inward := Vector2(dir.y, -dir.x)
-	var towers := Vector2.ZERO
-	var nt: int = 0
-	for b: Array in _blds:
-		if int(b[2]) in LUMIERE_TOWERS:
-			towers += _centroid(b[0])
-			nt += 1
-	if nt > 0 and inward.dot(towers / float(nt) - LUMIERE_KEY) < 0.0:
-		inward = -inward
-	var edge: float = float(rd["half"]) + float(rd["apron"])
-	var base: Vector2 = (rd["point"] as Vector2) + inward * (edge + 1.5)
-	var yaw: float = yaw_of(inward)
-	var right := Vector2(cos(yaw), -sin(yaw))
-	var p: Vector2 = base
-	for k: int in range(10):           # step in until the monolith and the guardhouse stand clear of the towers
-		var q: Vector2 = base + inward * float(k)
-		if building_gap(q - right * 6.0, 4.0) >= 2.0 and building_gap(q + right * 7.0 + inward * 3.0, 5.0) >= 2.5 \
-				and road_gap(q - right * 6.0, 3.0) >= 0.6 and road_gap(q + right * 7.0 + inward * 3.0, 4.0) >= 2.0:
-			p = q
-			break
+	var p: Vector2 = sp[0]
+	var yaw: float = sp[1]
 	var f: Node3D = _frame("Lumiere", p, yaw)
 	var body := Kit.new()
 	var glow := Kit.new()
@@ -1843,6 +1930,33 @@ void fragment() {
 	ALBEDO = hue(h) * energy;
 }
 """
+
+
+## The entrance frame on the drive off D1 at LUMIERE_KEY: [map point, yaw (-Z into the drive)] ([] = no D1 near).
+func _lumiere_spot() -> Array:
+	var rd: Dictionary = nearest_road(LUMIERE_KEY, 20.0)
+	if rd.is_empty():
+		return []
+	var dir: Vector2 = rd["dir"]
+	var inward := Vector2(dir.y, -dir.x)
+	var towers := Vector2.ZERO
+	var nt: int = 0
+	for b: Array in _blds:
+		if int(b[2]) in LUMIERE_TOWERS:
+			towers += _centroid(b[0])
+			nt += 1
+	if nt > 0 and inward.dot(towers / float(nt) - LUMIERE_KEY) < 0.0:
+		inward = -inward
+	var edge: float = float(rd["half"]) + float(rd["apron"])
+	var base: Vector2 = (rd["point"] as Vector2) + inward * (edge + 1.5)
+	var yaw: float = yaw_of(inward)
+	var right := Vector2(cos(yaw), -sin(yaw))
+	for k: int in range(10):           # step in until the monolith and the guardhouse stand clear of the towers
+		var q: Vector2 = base + inward * float(k)
+		if building_gap(q - right * 6.0, 4.0) >= 2.0 and building_gap(q + right * 7.0 + inward * 3.0, 5.0) >= 2.5 \
+				and road_gap(q - right * 6.0, 3.0) >= 0.6 and road_gap(q + right * 7.0 + inward * 3.0, 4.0) >= 2.0:
+			return [q, yaw]
+	return [base, yaw]
 
 
 static func _mat_rainbow() -> ShaderMaterial:
@@ -2029,22 +2143,11 @@ const STEEL: Color = Color("#8E9499")
 
 
 func _build_island() -> void:
-	var rd: Dictionary = nearest_road(ROUTE_START, 30.0)
-	var dir: Vector2 = rd["dir"] if not rd.is_empty() else Vector2.RIGHT
-	var side := Vector2(-dir.y, dir.x)
-	var spot := Vector2(INF, INF)
-	var rad: float = 4.0
-	while rad <= 36.0 and spot.x == INF:
-		var cnt: int = maxi(8, int(TAU * rad / 4.0))
-		for k: int in range(cnt):
-			var a: float = TAU * float(k) / float(cnt)
-			var q: Vector2 = ROUTE_START + Vector2(cos(a), sin(a)) * rad
-			if _oval_ok(q, dir, side):
-				spot = q
-				break
-		rad += 2.0
-	if spot.x == INF:
+	var sp: Array = _island_spot()
+	if sp.is_empty():
 		return
+	var spot: Vector2 = sp[0]
+	var dir: Vector2 = sp[1]
 	var f: Node3D = _frame("BeverlyIsland", spot, yaw_of(dir))
 	var body := Kit.new()
 	var rx: float = ISLAND_R.y        # local x across the drive, local z along it
@@ -2066,6 +2169,23 @@ func _build_island() -> void:
 	_palm_grove("BeverlyIslandPalms", palms, 1302, VIS_NEAR, true)
 
 
+## The island's spot: the nearest clear oval round the route start, [map point, drive direction] ([] = none).
+func _island_spot() -> Array:
+	var rd: Dictionary = nearest_road(ROUTE_START, 30.0)
+	var dir: Vector2 = rd["dir"] if not rd.is_empty() else Vector2.RIGHT
+	var side := Vector2(-dir.y, dir.x)
+	var rad: float = 4.0
+	while rad <= 36.0:
+		var cnt: int = maxi(8, int(TAU * rad / 4.0))
+		for k: int in range(cnt):
+			var a: float = TAU * float(k) / float(cnt)
+			var q: Vector2 = ROUTE_START + Vector2(cos(a), sin(a)) * rad
+			if _oval_ok(q, dir, side):
+				return [q, dir]
+		rad += 2.0
+	return []
+
+
 func _oval_ok(q: Vector2, along: Vector2, side: Vector2) -> bool:
 	if cine_gap(q) < CINE_CLEAR_M or anchor_gap(q) < 3.0:
 		return false
@@ -2079,16 +2199,26 @@ func _oval_ok(q: Vector2, along: Vector2, side: Vector2) -> bool:
 	return true
 
 
-## The 35 m lattice mast (telecom_mast, SV13.4) on the nearest clear ground: three legs, rings and braces, the panel
-## antennas and dishes, a red light on top at night.
-func _build_mast() -> void:
+## The mast's spot: the nearest clear ground to telecom_mast, [map point, key] ([] = no key or no clear ground).
+func _mast_spot() -> Array:
 	var m: Variant = md.landmark("telecom_mast")
 	if not (m is Array and (m as Array).size() >= 2):
-		return
+		return []
 	var key := Vector2(float(m[0]), float(m[1]))
 	var p: Vector2 = free_spot(key, 4.0, 40.0, 2.0)
 	if not _spot_ok(p, 4.0):
+		return []
+	return [p, key]
+
+
+## The 35 m lattice mast (telecom_mast, SV13.4) on the nearest clear ground: three legs, rings and braces, the panel
+## antennas and dishes, a red light on top at night.
+func _build_mast() -> void:
+	var sp: Array = _mast_spot()
+	if sp.is_empty():
 		return
+	var p: Vector2 = sp[0]
+	var key: Vector2 = sp[1]
 	var f: Node3D = _frame("TelecomMast", p, 0.0)
 	f.set_meta("moved_m", p.distance_to(key))
 	var body := Kit.new()
@@ -2137,24 +2267,15 @@ func _build_mast() -> void:
 ## The D1 overhead sign gantry (d1_gantry, SV13.5): two posts outside the carriageway and its apron, a truss beam and
 ## the green direction board facing the oncoming route traffic (-Z).
 func _build_gantry() -> void:
-	var g: Variant = md.landmark("d1_gantry")
-	if not (g is Array and (g as Array).size() >= 3):
+	var sp: Array = _gantry_spot()
+	if sp.is_empty():
 		return
-	var p := Vector2(float(g[0]), float(g[1]))
-	var rd: Dictionary = nearest_road(p, 20.0)
-	if rd.is_empty():
-		return
-	var yaw: float = deg_to_rad(float(g[2]))
-	var c: Vector2 = rd["point"]
+	var c: Vector2 = sp[0]
+	var yaw: float = sp[1]
+	var xs: Array[float] = []
+	xs.assign(sp[2])
 	var f: Node3D = _frame("D1Gantry", c, yaw)
 	var right := Vector2(cos(yaw), -sin(yaw))
-	var edge: float = float(rd["half"]) + float(rd["apron"])
-	var xs: Array[float] = []
-	for s: float in [-1.0, 1.0]:
-		var x: float = edge + 0.5
-		while x < edge + 5.0 and road_gap(c + right * s * x, 3.0) < 0.45:
-			x += 0.25
-		xs.append(s * x)
 	f.set_meta("posts", xs)
 	var body := Kit.new()
 	var atlas := Kit.new()
@@ -2183,6 +2304,27 @@ func _build_gantry() -> void:
 		body.box(Transform3D.IDENTITY, Vector3(x, top - 1.4 - 0.05, 0.15), Vector3(0.12, 0.2, 0.12), STEEL)
 	f.set_meta("clear_m", y0)
 	_commit(f, {"body": body, "atlas": atlas}, VIS_MID)
+
+
+## The gantry over D1 at d1_gantry: [centre on the road, yaw, the two post offsets along local x] ([] = none).
+func _gantry_spot() -> Array:
+	var g: Variant = md.landmark("d1_gantry")
+	if not (g is Array and (g as Array).size() >= 3):
+		return []
+	var rd: Dictionary = nearest_road(Vector2(float(g[0]), float(g[1])), 20.0)
+	if rd.is_empty():
+		return []
+	var yaw: float = deg_to_rad(float(g[2]))
+	var c: Vector2 = rd["point"]
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var edge: float = float(rd["half"]) + float(rd["apron"])
+	var xs: Array[float] = []
+	for sv: float in [-1.0, 1.0]:
+		var x: float = edge + 0.5
+		while x < edge + 5.0 and road_gap(c + right * sv * x, 3.0) < 0.45:
+			x += 0.25
+		xs.append(sv * x)
+	return [c, yaw, xs]
 
 
 static func _bar(k: Kit, a: Vector3, b: Vector3, r: float, col: Color) -> void:

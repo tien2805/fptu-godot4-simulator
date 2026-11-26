@@ -103,3 +103,38 @@ the test checks every shape.
   instead of 25.0, so `vgp_gate` is [2198.48, 246.96, -69.9]; `assets/data/mapdata.json` regenerated, and that key is the
   only byte that changed (the unchanged generator reproduced the shipped file exactly first). `_build_gate` stands at the
   key; the slide loop stays only as a guard that warns. The test now asks for no slide.
+- [x] **B2.2. `static func keepout(md: MapData) -> Array`**: 13 discs `[Vector2 centre, float r]` on the shipped map, the
+  same shape as MapBuilder's `palm_keepout` / RoadDress's `keep` / StreetLayer's `extra_keep`:
+  - the gate key, r 18 (12 m half span + the 4 m caps, plus 2);
+  - the mall canopy (4.8 m out from `mall_entrance`), r 14;
+  - the D2A arch, r 7; the Glory Heights and Oasis signs, r 6;
+  - the eagle column r 8, its name r 6, and r 10 where the line column -> name meets the road (the verge palm that hid
+    the column in rs_eagle);
+  - the Lumière monolith's road side (local (-6, 0, 3)), r 8;
+  - the telecom mast r 6, each D1 gantry post r 3, the Beverly island r 10.
+
+  It builds nothing: it indexes the map once per MapData (about 18-24 ms, cached) and runs the same spot searches the
+  builders now share (`_arch_spot`, `_eagle_spot`, `_eagle_bank`, `_lumiere_spot`, `_mast_spot`, `_gantry_spot`,
+  `_island_spot`), so the discs sit where build() puts the pieces. test_landmarks checks every built piece lies in a disc.
+- [x] **B2.3. Integrator lines** (not in this branch: roads' and street's files). Each does nothing when Landmarks.gd is
+  absent. The call goes through `Script.call` so no file names the `Landmarks` class (checked headless with a probe
+  script: 13 discs; the absent path adds nothing).
+  1. `scripts/MapBuilder.gd`, `_palm_context`, right after the `for k: Variant in o["palm_keepout"]:` loop (before
+     `var no_go: Array = []`):
+     ```gdscript
+     	if ResourceLoader.exists("res://scripts/city/Landmarks.gd"):   # phố thật landmarks: no palm on the gate, the monolith, the eagle view
+     		keep.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", md))
+     ```
+  2. `scripts/city/RoadDress.gd`, `_context`, right after `var keep: Array = (pc["keep"] as Array).duplicate()`:
+     ```gdscript
+     	if ResourceLoader.exists("res://scripts/city/Landmarks.gd"):   # phố thật landmarks: no street tree through the gate
+     		keep.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", md))
+     ```
+     Note: `_context` builds `keep` from `MapBuilder._palm_context`, so with line 1 in, the discs arrive twice. That is
+     harmless (13 more distance checks per tree), but line 2 can be dropped when line 1 goes in.
+  3. `scripts/roam/StreetLayer.gd`, `attach`, right after the story-anchor loop (before `LookSwitch.ensure_loaded()`):
+     ```gdscript
+     	if ResourceLoader.exists("res://scripts/city/Landmarks.gd"):   # phố thật landmarks: infill lots and props stay off them
+     		extra.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", m))
+     ```
+  The cache is a static var, filled on the first call. All three callers run on the main thread at build time.
