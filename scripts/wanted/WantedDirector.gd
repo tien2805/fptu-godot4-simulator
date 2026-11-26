@@ -28,7 +28,14 @@
 #     or more adds BIKE_HIT_HEAT, BIKE_TRIPLE_N inside BIKE_TRIPLE_S add BIKE_TRIPLE_HEAT more; never in a mission, a
 #     cinematic or within MARKER_FREE_M of a shown story marker;
 #   - the catch on the bike: a pursuer bike (RoamTraffic.pursuer_near) within BIKE_CATCH_R of the riding player for
-#     BIKE_CATCH_S (checked at the slow tick) blows the whistle and pulls him over: he gets off, then the catch.
+#     BIKE_CATCH_S (checked at the slow tick) blows the whistle and pulls him over: he gets off, then the catch;
+#   - the ladder (10.3) on the streets: 1 star one dân phòng (RoamTraffic.Kind.DAN_PHONG, role "dan_phong") in place of
+#     a police bike; a catch at 1 star (anywhere) is the FINE_CV fine when the wallet holds it (the stars clear), else the
+#     bust; 2 stars the pursuing police bikes box the riding player in (police_slot: one BOX_AHEAD_M ahead, one BOX_SIDE_M
+#     beside); 3 stars the cô tổ trưởng on foot (role "to_truong") and the xe loa phường (Kind.LOA_VAN): a slow observer
+#     whose sight keeps the search circle on the player (not "seen": the lose timer runs) and who names the offence every
+#     VAN_SAY_S (Megaphone when that script exists, else a Label3D line). The aunty and the van count toward MAX_OFFICERS.
+#     The HUD line by stars: label_for(stars, campus).
 class_name WantedDirector
 extends Node3D
 
@@ -43,6 +50,8 @@ signal busted(catcher: String)
 signal service_started(on_campus: bool)
 ## w10-world2: a pursuer bike pulled the riding player over (vehicle index), just before the catch.
 signal pulled_over(idx: int)
+## w10-world2: a catch at one star paid the fine on the spot.
+signal fined(amount: int)
 
 const STAR_HEAT: Array[float] = [4.0, 12.0, 25.0]
 const LOSE_S: Array[float] = [12.0, 20.0, 30.0]
@@ -56,6 +65,9 @@ const CHEST_Y: float = 1.3
 const CIRCLE_AFTER_S: float = 0.5
 const LABEL_CAMPUS: String = "BẢO VỆ ĐANG TÌM"
 const LABEL_STREET: String = "CẢNH SÁT ĐANG TRUY"
+const LABEL_WATCH: String = "DÂN PHÒNG ĐANG TÌM"       # w10-world2: 1 star on the streets
+const LABEL_MR_T: String = "MR.T ĐANG TÌM"             # 2-3 stars on campus
+const LABEL_BLOCK: String = "CẢ KHU PHỐ ĐANG TÌM"      # 3 stars on the streets
 const GUARDS: Array[int] = [2, 4, 6]
 const SPAWN_MIN: float = 25.0
 const SPAWN_MAX: float = 45.0
@@ -103,6 +115,21 @@ const BIKE_TRIPLE_HEAT: float = 4.0
 const MARKER_FREE_M: float = 150.0
 const BIKE_CATCH_R: float = 6.0
 const BIKE_CATCH_S: float = 3.0
+const FINE_CV: int = 50
+const T_FINE: String = "Đóng phạt 50 Cóc Vàng tại chỗ"
+const T_FINE_LINE: String = "Lần sau chú phạt nặng hơn đấy!"
+const BOX_AHEAD_M: float = 5.0
+const BOX_SIDE_M: float = 2.4
+const VAN_SAY_S: float = 6.0
+const VAN_SAY_SHOW_S: float = 3.5
+const MEGAPHONE: String = "res://scripts/audio/Megaphone.gd"
+## The van's offence lines by WantedDirector.last_cause (the rest: "").
+const VAN_LINES: Dictionary = {
+	"bike_hit": "Loa loa! Thanh niên chạy xe tông người đi đường, bà con chú ý!",
+	"dat_xe": "Loa loa! Có bạn phóng xe trong sân, xuống dắt bộ ngay!",
+	"officer": "Loa loa! Có đối tượng xô ngã cán bộ, bà con chú ý!",
+	"": "Loa loa! Có đối tượng gây rối trật tự khu phố, bà con chú ý!",
+}
 
 var heat: float = 0.0
 var stars: int = 0
@@ -186,6 +213,21 @@ var bike_hits: int = 0
 var _hit_times: Array[float] = []
 var bike_catch_t: float = 0.0
 var bike_catches: int = 0
+## The ladder: fines paid, the van (RoamTraffic index, -1 none) and whether it sees him, the box-in slots (vehicle
+## indices: [ahead, beside]).
+var fines: int = 0
+var van_idx: int = -1
+var van_sees: bool = false
+var van_says: int = 0
+var van_line: String = ""
+var box: Array[int] = []
+## A pursuer bike chasing the riding player off its lane (within SIGHT_R) sees him: the lose timer waits (slow tick).
+var chase_sees: bool = false
+var _van_t: float = 0.0
+var _van_label: Label3D = null
+var _van_mega: Object = null
+var _van_label_left: float = 0.0
+var _bike_node: Node3D = null
 
 
 ## opts: player, roam (FreeRoam: roam_position, find_free_spot, play_cinematic, bike), md (MapData: campus plot), traffic,
@@ -197,6 +239,7 @@ func setup(opts: Dictionary) -> void:
 	traffic = opts.get("traffic")
 	if traffic:
 		traffic.police_target_fn = target_pos
+		traffic.police_slot_fn = police_slot    # w10-world2: the box-in
 		traffic.police_arrived.connect(_on_police_arrived)
 	vice_hud = opts.get("vice_hud")
 	classic_stars = opts.get("classic_stars")
@@ -311,6 +354,7 @@ func tick(delta: float) -> void:
 		seen = false                         # w10-world2: in a hide spot or the room nobody sees him (no rays)
 	else:
 		_los_step()
+		seen = seen or chase_sees            # w10-world2: the bike chasing him sees him
 	if seen:
 		seen_t = 0.0
 		last_seen = target
@@ -469,6 +513,8 @@ func set_stars(n: int, as_escape: bool = false) -> void:
 func _slow_tick() -> void:
 	in_room = roam != null and bool(roam.get_meta(&"in_room", false))
 	_bike_catch_step()
+	_box_step()
+	_van_step()
 	_tell_check()
 	if telling_off:
 		_blink = not _blink
@@ -634,15 +680,147 @@ func _pull_over(idx: int) -> void:
 	bike_catches += 1
 	StingerAudio.one_shot(self, "whistle", -2.0)
 	pulled_over.emit(idx)
-	_caught("police", null)
+	var dp: bool = idx < traffic.vehicles.size() and (traffic.vehicles[idx] as RoamTraffic.Vehicle).kind == RoamTraffic.Kind.DAN_PHONG
+	_caught("dan_phong" if dp else "police", null)
 
 
-## A catch by `role` (o = the officer, null for a pursuer bike): the bust.
+## A catch by `role` (o = the officer, null for a pursuer bike): at one star the fine when he can pay, else the bust.
 func _caught(role: String, o: Officer) -> void:
+	if stars == 1 and pay_fine(o):
+		return
 	if o != null:
 		bust(o)
 	else:
 		bust_as(role)
+
+
+## The 1-star fine (spec 10.3): FINE_CV from the wallet on the spot, the catcher's line, the stars clear (no escape).
+## false (the bust instead) when the wallet is short.
+func pay_fine(o: Officer = null) -> bool:
+	if state != "free" or not Progress.spend(FINE_CV, "phạt"):
+		return false
+	fines += 1
+	catch_t = 0.0
+	bike_catch_t = 0.0
+	if o != null and is_instance_valid(o):
+		o.say(T_FINE_LINE)
+	if roam != null and roam.has_method("flash_hint"):
+		roam.call("flash_hint", T_FINE)
+	fined.emit(FINE_CV)
+	clear()
+	last_clear = "fine"
+	return true
+
+
+# ---------------------------------------------------------------------------
+# w10-world2: the box-in and the xe loa phường (spec 10.3)
+# ---------------------------------------------------------------------------
+## RoamTraffic.police_slot_fn: where pursuing bike idx rides: the box-in slots at 2+ stars (one BOX_AHEAD_M ahead of the
+## riding player, one BOX_SIDE_M to his right), null for the rest (RoamTraffic's point behind him).
+func police_slot(idx: int) -> Variant:
+	var k: int = box.find(idx)
+	if k < 0:
+		return null
+	if _bike_node == null or not is_instance_valid(_bike_node):
+		var b: Variant = roam.get("bike") if roam else null
+		_bike_node = b as Node3D if b is Node3D else null
+		if _bike_node == null:
+			return null
+	var xf: Transform3D = _bike_node.global_transform
+	var fwd := Vector3(-xf.basis.z.x, 0.0, -xf.basis.z.z)
+	fwd = fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3(0.0, 0.0, -1.0)
+	var p: Vector3 = xf.origin + (fwd * BOX_AHEAD_M if k == 0 else Vector3(-fwd.z, 0.0, fwd.x) * BOX_SIDE_M)
+	return Vector2(p.x, p.z)
+
+
+## At the slow tick: the box-in slots go to the two nearest pursuing police bikes (2+ stars, riding, streets); a bike
+## chasing him off its lane within SIGHT_R sees him (chase_sees).
+func _box_step() -> void:
+	box.clear()
+	chase_sees = false
+	if stars == 0 or traffic == null or not mounted() or state != "free":
+		return
+	var t2 := Vector2(target.x, target.z)
+	var near: Array = []
+	for v: Variant in traffic.vehicles:
+		var c: RoamTraffic.Vehicle = v
+		if not c.active or not c.pursuing:
+			continue
+		var d: float = c.pos.distance_to(t2)
+		chase_sees = chase_sees or d <= SIGHT_R
+		if c.kind == RoamTraffic.Kind.POLICE and stars >= 2:
+			near.append([d, c.idx])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	for i: int in mini(2, near.size()):
+		box.append(int(near[i][1]))
+
+
+## At the slow tick: the van rides while there are 3 stars on the streets; its sight keeps last_seen on the player (the
+## search circle follows him); every VAN_SAY_S it names the offence.
+func _van_step() -> void:
+	if van_idx >= 0 and (traffic == null or not traffic.is_police_riding(van_idx)):
+		van_idx = -1                         # stopped (lost him) or recycled: a fresh one comes at the next maintain
+	if van_idx >= 0 and (stars < 3 or state != "free" or is_campus(target)):
+		traffic.release_vehicle(van_idx)
+		van_idx = -1
+	van_sees = false
+	if van_idx < 0:
+		_van_say_tick()
+		return
+	var body: Node3D = traffic.vehicles[van_idx].body
+	van_sees = can_see(body)
+	if van_sees and not seen:
+		last_seen = target
+	_van_t -= SLOW_S
+	if _van_t <= 0.0:
+		_van_t = VAN_SAY_S
+		_van_say(body)
+	_van_say_tick()
+
+
+func _van_say(body: Node3D) -> void:
+	van_line = String(VAN_LINES.get(last_cause, VAN_LINES[""]))
+	van_says += 1
+	if ResourceLoader.exists(MEGAPHONE):
+		if _van_mega == null or not is_instance_valid(_van_mega) or (_van_mega as Node).get_parent() != body:
+			var m: Script = load(MEGAPHONE)
+			_van_mega = m.call("attach", body, van_line)
+		if _van_mega != null:
+			_van_mega.call("say", van_line)
+			return
+	if _van_label == null or not is_instance_valid(_van_label):
+		_van_label = Label3D.new()
+		_van_label.name = "VanLine"
+		_van_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_van_label.font_size = 36
+		_van_label.pixel_size = 0.005
+		_van_label.outline_size = 10
+		_van_label.outline_modulate = Color(0.08, 0.04, 0.12, 0.95)
+		_van_label.modulate = Color("#FFE27A")
+		_van_label.no_depth_test = true
+		_van_label.width = 520.0
+		_van_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _van_label.get_parent() != body:
+		if _van_label.get_parent() != null:
+			_van_label.get_parent().remove_child(_van_label)
+		body.add_child(_van_label)
+		_van_label.position = Vector3(0.0, 2.9, 0.0)
+	_van_label.text = van_line
+	_van_label.visible = true
+	_van_label_left = VAN_SAY_SHOW_S
+
+
+func _van_say_tick() -> void:
+	if _van_label_left <= 0.0:
+		return
+	_van_label_left -= SLOW_S
+	if _van_label_left <= 0.0 and _van_label != null and is_instance_valid(_van_label):
+		_van_label.visible = false
+
+
+## The van and the aunty count toward MAX_OFFICERS.
+func officer_load() -> int:
+	return _officers.size() + (1 if van_idx >= 0 else 0)
 
 
 ## One way-out tip a star rise, each once a run (TIPS): the first not yet shown whose star count fits.
@@ -700,7 +878,7 @@ func _on_stars_changed() -> void:
 func refresh_hud() -> void:
 	var campus: bool = is_campus(target_pos())
 	_was_campus = 1 if campus else 0
-	var label: String = LABEL_CAMPUS if campus else LABEL_STREET
+	var label: String = label_for(stars, campus)
 	var shown: int = stars if state == "free" else 0
 	var tell: bool = telling_off and shown == 0 and state == "free"
 	if vice_hud:
@@ -711,6 +889,16 @@ func refresh_hud() -> void:
 	if classic_stars:
 		classic_stars.set_filled(shown)
 		classic_stars.visible = (shown > 0 or (tell and _blink)) and not hud_hidden and not ViceHUD.style_active()
+
+
+## w10-world2: the HUD line by stars (spec 10.3): 1 star "BẢO VỆ ĐANG TÌM" on campus, "DÂN PHÒNG ĐANG TÌM" on the streets;
+## 2 stars "MR.T ĐANG TÌM" / "CẢNH SÁT ĐANG TRUY"; 3 stars "MR.T ĐANG TÌM" / "CẢ KHU PHỐ ĐANG TÌM".
+static func label_for(n: int, campus: bool) -> String:
+	if n <= 1:
+		return LABEL_CAMPUS if campus else LABEL_WATCH
+	if campus:
+		return LABEL_MR_T
+	return LABEL_STREET if n == 2 else LABEL_BLOCK
 
 
 ## The search circle (x, z, radius) while nobody has seen the player for CIRCLE_AFTER_S; ZERO otherwise.
@@ -793,7 +981,7 @@ func search_radius() -> float:
 ## Spawn an officer (role "guard" | "mr_t" | "police") at `at` or at a free spot 25-45 m from the player, out of view when
 ## possible. null when the cap is reached or no spot is found.
 func spawn_officer(role: String, at: Variant = null) -> Officer:
-	if _officers.size() >= MAX_OFFICERS:
+	if officer_load() >= MAX_OFFICERS:
 		return null
 	var pos: Variant = at if at is Vector3 else _spawn_point(role)
 	if not (pos is Vector3):
@@ -872,7 +1060,8 @@ func _maintain() -> void:
 func _trim_surplus() -> void:
 	var extra_g: int = count_role("guard") - GUARDS[stars - 1]
 	var extra_t: int = count_role("mr_t") - (1 if stars >= 2 else 0)
-	if extra_g <= 0 and extra_t <= 0:
+	var extra_a: int = count_role("to_truong") - (1 if stars == 3 else 0)
+	if extra_g <= 0 and extra_t <= 0 and extra_a <= 0:
 		return
 	for o: Officer in officers():
 		if o.role == "guard" and extra_g > 0 and not _in_view(o.global_position):
@@ -881,6 +1070,9 @@ func _trim_surplus() -> void:
 		elif o.role == "mr_t" and extra_t > 0 and not _in_view(o.global_position):
 			_despawn(o)
 			extra_t -= 1
+		elif o.role == "to_truong" and extra_a > 0 and not _in_view(o.global_position):
+			_despawn(o)
+			extra_a -= 1
 
 
 ## One spawn of the current maintain budget: campus guards up to GUARDS[stars], then Mr.T from 2 stars; streets:
@@ -898,11 +1090,24 @@ func _spawn_one() -> void:
 			_spawn_budget = 0
 		return
 	_prune_pending()
-	var police: int = count_role("police")
-	var free_slots: int = MAX_OFFICERS - (_officers.size() - police)
+	if stars == 3:                           # w10-world2: the van, then the cô tổ trưởng, before the bikes
+		if van_idx < 0 and traffic and officer_load() < MAX_OFFICERS:
+			var vi: int = traffic.spawn_police(RoamTraffic.Kind.LOA_VAN)
+			if vi >= 0:
+				van_idx = vi
+				_van_t = 1.0
+				_ex_dirty = true
+				return
+		if count_role("to_truong") == 0 and officer_load() < MAX_OFFICERS:
+			if spawn_officer("to_truong") != null:
+				return
+	var kind: int = RoamTraffic.Kind.DAN_PHONG if stars == 1 else RoamTraffic.Kind.POLICE
+	var role: String = "dan_phong" if stars == 1 else "police"
+	var police: int = count_role(role)
+	var free_slots: int = MAX_OFFICERS - (officer_load() - police)
 	var want: int = mini(BIKES[stars - 1] + (BIKES[2] if second_wave else 0), free_slots)
-	if police + pending_bikes.size() < want:
-		if not _send_bike():
+	if police + _pending_of(kind) < want:
+		if not _send_bike(kind):
 			_spawn_budget = 0
 	else:
 		_spawn_budget = 0
@@ -939,16 +1144,26 @@ func _retire(delta: float) -> void:
 			_despawn(o)
 
 
-## A police bike from the traffic, or (no traffic / no lane spot) a police officer on foot (plan P9).
-func _send_bike() -> bool:
+## A police bike (w10-world2: or a dân phòng) from the traffic, or (no traffic / no lane spot) the officer on foot
+## (plan P9).
+func _send_bike(kind: int = RoamTraffic.Kind.POLICE) -> bool:
 	if traffic:
-		var idx: int = traffic.spawn_police()
+		var idx: int = traffic.spawn_police(kind)
 		if idx >= 0:
 			pending_bikes.append(idx)
 			bikes_sent += 1
 			_ex_dirty = true                     # a police body may have just been built
 			return true
-	return spawn_officer("police") != null
+	return spawn_officer("dan_phong" if kind == RoamTraffic.Kind.DAN_PHONG else "police") != null
+
+
+## Pending bikes of one kind.
+func _pending_of(kind: int) -> int:
+	var n: int = 0
+	for i: int in pending_bikes:
+		if traffic and i >= 0 and i < traffic.vehicles.size() and (traffic.vehicles[i] as RoamTraffic.Vehicle).kind == kind:
+			n += 1
+	return n
 
 
 func _prune_pending() -> void:
@@ -964,13 +1179,16 @@ func _on_police_arrived(idx: int, at: Vector3) -> void:
 			traffic.release_police()         # arrived after the level ended: nobody gets off, the rest stop
 		return
 	var spot: Variant = roam.call("find_free_spot", at, at.y, 3) if roam and roam.has_method("find_free_spot") else at
-	var o: Officer = spawn_officer("police", spot if spot is Vector3 else at)
+	var dp: bool = traffic != null and (traffic.vehicles[idx] as RoamTraffic.Vehicle).kind == RoamTraffic.Kind.DAN_PHONG
+	var o: Officer = spawn_officer("dan_phong" if dp else "police", spot if spot is Vector3 else at)
 	if o:
 		o.bike_idx = idx
 
 
 func _release_bikes() -> void:
 	pending_bikes.clear()
+	van_idx = -1
+	box.clear()
 	if traffic:
 		traffic.release_police()
 
@@ -999,11 +1217,11 @@ func _check_catch(delta: float) -> void:
 		_catch_o = near                      # another officer took the closest slot: his own 1.5 s
 		catch_t = 0.0
 	if player.is_knocked_down():
-		bust(near)
+		_caught(near.role, near)
 		return
 	catch_t += delta
 	if catch_t >= CATCH_S - 1e-6:
-		bust(near)
+		_caught(near.role, near)
 
 
 ## Freeze, "BỊ TÓM!" stamp, then the busted cutscene (A1 CinePlayer through FreeRoam.play_cinematic), then community service.
@@ -1038,7 +1256,7 @@ func _on_stamp_done() -> void:
 	stamp = null
 	state = "cutscene"
 	var tl: CineTimeline = (load(BUSTED_TIMELINE) as GDScript).new()
-	tl.set("catcher", catcher)
+	tl.set("catcher", "guard" if catcher == "dan_phong" else catcher)   # the cutscene knows guard, police, mr_t
 	tl.build()
 	var opts: Dictionary = cine_opts.duplicate()
 	opts["xf"] = Transform3D(Basis(Vector3.UP, player.facing_yaw()), player.global_position)

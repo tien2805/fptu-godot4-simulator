@@ -3,11 +3,15 @@
 # rider, siren) appears on a lane heading toward the player, rides at 12 m/s, dismounts within 15 m (police_arrived beside
 # the bike, the bike stays halted, the rider leaves the seat), or within 60 m once it stops getting closer; civil traffic
 # counts ignore police; shooting a riding police bike makes its rider dismount; release_police parks the riders.
-# B (WantedDirector on the streets) 1 / 2 / 3 bikes by stars, each arrival becomes a police officer on foot with its bike
-# index, a second wave of 3 after 30 s at 3 stars, and without traffic the police arrive on foot.
+# B (WantedDirector on the streets) w10-world2: 1 star one dân phòng scooter (40 km/h, no siren) whose rider gets off as a
+# "dan_phong" officer; 3 stars 3 police bikes, the xe loa phường van (never gets off, names the offence) and the cô tổ
+# trưởng, all under MAX_OFFICERS; each arrival becomes an officer on foot with its bike index, a second wave of 3 after
+# 30 s at 3 stars, and without traffic the police arrive on foot.
 # Busting is off (catch_enabled = false) in A and B. C (w10-world2, spec 10.2): with the player riding, the bikes leave
 # their lanes within 20 m and chase him (police_state stays "ride", nobody gets off), and a bike within 6 m for 3 s
-# blows the whistle and pulls him over: he gets off, then the bust as "police".
+# blows the whistle and pulls him over: he gets off, then the bust as "police"; at 2 stars the two nearest pursuing
+# bikes take the box-in slots (one ahead, one beside). D: at 1 star the dân phòng pulls him over and he pays the 50 CV
+# fine (the stars clear, no bust); with less than 50 CV the same catch is the bust.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_police_bikes.gd
 extends SceneTree
@@ -30,6 +34,9 @@ var wc: WantedDirector
 var rider_bike: Node3D
 var min_d: float = INF
 var pulled: Array[int] = []
+var box_d: float = INF
+var sm: Node
+var fined_n: int = 0
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -121,6 +128,8 @@ func _on_physics() -> void:
 			_part_b(t)
 		"c":
 			_part_c(t)
+		"d":
+			_part_d(t)
 
 
 func _start_b() -> void:
@@ -138,18 +147,41 @@ func _part_b(t: int) -> void:
 	if t == 2:
 		wanted.add_heat(4.0)
 	if t == 6:
-		_check(wanted.pending_bikes.size() == 1 and wanted.count_role("police") == 0, "1 star on the streets: one police bike on its way")
-	if t > 6 and t < 900 and wanted.count_role("police") == 1 and not has_meta("b1"):
+		var dp: bool = wanted.pending_bikes.size() == 1 and traffic.vehicles[wanted.pending_bikes[0]].kind == RoamTraffic.Kind.DAN_PHONG
+		_check(dp and wanted.count_role("police") == 0, "1 star on the streets: one dân phòng on his way, no police bike")
+		if dp:
+			var c: RoamTraffic.Vehicle = traffic.vehicles[wanted.pending_bikes[0]]
+			_check(is_equal_approx(c.cruise, RoamTraffic.DAN_PHONG_SPEED) and c.pursuer and not c.police and c.body.get_node_or_null("SirenR") == null
+				and c.body.get_node_or_null("Armband") != null, "the dân phòng scooter: 40 km/h, a pursuer, no siren, the armband rider")
+			_check(WantedDirector.label_for(1, false) == WantedDirector.LABEL_WATCH, "the HUD line: DÂN PHÒNG ĐANG TÌM")
+	if t > 6 and t < 900 and wanted.count_role("dan_phong") == 1 and not has_meta("b1"):
 		set_meta("b1", true)
 		var o: Officer = wanted.officers()[0]
-		_check(o.role == "police" and o.bike_idx >= 0 and traffic.vehicles[o.bike_idx].police, "the arrival becomes a police officer on foot, linked to his bike")
+		_check(o.role == "dan_phong" and o.bike_idx >= 0 and traffic.vehicles[o.bike_idx].kind == RoamTraffic.Kind.DAN_PHONG, "the arrival becomes a dân phòng on foot, linked to his scooter")
 		wanted.add_heat(21.0)
 		set_meta("t3", t)
-	if has_meta("t3") and t == int(get_meta("t3")) + 130:
-		_check(wanted.stars == 3 and wanted.count_role("police") + wanted.pending_bikes.size() == 3, "3 stars: 3 police (bikes on the way + on foot) (%d + %d)" % [wanted.count_role("police"), wanted.pending_bikes.size()])
+		arrivals.clear()
+	if has_meta("t3") and t == int(get_meta("t3")) + 200:
+		var pol: int = wanted.count_role("police") + wanted._pending_of(RoamTraffic.Kind.POLICE)
+		_check(wanted.stars == 3 and pol == 3, "3 stars: 3 police (bikes on the way + on foot) (%d)" % pol)
+		var vi: int = wanted.van_idx
+		_check(vi >= 0 and traffic.vehicles[vi].kind == RoamTraffic.Kind.LOA_VAN and traffic.is_police_riding(vi) and traffic.vehicles[vi].body.get_node_or_null("Loa0") != null,
+			"3 stars: the xe loa phường rides (the car body, the roof loudspeaker)")
+		_check(wanted.count_role("to_truong") == 1, "3 stars: the cô tổ trưởng comes on foot")
+		_check(wanted.van_says >= 1 and wanted.van_line == String(WantedDirector.VAN_LINES[""]), "the van names the offence (%d)" % wanted.van_says)
+		var lbl: Label3D = traffic.vehicles[vi].body.get_node_or_null("VanLine") as Label3D if vi >= 0 else null
+		_check(ResourceLoader.exists(WantedDirector.MEGAPHONE) or (lbl != null and lbl.text == wanted.van_line), "no Megaphone yet: the Label3D line over the van")
+		_check(wanted.officer_load() <= WantedDirector.MAX_OFFICERS, "the aunty and the van count toward MAX_OFFICERS")
 		wanted.three_star_t = WantedDirector.SECOND_WAVE_S - 0.01
-	if has_meta("t3") and t == int(get_meta("t3")) + 270:
-		_check(wanted.second_wave and wanted.count_role("police") + wanted.pending_bikes.size() == 6, "a second wave of 3 after 30 s at 3 stars (%d + %d)" % [wanted.count_role("police"), wanted.pending_bikes.size()])
+	if has_meta("t3") and t == int(get_meta("t3")) + 340:
+		var pol2: int = wanted.count_role("police") + wanted._pending_of(RoamTraffic.Kind.POLICE)
+		_check(wanted.second_wave and pol2 == 6, "a second wave of 3 after 30 s at 3 stars (%d)" % pol2)
+		var van_off: bool = false
+		for a: Array in arrivals:
+			if int(a[0]) == wanted.van_idx:
+				van_off = true
+		_check(wanted.van_idx >= 0 and not van_off, "the van never gets off")
+		_check(wanted.officer_load() <= WantedDirector.MAX_OFFICERS and traffic._police_count() <= RoamTraffic.POLICE_MAX, "under the caps (%d officers, %d bodies)" % [wanted.officer_load(), traffic._police_count()])
 		var w2 := WantedDirector.new()
 		w2.name = "WantedNoTraffic"
 		arena.add_child(w2)
@@ -158,9 +190,9 @@ func _part_b(t: int) -> void:
 		w2.spawn_fn = func(_r: String, near: Vector3) -> Variant: return near + Vector3(30.0, 0.0, 0.0)
 		w2.add_heat(4.0)
 		set_meta("w2", w2)
-	if has_meta("t3") and t == int(get_meta("t3")) + 275:
+	if has_meta("t3") and t == int(get_meta("t3")) + 345:
 		var w3: WantedDirector = get_meta("w2")
-		_check(w3.count_role("police") == 1 and w3.pending_bikes.is_empty(), "without traffic the police arrive on foot (plan P9)")
+		_check(w3.count_role("dan_phong") == 1 and w3.pending_bikes.is_empty(), "without traffic the 1-star dân phòng arrives on foot (plan P9)")
 		_start_c()
 	if t == 900 and not has_meta("b1"):
 		_check(false, "no police officer arrived in part B")
@@ -192,7 +224,9 @@ func _start_c() -> void:
 	arena.add_child(wc)
 	wc.setup({"player": player, "roam": wroam, "traffic": traffic, "is_campus_fn": func(_p: Vector3) -> bool: return false})
 	wc.stamp_manual = true
+	wc.catch_enabled = false                 # first the box-in, then the catch
 	wc.pulled_over.connect(func(i: int) -> void: pulled.append(i))
+	wc.fined.connect(func(_a: int) -> void: fined_n += 1)
 	arrivals.clear()
 	_next("c")
 
@@ -200,14 +234,28 @@ func _start_c() -> void:
 func _part_c(t: int) -> void:
 	if t == 2:
 		wc.add_heat(13.0)
-	if t > 2 and wc.busts == 0:
+	if t > 2 and not wc.catch_enabled:
+		if wc.box.size() == 2:
+			var sl: Variant = wc.police_slot(wc.box[0])
+			if sl is Vector2:
+				box_d = minf(box_d, traffic.vehicles[wc.box[0]].pos.distance_to(sl))
+			var sl2: Variant = wc.police_slot(wc.box[1])
+			if box_d < 2.5 and sl2 is Vector2 and traffic.vehicles[wc.box[1]].pos.distance_to(sl2) < 2.5:
+				set_meta("boxed", true)
+		if has_meta("boxed") or t == 1200:
+			_check(has_meta("boxed"), "2 stars: the pursuing bikes box him in, one ahead, one beside (closest to the ahead slot %.1f m)" % box_d)
+			var ahead: Vector2 = Vector2(rider_bike.global_position.x, rider_bike.global_position.z) + Vector2(0.0, -WantedDirector.BOX_AHEAD_M)
+			_check(wc.police_slot(wc.box[0]) is Vector2 and (wc.police_slot(wc.box[0]) as Vector2).distance_to(ahead) < 0.01 if wc.box.size() > 0 else false,
+				"the ahead slot is 5 m in front of the bike")
+			wc.catch_enabled = true
+	if t > 2 and wc.catch_enabled and wc.busts == 0:
 		var i: int = traffic.pursuer_near(rider_bike.global_position, 100.0)
 		if i >= 0:
 			min_d = minf(min_d, traffic.vehicles[i].pos.distance_to(Vector2(rider_bike.global_position.x, rider_bike.global_position.z)))
 		if not arrivals.is_empty() and not has_meta("off_early"):
 			set_meta("off_early", true)
 			_check(false, "a police rider got off while the player rides")
-	if t > 2 and wc.busts == 1 and not has_meta("c_done"):
+	if t > 2 and wc.catch_enabled and wc.busts == 1 and not has_meta("c_done"):
 		set_meta("c_done", true)
 		_check(traffic.pursue_starts >= 1, "the bikes leave their lanes and chase the riding player (%d)" % traffic.pursue_starts)
 		_check(min_d <= WantedDirector.BIKE_CATCH_R, "a pursuer came within 6 m (%.1f m)" % min_d)
@@ -216,17 +264,59 @@ func _part_c(t: int) -> void:
 		_check(wc.state == "stamp" and wc.catcher == "police" and paused, "then the bust as police (the stamp)")
 		paused = false
 		wc.state = "free"
+		wc.stamp.queue_free()
+		wc.stamp = null
 		wc.clear()
-		_finish()
-	if t == 1500 and not has_meta("c_done"):
+		_start_d()
+	if t == 2400 and not has_meta("c_done"):
 		_check(false, "the riding player was never pulled over (closest %.1f m, pursue starts %d)" % [min_d, traffic.pursue_starts])
+		_finish()
+
+
+func _start_d() -> void:
+	sm = root.get_node_or_null("StageManager")
+	if sm == null:
+		sm = (load("res://scripts/StageManager.gd") as Script).new()
+		sm.name = "StageManager"
+		root.add_child(sm)
+	sm.set("wallet", 60)
+	set_meta("cv0", 60)
+	_remount()
+	_next("d")
+
+
+func _remount() -> void:
+	traffic.release_police()
+	for c: RoamTraffic.Vehicle in traffic.vehicles:
+		if c.pursuer:
+			traffic._park(c)
+	wroam.set("mounted", true)
+	player.visible = false
+	wc.add_heat(4.0)
+
+
+func _part_d(t: int) -> void:
+	if t > 2 and fined_n == 1 and not has_meta("d1"):
+		set_meta("d1", true)
+		_check(wc.stars == 0 and wc.busts == 1 and wc.state == "free" and int(sm.get("wallet")) == 10 and wc.last_clear == "fine",
+			"1 star: the dân phòng pulls him over, he pays 50 CV on the spot, the stars clear, no bust (wallet %d)" % int(sm.get("wallet")))
+		_check((wroam.get("flashes") as Array).has(WantedDirector.T_FINE), "the line: \"%s\"" % WantedDirector.T_FINE)
+		_remount()
+	if has_meta("d1") and wc.busts == 2 and not has_meta("d2"):
+		set_meta("d2", true)
+		_check(fined_n == 1 and wc.state == "stamp" and wc.catcher == "dan_phong" and int(sm.get("wallet")) == 10, "under 50 CV the dân phòng's catch is the bust")
+		paused = false
+		_finish()
+	if t == 3000 and not has_meta("d2"):
+		_check(false, "part D did not finish (fines %d, busts %d)" % [fined_n, wc.busts])
+		paused = false
 		_finish()
 
 
 func _finish() -> void:
 	Engine.time_scale = 1.0
 	if fails.is_empty():
-		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback, the chase and the pull-over of a riding player)")
+		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback, the chase, box-in and pull-over of a riding player, the dân phòng, the van, the aunty, the fine)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())

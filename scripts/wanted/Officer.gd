@@ -10,6 +10,11 @@
 # how long he has been pinned (WantedDirector replaces him after STUCK_REPLACE_S). GIVE_UP turns back into SEARCH as soon as
 # the stars rise again. Hot path: typed refs to the director, the player and the animator (no dynamic calls). SUPERVISE (community service): stands, faces the
 # player, says lines. Rigged CharacterBuilder body (PS2 head in vice). No autoload is referenced here.
+# w10-world2 (spec 10.3): "dan_phong" (the 1-star street watch off his scooter: green uniform, red armband, jogs and
+# whistles like a guard; his catch is the fine) and "to_truong" (cô tổ trưởng with a broom: bursts of BURST_SPEED for
+# BURST_S, then winded WINDED_S at WINDED_SPEED; within SWAT_R in a burst the broom knocks the player down for the
+# 1.5 s comic SPLAT, never a catch (can_catch false); with "Giảm hù dọa" the bursts are SOFT_BURST_SPEED and the swat only
+# slows him for SWAT_STUN_S). One shared mesh set per prop.
 class_name Officer
 extends CharacterBody3D
 
@@ -22,7 +27,7 @@ enum State { CHASE, SEARCH, TACKLE, KNOCKED, LAUNCHED, STUNNED, GIVE_UP, SUPERVI
 const RADIUS: float = 0.3
 const HEIGHT: float = 1.75
 const GRAVITY: float = 20.0
-const SPEEDS: Dictionary = {"guard": 5.0, "mr_t": 6.2, "police": 5.4}
+const SPEEDS: Dictionary = {"guard": 5.0, "mr_t": 6.2, "police": 5.4, "dan_phong": 4.8, "to_truong": 7.0}
 const SEARCH_FACTOR: float = 0.7
 const GIVE_UP_SPEED: float = 2.0
 const STOP_R: float = 0.9
@@ -52,12 +57,29 @@ const PRESETS: Dictionary = {
 	"guard": {"preset": "guard"},
 	"mr_t": {"preset": "lecturer", "seed": 1995, "glasses": true},
 	"police": {"preset": "cop"},
+	"dan_phong": {"preset": "guard", "shirt_color": Color("#6E8B3D")},
+	"to_truong": {"preset": "casual", "female": true, "shirt_color": Color("#9C5B8F"), "seed": 1961},
 }
 const LINES: Dictionary = {
 	"guard": ["Đứng lại!", "Bảo vệ đây, đứng yên đó!", "Chạy đi đâu, cổng khoá rồi!"],
 	"mr_t": ["Em kia! Đứng lại! Thẻ sinh viên đâu?", "Em học lớp nào? Đứng lại cho tôi!", "Chạy nữa là tôi cho F môn này đấy!"],
 	"police": ["Dừng lại!", "Đứng yên, xuất trình giấy tờ!", "Không được chạy!"],
+	"dan_phong": ["Dân phòng đây, đứng lại!", "Đi đâu vội thế cháu?", "Tuýt! Dừng lại!"],
+	"to_truong": ["Đứng lại! Cô mách bố mẹ cháu!", "Thanh niên gì mà phá thế hả!", "Cô cho một chổi bây giờ!"],
 }
+const BURST_SPEED: float = 7.0
+const SOFT_BURST_SPEED: float = 5.5
+const BURST_S: float = 3.0
+const WINDED_S: float = 4.0
+const WINDED_SPEED: float = 1.2
+const AUNTY_SEARCH_SPEED: float = 2.6
+const SWAT_R: float = 1.3
+const SWAT_CD: float = 5.0
+const SWAT_STUN_S: float = 1.5
+const SWAT_POWER: float = 1.5
+const T_WINDED: String = "Hộc... hộc..."
+const T_SWAT: String = "Cho chừa!"
+const T_SWAT_SOFT: String = "Hừm! Lần sau cô mách!"
 
 var role: String = "guard"
 var state: int = State.CHASE
@@ -93,6 +115,13 @@ var _side_t: float = 0.0
 var _stuck_t: float = 0.0
 var _last_pos: Vector3 = Vector3.ZERO
 var _rng := RandomNumberGenerator.new()
+## w10-world2, cô tổ trưởng: winded between bursts, seconds left of the current burst / rest, the swat cooldown.
+var winded: bool = false
+var swats: int = 0
+var _burst_left: float = BURST_S
+var _swat_cd: float = 0.0
+static var _band_mesh: CylinderMesh = null
+static var _broom_meshes: Array[Mesh] = []
 
 
 ## Build the body; call before add_child. wanted_node: WantedDirector (target_pos, last_seen, search_radius) or null
@@ -134,11 +163,16 @@ func setup(r: String, wanted_node: Node, player_node: Node3D, seed_v: int) -> vo
 	bubble.visible = false
 	add_child(bubble)
 	_shout_t = 0.6 if role == "mr_t" else _rng.randf_range(1.0, 3.0)
+	if role == "dan_phong":
+		_attach_prop("shoulder_l", _armband(), Vector3(0.0, -0.13, 0.0))
+	elif role == "to_truong":
+		_attach_prop("hand_r", _broom(), Vector3.ZERO)
 
 
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_tackle_cd = maxf(0.0, _tackle_cd - delta)
+	_swat_cd = maxf(0.0, _swat_cd - delta)
 	_tick_bubble(delta)
 	match state:
 		State.CHASE:
@@ -187,6 +221,9 @@ func _chase(delta: float) -> void:
 		state = State.SEARCH
 		_has_wander = false
 		return
+	if role == "to_truong":
+		_aunty_chase(delta)
+		return
 	var p: Vector3 = _target()
 	var d: float = _flat_d(p)
 	var pl_speed: float = _tpc.horizontal_speed if _tpc else 0.0
@@ -211,7 +248,7 @@ func _search(delta: float) -> void:
 		var a: float = _rng.randf() * TAU
 		var k: float = sqrt(_rng.randf()) * r * 0.6
 		_wander = ls + Vector3(cos(a) * k, 0.0, sin(a) * k)
-	_move_to(_wander, float(SPEEDS[role]) * SEARCH_FACTOR, delta)
+	_move_to(_wander, AUNTY_SEARCH_SPEED if role == "to_truong" else float(SPEEDS[role]) * SEARCH_FACTOR, delta)
 
 
 func _give_up(delta: float) -> void:
@@ -440,9 +477,130 @@ func is_down() -> bool:
 	return state == State.KNOCKED or state == State.LAUNCHED
 
 
-## Only an officer on his feet and after the player can grab him (WantedDirector's catch rule, Task 10).
+## Only an officer on his feet and after the player can grab him (WantedDirector's catch rule, Task 10). Cô tổ trưởng
+## never catches (her broom is a stun).
 func can_catch() -> bool:
-	return state == State.CHASE or state == State.SEARCH
+	return (state == State.CHASE or state == State.SEARCH) and role != "to_truong"
+
+
+# ---------------------------------------------------------------------------
+# w10-world2: cô tổ trưởng and the props
+# ---------------------------------------------------------------------------
+## The burst speed ("Giảm hù dọa": SOFT_BURST_SPEED).
+static func burst_speed() -> float:
+	return SOFT_BURST_SPEED if StoryUtil.reduce_scares() else BURST_SPEED
+
+
+## Bursts of burst_speed() for BURST_S, then winded WINDED_S at WINDED_SPEED; the swat within SWAT_R during a burst.
+func _aunty_chase(delta: float) -> void:
+	var p: Vector3 = _target()
+	var d: float = _flat_d(p)
+	_burst_left -= delta
+	if _burst_left <= 0.0:
+		winded = not winded
+		_burst_left = WINDED_S if winded else BURST_S
+		if winded:
+			say(T_WINDED, 2.0)
+	if not winded and d <= SWAT_R and _swat_cd <= 0.0 and player != null and player.visible \
+			and (_tpc == null or not _tpc.is_knocked_down()):
+		swat(p)
+	_move_to(p, (WINDED_SPEED if winded else burst_speed()) if d > STOP_R else 0.0, delta)
+	if not winded:
+		_maybe_shout(delta)
+
+
+## The broom: the 1.5 s comic SPLAT (knock_down; "Giảm hù dọa": slow_t SWAT_STUN_S), then she is winded.
+func swat(p: Vector3) -> void:
+	_swat_cd = SWAT_CD
+	swats += 1
+	CharacterBuilder.play(model, "chop")
+	_log("swat")
+	if StoryUtil.reduce_scares():
+		if player:
+			player.set("slow_t", SWAT_STUN_S)
+		say(T_SWAT_SOFT, 2.0)
+	else:
+		if player and player.has_method("knock_down"):
+			player.call("knock_down", p - global_position, SWAT_POWER)
+		say(T_SWAT, 2.0)
+	winded = true
+	_burst_left = WINDED_S
+
+
+## A prop on the rig pivot `key` (fallback: the model at `fallback`).
+func _attach_prop(key: String, prop: Node3D, at: Vector3) -> void:
+	var piv: Node3D = CharacterBuilder.get_pivot(model, key)
+	if piv != null:
+		piv.add_child(prop)
+		prop.position += at
+	else:
+		model.add_child(prop)
+		prop.position = Vector3(-0.24, 1.32, 0.0) if key == "shoulder_l" else Vector3(0.3, 0.95, -0.2)
+
+
+## The red armband round the left upper arm (pivot -Y runs down the arm).
+static func _armband() -> Node3D:
+	if _band_mesh == null:
+		_band_mesh = CylinderMesh.new()
+		_band_mesh.top_radius = 0.062
+		_band_mesh.bottom_radius = 0.062
+		_band_mesh.height = 0.085
+		_band_mesh.radial_segments = 8
+		_band_mesh.rings = 1
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("#D62828")
+		m.roughness = 0.8
+		_band_mesh.material = m
+	var mi := MeshInstance3D.new()
+	mi.name = "Armband"
+	mi.mesh = _band_mesh
+	return mi
+
+
+## A Vietnamese broom (chổi đót): a 1.1 m bamboo handle and a fan of straw, held in the right hand.
+static func _broom() -> Node3D:
+	if _broom_meshes.is_empty():
+		var wood := StandardMaterial3D.new()
+		wood.albedo_color = Color("#C9A46A")
+		wood.roughness = 0.85
+		var straw := StandardMaterial3D.new()
+		straw.albedo_color = Color("#D9C27A")
+		straw.roughness = 0.95
+		var h := CylinderMesh.new()
+		h.top_radius = 0.018
+		h.bottom_radius = 0.018
+		h.height = 1.1
+		h.radial_segments = 6
+		h.rings = 1
+		h.material = wood
+		var f := PrismMesh.new()
+		f.size = Vector3(0.34, 0.42, 0.06)
+		f.material = straw
+		var tie := CylinderMesh.new()
+		tie.top_radius = 0.032
+		tie.bottom_radius = 0.032
+		tie.height = 0.07
+		tie.radial_segments = 6
+		tie.rings = 1
+		tie.material = wood
+		_broom_meshes = [h, f, tie]
+	var root := Node3D.new()
+	root.name = "Broom"
+	root.rotation = Vector3(PI * 0.5, 0.0, 0.0)    # the handle across the closed fist, the straw down and ahead
+	var hm := MeshInstance3D.new()
+	hm.mesh = _broom_meshes[0]
+	hm.position = Vector3(0.0, -0.25, 0.0)
+	root.add_child(hm)
+	var fm := MeshInstance3D.new()
+	fm.mesh = _broom_meshes[1]
+	fm.position = Vector3(0.0, -0.95, 0.0)
+	fm.rotation = Vector3(0.0, 0.0, PI)            # the prism's point up at the tie, the wide straw down
+	root.add_child(fm)
+	var tm := MeshInstance3D.new()
+	tm.mesh = _broom_meshes[2]
+	tm.position = Vector3(0.0, -0.76, 0.0)
+	root.add_child(tm)
+	return root
 
 
 func give_up() -> void:

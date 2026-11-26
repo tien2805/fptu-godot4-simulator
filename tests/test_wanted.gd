@@ -107,7 +107,7 @@ func _part_a() -> void:
 	_check(wanted.stars == 0, "3.9 heat: no star")
 	wanted.add_heat(0.1)
 	_check(wanted.stars == 1 and changes.size() == 1 and changes[0] == 1, "4 heat: 1 star (stars_changed)")
-	_check(vh.stars.filled == 1 and vh.stars.visible and vh.stars_label.text == WantedDirector.LABEL_STREET, "ViceHUD shows 1 star, street label")
+	_check(vh.stars.filled == 1 and vh.stars.visible and vh.stars_label.text == WantedDirector.LABEL_WATCH, "ViceHUD shows 1 star, the street label (w10: DÂN PHÒNG ĐANG TÌM)")
 	_check(not classic.visible, "the classic star row stays hidden in vice style")
 	wanted.add_heat(8.0)
 	_check(wanted.stars == 2, "12 heat: 2 stars")
@@ -172,7 +172,7 @@ func _part_b() -> void:
 	_ticks(1)
 	campus = false
 	_ticks(2)
-	_check(vh.stars_label.text == WantedDirector.LABEL_STREET, "leaving the campus with a star: the label switches to the street one within 1 s (R4-I2)")
+	_check(vh.stars_label.text == WantedDirector.LABEL_WATCH, "leaving the campus with a star: the label switches to the street one within 1 s (R4-I2)")
 
 
 ## w10-world2 (spec 10.3): the telling-off level, the room decay (the call and home's roam meta), change clothes, the tips.
@@ -272,9 +272,61 @@ func _part_w10() -> void:
 	_check(not wanted.change_clothes(), "change_clothes outside the free state: refused")
 	wanted.state = "free"
 	wanted.clear()
+	_part_fine()
 	wanted.roam = null
 	_part_bike_heat(stub, ped)
 	stub.queue_free()
+
+
+## w10-world2 (spec 10.3): the HUD line by stars; a catch at one star is the 50 CV fine when he can pay (the stars clear,
+## no escape, no bust), else the bust; at two stars it is always the bust.
+func _part_fine() -> void:
+	_check(WantedDirector.label_for(1, true) == WantedDirector.LABEL_CAMPUS and WantedDirector.label_for(1, false) == WantedDirector.LABEL_WATCH
+		and WantedDirector.label_for(2, true) == WantedDirector.LABEL_MR_T and WantedDirector.label_for(2, false) == WantedDirector.LABEL_STREET
+		and WantedDirector.label_for(3, true) == WantedDirector.LABEL_MR_T and WantedDirector.label_for(3, false) == WantedDirector.LABEL_BLOCK,
+		"the HUD lines: BẢO VỆ / DÂN PHÒNG, MR.T / CẢNH SÁT, MR.T / CẢ KHU PHỐ")
+	wanted.add_heat(13.0)
+	_check(vh.stars_label.text == WantedDirector.LABEL_STREET, "2 stars on the streets: CẢNH SÁT ĐANG TRUY")
+	wanted.add_heat(13.0)
+	_check(vh.stars_label.text == WantedDirector.LABEL_BLOCK, "3 stars on the streets: CẢ KHU PHỐ ĐANG TÌM")
+	wanted.clear()
+	var sm: Node = root.get_node_or_null("StageManager")
+	if sm == null:
+		sm = (load("res://scripts/StageManager.gd") as Script).new()
+		sm.name = "StageManager"
+		root.add_child(sm)
+	sm.set("wallet", 70)
+	var fines: Array[int] = []
+	wanted.fined.connect(func(a: int) -> void: fines.append(a))
+	var b0: int = wanted.busts
+	var e0: int = escapes.size()
+	wanted.add_heat(4.0)
+	wanted.call("_caught", "dan_phong", null)
+	_check(fines == [WantedDirector.FINE_CV] and wanted.fines == 1 and int(sm.get("wallet")) == 20 and wanted.stars == 0 and wanted.busts == b0,
+		"a catch at 1 star: the 50 CV fine on the spot, the stars clear, no bust (wallet %d)" % int(sm.get("wallet")))
+	_check(wanted.last_clear == "fine" and escapes.size() == e0, "the fine is no escape")
+	wanted.stamp_manual = true
+	wanted.add_heat(4.0)
+	wanted.call("_caught", "dan_phong", null)
+	_check(fines.size() == 1 and wanted.busts == b0 + 1 and wanted.state == "stamp" and int(sm.get("wallet")) == 20, "under 50 CV: the bust")
+	_release_bust()
+	sm.set("wallet", 500)
+	wanted.add_heat(13.0)
+	wanted.call("_caught", "police", null)
+	_check(fines.size() == 1 and wanted.busts == b0 + 2 and int(sm.get("wallet")) == 500, "a catch at 2 stars is always the bust")
+	_release_bust()
+	wanted.stamp_manual = false
+	sm.set("wallet", 0)
+
+
+func _release_bust() -> void:
+	if wanted.stamp != null:
+		wanted.stamp.queue_free()
+		wanted.stamp = null
+	paused = false
+	wanted.call("_set_cine_flag", false)
+	wanted.state = "free"
+	wanted.clear()
 
 
 ## w10-world2 (spec 10.2): bike heat through PedestrianSpawner.pedestrian_hit (connected in setup), the 30 km/h line, the

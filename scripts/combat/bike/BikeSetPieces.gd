@@ -635,7 +635,7 @@ func _oncoming(ps: float, _ln: float) -> void:
 		var far_d: float = 60.0
 		for v: Variant in tr.vehicles:
 			var c: RoamTraffic.Vehicle = v
-			if c.police:
+			if c.pursuer:
 				continue
 			if not c.active and c.kind == RoamTraffic.Kind.CAR and spare == null:
 				spare = c

@@ -5,7 +5,9 @@
 # officer out for 10 s (+5 heat), then he is back on his feet; officers dive at a player sprinting past (comic tackle: the
 # player is knocked down, never hurt); once the stars are gone they give up and vanish – unless a new crime brings the stars
 # back while they walk away, then they rejoin the hunt; an officer pinned in a corner out of view is replaced (fix round
-# R4-I1 / R4-I3). Busting is off here
+# R4-I1 / R4-I3). w10-world2 (spec 10.3): the dân phòng (armband, ~4.8 m/s) and the cô tổ trưởng (broom, bursts of 7 m/s
+# for 3 s then winded, her broom knocks the player down for the comic 1.5 s and never catches; "Giảm hù dọa": 5.5 m/s and
+# the swat only slows him). Busting is off here
 # (catch_enabled = false; Task 10 tests it). Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_officers.gd
 extends SceneTree
@@ -190,10 +192,59 @@ func _on_physics() -> void:
 				_check(stuck_o != null and is_instance_valid(stuck_o) and stuck_o.can_catch(), "test setup: a guard inside the walled corner behind the player")
 			if t == 60 * 7:
 				_check(wanted.officers_replaced >= 1 and not is_instance_valid(stuck_o), "an officer pinned in a corner out of view is replaced after ~3 s (R4-I3, %d replaced)" % wanted.officers_replaced)
-				Engine.time_scale = 1.0
-				if fails.is_empty():
-					print("✅ SUCCESS: OFFICERS (campus counts by star, Mr.T from 2 stars, chase speeds, shout, knock-out +5, get up, tackle, give up)")
-					quit(0)
-				else:
-					print("❌ FAILED: %d issues" % fails.size())
-					quit(1)
+				_start_ladder()
+				_next("ladder")
+		"ladder":
+			_ladder(t)
+
+
+var aunty: Officer = null
+var watch: Officer = null
+
+
+## w10-world2: the two new roles in the open arena (3 stars so the aunty is not trimmed), no walls between.
+func _start_ladder() -> void:
+	wanted.clear()
+	for o: Officer in wanted.officers():
+		wanted.call("_despawn", o)
+	campus = false
+	wanted.add_heat(30.0)
+	watch = wanted.spawn_officer("dan_phong", Vector3(30.0, 0.0, -2.0))
+	aunty = wanted.spawn_officer("to_truong", Vector3(-25.0, 0.0, -1.0))
+
+
+func _ladder(t: int) -> void:
+	if t == 2:
+		_check(watch != null and watch.role == "dan_phong" and watch.model.find_child("Armband", true, false) != null, "the dân phòng wears the red armband")
+		_check(aunty != null and aunty.role == "to_truong" and aunty.model.find_child("Broom", true, false) != null, "the cô tổ trưởng carries a broom")
+		_check(aunty != null and not aunty.can_catch() and watch.can_catch(), "the aunty never catches, the dân phòng can")
+	if t == 100:
+		_check(checked_speed.has("dan_phong") and checked_speed.has("to_truong"), "speeds measured: dân phòng, the aunty's burst")
+	if aunty != null and aunty.winded and not has_meta("winded_at") and aunty.swats == 0:
+		set_meta("winded_at", t)
+		_check(t >= int(Officer.BURST_S * 60.0) - 3 and t <= int(Officer.BURST_S * 60.0) + 6, "her burst lasts 3 s, then she is winded (%d frames)" % t)
+	if aunty != null and aunty.swats == 1 and not has_meta("swat"):
+		set_meta("swat", t)
+		_check(player.is_knocked_down() and aunty.winded and aunty.hits.has("swat"), "her broom knocks the player down (the comic SPLAT), then she is winded")
+		_check(wanted.busts == 0 and wanted.state == "free", "a swat is never a catch")
+	if t == 60 * 14:
+		_check(has_meta("swat"), "the aunty reached the player and swatted him")
+		var fx: Node = root.get_node_or_null("GameFX")
+		if fx == null:
+			fx = (load("res://scripts/GameFX.gd") as Script).new()
+			fx.name = "GameFX"
+			root.add_child(fx)
+		fx.set("reduce_scares", true)
+		_check(is_equal_approx(Officer.burst_speed(), Officer.SOFT_BURST_SPEED), "Giảm hù dọa: her bursts are 5.5 m/s")
+		player.set("slow_t", 0.0)
+		var k0: int = aunty.swats
+		aunty.swat(player.global_position)
+		_check(aunty.swats == k0 + 1 and float(player.get("slow_t")) > 1.4 and aunty.bubble.text == Officer.T_SWAT_SOFT, "Giảm hù dọa: the swat only slows him (no knock-down line)")
+		fx.set("reduce_scares", false)
+		Engine.time_scale = 1.0
+		if fails.is_empty():
+			print("✅ SUCCESS: OFFICERS (campus counts by star, Mr.T from 2 stars, chase speeds, shout, knock-out +5, get up, tackle, give up, dân phòng, cô tổ trưởng)")
+			quit(0)
+		else:
+			print("❌ FAILED: %d issues" % fails.size())
+			quit(1)
