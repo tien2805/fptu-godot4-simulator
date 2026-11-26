@@ -29,6 +29,8 @@ const VIS_M: float = 300.0
 const VIS_MARGIN: float = 30.0
 ## Main-thread work per frame of the sliced commit (attach); a step that starts under it may run past it.
 const COMMIT_SLICE_MS: float = 5.0
+## No gap fence within this of the VGP gate landmark (its forecourt).
+const GATE_FENCE_CLEAR: float = 60.0
 const GROUND_VIS_M: float = 220.0
 const INFILL_VIS_M: float = 300.0
 const LABEL_VIS_M: float = 70.0
@@ -145,6 +147,7 @@ var _t0: int = 0
 var _task: int = -1
 var _built: bool = false
 var _market_geo: Array = []
+var _fence_avoid: Array = []                  # [[centre, radius]] the gap fences keep out of
 var _labels: Array = []
 var _steps: Array = []                        # the commit steps [distance, Callable] (see _commit_steps)
 var _step_i: int = 0
@@ -1923,7 +1926,7 @@ func _banana(g: Geo, p: Vector2, rng: RandomNumberGenerator) -> void:
 
 ## Fence pieces (or any piece builder) along a gap of street si at a fixed offset, about 1.5 m per piece; each piece
 ## kept when both ends are free ground.
-func _along(si: int, side: int, gap: Vector2, off: float, piece: float, emit: Callable) -> int:
+func _along(si: int, side: int, gap: Vector2, off: float, piece: float, emit: Callable, avoid: Array = []) -> int:
 	var n: int = 0
 	var s: float = gap.x + 0.5
 	while s + piece <= gap.y - 0.5:
@@ -1933,7 +1936,11 @@ func _along(si: int, side: int, gap: Vector2, off: float, piece: float, emit: Ca
 		var nrm1: Vector2 = _left(a1[1]) * float(side)
 		var p: Vector2 = (a0[0] as Vector2) + nrm * off
 		var q: Vector2 = (a1[0] as Vector2) + nrm1 * off
-		if _scoped(p) and _ground_ok(p, 0.15) and _ground_ok(q, 0.15) and _ground_ok((p + q) * 0.5, 0.15):
+		var clear: bool = true
+		for d: Array in avoid:
+			if p.distance_to(d[0]) < float(d[1]) or q.distance_to(d[0]) < float(d[1]):
+				clear = false
+		if clear and _scoped(p) and _ground_ok(p, 0.15) and _ground_ok(q, 0.15) and _ground_ok((p + q) * 0.5, 0.15):
 			emit.call(_g(p), p, q, nrm)
 			n += 1
 		s += piece
@@ -1970,7 +1977,7 @@ func _fence(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> voi
 			g.face(_v3(c - nrm * 0.03), n3, 0.75, 0.6, 1.35, _uv(R_STENCIL))
 		if k % 2 == 0:
 			me._tuft(g, c + nrm * 1.2, 1.1, rng)
-		state["k"] = k + 1)
+		state["k"] = k + 1, _fence_avoid)
 	if n > 0:
 		stats["fences"] = int(stats.get("fences", 0)) + 1
 		stats["fence_m"] = float(stats.get("fence_m", 0.0)) + 1.5 * float(n)
@@ -1979,6 +1986,11 @@ func _fence(si: int, side: int, gap: Vector2, rng: RandomNumberGenerator) -> voi
 
 ## Real gaps stay gaps: every Nguyễn Xiển frontage gap of 8 m or more gets a fence.
 func _build_gap_fences() -> void:
+	# the VGP gate's open forecourt (paved, lamps, the landmarks' lawn and beds) is no frontage gap: no fence within
+	# GATE_FENCE_CLEAR of the gate (the rs_gate view stood inside one)
+	var gate: Variant = md.landmark("vgp_gate")
+	if gate is Array:
+		_fence_avoid = [[Vector2(float(gate[0]), float(gate[1])), GATE_FENCE_CLEAR]]
 	for si: int in range(_streets.size()):
 		var st: Dictionary = _streets[si]
 		if st["zone"] != "nx":
