@@ -17,10 +17,19 @@
 # w9-allies (spec 7.4): Perks wanted_lose (Camera phường) and wanted_search (Coi thi 5) scale LOSE_S and SEARCH_R;
 # wanted_radar shows the pursuers on the radar (blips(), joined to roam.blip_sources); campus_star1_safe (Người nhà): on
 # campus the first star is a telling-off, no guard comes and nobody grabs, and it fades twice as fast.
+# w10-world2 (spec 10.2, 10.3), everything new on a 4 Hz slow tick (SLOW_S), never per frame:
+#   - "Nhắc nhở": TELL_HEAT heat with no star: the star row blinks hollow with TELL_LABEL, the nearest near pedestrian
+#     within TELL_R turns and waves with TELL_LINE over him; never a chase, never again within TELL_GAP_S;
+#   - the contracts of home and sound2: change_clothes() (up to CLOTHES_STARS stars, refused while seen, CLOTHES_CD_S
+#     cooldown; a change to 0 stars is an escape), in_room_decay(on) and the roam meta "in_room" (nobody sees him, the heat
+#     and the lose timer run ROOM_DECAY_K times as fast), heat / stars / seen;
+#   - the ways-out tips, each shown once a run ("Mẹo: ...", TIPS), one per star rise.
 class_name WantedDirector
 extends Node3D
 
 signal stars_changed(stars: int)
+## w10-world2: the telling-off level starts (heat reached TELL_HEAT with no star; at most once per TELL_GAP_S).
+signal told_off(at: Vector3)
 signal cleared
 ## The stars ran out on their own (the player lost the police): peak = the most stars since the last 0. Never sent by
 ## clear() (a mission start, community service, tests) or after a bust.
@@ -57,6 +66,28 @@ const STUCK_FORCE_S: float = 8.0         # ... and after this long even in view
 const BUSTED_TIMELINE: String = "res://scripts/cine/timelines/wanted_busted.gd"
 const T_TOLD_OFF: String = "Chú Bảy nói giùm: bảo vệ chỉ nhắc nhở thôi"
 const RADAR_RED := Color("#FF3B3B")
+## w10-world2: the 4 Hz slow tick, the telling-off level, the room, change clothes, the tips.
+const SLOW_S: float = 0.25
+const TELL_HEAT: float = 1.5
+const TELL_OFF_HEAT: float = 0.75        # the level stays until the fading heat is below this (about 4 s at IDLE_DECAY)
+const TELL_R: float = 20.0
+const TELL_GAP_S: float = 20.0
+const TELL_SAY_S: float = 2.5
+const TELL_LABEL: String = "BỊ NHẮC NHỞ"
+const TELL_LINE: String = "Ê, cậu kia!"
+const ROOM_DECAY_K: float = 5.0
+const CLOTHES_CD_S: float = 300.0
+const CLOTHES_STARS: int = 2
+## [id, the fewest stars it is shown at, the line]; each once a run, the first one not yet shown on every star rise.
+const TIPS: Array = [
+	["lose", 1, "Mẹo: khuất tầm nhìn một lúc là mất dấu"],
+	["hide", 1, "Mẹo: núp vào thùng rác xanh khi không ai thấy"],
+	["pay", 1, "Mẹo: 1 sao bị bắt chỉ mất 50 Cóc Vàng"],
+	["sorry", 1, "Mẹo: cúi chào xin lỗi khi mới 1 sao"],
+	["clothes", 2, "Mẹo: về phòng thay đồ là hết bị nhận ra"],
+	["bus", 1, "Mẹo: lên VèoBus khi không ai thấy"],
+]
+static var tips_shown: Dictionary = {}
 
 var heat: float = 0.0
 var stars: int = 0
@@ -111,6 +142,30 @@ var _catch_o: Officer = null
 var officers_replaced: int = 0           # stuck officers replaced (tests)
 ## FreeRoam: the map is open (the classic star row hides like the ViceHUD).
 var hud_hidden: bool = false
+## w10-world2: seconds since setup (every tick, idle or not: the cooldowns run on it).
+var clock: float = 0.0
+## The telling-off level is on (heat >= TELL_HEAT, no star); tell_offs counts the reactions shown.
+var telling_off: bool = false
+var tell_offs: int = 0
+var tell_ped: Node3D = null
+var room_decay: bool = false
+## The roam meta "in_room" at the last slow tick (home's room; a missing meta is false).
+var in_room: bool = false
+## HideSpots: the player is hidden (nobody sees him); hide_k is the lose timer's speed while hidden (3 when he got in
+## unseen, 1 when seen going in).
+var hidden: bool = false
+var hide_k: float = 1.0
+var clothes_ready_at: float = -INF
+var clothes_changes: int = 0
+## The cause of the latest heat ("bike_hit", "officer", "dat_xe", a weapon cause, ...): the van's offence line.
+var last_cause: String = ""
+## Tests: the tips go to this list instead of roam.flash_hint when set (the line, in order).
+var tip_log: Array[String] = []
+var _slow_t: float = 0.0
+var _tell_at: float = -INF
+var _blink: bool = true
+var _tell_bubble: Label3D = null
+var _tell_left: float = 0.0
 
 
 ## opts: player, roam (FreeRoam: roam_position, find_free_spot, play_cinematic, bike), md (MapData: campus plot), traffic,
@@ -170,12 +225,16 @@ func add_heat(amount: float, _at: Vector3 = Vector3.ZERO, _cause: String = "") -
 	if state != "free" or amount <= 0.0:
 		return
 	heat += amount
+	if _cause != "":
+		last_cause = _cause
 	last_seen = target_pos()
 	seen_t = 0.0
 	var n: int = stars_for(heat)
 	if n > stars:
 		stars = n
 		_on_stars_changed()
+	elif stars == 0:
+		_tell_check()                        # w10-world2: the telling-off level at once, not at the next slow tick
 
 
 func add_observer(n: Node3D) -> void:
@@ -195,14 +254,19 @@ func _physics_process(delta: float) -> void:
 
 
 func tick(delta: float) -> void:
+	clock += delta
 	if state != "free":
 		return
-	if stars == 0 and heat <= 0.0 and observers.is_empty():
+	if stars == 0 and heat <= 0.0 and observers.is_empty() and not telling_off:
 		return                               # idle (most of the game): nothing to do
 	target = target_pos()
 	_prune()
+	_slow_t -= delta
+	if _slow_t <= 0.0:
+		_slow_t = SLOW_S
+		_slow_tick()
 	if stars == 0:
-		heat = maxf(0.0, heat - IDLE_DECAY * delta)
+		heat = maxf(0.0, heat - IDLE_DECAY * delta * (ROOM_DECAY_K if room_now() else 1.0))
 		seen = false
 		_retire(delta)
 		_update_search()
@@ -220,12 +284,15 @@ func tick(delta: float) -> void:
 		_maintain()
 	if _spawn_budget > 0:
 		_spawn_one()
-	_los_step()
+	if hidden or room_now():
+		seen = false                         # w10-world2: in a hide spot or the room nobody sees him (no rays)
+	else:
+		_los_step()
 	if seen:
 		seen_t = 0.0
 		last_seen = target
 	else:
-		seen_t += delta
+		seen_t += delta * lose_k()
 		if seen_t >= lose_s():
 			_drop_star()
 	if stars > 0 and not star1_safe():
@@ -321,6 +388,154 @@ func lose_s() -> float:
 	return LOSE_S[clampi(stars, 1, 3) - 1] * Perks.mul("wanted_lose") * (0.5 if star1_safe() else 1.0)
 
 
+## w10-world2: how fast the lose timer runs: ROOM_DECAY_K in the room, hide_k in a hide spot, else 1.
+func lose_k() -> float:
+	if room_now():
+		return ROOM_DECAY_K
+	return hide_k if hidden else 1.0
+
+
+## w10-world2: the room's decay is on (in_room_decay(true) or the roam meta "in_room", read at the slow tick).
+func room_now() -> bool:
+	return room_decay or in_room
+
+
+## w10-world2 (home's contract): Phòng 0611: heat and the lose timer run ROOM_DECAY_K times as fast, nobody sees him.
+func in_room_decay(on: bool) -> void:
+	room_decay = on
+
+
+## w10-world2 (home's contract, spec 10.3 "Thay đồ"): clears up to CLOTHES_STARS stars. Refused (false) outside "free",
+## with no star, while seen, and within CLOTHES_CD_S of the last change. A change down to 0 stars is an escape.
+func change_clothes() -> bool:
+	if state != "free" or stars <= 0 or seen or clock < clothes_ready_at:
+		return false
+	clothes_ready_at = clock + CLOTHES_CD_S
+	clothes_changes += 1
+	set_stars(maxi(0, stars - CLOTHES_STARS), true)
+	return true
+
+
+## Seconds left before change_clothes() works again (0 = ready).
+func clothes_cooldown() -> float:
+	return maxf(0.0, clothes_ready_at - clock)
+
+
+## Puts the level at n stars (below the current only): the heat to that star's threshold, the lose timer restarts. At 0:
+## escaped(peak) when as_escape (a way out: change clothes), then cleared.
+func set_stars(n: int, as_escape: bool = false) -> void:
+	n = clampi(n, 0, stars)
+	if n == stars:
+		return
+	stars = n
+	heat = STAR_HEAT[stars - 1] if stars > 0 else 0.0
+	seen_t = 0.0
+	_on_stars_changed()
+	if stars == 0:
+		var pk: int = peak_stars
+		peak_stars = 0
+		last_clear = "escape" if as_escape else "clear"
+		if as_escape:
+			escaped.emit(pk)
+		cleared.emit()
+
+
+# ---------------------------------------------------------------------------
+# w10-world2: the slow tick (4 Hz), the telling-off level, the tips
+# ---------------------------------------------------------------------------
+func _slow_tick() -> void:
+	in_room = roam != null and bool(roam.get_meta(&"in_room", false))
+	_tell_check()
+	if telling_off:
+		_blink = not _blink
+		refresh_hud()
+	if _tell_left > 0.0:
+		_tell_left -= SLOW_S
+		_tell_follow()
+
+
+## The telling-off level follows the heat: on at TELL_HEAT with no star, off at a star or once the heat fades below
+## TELL_OFF_HEAT.
+func _tell_check() -> void:
+	var lim: float = TELL_OFF_HEAT if telling_off else TELL_HEAT
+	var on: bool = state == "free" and stars == 0 and heat >= lim - 1e-6
+	if on == telling_off:
+		return
+	telling_off = on
+	_blink = true
+	refresh_hud()
+	if on and clock - _tell_at >= TELL_GAP_S:
+		_tell_at = clock
+		tell_offs += 1
+		_tell_off_reaction()
+		told_off.emit(target_pos())
+
+
+## The nearest pedestrian on his feet within TELL_R turns and waves at the player, TELL_LINE over his head. Nobody near:
+## only the HUD line.
+func _tell_off_reaction() -> void:
+	var p: Vector3 = target_pos()
+	var best: Node3D = null
+	var bd: float = TELL_R
+	var sp: Variant = roam.get("pedestrians") if roam else null
+	if sp != null and is_instance_valid(sp) and (sp as Object).has_method("pedestrians"):
+		for v: Variant in (sp as Object).call("pedestrians"):
+			if not is_instance_valid(v) or not (v is Pedestrian):
+				continue
+			var ped: Pedestrian = v
+			if not ped.can_react_emote():
+				continue
+			var d: float = WeaponMath.flat(ped.global_position, p)
+			if d < bd:
+				bd = d
+				best = ped
+	if best == null:
+		return
+	(best as Pedestrian).react_emote("shout", p, TELL_SAY_S)
+	tell_ped = best
+	if _tell_bubble == null:
+		_tell_bubble = Label3D.new()
+		_tell_bubble.name = "TellOff"
+		_tell_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_tell_bubble.font_size = 40
+		_tell_bubble.pixel_size = 0.005
+		_tell_bubble.outline_size = 10
+		_tell_bubble.outline_modulate = Color(0.08, 0.04, 0.12, 0.95)
+		_tell_bubble.no_depth_test = true
+		_tell_bubble.top_level = true
+		add_child(_tell_bubble)
+	_tell_bubble.text = TELL_LINE
+	_tell_bubble.visible = true
+	_tell_left = TELL_SAY_S
+	_tell_follow()
+
+
+func _tell_follow() -> void:
+	if _tell_bubble == null:
+		return
+	if _tell_left <= 0.0 or tell_ped == null or not is_instance_valid(tell_ped):
+		_tell_bubble.visible = false
+		tell_ped = null
+		return
+	_tell_bubble.global_position = tell_ped.global_position + Vector3(0.0, 2.25, 0.0)
+
+
+## One way-out tip a star rise, each once a run (TIPS): the first not yet shown whose star count fits.
+func _tip() -> void:
+	for t: Array in TIPS:
+		var id: String = String(t[0])
+		if tips_shown.has(id) or stars < int(t[1]):
+			continue
+		if id == "pay" and stars != 1:
+			continue
+		tips_shown[id] = true
+		var line: String = String(t[2])
+		tip_log.append(line)
+		if roam != null and roam.has_method("flash_hint"):
+			roam.call("flash_hint", line)
+		return
+
+
 ## Người nhà (campus_star1_safe): one star on campus is only a telling-off.
 func star1_safe() -> bool:
 	return stars == 1 and Perks.on("campus_star1_safe") and is_campus(target)
@@ -338,9 +553,13 @@ func blips() -> Array[Dictionary]:
 
 
 func _on_stars_changed() -> void:
+	var rose: bool = stars > peak_stars
 	peak_stars = maxi(peak_stars, stars)
 	if stars == 1 and star1_safe() and roam and roam.has_method("flash_hint"):
 		roam.call("flash_hint", T_TOLD_OFF)
+	elif rose and stars > 0:
+		_tip()
+	_tell_check()
 	if stars == 0:
 		three_star_t = 0.0
 		second_wave = false
@@ -358,11 +577,15 @@ func refresh_hud() -> void:
 	_was_campus = 1 if campus else 0
 	var label: String = LABEL_CAMPUS if campus else LABEL_STREET
 	var shown: int = stars if state == "free" else 0
+	var tell: bool = telling_off and shown == 0 and state == "free"
 	if vice_hud:
-		vice_hud.set_stars(shown, label)
+		vice_hud.set_stars(shown, TELL_LABEL if tell else label)
+		if tell:                                 # w10-world2: the hollow row blinks, the label stays
+			vice_hud.stars.visible = _blink
+			vice_hud.stars_label.visible = true
 	if classic_stars:
 		classic_stars.set_filled(shown)
-		classic_stars.visible = shown > 0 and not hud_hidden and not ViceHUD.style_active()
+		classic_stars.visible = (shown > 0 or (tell and _blink)) and not hud_hidden and not ViceHUD.style_active()
 
 
 ## The search circle (x, z, radius) while nobody has seen the player for CIRCLE_AFTER_S; ZERO otherwise.

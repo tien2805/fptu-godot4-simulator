@@ -95,6 +95,7 @@ func _on_physics() -> void:
 				_part_b()
 			if t == 12:
 				_check(vh.radar.search_draws > 0, "the radar draws the search circle")
+				_part_w10()
 				_start_freeroam()
 		"c":
 			if t == 60:
@@ -172,6 +173,107 @@ func _part_b() -> void:
 	campus = false
 	_ticks(2)
 	_check(vh.stars_label.text == WantedDirector.LABEL_STREET, "leaving the campus with a star: the label switches to the street one within 1 s (R4-I2)")
+
+
+## w10-world2 (spec 10.3): the telling-off level, the room decay (the call and home's roam meta), change clothes, the tips.
+func _part_w10() -> void:
+	_check(not wanted.tip_log.is_empty() and wanted.tip_log[0] == String(WantedDirector.TIPS[0][2]), "the first star rise showed the first way-out tip")
+	var obs: Node = arena.get_node_or_null("Observer")
+	if obs != null:
+		wanted.remove_observer(obs as Node3D)
+		obs.free()
+	wanted.clear()
+	var stub: Node3D = (load("res://tests/support/wanted_roam.gd") as Script).new()
+	arena.add_child(stub)
+	stub.set("player", player)
+	var ped: Pedestrian = World.ped(arena, Vector3(6.0, 0.0, 3.0), 11, player)
+	var far_ped: Pedestrian = World.ped(arena, Vector3(30.0, 0.0, 0.0), 12, player)
+	(stub.get("pedestrians") as Node).set("list", [far_ped, ped])
+	wanted.roam = stub
+	var told: Array[Vector3] = []
+	wanted.told_off.connect(func(at: Vector3) -> void: told.append(at))
+	wanted.clock += WantedDirector.TELL_GAP_S        # part A's fading 3 heat was a telling-off already
+	var tn: int = wanted.tell_offs
+	wanted.add_heat(1.4)
+	_check(not wanted.telling_off and told.is_empty() and not vh.stars.visible, "1.4 heat: no telling-off")
+	wanted.add_heat(0.1)
+	_check(wanted.telling_off and wanted.stars == 0 and told.size() == 1 and wanted.tell_offs == tn + 1, "1.5 heat, no star: the telling-off level (told_off)")
+	_check(vh.stars.visible and vh.stars.filled == 0 and vh.stars_label.visible and vh.stars_label.text == WantedDirector.TELL_LABEL,
+		"ViceHUD: hollow cells, \"%s\"" % WantedDirector.TELL_LABEL)
+	_check(wanted.tell_ped == ped and ped.state == Pedestrian.State.REACT and ped.react_kind == "shout", "the nearest pedestrian within 20 m turns and waves")
+	_check(far_ped.state != Pedestrian.State.REACT, "a pedestrian 30 m away does not react")
+	var bub: Label3D = wanted.get_node_or_null("TellOff")
+	_check(bub != null and bub.visible and bub.text == WantedDirector.TELL_LINE, "the line over him: \"%s\"" % WantedDirector.TELL_LINE)
+	var vis: Array[bool] = []
+	for i: int in 4:
+		wanted.tick(WantedDirector.SLOW_S)
+		vis.append(vh.stars.visible)
+	_check(vis.has(true) and vis.has(false) and vh.stars_label.visible, "the hollow row blinks at the slow tick, the label stays (%s)" % [vis])
+	_check(wanted.officers_spawned == 0 and wanted.stars == 0, "the telling-off never sends anyone")
+	for i: int in 20:
+		wanted.tick(WantedDirector.SLOW_S)
+	_check(not wanted.telling_off and not vh.stars.visible and not vh.stars_label.visible, "the heat faded below 0.75: the level ends, the HUD row hides")
+	_check(bub != null and not bub.visible, "the line is gone after %.1f s" % WantedDirector.TELL_SAY_S)
+	wanted.add_heat(1.2)
+	_check(wanted.telling_off and told.size() == 1 and wanted.tell_offs == tn + 1, "on again within 20 s: the level shows, nobody reacts again")
+	wanted.clear()
+	_check(not wanted.telling_off, "clear() ends the telling-off level")
+	wanted.clock += WantedDirector.TELL_GAP_S
+	wanted.add_heat(1.5)
+	_check(told.size() == 2, "20 s later: a new reaction")
+	wanted.clear()
+	# The room: the call and home's roam meta.
+	wanted.add_heat(3.0)
+	wanted.in_room_decay(true)
+	wanted.tick(1.0)
+	_check(absf(wanted.heat - 2.0) < 0.01, "in_room_decay(true): the heat fades five times as fast (%.2f)" % wanted.heat)
+	wanted.in_room_decay(false)
+	wanted.clear()
+	WantedDirector.tips_shown.clear()
+	wanted.tip_log.clear()
+	wanted.add_heat(13.0)
+	_check(wanted.stars == 2 and wanted.tip_log.size() == 1, "2 stars: one tip")
+	wanted.in_room_decay(true)
+	_ticks(3)
+	_check(wanted.stars == 2 and not wanted.seen, "in the room nobody sees him; 3 s x5 = 15 s of the 20 s")
+	_ticks(1)
+	_check(wanted.stars == 1, "the lose timer runs five times as fast: 2 stars dropped after 4 s")
+	wanted.in_room_decay(false)
+	wanted.clear()
+	stub.set_meta(&"in_room", true)
+	wanted.add_heat(3.0)
+	wanted.tick(WantedDirector.SLOW_S)
+	_check(wanted.in_room and wanted.room_now(), "the roam meta in_room is read at the slow tick")
+	wanted.tick(1.0)
+	_check(absf(wanted.heat - 1.75) < 0.01, "the meta: five times the fade (3 - 1.25 s x 1 = %.2f)" % wanted.heat)
+	stub.remove_meta(&"in_room")
+	wanted.tick(WantedDirector.SLOW_S)
+	_check(not wanted.in_room, "the meta gone: the room is off")
+	wanted.clear()
+	# Change clothes.
+	_check(not wanted.change_clothes(), "change_clothes with no star: refused")
+	wanted.add_heat(30.0)
+	wanted.seen = true
+	_check(not wanted.change_clothes() and wanted.stars == 3, "change_clothes while seen: refused")
+	wanted.seen = false
+	var esc0: int = escapes.size()
+	_check(wanted.change_clothes() and wanted.stars == 1 and is_equal_approx(wanted.heat, 4.0), "change_clothes: 3 stars -> 1 (heat 4)")
+	_check(escapes.size() == esc0, "3 -> 1 is no escape")
+	_check(not wanted.change_clothes() and wanted.stars == 1 and wanted.clothes_cooldown() > 299.0, "again at once: refused (5 min cooldown)")
+	wanted.clock += WantedDirector.CLOTHES_CD_S
+	var cl0: int = cleared_n
+	_check(wanted.change_clothes() and wanted.stars == 0 and wanted.heat == 0.0, "after 5 min: 1 star -> 0")
+	_check(escapes.size() == esc0 + 1 and escapes[-1] == 3 and wanted.last_clear == "escape" and cleared_n == cl0 + 1,
+		"a change to 0 stars is an escape (escaped(peak 3), then cleared)")
+	_check(wanted.clothes_changes == 2, "two changes counted")
+	wanted.state = "service"
+	wanted.clothes_ready_at = -INF
+	wanted.add_heat(5.0)
+	_check(not wanted.change_clothes(), "change_clothes outside the free state: refused")
+	wanted.state = "free"
+	wanted.clear()
+	wanted.roam = null
+	stub.queue_free()
 
 
 func _start_freeroam() -> void:
