@@ -33,7 +33,7 @@
 #   - three surfaces per building, in this order: "walls" (TowerSkins.material(skin)), "roof" (MapBuilder roof),
 #     "parapet" (TowerSkins.trim_material(): vertex colours; parapets, crowns, canopies, the plant room, entrances,
 #     hoarding). Collider: the plain footprint prism (every ring's walls up to the parapet top, the roof) as one
-#     trimesh, as an unskinned building has; every other shape of the kit is visual only. Node name and meta building_id as
+#     trimesh, as an unskinned building has, plus the roof's plant room box; every other shape of the kit is visual only. Node name and meta building_id as
 #     MapBuilder (+ meta "skin"); the floating name label as MapBuilder, never on a "skyline" building or the mall
 #     (landmarks letters its canopy).
 # BE6 is skinned but keeps its footprint: no podium (data podium 0), no canopy, no rounded corners (its podium, lobby
@@ -49,6 +49,8 @@ static var _crane_mat: StandardMaterial3D = null
 static var _by_id_md: MapData = null
 static var _by_id: Dictionary = {}
 
+## A "front" edge has a carriageway within FRONT_REACH_M in front of it: 30 m against the brief's 25 m, because the
+## Oasis and Solari towers stand 20-28 m back from their roads (setbacks measured on the data).
 const FRONT_REACH_M: float = 30.0
 const FRONT_MIN_M: float = 4.0
 const CANOPY_Y: float = 4.0
@@ -66,6 +68,7 @@ const PARAPET_DEFAULT: float = 1.0
 const PARAPET_T: float = 0.3
 const DOOR_GLASS: Color = Color("#2A333C")
 const PLANT_ROOM: Color = Color("#C9C6BF")
+const PLANT_ROOM_SIZE := Vector3(6.0, 2.6, 4.0)
 ## Beverly rounded corners (spec 13.1, R1.1): convex corners of 90 +- CORNER_TOL_DEG degrees whose two edges are at least
 ## CORNER_MIN_EDGE_M long, radius CORNER_R in CORNER_SEGS flat segments (only exact data vertices: the dilated outlines of
 ## Màn 1 have square joins, so their chamfered corners stay sharp).
@@ -101,11 +104,11 @@ const SLAB_T: float = 0.35
 const COLUMN_W: float = 0.6
 const COLUMN_EVERY_M: float = 6.0
 const CRANE_SECTION_M: float = 4.0
-const CRANE_W: float = 2.0
-const CRANE_JIB_M: float = 48.0
-const CRANE_COUNTER_M: float = 14.0
-const CRANE_ABOVE_M: float = 14.0
-const CRANE_COLOR: Color = Color("#E3B51C")
+const CRANE_W: float = 1.6
+const CRANE_JIB_M: float = 50.0
+const CRANE_COUNTER_M: float = 15.0
+const CRANE_ABOVE_M: float = 15.0
+const CRANE_COLOR: Color = Color("#F2C200")
 const COUNTERWEIGHT: Color = Color("#8C8C88")
 const HOARDING: Color = Color("#2E7DBA")
 const HOARDING_H: float = 2.4
@@ -115,7 +118,7 @@ const PLEAT_M: float = 3.0
 const PLEAT_OUT: float = 0.8
 const PLEAT_SECTION_M: float = 20.0
 const PLEAT_CLEAR_M: float = 1.0
-const MALL_RAISED_H: float = 3.0
+const MALL_RAISED_H: float = 4.0
 
 ## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
 ## 4 vertices + 6 indices written in one call: the kit's build time is mostly these quads).
@@ -298,11 +301,13 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 		MapBuilder._emit_parapet(pb, top_ring, height, ph, PARAPET_T, false)
 		for r: PackedVector2Array in inners:
 			MapBuilder._emit_parapet(pb, r, height, ph, PARAPET_T, true)
+	var plant: Array = []
 	if levels >= 10 and inners.is_empty() and not site:
 		var c: Vector2 = MapBuilder._centroid(top_ring)
 		if Geometry2D.is_point_in_polygon(c, top_ring):
 			pb.col = PLANT_ROOM
-			MapBuilder._emit_box(pb, Vector3(c.x, height + 1.3, c.y), Vector3(6.0, 2.6, 4.0))
+			plant = [Vector3(c.x, height + 1.3, c.y), PLANT_ROOM_SIZE]
+			MapBuilder._emit_box(pb, plant[0], plant[1])
 			if MapBuilder._roof_lights != null:
 				(MapBuilder._roof_lights as Array).append(Vector3(c.x + 2.6, height + 2.6 + MapBuilder.ROOF_LIGHT_SIZE * 0.5, c.y + 1.6))
 	# podium canopies and the BE entrance
@@ -335,7 +340,7 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	mi.set_meta("skin", skin)
 	parent.add_child(mi)
 	if bool(o["colliders"]):
-		_add_footprint_collider(mi, rings, height + ph)
+		_add_footprint_collider(mi, rings, height + ph, plant)
 	if not cranes.is_empty():
 		_add_cranes(parent, cranes, bool(o["colliders"]))
 	if bool(o["labels"]) and int(o["lod"]) == 0:
@@ -1481,9 +1486,10 @@ static func _add_plaque(mi: MeshInstance3D, code: String, e: Dictionary) -> void
 
 ## The plain footprint prism as one trimesh, as every unskinned building has (walls of every ring up to the parapet
 ## top, the roof): written straight into the shape's faces from the ring data and the rendered roof surface (a second
-## pass through MapBuilder._emit_building and SurfaceTool cost a third of the kit's build time). The kit's shapes
-## (canopies, the plant room, the Opus cranes have their own) stay visual. Faces wind as the render triangles.
-static func _add_footprint_collider(mi: MeshInstance3D, rings: Array, top: float) -> void:
+## pass through MapBuilder._emit_building and SurfaceTool cost a third of the kit's build time), plus the plant room
+## box (`plant` = [centre, size]) so the roof cannot be walked through. The other shapes of the kit (canopies; the Opus
+## cranes have their own) stay visual. Faces wind as the render triangles.
+static func _add_footprint_collider(mi: MeshInstance3D, rings: Array, top: float, plant: Array = []) -> void:
 	var faces := PackedVector3Array()
 	for rd: Dictionary in rings:
 		for sg: Dictionary in rd["segs"]:
@@ -1500,6 +1506,30 @@ static func _add_footprint_collider(mi: MeshInstance3D, rings: Array, top: float
 				faces.append_array([a0, c0, c1, a0, c1, a1])
 	var roof: Array = (mi.mesh as ArrayMesh).surface_get_arrays(1)
 	faces.append_array(roof[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	if not plant.is_empty():
+		# the plant room on the roof: its four sides and top (as MapBuilder's box)
+		var pc: Vector3 = plant[0]
+		var h: Vector3 = (plant[1] as Vector3) * 0.5
+		var q: Array = []
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				q.append(Vector2(pc.x + sx * h.x, pc.z + sz * h.z))
+		var y0: float = pc.y - h.y
+		var y1: float = pc.y + h.y
+		var ring: Array = [q[0], q[1], q[3], q[2]]
+		var ctr := Vector2(pc.x, pc.z)
+		for i: int in range(4):
+			var a: Vector2 = ring[i]
+			var c: Vector2 = ring[(i + 1) % 4]
+			var o: Vector2 = (a.lerp(c, 0.5) - ctr)
+			var want := Vector3(o.x, 0.0, o.y)
+			_face_tri(faces, Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(c.x, y1, c.y), want)
+			_face_tri(faces, Vector3(a.x, y0, a.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y), want)
+		var r3: Array = []
+		for p: Vector2 in ring:
+			r3.append(Vector3(p.x, y1, p.y))
+		_face_tri(faces, r3[0], r3[1], r3[2], Vector3.UP)
+		_face_tri(faces, r3[0], r3[2], r3[3], Vector3.UP)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 	var sb := StaticBody3D.new()
@@ -1508,6 +1538,14 @@ static func _add_footprint_collider(mi: MeshInstance3D, rings: Array, top: float
 	cs.shape = shape
 	sb.add_child(cs)
 	mi.add_child(sb)
+
+
+## One collider triangle wound as MapBuilder's render triangles (front = clockwise seen from `want`).
+static func _face_tri(faces: PackedVector3Array, p0: Vector3, p1: Vector3, p2: Vector3, want: Vector3) -> void:
+	if (p1 - p0).cross(p2 - p0).dot(want) > 0.0:
+		faces.append_array([p0, p2, p1])
+	else:
+		faces.append_array([p0, p1, p2])
 
 
 ## The floating name label, as MapBuilder.build_building (never on a skyline building).

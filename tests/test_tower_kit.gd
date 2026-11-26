@@ -175,6 +175,22 @@ func _check_collider(mi: MeshInstance3D, tag: String) -> void:
 				if cs is CollisionShape3D and (cs as CollisionShape3D).shape is ConcavePolygonShape3D:
 					concave += 1
 	_check(bodies == 1 and concave == 1, "%s: one StaticBody3D with one ConcavePolygonShape3D (got %d / %d)" % [tag, bodies, concave])
+	# N5: a plant room on the roof (the trim surface's PLANT_ROOM box) is in the collider too
+	var pv: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(2))
+	var cols: PackedColorArray = pv[Mesh.ARRAY_COLOR]
+	var top_y: float = -INF
+	for i: int in range(cols.size()):
+		if cols[i].is_equal_approx(TowerKit.PLANT_ROOM):
+			top_y = maxf(top_y, (pv[Mesh.ARRAY_VERTEX] as PackedVector3Array)[i].y)
+	if top_y > -INF and concave == 1:
+		var shape: ConcavePolygonShape3D = null
+		for c: Node in mi.get_children():
+			if c is StaticBody3D:
+				shape = (c.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
+		var hy: float = -INF
+		for f: Vector3 in shape.get_faces():
+			hy = maxf(hy, f.y)
+		_check(absf(hy - top_y) < 0.01 or hy > top_y, "%s: the plant room is in the collider (top %.2f, collider %.2f)" % [tag, top_y, hy])
 
 
 func _check_label(mi: MeshInstance3D, b: Dictionary, tag: String) -> void:
@@ -503,6 +519,14 @@ func _check_site(world: Node3D, skinned: Array, built: Array) -> void:
 			_check((cs as CollisionShape3D).shape is BoxShape3D, "a mast collider is a box")
 			for q: Vector2 in cine:
 				_check(q.distance_to(Vector2(p.x, p.z)) >= TowerKit.CINE_CLEAR_M, "mast %s clear of the cinematic stage at %s" % [p, q])
+			# N3: off the roads, outside every building
+			var p2 := Vector2(p.x, p.z)
+			_check(not MapBuilder._near_carriageway(p2, 3.0), "mast %s 3 m or more from a carriageway" % p)
+			var inside: int = 0
+			for bb: Dictionary in MapData.load_default().buildings():
+				if Geometry2D.is_point_in_polygon(p2, MapData.poly(bb.get("outer", []))):
+					inside += 1
+			_check(inside == 0, "mast %s inside no building (%d)" % [p, inside])
 	# hoarding: blue trim triangles near the ground of the first Opus tower
 	var first: MeshInstance3D = null
 	for i: int in range(skinned.size()):
