@@ -194,8 +194,9 @@ def check_skins(errors):
         win_cells = (lit & (v < SIGN_MIN)).reshape(8, cw, 8, cw).any(axis=(1, 3))   # the LED lines are not rooms
         body = win_cells[1:7]
         if skin in SKIN_DARK_BODY:
-            if body.any():
-                errors.append("city_skin_%s_e: the site has lit rooms" % skin)
+            # a construction site: no rooms, the work lights of the floors being fitted out (22 of the 48 cells)
+            if not (20 <= int(body.sum()) <= 24):
+                errors.append("city_skin_%s_e: %d site work-light cells, expected 20-24" % (skin, int(body.sum())))
         elif not (0.30 <= body.mean() <= 0.40):
             errors.append("city_skin_%s_e: %.0f %% of the body cells lit, expected 30-40 %%" % (skin, body.mean() * 100))
         if not cells[7].all():

@@ -902,6 +902,7 @@ def podium_emission(em, A):
 def body_emission(em, skin, seed):
     """Rows 1-6 of the grid: about 35 % of the 48 cells lit (60 % warm, 25 % cool, 15 % TV blue) at 30-40 % value."""
     if skin in SKIN_DARK_BODY:
+        site_emission(em, skin, seed)
         return
     cw = SKIN_E // 8
     d = ImageDraw.Draw(em)
@@ -917,6 +918,25 @@ def body_emission(em, skin, seed):
         col = tuple(int(round(v * val)) for v in cols[k])
         d.rectangle([gx * cw + int(bx0 * cw), gy * cw + int(by0 * cw), gx * cw + int(round(bx1 * cw)) - 1,
                      gy * cw + int(round(by1 * cw)) - 1], fill=col)
+
+
+def site_emission(em, skin, seed):
+    """A construction site at night (Opus, S5): no rooms, but the work lights of the floors being fitted out: 22 of the
+    48 body cells as bare cool-white tubes or warm lamps across the whole bay, at 60-70 % value (22 cells: the
+    route view past the site keeps a night mean of 40 or more)."""
+    cw = SKIN_E // 8
+    d = ImageDraw.Draw(em)
+    rng = random.Random(seed)
+    cells = list(range(48))
+    rng.shuffle(cells)
+    for k, cell in enumerate(cells[:22]):
+        gx, gy = cell % 8, 1 + cell // 8
+        col = WIN_COOL if k % 3 else WIN_WARM
+        val = 0.7 if k % 4 == 0 else 0.6
+        col = tuple(int(round(v * val)) for v in col)
+        # a lit storey seen through the unglazed openings: the lower two thirds of the cell, a bright tube on top
+        d.rectangle([gx * cw + 3, gy * cw + 9, gx * cw + cw - 4, gy * cw + cw - 5], fill=col)
+        d.rectangle([gx * cw + 3, gy * cw + 7, gx * cw + cw - 4, gy * cw + 8], fill=full_value(WIN_COOL))
 
 
 def crown_emission(em, skin):
