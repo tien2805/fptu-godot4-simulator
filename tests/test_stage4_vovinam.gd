@@ -4,10 +4,16 @@
 #   1. Drill on its own (ticked by hand): a call shows (the demonstration), opens, is answered by its events; a missed
 #      call comes again once, then counts as a miss; "then" needs a second stage; a "fed" call has no latency; skip().
 #   2. The levels: five, every call id known, the pass counts reachable, level 5 is the spar + the tells.
-#   3. The statics: pct() (first try, repeat, forgiven, hits, latency), rank_of(), exam_pct(), home_for() (the partner
-#      re-homes in front of the hero, on the mat).
+#   3. The statics: pct() (first try, repeat, forgiven, hits, latency), gate_pct() (no answer times) and the fail
+#      reason (only the real causes), the free miss on the session's first mistake (forgiveness(): a redone call becomes
+#      a first try, a lost one counts as answered), rank_of(), exam_pct(), home_for() (the partner re-homes in front of
+#      the hero, on the mat).
 #   4. Level 1 with a clean bot on the real combat (punches, the kick, the finisher on a dazed partner): a pass, A or S.
 #   5. A skipped drill fails (C); shell_retry() starts the level again.
+#   5b. Levels 2-4 with the clean bot on the real combat (sim_dojo's clean branch: the guard on a wind-up for the
+#      counters, the roll on a red telegraph, the throws, the chair): each a pass, A or S. The pass check gates on what
+#      the HUD counts (gate_pct: no answer times), and its fail reason names only the real causes.
+#   7. One CombatPose on the hero across every session and retry (review S1: the old PlayerCombat's pose is freed).
 #   6. Level 5: the spar (the three partners knocked out here), the examiner, the tells (a wrong key loses a tell, the
 #      repeat answered), the #21 cinematic, then done and won.
 # Run: bash tools/gdtest.sh tests/test_stage4_vovinam.gd <log>
@@ -21,6 +27,11 @@ var st: Node3D
 var K: Dictionary = {}
 var _key: String = ""
 var _atk_t: float = 0.0
+var _call_t: float = 0.0
+var _plan: Array = []                    # a fed strike's answer: [delay left, "block" | "dodge", held]
+var _last_pst: int = -1
+var _down_t: float = -1.0
+var pose_counts: Array[int] = []         # the hero's CombatPose nodes at each session start
 
 
 func _initialize() -> void:
@@ -54,7 +65,10 @@ func _run() -> void:
 	_part_statics()
 	await _part_level1()
 	await _part_retry()
+	await _part_more_levels()
 	await _part_exam()
+	_check(pose_counts.size() >= 6 and pose_counts.count(1) == pose_counts.size(),
+		"one CombatPose on the hero across the sessions and retries (%s)" % str(pose_counts))
 	StageShell.force_level = 0
 	Perks.enabled = true
 	Engine.time_scale = 1.0
@@ -157,7 +171,7 @@ func _part_levels() -> void:
 		var ok: bool = true
 		for id: Variant in lv["calls"]:
 			ok = ok and calls.has(String(id))
-		_check(ok and int(lv["pass"]) < (lv["calls"] as Array).size(), "level %d: every call known, the pass reachable with misses" % (i + 1))
+		_check(ok and int(lv["pass"]) <= (lv["calls"] as Array).size(), "level %d: every call known, the pass count reachable" % (i + 1))
 	_check(String((levels[1] as Dictionary).get("pass_id", {}).keys()[0]) == "counter", "level 2 passes on the counters")
 
 
@@ -179,6 +193,34 @@ func _part_statics() -> void:
 	var tells: Dictionary = {"calls": 5, "answered": 5, "first_try": 5, "latency": 0.0}
 	_check(is_equal_approx(float(st.call("exam_pct", tells, 0, 0, 5.0)), 100.0), "exam_pct: clean tells, no hits, fast = 100")
 	_check(float(st.call("exam_pct", tells, 0, 6, 30.0)) < 70.0, "exam_pct: six hits and a slow spar cost 30 % + most of 20 %")
+	var slow: Dictionary = {"calls": 8, "answered": 8, "first_try": 4, "hits_taken": 0, "latency": 6.0}
+	_check(float(st.call("pct", slow)) < float(K["RANK_B"]) and is_equal_approx(float(st.call("gate_pct", slow)), 75.0),
+		"gate_pct: the answer times count in the rank only, never in the pass check")
+	var why: String = String(st.call("score_why", 40.0, {"calls": 8, "answered": 7, "first_try": 3, "missed": 1}, 0, 0, 0))
+	_check(why.contains("4 lượt phải làm lại") and why.contains("1 lượt hụt") and not why.contains("đánh trúng"),
+		"the fail reason names the real causes (no hit when none was taken): %s" % why)
+	var why2: String = String(st.call("score_why", 50.0, {"calls": 8, "answered": 8, "first_try": 6, "missed": 0}, 0, 3, 0))
+	_check(why2.contains("3 lần bị đánh trúng") and not why2.contains("hụt"), "...and the hits when there were: %s" % why2)
+	# the free miss (Linh: "lỗi đầu tiên của buổi không bị tính"): the session's first mistake, whatever it became
+	st.set("free_left", 1)
+	var errs: Array = st.get("_errs")
+	var redone: Dictionary = st.get("_redone")
+	var lost: Dictionary = st.get("_lost")
+	errs.append(2)
+	errs.append(5)
+	redone[2] = true
+	lost[5] = true
+	var f1: Array = st.call("forgiveness")
+	_check(f1 == [0, 1], "the first mistake redone: the free miss makes it a first try, the later miss stands (%s)" % str(f1))
+	redone.clear()
+	lost[2] = true
+	var f2: Array = st.call("forgiveness")
+	_check(f2 == [1, 0], "the first mistake missed for good: it counts as answered (%s)" % str(f2))
+	var tf: Dictionary = st.call("forgiven_tally", {"calls": 8, "answered": 7, "first_try": 5}, 1)
+	_check(int(tf["first_try"]) == 6 and int(tf["answered"]) == 7, "forgiven_tally: a forgiven repeat counts as a first try")
+	errs.clear()
+	lost.clear()
+	st.set("free_left", 0)
 	var pa: Vector3 = K["PARTNER_AT"]
 	_check(st.call("home_for", pa + Vector3(0.0, 0.0, 1.7)) == pa, "home_for: the hero near: the partner's own mark")
 	var far: Vector3 = st.call("home_for", Vector3(-12.0, 0.12, 9.0))
@@ -187,7 +229,7 @@ func _part_statics() -> void:
 	_check(far.x >= mn.x and far.x <= mx.x and far.z >= mn.y and far.z <= mx.y, "home_for: the hero far: in front of him, on the mat")
 
 
-# --- 4. Level 1, the clean bot --------------------------------------------------------------------------------------
+# --- 4. The clean bot (tests/sim_dojo.gd's clean branch) -----------------------------------------------------------
 func _bot() -> void:
 	var d: Drill = st.get("drill")
 	var p: MeleeEnemy = st.get("partner")
@@ -195,36 +237,122 @@ func _bot() -> void:
 	var pl: ThirdPersonController = st.get("player")
 	if d == null or p == null or c == null or pl == null or not is_instance_valid(p):
 		return
+	_tech(c, pl)
+	# the fed strikes: the guard on a light wind-up (a counter), a roll on a red telegraph
+	var was: int = _last_pst
+	_last_pst = p.st
+	if p.st != was and (p.st == MeleeEnemy.St.WINDUP or p.st == MeleeEnemy.St.TELEGRAPH) and _plan.is_empty() \
+			and StoryMission.flat(p.global_position, pl.global_position) <= 4.0:
+		_plan = [0.3, "dodge" if p.st == MeleeEnemy.St.TELEGRAPH else "block", 0.0]
+	if not _plan.is_empty():
+		_plan[0] = float(_plan[0]) - DT
+		if float(_plan[0]) <= 0.0:
+			if String(_plan[1]) == "block":
+				c.block_override = true
+				_plan[2] = float(_plan[2]) + DT
+				if float(_plan[2]) > 0.45:
+					c.block_override = null
+					_plan.clear()
+			else:
+				c.try_dodge()
+				_plan.clear()
+		return
+	c.block_override = null
 	if not d.is_open():
 		_key = ""
 		return
 	var key: String = "%d/%s" % [d.index, str(d.again)]
 	if key != _key:
 		_key = key
-		_atk_t = 0.3
-	var to := Vector3(p.global_position.x - pl.global_position.x, 0.0, p.global_position.z - pl.global_position.z)
+		_call_t = 0.3
+		_atk_t = 0.0
+	_call_t -= DT
+	var id: String = String(d.current().get("id", ""))
+	var target: Vector3 = p.global_position
+	var reach: float = 1.3
+	var props: Array = st.get("props")
+	if id == "chair" and c.held_prop == null and not props.is_empty() and is_instance_valid(props[0]):
+		target = (props[0] as Node3D).global_position
+		reach = 0.9
+	var to := Vector3(target.x - pl.global_position.x, 0.0, target.z - pl.global_position.z)
 	var dist: float = to.length()
-	if c.state == PlayerCombat.St.IDLE and dist > 1.3:
-		pl.teleport(pl.global_position + to.normalized() * minf(3.5 * DT, dist - 1.3), StoryMission.yaw_of(to))
+	if c.state == PlayerCombat.St.IDLE and dist > reach:
+		pl.teleport(pl.global_position + to.normalized() * minf(3.5 * DT, dist - reach), StoryMission.yaw_of(to))
 	elif dist > 0.05:
 		pl.rotation.y = StoryMission.yaw_of(to)
-	_atk_t -= DT
-	if _atk_t > 0.0 or dist > 2.2:
+	if _call_t > 0.0:
 		return
-	_atk_t = 0.4
-	match String(d.current().get("id", "")):
+	_atk_t -= DT
+	if _atk_t > 0.0:
+		return
+	_atk_t = 0.45
+	var pd: float = StoryMission.flat(p.global_position, pl.global_position)
+	match id:
 		"punch3":
-			c.light_override = true
+			if pd <= 2.2:
+				c.light_override = true
 		"kick":
-			c.heavy_override = true
+			if pd <= 2.2:
+				c.heavy_override = true
 		"finish":
-			if p.is_dazed():
+			if pd <= 2.2:
+				if p.is_dazed():
+					c.finisher_override = true
+				else:
+					c.light_override = true
+		"throw", "dodge_throw":
+			if p.can_be_thrown() and pd <= 1.45:
 				c.finisher_override = true
+		"chair":
+			if c.held_prop == null:
+				if dist <= 1.5:
+					c.finisher_override = true
+			elif pd <= 2.2:
+				c.light_override = true
+
+
+## Knocked down: the [Space] tech roll after TECH_AFTER_S.
+func _tech(c: PlayerCombat, pl: ThirdPersonController) -> void:
+	if not pl.is_knocked_down():
+		_down_t = -1.0
+		return
+	if _down_t < 0.0:
+		_down_t = 0.0
+	_down_t += DT
+	if _down_t >= ThirdPersonController.TECH_AFTER_S + 0.3:
+		_down_t = -100.0
+		c.try_dodge()
+
+
+func _bot_reset() -> void:
+	_key = ""
+	_plan.clear()
+	_last_pst = -1
+	_down_t = -1.0
+	var c: PlayerCombat = st.get("combat")
+	if c != null and is_instance_valid(c):
+		c.block_override = null
+		c.light_override = false
+		c.heavy_override = false
+		c.finisher_override = false
+
+
+## The hero's live CombatPose nodes (one per PlayerCombat that posed him).
+func _poses() -> int:
+	var pl: ThirdPersonController = st.get("player")
+	var n: int = 0
+	if pl == null or pl.model == null:
+		return -1
+	for ch: Node in pl.model.get_children():
+		if ch is CombatPose and not ch.is_queued_for_deletion():
+			n += 1
+	return n
 
 
 func _part_level1() -> void:
 	st.call("start_session")
 	await _frames(2)
+	pose_counts.append(_poses())
 	_check(String(st.get("phase")) == "drill" and st.get("drill") != null, "level 1 opens on the drill")
 	var n: int = 0
 	while not bool(st.get("done")) and n < 60 * 90:
@@ -236,12 +364,14 @@ func _part_level1() -> void:
 		String(r.get("rank", "")), float(n) / 60.0, str(r.get("tally", {}))])
 	_check(bool(r.get("won", false)) and String(r.get("rank", "")) in ["A", "S"],
 		"level 1 on the real combat: the clean bot passes with A or S")
+	_bot_reset()
 
 
 # --- 5. A failed drill, the retry -----------------------------------------------------------------------------------
 func _part_retry() -> void:
 	st.call("shell_retry")
 	await _frames(3)
+	pose_counts.append(_poses())
 	_check(not bool(st.get("done")) and String(st.get("phase")) == "drill", "shell_retry(): the level again")
 	var d: Drill = st.get("drill")
 	d.skip()
@@ -250,11 +380,33 @@ func _part_retry() -> void:
 	_check(bool(st.get("done")) and not bool(r.get("won", true)) and String(r.get("rank", "")) == "C", "a skipped drill fails (C)")
 
 
+# --- 5b. Levels 2-4, the clean bot ---------------------------------------------------------------------------------
+func _part_more_levels() -> void:
+	for lv: int in [2, 3, 4]:
+		StageShell.force_level = lv
+		st.call("shell_retry")
+		await _frames(3)
+		pose_counts.append(_poses())
+		_bot_reset()
+		var n: int = 0
+		while not bool(st.get("done")) and n < 60 * 120:
+			await _frames(1)
+			_bot()
+			n += 1
+		var r: Dictionary = st.get("last_result")
+		print("    level %d clean: %s %.0f %% %s in %.0f s, tally %s" % [lv, str(r.get("won", false)), float(r.get("pct", 0.0)),
+			String(r.get("rank", "")), float(n) / 60.0, str(r.get("tally", {}))])
+		_check(bool(r.get("won", false)) and String(r.get("rank", "")) in ["A", "S"],
+			"level %d on the real combat: the clean bot passes with A or S" % lv)
+		_bot_reset()
+
+
 # --- 6. Level 5, the belt exam --------------------------------------------------------------------------------------
 func _part_exam() -> void:
 	StageShell.force_level = 5
 	st.call("shell_retry")
 	await _frames(3)
+	pose_counts.append(_poses())
 	_check(String(st.get("phase")) == "spar", "level 5 opens on the spar")
 	var f: MeleeFight = st.get("fight")
 	_check(f != null and f.alive().size() == 3, "three partners in the spar")

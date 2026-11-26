@@ -10,8 +10,10 @@
 #   - knocked down, the [Space] tech roll on 80 % of them; level 5's spar: the street-fight bot as it is; level 5's
 #     tells: read in time 65 % of the time (else 0.45-0.75 s late), 15 % the wrong key.
 # A failed session counts as a fail; the bot starts the level again (shell_retry) until it passes (at most MAX_TRIES),
-# so the number per seed is the fails before the pass. Perks.enabled = false (the baseline). "clean" = the clean bot
-# (reads every tell and call, never wrong): its grade is the "clean run" of the rank tuning.
+# so the number per seed is the fails before the pass. Perks: left as the headless default (off: the baseline;
+# PERKS_ALL=1 in the environment: every perk on, spec 2.2's second pass). "clean" = the clean bot (reads every tell and
+# call, never wrong): its grade is the "clean run" of the rank tuning. SIM_ALL_TRIES=k: every seed plays exactly k
+# sessions whatever they give (a sample of tallies for tuning; with SIM_VERBOSE each session's tally is printed).
 # Run (fast, no real-time sync):
 #   godot --headless --path . --fixed-fps 60 --script tests/sim_dojo.gd -- normal 1 16 1 [clean]
 #   (difficulty normal | easy, first seed, seeds, level 1..5 | all)
@@ -81,9 +83,9 @@ func _frames(n: int) -> void:
 
 
 func _run() -> void:
-	Perks.enabled = false
 	Difficulty.set_easy(diff == "easy")
-	print("--- SIM DOJO (%s bot, %s, seeds %d..%d) ---" % ["clean" if clean else "sloppy", diff, seed0, seed0 + seeds - 1])
+	print("--- SIM DOJO (%s bot, %s, perks %s, seeds %d..%d) ---" % ["clean" if clean else "sloppy", diff,
+		"on" if Perks.enabled else "off", seed0, seed0 + seeds - 1])
 	var lvls: Array[int] = []
 	if which == "all":
 		lvls = [1, 2, 3, 4, 5]
@@ -103,7 +105,6 @@ func _run() -> void:
 	_summary(lvls)
 	StageShell.force_level = 0
 	Difficulty.set_easy(false)
-	Perks.enabled = true
 	print("SUCCESS: sim dojo done")
 	quit(0)
 
@@ -117,7 +118,8 @@ func _seed_run(lv: int, sd: int) -> void:
 	var notes: Array[String] = []
 	var grade: String = ""
 	var pct: float = 0.0
-	while tries < MAX_TRIES and not won:
+	var all_tries: int = int(OS.get_environment("SIM_ALL_TRIES")) if OS.has_environment("SIM_ALL_TRIES") else 0
+	while (tries < all_tries) if all_tries > 0 else (tries < MAX_TRIES and not won):
 		tries += 1
 		var r: Dictionary = await _attempt(lv, sd * 10 + tries)
 		notes.append("%s %.0f%% %.0fs" % ["won" if bool(r.get("won", false)) else "fail", float(r.get("pct", 0.0)), float(r.get("t", 0.0))])
@@ -158,8 +160,9 @@ func _attempt(lv: int, sd: int) -> Dictionary:
 	var out: Dictionary = (st.get("last_result") as Dictionary).duplicate()
 	out["t"] = float(n) / 60.0
 	if OS.has_environment("SIM_VERBOSE"):
-		print("    attempt: %s why %s spar %.1fs hits %d tally %s" % [str(out.get("won", false)), String(out.get("why", "")),
-			float(st.get("spar_s")), int(st.get("spar_hits")), str(out.get("tally", {}))])
+		print("    attempt: %s why %s spar %.1fs hits %d forgiven %d redo %d tally %s" % [str(out.get("won", false)),
+			String(out.get("why", "")), float(st.get("spar_s")), int(st.get("spar_hits")), int(out.get("forgiven", 0)),
+			int(out.get("forgiven_redo", 0)), str(out.get("tally", {}))])
 	await _frames(10)
 	return out
 

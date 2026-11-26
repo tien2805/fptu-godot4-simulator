@@ -10,8 +10,10 @@
 # banner shows the input and the partner feeds the matching attack; the call is answered by the real combat signals
 # (hit_landed, countered, finisher, a roll through a red strike, a throw, a chair picked up and swung); a missed call
 # comes again once, then counts as a miss. Level 5 is the belt exam (spar, then the #21 finisher as five tells).
-# Dễ: the bars 30 % longer (Drill "slow"). The class's free miss forgives one missed call; late ("TRỄ 5 PHÚT") needs one
-# call more. The rank: calls answered (first try or on the repeat), how fast, the hits taken (pct(): S 90 %, A 75 %, B 60 %;
+# Dễ: the bars 30 % longer (Drill "slow"). The class's free miss (Linh: "lỗi đầu tiên của buổi không bị tính") forgives
+# the session's first mistake: a call redone then counts as answered first time, a call missed as answered (FREE_CREDIT
+# in the score); late ("TRỄ 5 PHÚT") needs one call more. The pass: the count the HUD shows ("Đạt X/N · cần P", the
+# forgiven miss included) and gate_pct() >= RANK_B (the repeats and the hits, never the answer times). The rank: calls answered (first try or on the repeat), how fast, the hits taken (pct(): S 90 %, A 75 %, B 60 %;
 # lower fails). The result goes through StageShell.finish; shell_retry() starts the level again in place.
 class_name Stage4_Vovinam
 extends Node3D
@@ -50,6 +52,7 @@ const T_TITLE: String = "MÀN 4 · VÕ ĐƯỜNG VOVINAM"
 const T_LEVEL: String = "Cấp %d · %s"
 const T_PROGRESS: String = "Đạt %d/%d · cần %d"
 const T_FREE: String = "Miễn lỗi: %d"
+const T_FORGIVEN: String = "Lỗi này được miễn."
 const T_LATE: String = "Trễ 5 phút: cần thêm 1 lượt"
 const T_DEMO: String = "Thầy làm mẫu..."
 const T_AGAIN: String = "Làm lại!"
@@ -59,7 +62,19 @@ const T_PARTNER: String = "Đồng môn"
 const T_TIP: String = "Nhìn tay thầy trước, banner hiện phím thì làm theo ngay."
 const T_SPAR: String = "Đối luyện: còn %d người"
 const T_TELLS: String = "Đòn 21: %d/%d · cần %d"
-const T_SCORE: String = "Điểm %d %%, cần %d %%: trả lời chậm hoặc bị đánh trúng nhiều."
+## The pass check's reason (gate_pct): the score without the answer times and what cost it (T_WHY_*, joined by ", ").
+const T_SCORE: String = "Điểm %d %%, cần %d %%: %s."
+const T_WHY_MISSED: String = "%d lượt hụt"
+const T_WHY_REDONE: String = "%d lượt phải làm lại"
+const T_WHY_HITS: String = "%d lần bị đánh trúng"
+const T_WHY_SPAR_HITS: String = "%d lần bị đánh trúng khi đối luyện"
+const T_HUD_REDONE: String = " · làm lại %d"
+const T_HUD_ID: String = " · %s %d/%d"         # a level's per-call pass count (level 2: the counters)
+const T_ID_SHORT: Dictionary = {"counter": "phản đòn", "dodge": "lăn né", "dodge_throw": "né rồi quật"}
+const T_HUD_SPAR_HITS: String = " · trúng đòn %d/%d"
+const T_WHY_SPAR_MAX: String = "Bị trúng %d đòn khi đối luyện, tối đa %d."
+const SPAR_HITS_EASY: int = 2
+const T_HUD_HITS: String = " · trúng đòn %d"
 const T_BREATHE: String = "THẦY: Dừng! Thở đi, rồi làm tiếp."
 const T_EXAMINER: String = "Huynh trưởng"
 const T_TIP_EXAM: String = "Đối luyện: đỡ đòn vàng, lăn đòn đỏ. Đòn 21: nhìn huynh trưởng, bấm đúng phím trong 0,9 giây."
@@ -111,17 +126,21 @@ const CALLS: Dictionary = {
 	"dodge_throw": {"say": "Né rồi quật!", "key": "[Space] né đòn đỏ, rồi [E]", "need": {"dodge": 1},
 		"then": {"throw": 1}, "beats": 5, "feed": "heavy", "demo": "roll", "fed": true},
 }
-## The levels (spec 8.4). "pass": calls to answer; "pass_id": per call id as well.
+## The levels (spec 8.4). "pass": calls to answer; "pass_id": per call id as well (both on the HUD); level 5
+## "spar_hits_max": the hits the spar may land on the hero (Dễ: SPAR_HITS_EASY more; one more fails the exam at once).
+## Fix round B1/B2 (the pass on the HUD's counts, the latency in the rank only; sim_dojo perks off and on): level 1
+## every call (spec 6 of 8), level 2 all six counters (spec 5), level 3 8 of 10 (spec 7) with 3 of the 4 rolls, level 4
+## all three "Né rồi quật", level 5 at most SPAR_HITS_MAX hits in the spar.
 const LEVELS: Array[Dictionary] = [
-	{"name": "Đai vàng", "bpm": 100.0, "pass": 6,
+	{"name": "Đai vàng", "bpm": 100.0, "pass": 8,
 		"calls": ["punch3", "punch3", "kick", "punch3", "kick", "kick", "finish", "finish"]},
-	{"name": "Đỡ rồi phản", "bpm": 104.0, "pass": 8, "pass_id": {"counter": 5},
+	{"name": "Đỡ rồi phản", "bpm": 104.0, "pass": 8, "pass_id": {"counter": 6},
 		"calls": ["counter", "counter", "counter", "punch3", "counter", "kick", "counter", "finish", "counter", "punch3"]},
-	{"name": "Đòn đỏ thì né", "bpm": 100.0, "pass": 7,
+	{"name": "Đòn đỏ thì né", "bpm": 100.0, "pass": 8, "pass_id": {"dodge": 3},
 		"calls": ["dodge", "counter", "dodge", "punch3", "counter", "dodge", "counter", "punch3", "dodge", "counter"]},
-	{"name": "Quật và đồ nghề", "bpm": 108.0, "pass": 6,
+	{"name": "Quật và đồ nghề", "bpm": 108.0, "pass": 6, "pass_id": {"dodge_throw": 3},
 		"calls": ["throw", "throw", "chair", "throw", "dodge_throw", "chair", "dodge_throw", "dodge_throw"]},
-	{"name": "Thi lên đai", "bpm": 108.0, "spar": true, "pass": 4,
+	{"name": "Thi lên đai", "bpm": 108.0, "spar": true, "pass": 4, "spar_hits_max": 2,
 		"tells": ["tell_a", "tell_d", "tell_space", "tell_q", "tell_e"]},
 ]
 
@@ -150,6 +169,10 @@ var easy: bool = false
 var late: bool = false
 var free_left: int = 0
 var done: bool = false
+## The session's mistakes in order (the call index of each first failed try), and how each ended (B2: free misses).
+var _errs: Array[int] = []
+var _redone: Dictionary = {}               # call index -> true: answered on its repeat
+var _lost: Dictionary = {}                 # call index -> true: missed for good
 var won: bool = false
 var phase: String = ""                    # "drill" | "spar" | "tells" | "cine" | "done"
 var last_result: Dictionary = {}
@@ -169,6 +192,7 @@ var _picks_seen: int = 0
 var _roll_t: float = -99.0
 var _clock: float = 0.0
 var _hp_seen: float = 0.0
+var _exam_body: Node3D = null             # level 5: the examiner's body, built with the spar (N1)
 var _fed_hit: bool = false                 # the partner's fed strike of the open call landed (the next strike resolves it)
 # HUD
 var title_panel: PanelContainer
@@ -204,6 +228,9 @@ func start_session() -> void:
 	easy = StageShell.easy()
 	late = StageShell.late()
 	free_left = StageShell.free_misses()
+	_errs.clear()
+	_redone.clear()
+	_lost.clear()
 	done = false
 	won = false
 	last_result = {}
@@ -241,6 +268,14 @@ func _cleanup() -> void:
 		drill.stop()
 		drill.queue_free()
 	drill = null
+	if combat != null and is_instance_valid(combat):
+		combat.enabled = false                 # its last frame must not set a guard on the hero (S1)
+		if combat.pose != null and is_instance_valid(combat.pose):
+			combat.pose.queue_free()           # on the hero's model, not under the fight: it would outlive it
+		combat.pose = null
+	if _exam_body != null and is_instance_valid(_exam_body) and not _exam_body.is_inside_tree():
+		_exam_body.free()
+	_exam_body = null
 	if fight != null and is_instance_valid(fight):
 		fight.stop()
 		fight.queue_free()
@@ -321,7 +356,16 @@ func _start_spar() -> void:
 	for i: int in SPAR_AT.size():
 		w.append(_partner_spawn(SPAR_AT[i], 1 + i, true))
 	fight.add_wave(w)
-	fight.add_wave([_partner_spawn(PARTNER_AT, 9, false, T_EXAMINER)])
+	var ex: Dictionary = _partner_spawn(PARTNER_AT, 9, false, T_EXAMINER)
+	var look: Dictionary = (CombatData.archetype("clone")["look"] as Dictionary).duplicate()
+	var bo: Dictionary = ex["opts"]["body"]
+	for k: String in bo.keys():
+		look[k] = bo[k]
+	look["rigged"] = true
+	look["name"] = "Body"
+	_exam_body = CharacterBuilder.build(look)
+	(ex["opts"] as Dictionary)["body_fn"] = _take_exam_body
+	fight.add_wave([ex])
 	fight.wave_cleared.connect(_on_wave_cleared)
 	fight.wave_started.connect(_on_wave_started)
 	fight.enemy_ko.connect(_on_spar_ko)
@@ -329,6 +373,13 @@ func _start_spar() -> void:
 	_spar_t0 = _clock
 	master_bubble.text = "THẦY: Thi lên đai! Đối luyện!"
 	_set_banner("ĐỐI LUYỆN!", "hạ cả ba đồng môn", false)
+
+
+## The examiner's body built in _start_spar (MeleeEnemy's body_fn; a fresh one if it is gone).
+func _take_exam_body(look: Dictionary) -> Node3D:
+	var b: Node3D = _exam_body if _exam_body != null and is_instance_valid(_exam_body) else CharacterBuilder.build(look)
+	_exam_body = null
+	return b
 
 
 func _on_spar_ko(_e: MeleeEnemy) -> void:
@@ -440,14 +491,20 @@ static func exam_pct(t: Dictionary, forgiven: int, hits: int, secs: float) -> fl
 
 func _on_tells_finished(t: Dictionary) -> void:
 	_tell_pose("")
-	var forgiven: int = mini(free_left, int(t["missed"]))
+	var fg: Array[int] = forgiveness()
+	var forgiven: int = fg[0]
+	var tf: Dictionary = forgiven_tally(t, fg[1])
 	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
 	var why: String = "Đòn 21: đạt %d/%d thế, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
-	var p: float = exam_pct(t, forgiven, spar_hits, spar_s)
-	if p < RANK_B and ok:
+	var p: float = exam_pct(tf, forgiven, spar_hits, spar_s)
+	var g: float = exam_gate_pct(tf, forgiven, spar_hits)
+	if g < RANK_B and ok:
 		ok = false
-		why = T_SCORE % [int(p), int(RANK_B)]
-	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven, "why": why}
+		why = score_why(g, tf, forgiven, 0, spar_hits)
+	if ok:
+		p = maxf(p, RANK_B)                    # a pass is at least B: the answer times only move it up the ranks
+	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven,
+		"forgiven_redo": fg[1], "why": why}
 	if ok:
 		_finisher_success()
 	else:
@@ -545,6 +602,8 @@ func _feed(c: Dictionary, _n: int) -> void:
 
 
 func _on_answered(c: Dictionary) -> void:
+	if drill != null and drill.again:
+		_redone[drill.index] = true
 	_feed_t = -1.0
 	if phase == "tells":
 		_tell_pose("")
@@ -556,12 +615,21 @@ func _on_answered(c: Dictionary) -> void:
 
 
 func _on_missed(c: Dictionary, final: bool) -> void:
+	var spared: bool = false                # the session's first mistake with a free miss left (B2)
+	if drill != null:
+		if not drill.again:
+			_errs.append(drill.index)
+			spared = _errs.size() <= free_left
+		if final:
+			_lost[drill.index] = true
 	_feed_t = -1.0
 	if phase == "tells":
 		_tell_pose("")
 	_float(T_MISS if final else T_AGAIN, RED)
 	GameFX.play_sfx("error", -8.0)
 	master_bubble.text = "THẦY: %s" % (T_AGAIN if not final else "Chưa được.")
+	if spared:
+		master_bubble.text += " " + T_FORGIVEN
 	_set_banner(String(c.get("say", "")).to_upper(), T_MISS if final else T_AGAIN, false)
 	_refresh_hud()
 
@@ -599,8 +667,14 @@ func _on_hp_changed(hp: float) -> void:
 	_hp_seen = hp
 	if hit and phase == "spar":
 		spar_hits += 1
+		_refresh_hud()
+		if spar_hits > spar_hits_max() and last_result.is_empty():
+			last_result = {"won": false, "pct": 0.0, "rank": "C", "tally": {},
+				"why": T_WHY_SPAR_MAX % [spar_hits, spar_hits_max()]}
+			_fail_stage.call_deferred(String(last_result["why"]))   # after the damage call that landed it
 	elif hit and drill != null:
 		drill.note("hit_taken")
+		_refresh_hud.call_deferred()           # after _close_fed_miss may take a fed hit back
 		_fed_hit = drill.is_open() and bool(drill.current().get("fed", false))
 		if phase == "drill" and hp < combat.max_hp * HP_FLOOR:
 			combat.hp = combat.max_hp * HP_BACK   # (in the damage call: it never reaches 0)
@@ -694,6 +768,70 @@ static func pct(t: Dictionary, forgiven: int = 0) -> float:
 	return clampf(p, 0.0, 100.0)
 
 
+## The free misses spent so far: [calls missed that count as answered, calls redone that count as first try] (the first
+## free_left mistakes of the session, B2).
+func forgiveness() -> Array[int]:
+	var fm: int = 0
+	var fr: int = 0
+	for i: int in mini(free_left, _errs.size()):
+		if _redone.has(_errs[i]):
+			fr += 1
+		elif _lost.has(_errs[i]):
+			fm += 1
+	return [fm, fr]
+
+
+## The forgiven misses per call id (a level's "pass_id" counts them: the forgiven call counts as answered).
+func forgiven_ids() -> Dictionary:
+	var out: Dictionary = {}
+	if drill == null:
+		return out
+	for i: int in mini(free_left, _errs.size()):
+		var k: int = _errs[i]
+		if _lost.has(k) and not _redone.has(k) and k < drill.calls.size():
+			var id: String = String(drill.calls[k].get("id", ""))
+			out[id] = int(out.get(id, 0)) + 1
+	return out
+
+
+## The tally with the forgiven repeats as first tries (what pct() and the gate read).
+static func forgiven_tally(t: Dictionary, redo_forgiven: int) -> Dictionary:
+	var t2: Dictionary = t.duplicate()
+	t2["first_try"] = mini(int(t.get("first_try", 0)) + redo_forgiven, int(t.get("answered", 0)))
+	return t2
+
+
+## The pass check (B1): pct() without the answer times, so a pass rests on what the HUD counts (calls answered, the
+## repeats, the hits taken); the answer times count in the rank only.
+static func gate_pct(t: Dictionary, forgiven: int = 0) -> float:
+	var t2: Dictionary = t.duplicate()
+	t2["latency"] = 0.0
+	return pct(t2, forgiven)
+
+
+## The exam's pass check: exam_pct() without the tells' answer times and with the spar's time at par.
+static func exam_gate_pct(t: Dictionary, forgiven: int, hits: int) -> float:
+	var t2: Dictionary = t.duplicate()
+	t2["latency"] = 0.0
+	return exam_pct(t2, forgiven, hits, SPAR_PAR_S)
+
+
+## The fail reason of the pass check: the score and only the causes that cost it (missed, redone, hits).
+static func score_why(g: float, t: Dictionary, forgiven: int, hits: int, spar_hits: int) -> String:
+	var parts: PackedStringArray = []
+	var missed: int = int(t.get("missed", 0)) - forgiven
+	var redone: int = int(t.get("answered", 0)) - int(t.get("first_try", 0))
+	if missed > 0:
+		parts.append(T_WHY_MISSED % missed)
+	if redone > 0:
+		parts.append(T_WHY_REDONE % redone)
+	if hits > 0:
+		parts.append(T_WHY_HITS % hits)
+	if spar_hits > 0:
+		parts.append(T_WHY_SPAR_HITS % spar_hits)
+	return T_SCORE % [int(g), int(RANK_B), ", ".join(parts) if not parts.is_empty() else T_WHY_MISSED % 0]
+
+
 static func rank_of(p: float) -> String:
 	if p >= RANK_S:
 		return "S"
@@ -704,6 +842,11 @@ static func rank_of(p: float) -> String:
 	return "C"
 
 
+## Level 5: the hits the spar may land (the level's "spar_hits_max", Dễ SPAR_HITS_EASY more).
+func spar_hits_max() -> int:
+	return int(cfg.get("spar_hits_max", 99)) + (SPAR_HITS_EASY if easy else 0)
+
+
 ## The calls a pass needs: the level's count, one more when late, never more than the calls.
 func need_calls() -> int:
 	var n: int = (cfg.get("tells", cfg.get("calls", [])) as Array).size()
@@ -711,21 +854,29 @@ func need_calls() -> int:
 
 
 func _judge_drill(t: Dictionary) -> void:
-	var forgiven: int = mini(free_left, int(t["missed"]))
+	var fg: Array[int] = forgiveness()
+	var forgiven: int = fg[0]
+	var tf: Dictionary = forgiven_tally(t, fg[1])
 	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
 	var why: String = "Đạt %d/%d lượt, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
 	var pid: Dictionary = cfg.get("pass_id", {})
+	var fid: Dictionary = forgiven_ids()
 	for id: Variant in pid.keys():
 		var got: Array = (t["by_id"] as Dictionary).get(id, [0, 0])
-		if int(got[0]) < int(pid[id]):
+		var n_ok: int = int(got[0]) + int(fid.get(String(id), 0))
+		if n_ok < int(pid[id]):
 			ok = false
-			why = "%s đạt %d/%d, cần %d." % [String((CALLS[String(id)] as Dictionary)["say"]), int(got[0]), int(got[1]),
+			why = "%s đạt %d/%d, cần %d." % [String((CALLS[String(id)] as Dictionary)["say"]), n_ok, int(got[1]),
 				int(pid[id])]
-	var p: float = pct(t, forgiven)
-	if p < RANK_B and ok:
+	var p: float = pct(tf, forgiven)
+	var g: float = gate_pct(tf, forgiven)
+	if g < RANK_B and ok:
 		ok = false
-		why = T_SCORE % [int(p), int(RANK_B)]
-	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven, "why": why}
+		why = score_why(g, tf, forgiven, int(t.get("hits_taken", 0)), 0)
+	if ok:
+		p = maxf(p, RANK_B)                    # a pass is at least B: the answer times only move it up the ranks
+	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven,
+		"forgiven_redo": fg[1], "why": why}
 	if ok:
 		_complete_stage()
 	else:
@@ -1025,13 +1176,28 @@ func _refresh_hud() -> void:
 	level_label.text = T_LEVEL % [lvl, String(cfg.get("name", ""))]
 	if phase == "spar" and fight != null and is_instance_valid(fight):
 		progress_label.text = T_SPAR % fight.alive().size()
+		if cfg.has("spar_hits_max"):
+			progress_label.text += T_HUD_SPAR_HITS % [spar_hits, spar_hits_max()]
 	elif phase == "tells" and drill != null:
-		progress_label.text = T_TELLS % [drill.n_answered, drill.calls.size(), need_calls()]
+		progress_label.text = T_TELLS % [drill.n_answered + forgiveness()[0], drill.calls.size(), need_calls()]
 	elif drill != null:
-		progress_label.text = T_PROGRESS % [drill.n_answered, (cfg.get("calls", []) as Array).size(), need_calls()]
+		progress_label.text = T_PROGRESS % [drill.n_answered + forgiveness()[0], (cfg.get("calls", []) as Array).size(),
+			need_calls()]
+		var pid: Dictionary = cfg.get("pass_id", {})
+		if not pid.is_empty():
+			var fid: Dictionary = forgiven_ids()
+			for id: Variant in pid.keys():
+				var got: Array = drill.by_id.get(id, [0, 0])
+				progress_label.text += T_HUD_ID % [String(T_ID_SHORT.get(String(id), String(id))),
+					int(got[0]) + int(fid.get(String(id), 0)), int(pid[id])]
+		var redone: int = drill.n_answered - drill.n_first - forgiveness()[1]
+		if redone > 0:
+			progress_label.text += T_HUD_REDONE % redone
+		if drill.hits_taken > 0:
+			progress_label.text += T_HUD_HITS % drill.hits_taken
 	var notes: PackedStringArray = []
 	if free_left > 0:
-		notes.append(T_FREE % free_left)
+		notes.append(T_FREE % maxi(0, free_left - _errs.size()))
 	if late:
 		notes.append(T_LATE)
 	note_label.text = "   ·   ".join(notes)
@@ -1048,7 +1214,7 @@ func _lines() -> Array:
 	var next_need: String = "%d %%" % int([RANK_S, RANK_S, RANK_A, RANK_B][i]) if i > 0 else ""
 	if bool(cfg.get("spar", false)):
 		return [["Đối luyện", "%d giây" % int(spar_s) if spar_s > 0.0 else "chưa xong", ""],
-			["Bị đánh trúng", "%d lần" % spar_hits, ""],
+			["Bị đánh trúng", "%d/%d lần" % [spar_hits, spar_hits_max()], ""],
 			["Đòn 21", "%d/%d thế" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 5))], ""],
 			["Điểm thi", "%d %%" % int(p), next_need]]
 	return [["Lượt đạt", "%d/%d" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 0))], ""],
