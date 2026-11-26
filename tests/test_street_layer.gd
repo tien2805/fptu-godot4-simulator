@@ -10,6 +10,8 @@
 extends SceneTree
 
 var fails: Array[String] = []
+## Keep-clear discs read from the data (not from the layer): [Vector2 centre, float radius].
+var keep: Array = []
 
 
 func _check(ok: bool, msg: String) -> bool:
@@ -69,6 +71,33 @@ func _initialize() -> void:
 	_check(bad_bld == 0, "no ground prop in a building (%d)" % bad_bld)
 	_check(bad_water == 0, "no ground prop in water (%d)" % bad_water)
 	_check(bad_keep == 0, "no ground prop in a keep-clear disc (%d)" % bad_keep)
+	# colliders, independent of the builder: every box footprint (0.5 m grid of the real shape) off every carriageway
+	# (MapBuilder's road index at margin 0) and outside every keep-clear disc of the data
+	_keep_discs(md, cine)
+	var col_road: int = 0
+	var col_keep: int = 0
+	var n_boxes: int = 0
+	for bname: String in ["StreetCols", "Infill/InfillCols"]:
+		var body: Node = layer.get_node_or_null(bname)
+		if not _check(body != null, "%s exists" % bname):
+			continue
+		for cs: Node in body.get_children():
+			var shape := cs as CollisionShape3D
+			var box := shape.shape as BoxShape3D
+			n_boxes += 1
+			var road: bool = false
+			var kc: bool = false
+			for q: Vector2 in _box_points(shape.transform, box.size):
+				road = road or MapBuilder._near_carriageway(q, 0.0)
+				kc = kc or _in_keep(q)
+			if road:
+				col_road += 1
+				print("  collider on a carriageway at ", shape.transform.origin, " size ", box.size)
+			if kc:
+				col_keep += 1
+				print("  collider in a keep-clear disc at ", shape.transform.origin, " size ", box.size)
+	_check(n_boxes > 20 and col_road == 0, "no collider box touches a carriageway (%d of %d)" % [col_road, n_boxes])
+	_check(col_keep == 0, "no collider box in a keep-clear disc (%d of %d)" % [col_keep, n_boxes])
 	# overhead geometry clear of the cinematic stages
 	var near_cine: int = 0
 	var meshes: Array = []
@@ -153,6 +182,42 @@ func _initialize() -> void:
 	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
 	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
 	_finish(layer)
+
+
+## The keep-clear discs of the data: the baked cinematic stages 45 m, bus stops 8 m, the spawn 30 m, the side-activity
+## starts 8 m.
+func _keep_discs(md: MapData, cine: PackedVector2Array) -> void:
+	keep.clear()
+	for c: Vector2 in cine:
+		keep.append([c, 45.0])
+	for p: Dictionary in md.pois():
+		if str(p.get("kind", "")) == "bus_stop":
+			keep.append([Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))), 8.0])
+	var sp: Transform3D = md.spawn_transform()
+	keep.append([Vector2(sp.origin.x, sp.origin.z), 30.0])
+	for s: Dictionary in StorySideActivities.spots():
+		var at: Variant = s.get("at")
+		if at is Vector3:
+			keep.append([Vector2((at as Vector3).x, (at as Vector3).z), 8.0])
+
+
+func _in_keep(q: Vector2) -> bool:
+	for e: Array in keep:
+		if q.distance_to(e[0]) < float(e[1]):
+			return true
+	return false
+
+
+## Footprint points of a box shape (local x and z, 0.5 m grid) in map coordinates.
+func _box_points(xf: Transform3D, size: Vector3) -> Array:
+	var out: Array = []
+	var nx: int = maxi(2, ceili(size.x / 0.5))
+	var nz: int = maxi(2, ceili(size.z / 0.5))
+	for i: int in range(nx + 1):
+		for k: int in range(nz + 1):
+			var wp: Vector3 = xf * Vector3(size.x * (float(i) / float(nx) - 0.5), 0.0, size.z * (float(k) / float(nz) - 0.5))
+			out.append(Vector2(wp.x, wp.z))
+	return out
 
 
 func _collect(n: Node, out: Array) -> void:

@@ -45,6 +45,13 @@ const CINE_CLEAR: float = 45.0
 const ANCHOR_CLEAR: float = 8.0
 const SPAWN_CLEAR: float = 30.0
 const MAX_COLLIDERS: int = 80
+## A nose-in motorbike's footprint radius (1.9 m long): its tail must stay off the carriageway.
+const BIKE_R: float = 0.95
+## A bike row's collider splits where two parked bikes are this far apart or more (two empty 0.8 m slots; one empty
+## slot leaves a 0.9 m hole nobody walks through, and one box per bike would spend the collider budget).
+const BIKE_GAP_M: float = 2.0
+## Every collider footprint point stays this far off every carriageway.
+const COL_ROAD_M: float = 0.3
 const POI_FRONT_M: float = 25.0
 ## The density sets (LookSwitch's SET_TABLE row "street" shows "phố đông" / "phố thưa"): id -> name.
 const DENSITY_SETS: Dictionary = {"đông": "đủ quán xá", "thưa": "bớt quán xá"}
@@ -947,7 +954,7 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 			continue
 		if zone == "nx" or zone == "nvt":
 			if r < 0.48:
-				_bike_row(p - dir * 1.2, dir, n, rng.randi_range(2, 6), base, f, rng, false)
+				_bike_row(p - dir * 1.2, dir, n, rng.randi_range(2, 6), base, f, rng)
 			elif r < 0.66:
 				_put("set", p + n * 1.3, atan2(dir.x, dir.y), _stool_col(rng), base, 1.3, int(f["bid"]))
 			elif r < 0.72 and free >= 3.0:
@@ -960,7 +967,7 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 				_put("aboard", p + n * 1.1, atan2(dir.x, dir.y), Color.WHITE, base, 0.4, int(f["bid"]))
 		else:
 			if r < 0.3:
-				_bike_row(p, dir, n, rng.randi_range(2, 4), base, f, rng, false)
+				_bike_row(p, dir, n, rng.randi_range(2, 4), base, f, rng)
 			elif r < 0.5:
 				_put("pot", p + n * 0.45, 0.0, Color.WHITE, base, 0.4, int(f["bid"]))
 			elif r < 0.7:
@@ -986,16 +993,13 @@ static func _paint(rng: RandomNumberGenerator) -> Color:
 	return cols[rng.randi_range(0, cols.size() - 1)]
 
 
-## A short row of nose-in motorbikes along a front, one collider when `col`.
-func _bike_row(p: Vector2, dir: Vector2, n: Vector2, count: int, base: bool, f: Dictionary, rng: RandomNumberGenerator, col: bool) -> void:
+## A short row of nose-in motorbikes along a shophouse front (no collider: the NX / NVT rows are short and many; the
+## collider budget goes to the tower rows on the route).
+func _bike_row(p: Vector2, dir: Vector2, n: Vector2, count: int, base: bool, f: Dictionary, rng: RandomNumberGenerator) -> void:
 	var yaw: float = atan2(-n.x, -n.y)
-	var put: int = 0
 	for k: int in range(count):
 		var q: Vector2 = p + dir * (0.8 * float(k)) + n * 1.15
-		if _put("bike", q, yaw + rng.randf_range(-0.12, 0.12), _paint(rng), base, 0.5, int(f["bid"])):
-			put += 1
-	if col and put > 0:
-		_add_col(p + dir * (0.4 * float(count - 1)) + n * 1.15, dir, Vector3(0.8 * float(count), 1.1, 1.9), 0.0)
+		_put("bike", q, yaw + rng.randf_range(-0.12, 0.12), _paint(rng), base, BIKE_R, int(f["bid"]))
 
 
 func _cart(p: Vector2, dir: Vector2, n: Vector2, base: bool, own: int, rng: RandomNumberGenerator) -> void:
@@ -1025,11 +1029,50 @@ func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float
 	return true
 
 
-## A collider box (ground props): centre p, long side along dir, priority = distance to the route (lower first).
-func _add_col(p: Vector2, dir: Vector2, size: Vector3, _pri: float) -> void:
+## A collider box (ground props): centre p, long side along dir, priority = distance to the route (lower first). No box
+## (false) when its footprint is not clear (_col_clear): an invisible wall on a road is worse than no wall.
+func _add_col(p: Vector2, dir: Vector2, size: Vector3, _pri: float) -> bool:
+	if not _col_clear(p, dir, size):
+		stats["cols_refused"] = int(stats.get("cols_refused", 0)) + 1
+		return false
 	var pri: float = _route_idx.dist(p)
 	var xf := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y) - PI * 0.5), _v3(p, size.y * 0.5))
 	_cols.append([xf, size, pri])
+	return true
+
+
+## True when every point of a box footprint (0.5 m grid; size.x along dir, size.z across) is COL_ROAD_M off every
+## carriageway and outside every keep-clear disc.
+func _col_clear(p: Vector2, dir: Vector2, size: Vector3) -> bool:
+	var side := Vector2(-dir.y, dir.x)
+	var nx: int = maxi(2, ceili(size.x / 0.5))
+	var nz: int = maxi(2, ceili(size.z / 0.5))
+	for i: int in range(nx + 1):
+		for k: int in range(nz + 1):
+			var q: Vector2 = p + dir * (size.x * (float(i) / float(nx) - 0.5)) + side * (size.z * (float(k) / float(nz) - 0.5))
+			if MapBuilder._near_carriageway(q, COL_ROAD_M) or _keep.hits(q, 0.0):
+				return false
+	return true
+
+
+## The colliders of a row of nose-in bikes at `us` (metres along dir from `a`): split at gaps of BIKE_GAP_M or more,
+## each box grown bike by bike while its footprint stays clear, sized from the bikes it holds.
+func _bike_cols(a: Vector2, dir: Vector2, us: Array[float]) -> void:
+	var i: int = 0
+	while i < us.size():
+		var last_ok: int = -1
+		var j: int = i
+		while j < us.size() and (j == i or us[j] - us[j - 1] < BIKE_GAP_M):
+			if not _col_clear(a + dir * ((us[i] + us[j]) * 0.5), dir, Vector3(us[j] - us[i] + 0.8, 1.1, 1.9)):
+				break
+			last_ok = j
+			j += 1
+		if last_ok < 0:
+			i += 1
+			continue
+		_add_col(a + dir * ((us[i] + us[last_ok]) * 0.5), dir, Vector3(us[last_ok] - us[i] + 0.8, 1.1, 1.9), 0.0)
+		stats["bike_rows"] = int(stats.get("bike_rows", 0)) + 1
+		i = last_ok + 1
 
 
 # --- overhead pieces --------------------------------------------------------------------------------------------------
@@ -1148,16 +1191,14 @@ func _dress_tower(f: Dictionary, rng: RandomNumberGenerator) -> void:
 		var yaw: float = atan2(-n.x, -n.y)
 		var cnt: int = int(run / 0.8)
 		var base_cut: int = int(float(cnt) * BASE_SHARE)
-		var got: int = 0
+		var kept: Array[float] = []
 		for k: int in range(cnt):
 			if rng.randf() > 0.6:
 				continue
-			var q: Vector2 = a + dir * (u0 + 0.8 * float(k)) + n * off
-			if _put("bike", q, yaw + rng.randf_range(-0.1, 0.1), _paint(rng), k < base_cut, 0.45, int(f["bid"])):
-				got += 1
-		if got > 0:
-			_add_col(a + dir * (u0 + run * 0.5) + n * off, dir, Vector3(run, 1.1, 1.9), 0.0)
-			stats["bike_rows"] = int(stats.get("bike_rows", 0)) + 1
+			var u: float = u0 + 0.8 * float(k)
+			if _put("bike", a + dir * u + n * off, yaw + rng.randf_range(-0.1, 0.1), _paint(rng), k < base_cut, BIKE_R, int(f["bid"])):
+				kept.append(u)
+		_bike_cols(a + n * off, dir, kept)
 	# café sets before the drinks and food podium bays (PodiumPlan's bays on the stored ring, moved with the front)
 	var bl: Array = PodiumPlan.bays(_bld_by_id[int(f["bid"])])
 	if int(f["edge"]) < bl.size():
@@ -2532,7 +2573,6 @@ class DiscIndex:
 	var c := PackedVector2Array()
 	var r := PackedFloat32Array()
 	var hash: Dictionary = {}
-	var max_r: float = 0.0
 
 	func _init(cs: float) -> void:
 		cell = cs
@@ -2541,7 +2581,6 @@ class DiscIndex:
 		var i: int = c.size()
 		c.append(p)
 		r.append(rad)
-		max_r = maxf(max_r, rad)
 		for gx: int in range(floori((p.x - rad) / cell), floori((p.x + rad) / cell) + 1):
 			for gy: int in range(floori((p.y - rad) / cell), floori((p.y + rad) / cell) + 1):
 				var k := Vector2i(gx, gy)
@@ -2551,10 +2590,12 @@ class DiscIndex:
 
 	## True when a disc of radius extra at p touches a keep-clear disc.
 	func hits(p: Vector2, extra: float) -> bool:
-		var k := Vector2i(floori(p.x / cell), floori(p.y / cell))
-		if not hash.has(k):
-			return false
-		for i: int in hash[k]:
-			if p.distance_to(c[i]) < r[i] + extra:
-				return true
+		for gx: int in range(floori((p.x - extra) / cell), floori((p.x + extra) / cell) + 1):
+			for gy: int in range(floori((p.y - extra) / cell), floori((p.y + extra) / cell) + 1):
+				var k := Vector2i(gx, gy)
+				if not hash.has(k):
+					continue
+				for i: int in hash[k]:
+					if p.distance_to(c[i]) < r[i] + extra:
+						return true
 		return false
