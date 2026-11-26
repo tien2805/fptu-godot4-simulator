@@ -35,6 +35,7 @@ const CINE_CLEAR_M: float = 45.0
 const MAX_SHAPES: int = 30
 const LED_PITCH_M: float = 0.35         # one LED dot per 0.35 m on the super trees
 const CELL_M: float = 32.0
+const SMALL_RANGE_M: float = 400.0      # small props (the bedding tufts) are seen to this distance
 const MAX_MARGIN_M: float = 12.0        # spot_free() margins up to this use the grid; above it every road is scanned
 const BOUNDS: Rect2 = Rect2(3250.0, -400.0, 1500.0, 1250.0)
 
@@ -120,6 +121,7 @@ var md: MapData = null
 
 var _glow_geo: Geo = null
 var _paving: Geo = null               # the flat paving of every cluster: one surface, no shadows
+var _tufts: Geo = null                # the Light Park's bedding tufts: one shadowless surface, small-prop range
 var _segs: Array = []                 # [a: Vector2, b: Vector2, clear: float]
 var _grid: Dictionary = {}            # Vector2i -> PackedInt32Array of _segs indices
 var _polys: Array = []                # [poly: PackedVector2Array, bbox: Rect2, kind: String]
@@ -226,6 +228,15 @@ class Geo:
 				var u11 := Vector2(tiles * float(s + 1) / segs, vt * float(i + 1) / rings)
 				tri(p00, p01, p11, col, center, u00, Vector2(u11.x, u00.y), u11)
 				tri(p00, p11, p10, col, center, u00, u11, Vector2(u00.x, u11.y))
+
+	## A low five-sided dome for a bedding tuft: five triangles, the base on `center` (the soil hides the rest).
+	func tuft(center: Vector3, r: float, h: float, col: Color, turn: float = 0.0) -> void:
+		var apex: Vector3 = center + Vector3(0.0, h, 0.0)
+		var below: Vector3 = center - Vector3(0.0, r, 0.0)
+		for s: int in range(5):
+			var a0: float = turn + TAU * float(s) / 5.0
+			var a1: float = turn + TAU * float(s + 1) / 5.0
+			tri(center + Vector3(cos(a0) * r, 0.0, sin(a0) * r), center + Vector3(cos(a1) * r, 0.0, sin(a1) * r), apex, col, below)
 
 	func _sp(t: float, a: float, r: float, squash: float) -> Vector3:
 		return Vector3(cos(t) * cos(a) * r, sin(t) * r * squash, cos(t) * sin(a) * r)
@@ -612,6 +623,7 @@ func _build_light_park() -> void:
 	var beds: Array = md.landmark("light_trees")
 	var trees := Geo.new()       # vertex colour: kerbs, soil, cores, rims
 	var lattice := Geo.new()
+	_tufts = Geo.new()
 	for i: int in range(beds.size()):
 		var b: Array = beds[i]
 		var c := Vector3(float(b[0]), 0.0, float(b[1]))
@@ -620,6 +632,7 @@ func _build_light_park() -> void:
 		_super_tree(trees, lattice, c, r, h, i)
 	_light_park_props(trees, _paving, beds)
 	_mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")]], 700.0, true)
+	_mesh_node("ParkBeds", [[_tufts, material("vc")]], SMALL_RANGE_M, false)
 
 
 ## Around the trees (brief parks item 2, SV5.2): the paved plaza (the beds' hull + 6 m), 30 warm globe bollards in pairs,
@@ -759,7 +772,7 @@ func _flower_arc(g: Geo, c: Vector3, r0: float, r1: float, mid_a: float, span: f
 		g.quad(c + d0 * r0, c + d1 * r0, c + d1 * r0 + y, c + d0 * r0 + y, LEAF, inside)
 		for k: int in range(2):
 			var rr: float = lerpf(r0, r1, 0.3 + 0.4 * float(k))
-			g.sphere(c + d0.lerp(d1, 0.5 * float(k) + 0.25).normalized() * rr + y, 0.32, BED_RED, 2, 5, 0.55)
+			_tufts.tuft(c + d0.lerp(d1, 0.5 * float(k) + 0.25).normalized() * rr + y, 0.34, 0.2, BED_RED, float(s + k))
 	_place("flowerbed", Vector2(c.x, c.z))
 
 
@@ -1473,7 +1486,7 @@ func _super_tree(g: Geo, lat: Geo, c: Vector3, r: float, h: float, i: int) -> vo
 		var a: float = TAU * float(k) / tufts + float(i) * 0.3
 		var rr: float = r - KERB_W - 0.7 - 0.5 * float(k % 2)
 		var col: Color = BED_RED if k % 3 != 2 else LEAF
-		g.sphere(c + Vector3(cos(a) * rr, KERB_H - 0.1, sin(a) * rr), 0.45, col, 2, 5, 0.6)
+		_tufts.tuft(c + Vector3(cos(a) * rr, KERB_H - 0.1, sin(a) * rr), 0.47, 0.3, col, a)
 	# trunk: solid white core and the lattice skin
 	g.prism(c, trunk_h + 0.2, 0.22, 0.14, 6, WHITE, true)
 	lat.prism(c + Vector3(0.0, KERB_H - 0.1, 0.0), trunk_h - KERB_H + 0.1, TRUNK_R0, TRUNK_R1, 6, Color.WHITE, false, false, LATTICE_TILE_M)
