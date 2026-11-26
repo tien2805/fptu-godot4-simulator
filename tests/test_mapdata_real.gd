@@ -45,10 +45,10 @@ const TABLE: Dictionary = {
 const CV5_JUNCTION: int = 1501789372
 const LANDMARK_KEYS: Array[String] = ["vgp_gate", "golden_eagle", "light_park", "light_trees", "central_lawn",
 	"mall_entrance", "night_market", "vinbus_depot", "oasis_pool", "oasis_sign", "ginza_block", "opus_site",
-	"beach_line", "mini_roundabouts", "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"]
+	"beach_line", "mall_plaza", "mini_roundabouts", "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"]
 ## route landmark -> largest distance (m) from the route BE6 -> FPTU
 const ON_ROUTE: Dictionary = {"vgp_gate": 5.0, "d2a_arch": 20.0, "glory_sign": 20.0, "d1_gantry": 5.0,
-	"telecom_mast": 60.0, "mall_entrance": 25.0}
+	"telecom_mast": 60.0, "mall_entrance": 35.0}
 const DISPLAYS: Dictionary = {
 	1223402501: "Lumière Boulevard - Tower B", 1224010370: "Lumière Boulevard - Tower C",
 	1308941543: "Lumière Boulevard - Tower E", 1223402502: "Masteri Centre Point - Tower C",
@@ -333,6 +333,31 @@ func _landmarks() -> void:
 	for k2: String in ["vinbus_depot", "night_market"]:
 		var bx: Array = md.landmark(k2)
 		_check(bx.size() == 4 and float(bx[0]) < float(bx[2]) and float(bx[1]) < float(bx[3]), "%s is [x0, z0, x1, z1]" % k2)
+	# S5: the mall plaza [x, z, yaw, width, depth] in front of the entrance, free of road aprons and footprints
+	var mp: Array = md.landmark("mall_plaza")
+	var me: Array = md.landmark("mall_entrance")
+	if _check(mp.size() == 5 and float(mp[3]) >= 40.0 and float(mp[4]) >= 10.0 and is_equal_approx(float(mp[2]), float(me[2]))
+			and Vector2(float(mp[0]), float(mp[1])).distance_to(Vector2(float(me[0]), float(me[1]))) < 0.1, "mall_plaza at the entrance, 40 m wide"):
+		var out: Vector2 = Vector2(0.0, -1.0).rotated(-deg_to_rad(float(mp[2])))     # -Z turned by yaw: the outward normal
+		var across := Vector2(-out.y, out.x)
+		var o := Vector2(float(mp[0]), float(mp[1]))
+		var mall: Variant = _building(1115566351)
+		_check(mall != null and not Geometry2D.is_point_in_polygon(o + out * 2.0, MapData.poly((mall as Dictionary)["outer"]))
+			and Geometry2D.is_point_in_polygon(o - out * 2.0, MapData.poly((mall as Dictionary)["outer"])), "mall_entrance yaw points out of the mall")
+		for k: float in [-0.5, 0.0, 0.5]:
+			for t: float in [0.5, float(mp[4])]:
+				var q: Vector2 = o + across * float(mp[3]) * k + out * t
+				for r: Dictionary in md.roads():
+					if int(r["lanes"]) > 0:
+						var rp: PackedVector2Array = MapData.poly(r["points"])
+						if _rect(rp).grow(40.0).has_point(q):
+							_check(_line_dist(rp, q) >= float(r["width"]) * 0.5 + KERB_W + float(r.get("walk", 3.0)) - 0.05,
+								"mall plaza point %s on %s's apron" % [str(q), str(r["name"])])
+				var inside: bool = false
+				for b: Dictionary in md.buildings():
+					if int(b["id"]) != 1115566351 and Geometry2D.is_point_in_polygon(q, MapData.poly(b["outer"])):
+						inside = true
+				_check(not inside, "mall plaza point %s inside a footprint" % str(q))
 	var gate: Array = md.landmark("vgp_gate")
 	_check(gate.size() == 3, "vgp_gate [x, z, yaw]")
 	var eagle: Array = md.landmark("golden_eagle")

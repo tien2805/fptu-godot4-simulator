@@ -772,6 +772,35 @@ def _free_spot(q, blds, step=4.0, rmax=60.0):
     return q
 
 
+PLAZA_W = 40.0     # the brief's mall plaza width (m)
+
+
+def _plaza_depth(mid, n, u, roads, buildings, own_id):
+    """Free depth (m) in front of a building side: the least, over 5 points across PLAZA_W, of the distance out along
+    n before a road's reach (half width + kerb + apron) or another footprint. Returns (depth, name of the named road
+    that stops the middle ray, or None)."""
+    near_r = [r for r in roads if r["lanes"] > 0 and line_dist([tuple(p) for p in r["points"]], mid) < 120.0]
+    near_b = [[tuple(p) for p in b["outer"]] for b in buildings if b["id"] != own_id
+              and min(math.hypot(p[0] - mid[0], p[1] - mid[1]) for p in b["outer"]) < 120.0]
+    depth, stop = 1e9, None
+    for s in (-0.5, -0.25, 0.0, 0.25, 0.5):
+        o = (mid[0] + u[0] * s * PLAZA_W, mid[1] + u[1] * s * PLAZA_W)
+        d, hit = 0.0, None
+        while d < 80.0 and hit is None:
+            d += 0.5
+            q = (o[0] + n[0] * d, o[1] + n[1] * d)
+            for r in near_r:
+                if line_dist([tuple(p) for p in r["points"]], q) < r["width"] * 0.5 + KERB_W + float(r.get("walk", 3.0)):
+                    hit = r["name"] or "-"
+                    break
+            if hit is None and any(point_in_poly(q, pb) for pb in near_b):
+                hit = "-"
+        depth = min(depth, d - 0.5)
+        if s == 0.0:
+            stop = hit if hit and hit != "-" else None
+    return depth, stop
+
+
 def real_landmarks(buildings, roads, water, areas, route):
     """Landmark points of the wave (brief step 0 item 6 and the SV13 route keys). Printed for the streams to check."""
     P = lambda v: [r2(v[0]), r2(v[1])]
@@ -816,22 +845,28 @@ def real_landmarks(buildings, roads, water, areas, route):
     lawn = [tuple(p) for p in area_by[LAWN_PARK]["outer"]]
     lc = _area_centroid(lawn)
     lm["central_lawn"] = P(lc) + [r2(math.sqrt(area(lawn) / math.pi))]
-    # the mall entrance: midpoint of the mall edge (20 m or longer) whose outward normal is closest to +z (D2A side)
+    # the mall entrance (review S5): the mall side that faces a named street and leaves the deepest plaza (the brief's
+    # 40 x 25 m) before that street's apron. That is the D2A side (about 24 m free); the Hải Đăng side (SV4, the canopy
+    # seen from the south) has about 9 m. mall_entrance = [x, z, yaw outward] at the side's middle; mall_plaza =
+    # [x, z, yaw, width, depth]: the free rectangle in front of it (x, z = the middle of its mall-side edge).
     mall = [tuple(p) for p in bld[MALL_ID]["outer"]]
     mc = _area_centroid(mall)
     best = None
     for i in range(len(mall) - 1):
         a, b = mall[i], mall[i + 1]
         L = math.hypot(b[0] - a[0], b[1] - a[1])
-        if L < 20.0:
+        if L < PLAZA_W:
             continue
-        n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        n = (-u[1], u[0])
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         if (mid[0] - mc[0]) * n[0] + (mid[1] - mc[1]) * n[1] < 0:
             n = (-n[0], -n[1])
-        if best is None or n[1] > best[0]:
-            best = (n[1], mid, n)
+        depth, stop = _plaza_depth(mid, n, u, roads, buildings, MALL_ID)
+        if stop and (best is None or depth > best[0]):
+            best = (depth, mid, n)
     lm["mall_entrance"] = P(best[1]) + [_yaw_deg(best[2])]
+    lm["mall_plaza"] = P(best[1]) + [_yaw_deg(best[2]), PLAZA_W, r2(math.floor(best[0]))]
     lm["night_market"] = [3850.0, 180.0, 3910.0, 310.0]                 # R1.5
     lm["vinbus_depot"] = [3583.0, -510.0, 3649.0, -430.0]               # SV3.1, R5.9
     lm["oasis_pool"] = P(_area_centroid([tuple(p) for p in area_by[OASIS_POOL]["outer"]]))
@@ -942,7 +977,7 @@ def real_landmarks(buildings, roads, water, areas, route):
     # (S) the D1 overhead sign gantry near the campus corner: on the route at 5380 m, facing the traffic
     gp2, gd2 = _along(route, 5380.0)
     lm["d1_gantry"] = P(gp2) + [_yaw_deg((-gd2[0], -gd2[1]))]
-    for k in ("vgp_gate", "golden_eagle", "central_lawn", "mall_entrance", "oasis_pool", "oasis_sign", "mini_roundabouts",
+    for k in ("vgp_gate", "golden_eagle", "central_lawn", "mall_entrance", "mall_plaza", "oasis_pool", "oasis_sign", "mini_roundabouts",
               "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"):
         print("  landmark %s = %s" % (k, lm.get(k)))
     return lm
