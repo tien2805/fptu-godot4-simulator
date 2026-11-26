@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_part_a()
 	_part_b()
 	_part_c()
+	_part_d()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -135,6 +136,20 @@ func _part_c() -> void:
 	var lawn: Node = pl.get_node_or_null("Lawn")
 	_check(lawn is MeshInstance3D and (lawn as MeshInstance3D).mesh.get_surface_count() <= 3, "Lawn mesh, <= 3 surfaces")
 	_check(pl.get_node_or_null("LawnPalms") is MultiMeshInstance3D, "lawn palms as one MultiMesh")
+
+
+func _part_d() -> void:
+	var lens: Array = _pts("beach_len")
+	_check(lens.size() == 1, "beach built")
+	if lens.size() == 1:
+		print("  D: beach %.0f m, %d palms, %d kayaks" % [float(lens[0]), _pts("beach_palm").size(), _pts("kayak").size()])
+		_check(float(lens[0]) >= 100.0 and float(lens[0]) <= 320.0, "beach length 100 to 320 m (%.0f)" % float(lens[0]))
+	_check(_pts("kayak").size() == 6, "six kayaks (got %d)" % _pts("kayak").size())
+	_check(_pts("beach_palm").size() >= 12, "coconut palms behind the beach (got %d)" % _pts("beach_palm").size())
+	_check(md.landmark("footbridge") == null, "no footbridge in the data (skipped, reported)")
+	_all_free("beach_palm", 1.0)
+	_all_free("sand", 1.0)
+	_check(pl.get_node_or_null("BeachPalms") is MultiMeshInstance3D, "beach palms as one MultiMesh")
 
 
 func _part_g() -> void:

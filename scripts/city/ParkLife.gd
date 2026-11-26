@@ -289,6 +289,20 @@ class Geo:
 					quad(prev[s], prev[s1], ring_pts[s1], ring_pts[s], col, (path[i] + path[i - 1]) * 0.5)
 			prev = ring_pts
 
+	## An ellipsoid (radii along basis x, y, z).
+	func ellipsoid(center: Vector3, radii: Vector3, col: Color, basis: Basis = Basis.IDENTITY, rings: int = 4, segs: int = 8) -> void:
+		for i: int in range(rings):
+			var t0: float = PI * float(i) / rings - PI * 0.5
+			var t1: float = PI * float(i + 1) / rings - PI * 0.5
+			for s: int in range(segs):
+				var a0: float = TAU * float(s) / segs
+				var a1: float = TAU * float(s + 1) / segs
+				var p: Array[Vector3] = []
+				for ta: Vector2 in [Vector2(t0, a0), Vector2(t0, a1), Vector2(t1, a1), Vector2(t1, a0)]:
+					var l := Vector3(cos(ta.x) * cos(ta.y) * radii.x, sin(ta.x) * radii.y, cos(ta.x) * sin(ta.y) * radii.z)
+					p.append(center + basis * l)
+				quad(p[0], p[1], p[2], p[3], col, center)
+
 	func _wuv(p: Vector3, uv_m: float) -> Vector2:
 		return Vector2(p.x, p.z) / uv_m if uv_m > 0.0 else Vector2.ZERO
 
@@ -404,6 +418,7 @@ func build(m: MapData) -> void:
 	add_child(body)
 	_build_light_park()
 	_build_lawn()
+	_build_beach()
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
@@ -873,6 +888,211 @@ func _flood_mast(g: Geo, p: Vector2, look: Vector2) -> void:
 		_glow_geo.box(hp - face.z * 0.14, Vector3(0.48, 0.33, 0.04), Color("#F4F7FF"), face)
 	_col_cyl(b, 0.3, 20.0)
 	_place("mast", p)
+
+
+# --- the beach (brief parks item 4, SV5.1, R5.12) ---------------------------------------------------------------------
+
+const BEACH_W: float = 25.0
+const BEACH_MIN_W: float = 6.0
+const BEACH_LEN: float = 300.0
+const BEACH_STEP: float = 4.0
+const BEACH_WIDTHS: Array[float] = [25.0, 22.0, 19.0, 16.0, 13.0, 10.0, 8.0, 6.0]
+const KAYAK_COLS: Array[Color] = [Color("#D7263D"), Color("#F6C945"), Color("#F28C28"), Color("#2F7BFF"), Color("#4CB050"), Color("#F6C945")]
+static var _coconut: ArrayMesh = null
+
+## White sand along the lake edge of `beach_line`, extended along the same edge to about BEACH_LEN where the land is free
+## (25 m wide, narrower where a road or the night market comes close; it slopes under the water line); two staggered rows
+## of coconut palms behind it every 8 m; six kayaks pulled up on the sand. The data's `footbridge` is absent: no bridge.
+func _build_beach() -> void:
+	var bl: Variant = md.landmark("beach_line")
+	if not (bl is Array) or (bl as Array).size() < 2:
+		return
+	var line: PackedVector2Array = MapData.poly(bl)
+	var lake: PackedVector2Array = _lake_of(line[0])
+	if lake.size() < 3:
+		return
+	var ring: PackedVector2Array = _resample(lake, BEACH_STEP)
+	var mid: Vector2 = line[line.size() / 2]
+	var i0: int = 0
+	for i: int in range(ring.size()):
+		if ring[i].distance_to(mid) < ring[i0].distance_to(mid):
+			i0 = i
+	var max_n: int = int(BEACH_LEN / BEACH_STEP)
+	var fwd: Array = []      # [p, n, w] going +1 from i0
+	var back: Array = []     # going -1 from i0 - 1
+	for dir: int in [1, -1]:
+		var out: Array = fwd if dir == 1 else back
+		var i: int = i0 if dir == 1 else i0 - 1
+		var budget: int = (max_n / 2) if dir == 1 else (max_n - fwd.size())
+		while out.size() < budget and out.size() < ring.size() / 2:
+			var s: Array = _shore(ring, posmod(i, ring.size()), lake)
+			if s.is_empty():
+				break
+			out.append(s)
+			i += dir
+	back.reverse()
+	var samples: Array = back + fwd
+	if samples.size() < 4:
+		return
+	# soften the width: the minimum of the neighbours, then the mean; taper both ends
+	var ws := PackedFloat32Array()
+	for k: int in range(samples.size()):
+		var w: float = float(samples[k][2])
+		for j: int in [k - 1, k + 1]:
+			if j >= 0 and j < samples.size():
+				w = minf(w, float(samples[j][2]) + 3.0)
+		ws.append(w)
+	for k: int in range(samples.size()):
+		var taper: float = minf(1.0, 0.35 + 0.22 * float(mini(k, samples.size() - 1 - k)))
+		samples[k][2] = ws[k] * taper
+	var sand := Geo.new()
+	var g := Geo.new()
+	for k: int in range(samples.size() - 1):
+		var a: Array = samples[k]
+		var b: Array = samples[k + 1]
+		var pa: Vector2 = a[0]
+		var pb: Vector2 = b[0]
+		var na: Vector2 = a[1]
+		var nb: Vector2 = b[1]
+		var qa := Vector3(pa.x - na.x * 1.8, -0.34, pa.y - na.y * 1.8)
+		var qb := Vector3(pb.x - nb.x * 1.8, -0.34, pb.y - nb.y * 1.8)
+		var sa := Vector3(pa.x, 0.03, pa.y)
+		var sb := Vector3(pb.x, 0.03, pb.y)
+		var oa := Vector3(pa.x + na.x * float(a[2]), 0.034, pa.y + na.y * float(a[2]))
+		var ob := Vector3(pb.x + nb.x * float(b[2]), 0.034, pb.y + nb.y * float(b[2]))
+		var below := Vector3(0.0, -1.0, 0.0)
+		sand.quad(qa, qb, sb, sa, Color.WHITE, (qa + sb) * 0.5 + below, _suv(qa), _suv(qb), _suv(sb), _suv(sa))
+		sand.quad(sa, sb, ob, oa, Color.WHITE, (sa + ob) * 0.5 + below, _suv(sa), _suv(sb), _suv(ob), _suv(oa))
+	var length: float = BEACH_STEP * float(samples.size() - 1)
+	placed["beach_len"] = [length]
+	for s: Array in samples:
+		_place("sand", Vector2(s[0]) + Vector2(s[1]) * float(s[2]))
+	# coconut palms: two staggered rows behind the sand, every 8 m
+	var xf: Array = []
+	for k: int in range(samples.size()):
+		var s: Array = samples[k]
+		var row: int = k % 2
+		var p: Vector2 = Vector2(s[0]) + Vector2(s[1]) * (float(s[2]) + (2.5 if row == 0 else 7.5))
+		if not spot_free(p, 1.5):
+			continue
+		var sc: float = 0.85 + 0.3 * fmod(float(k) * 0.618, 1.0)
+		xf.append(Transform3D(Basis(Vector3.UP, float(k) * 2.3).scaled(Vector3(sc, sc, sc)), Vector3(p.x, 0.0, p.y)))
+		_place("beach_palm", p)
+	if not xf.is_empty():
+		CityProps.multimesh(self, coconut_mesh(), xf, 500.0).name = "BeachPalms"
+	# six kayaks pulled up on the sand, bows to the water
+	var step: int = maxi(2, samples.size() / 8)
+	var placed_k: int = 0
+	var k2: int = samples.size() / 2 - step * 3
+	while placed_k < 6 and k2 < samples.size() - 1:
+		if k2 >= 1:
+			var s: Array = samples[k2]
+			var nn: Vector2 = s[1]
+			var p: Vector2 = Vector2(s[0]) + nn * minf(4.0 + float(placed_k % 2) * 1.5, float(s[2]) - 1.0)
+			if float(s[2]) > 4.0:
+				var basis := Basis.looking_at(Vector3(-nn.x, 0.0, -nn.y), Vector3.UP).rotated(Vector3.UP, 0.25 * float(placed_k % 3 - 1))
+				var cc := Vector3(p.x, 0.2, p.y)
+				g.ellipsoid(cc, Vector3(0.36, 0.17, 2.1), KAYAK_COLS[placed_k], basis, 3, 8)
+				g.ellipsoid(cc + Vector3(0.0, 0.14, 0.0), Vector3(0.22, 0.05, 0.45), Color("#26262A"), basis, 2, 6)
+				_place("kayak", p)
+				placed_k += 1
+		k2 += step
+	_mesh_node("Beach", [[sand, material("sand")], [g, material("vc")]], 500.0, true)
+
+
+static func _suv(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z) / SAND_TILE_M
+
+
+## The indexed water polygon whose edge passes nearest to p.
+func _lake_of(p: Vector2) -> PackedVector2Array:
+	var best: PackedVector2Array = PackedVector2Array()
+	var best_d: float = INF
+	for e: Array in _polys:
+		if e[2] != "water":
+			continue
+		var poly: PackedVector2Array = e[0]
+		for i: int in range(poly.size()):
+			var d: float = p.distance_to(Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()]))
+			if d < best_d:
+				best_d = d
+				best = poly
+	return best if best_d < 10.0 else PackedVector2Array()
+
+
+## The closed polygon resampled every `step` metres.
+static func _resample(poly: PackedVector2Array, step: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var carry: float = 0.0
+	for i: int in range(poly.size()):
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % poly.size()]
+		var l: float = a.distance_to(b)
+		var t: float = carry
+		while t < l:
+			out.append(a.lerp(b, t / l))
+			t += step
+		carry = t - l
+	return out
+
+
+## [point, landward normal, sand width] at ring[i], or [] when no BEACH_MIN_W of free land lies behind it.
+func _shore(ring: PackedVector2Array, i: int, lake: PackedVector2Array) -> Array:
+	var p: Vector2 = ring[i]
+	var t: Vector2 = (ring[(i + 1) % ring.size()] - ring[posmod(i - 1, ring.size())]).normalized()
+	var n := Vector2(-t.y, t.x)
+	if Geometry2D.is_point_in_polygon(p + n * 2.0, lake):
+		n = -n
+	for w: float in BEACH_WIDTHS:
+		if spot_free(p + n * w, 1.5) and spot_free(p + n * (w * 0.5), 1.5) and spot_free(p + n * 2.0, 0.5):
+			return [p, n, w]
+	return []
+
+
+## A coconut palm 9 m tall with a gentle lean (one surface, vertex colours, cached).
+static func coconut_mesh() -> ArrayMesh:
+	if _coconut != null:
+		return _coconut
+	var g := Geo.new()
+	var h: float = 9.0
+	var segs: int = 7
+	var prev := Vector3.ZERO
+	for k: int in range(1, segs + 1):
+		var t: float = float(k) / segs
+		var cur := Vector3(0.7 * t * t, h * t, 0.0)
+		var col: Color = Color("#8A7A66") if k % 2 == 0 else Color("#776A58")
+		var r0: float = lerpf(0.22, 0.15, float(k - 1) / segs)
+		var r1: float = lerpf(0.22, 0.15, t)
+		for s: int in range(6):
+			var a0: float = TAU * float(s) / 6.0
+			var a1: float = TAU * float(s + 1) / 6.0
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			g.quad(prev + d0 * r0, prev + d1 * r0, cur + d1 * r1, cur + d0 * r1, col, (prev + cur) * 0.5)
+		prev = cur
+	var top: Vector3 = prev
+	for f: int in range(10):
+		var yaw: float = TAU * float(f) / 10.0 + 0.2 * float(f % 2)
+		var dir := Vector3(cos(yaw), 0.0, sin(yaw))
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		var length: float = 3.4 + 0.5 * float(f % 3)
+		var lift: float = 0.6 if f % 2 == 0 else 0.25
+		var a: Vector3 = top
+		for i: int in range(1, 5):
+			var t: float = float(i) / 4.0
+			var b: Vector3 = top + dir * length * t + Vector3(0.0, length * (lift * t - 0.85 * t * t), 0.0)
+			var w0: float = 0.5 * sin(PI * minf(1.0, (t - 0.25) * 1.1 + 0.08))
+			var w1: float = 0.5 * sin(PI * minf(1.0, t * 1.1 + 0.08))
+			var col: Color = Color("#4F8A3A").lerp(Color("#6FA04E"), t)
+			g.quad(a - side * w0, a + side * w0, b + side * w1, b - side * w1, col, (a + b) * 0.5 - Vector3(0.0, 1.0, 0.0))
+			a = b
+	for k: int in range(4):
+		var a: float = TAU * float(k) / 4.0 + 0.4
+		g.sphere(top + Vector3(cos(a) * 0.28, -0.35, sin(a) * 0.28), 0.17, Color("#6B4A2A"), 2, 5)
+	var mesh := ArrayMesh.new()
+	g.add_to(mesh, material("vc"))
+	_coconut = mesh
+	return mesh
 
 
 ## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,
