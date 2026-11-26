@@ -12,6 +12,8 @@
 #   D. Phòng 0611: the second car's [E] (LiftPanel's stays on the first), refused while seen, the faded trip up (metas,
 #      in_room_decay, the room shown, mayhem off, [F] eaten), the fixtures' [E], the bed through a stub director (bed beat
 #      -> complete_step, no beat -> "Chưa buồn ngủ"), the fridge once a day, the trip down, leaving by teleport clears.
+#   F. keepout(): pure and cheap, every BE6Home collider corner and every regular's post on the forecourt inside a disc,
+#      the jogger's loop too, no disc over the island.
 #   E. RoomDecor: a temp profile (Progress.path): no slot on a fresh one, one slot per earned decor id (known places,
 #      generic labelled slots), every place inside the room, the slots back from the file after a reload.
 # Run:  bash tools/gdtest.sh tests/test_be6_home.gd
@@ -64,6 +66,7 @@ func _process(_d: float) -> bool:
 			_cinematics()
 			_regulars()
 			_decor()
+			_keepout()
 			_room_sync()
 			phase = 2
 			frames = 0
@@ -244,6 +247,54 @@ func _meshes() -> Array[MeshInstance3D]:
 		if mi.mesh != null:
 			out.append(mi)
 	return out
+
+
+# ---------------------------------------------------------------------------
+# F. keepout
+# ---------------------------------------------------------------------------
+func _keepout() -> void:
+	print("-- F. keepout")
+	var md: MapData = MapData.load_default()
+	var t0: int = Time.get_ticks_usec()
+	var ko: Array = BE6Home.keepout(md)
+	var us: int = Time.get_ticks_usec() - t0
+	print("  %d discs in %d us" % [ko.size(), us])
+	_check(ko.size() >= 8 and us < 5000, "keepout() is cheap (%d discs, %d us)" % [ko.size(), us])
+	_check(str(ko) == str(BE6Home.keepout(md)) and BE6Home.keepout(null).is_empty(), "keepout() is pure")
+	var in_disc := func(p: Vector3) -> bool:
+		for d: Array in ko:
+			if Vector2(p.x, p.z).distance_to(d[0]) <= float(d[1]):
+				return true
+		return false
+	var out: Array[String] = []
+	for cs: Node in home.find_children("*", "CollisionShape3D", true, false):
+		var c: CollisionShape3D = cs
+		if not (c.shape is BoxShape3D) or c.global_position.y > 10.0:
+			continue   # the room's colliders are 19 m up
+		var h: Vector3 = (c.shape as BoxShape3D).size * 0.5
+		for k: int in 8:
+			var w: Vector3 = c.global_transform * Vector3(h.x if k & 1 else -h.x, h.y if k & 2 else -h.y, h.z if k & 4 else -h.z)
+			if not in_disc.call(w):
+				out.append("%s %s" % [c.get_parent().name, _fr(w)])
+				break
+	for p2: Vector3 in [HomeRoom.car2_point(), BE6Site.lift(), BE6Builder.barrier_post()]:
+		if not in_disc.call(p2):
+			out.append("point %s" % _fr(p2))
+	for i: int in 24:
+		var jp: Vector3 = BE6Regulars.jog_point(BE6Regulars.jog_length() * float(i) / 24.0)
+		if not in_disc.call(jp):
+			out.append("loop %s" % _fr(jp))
+	_check(out.is_empty(), "every ground collider, both lift posts, the barrier and the jogger's loop inside a disc (%s)" % ", ".join(out.slice(0, 5)))
+	var isl: Array = []
+	var door2 := Vector2(BE6Site.door().x, BE6Site.door().z)
+	for d2: Array in Landmarks.keepout(md):
+		if is_equal_approx(float(d2[1]), Landmarks.KEEP_ISLAND_R) and (d2[0] as Vector2).distance_to(door2) < 150.0:
+			isl = d2
+	var overlap: int = 0
+	for d3: Array in ko:
+		if not isl.is_empty() and (d3[0] as Vector2).distance_to(isl[0]) < float(d3[1]) + float(isl[1]):
+			overlap += 1
+	_check(overlap == 0, "no home disc touches the island's (%d)" % overlap)
 
 
 # ---------------------------------------------------------------------------

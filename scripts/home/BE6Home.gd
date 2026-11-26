@@ -3,6 +3,8 @@
 # (RoamExtras.PATHS lists it). attach(roam) builds the outside of BE6 once (BE6Builder) under a node "BE6Home" of the
 # free-roam scene, in every mode (story, KHÁM PHÁ CAMPUS), and ticks its systems at TICK_HZ: the regulars (BE6Regulars)
 # and Phòng 0611 with its lift trip (HomeRoom).
+# keepout(m): the discs StreetLayer keeps free (the podium front with its canopy, planters and benches, the lift annex
+# with both lift posts, the guard booth with its barrier, the playground with the jogger's loop).
 # Numbers: build_ms (the whole build, wall clock; the regulars build lazily near BE6, see BE6Regulars.build_ms).
 # No autoload identifiers (compiled before the autoloads in tests).
 class_name BE6Home
@@ -17,6 +19,31 @@ var build_ms: float = 0.0
 var tick_timer: Timer = null
 
 const TICK_HZ: float = 4.0
+const PODIUM_DISCS_R: Array[float] = [-18.0, -9.0, 0.0, 9.0, 18.0]
+
+
+## [Vector2 centre (x, z), float radius] discs over what BE6Home builds on the ground (the StreetLayer keep-out contract,
+## like Landmarks.keepout): pure, from m's spawn frame and BE6Site.OFFSETS, no scene.
+static func keepout(m: MapData) -> Array:
+	if m == null:
+		return []
+	var sp: Transform3D = m.spawn_transform()
+	var fw: Vector3 = -sp.basis.z
+	var rt: Vector3 = sp.basis.x
+	var door: Vector3 = sp.origin - fw * BE6Site.DOOR_BACK_M
+	var at: Callable = func(r: float, f: float) -> Vector2:
+		var q: Vector3 = door + rt * r + fw * f
+		return Vector2(q.x, q.z)
+	var out: Array = []
+	for r: float in PODIUM_DISCS_R:   # the podium front: planters, benches, the face row
+		out.append([at.call(r, 2.0), 5.0])
+	out.append([at.call(0.0, 3.0), 5.5])                                     # the lobby canopy
+	out.append([at.call(12.2, 2.5), 4.2])                                    # the lift annex, both lift posts
+	var gb: Array = BE6Site.OFFSETS["guard_booth"]
+	out.append([at.call(float(gb[2]) - 0.5, float(gb[1]) - BE6Builder.BOOTH_BACK + 0.2), 3.0])   # the booth, its barrier
+	var pg: Array = BE6Site.OFFSETS["playground"]
+	out.append([at.call(float(pg[2]), float(pg[1])), 10.0])                 # the pad and the jogger's loop
+	return out
 
 
 static func attach(r: Node3D) -> Node:
