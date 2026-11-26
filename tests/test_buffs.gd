@@ -8,7 +8,8 @@
 #   - eating ticks "Thực đơn" and the stat "meals";
 #   - the bag: three slots in [equip], only carry dishes, eaten from the Hồ sơ section (the slot empties first), never
 #     while a mission holds the HUD or a story mission runs;
-#   - the texts: "Đang có: ..." and the chips "Name m:ss".
+#   - the texts: "Đang có: ..." and the chips "Name m:ss";
+#   - a menu scene (main menu, chapter select, character creator) drops every buff; a lair scene keeps them.
 # Run:  bash tools/gdtest.sh tests/test_buffs.gd
 extends SceneTree
 
@@ -46,6 +47,12 @@ func _fake(src: String) -> Object:
 	s.source_code = src
 	s.reload()
 	return s.new()
+
+
+func _wait_ms(ms: int) -> void:
+	var t: int = Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < t:
+		await process_frame
 
 
 func _run() -> void:
@@ -147,6 +154,25 @@ func _run() -> void:
 		await process_frame
 	_check(Buffs.left("tang_dong") > l2 - 0.3, "and while a cinematic runs (%.2f left)" % Buffs.left("tang_dong"))
 	sm.set("cinematic_active", false)
+	# --- the menu scenes end the buffs (a new game, a load, a rewind pass through them); a lair keeps them
+	var scene0: Node = current_scene
+	var lair := Node.new()
+	lair.scene_file_path = "res://scenes/Stage3_ClassroomFAP.tscn"
+	root.add_child(lair)
+	current_scene = lair
+	await _wait_ms(400)
+	_check(Buffs.has("tang_dong"), "a lair scene keeps the buffs")
+	var menus: Array[Node] = []
+	for path: String in Buffs.MENU_SCENES:
+		Buffs.add("hang_mau")
+		var menu := Node.new()
+		menu.scene_file_path = path
+		root.add_child(menu)
+		menus.append(menu)
+		current_scene = menu
+		await _wait_ms(400)
+		_check(Buffs.active.is_empty() and not Perks.held.has("buff.hang_mau"), "%s drops every buff and its Perks source" % path.get_file())
+	current_scene = scene0
 	Buffs.clear()
 	(roam as Node).queue_free()
 	holder.queue_free()

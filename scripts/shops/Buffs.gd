@@ -21,6 +21,10 @@ const TICK_S: float = 0.25
 const LINE_S: float = 4.0
 const FREE_ROAM_SCENE: String = "res://scenes/FreeRoam.tscn"
 const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
+## The menu side: every new game (CharacterCreator), load (MainMenu's TIẾP TỤC) and rewind (ChapterSelect) passes
+## through one of them, and the buffs end there (spec 12.1: never saved, a run does not hand them to the next).
+const MENU_SCENES: Array[String] = [MAIN_MENU_SCENE, "res://scenes/story/ChapterSelect.tscn",
+	"res://scenes/story/CharacterCreator.tscn"]
 const T_LINE: String = "Đang có: %s"
 const T_CHIP: String = "%s %d:%02d"
 const T_BAG_HEAD: String = "Túi đồ ăn mang đi"
@@ -71,7 +75,8 @@ class Ticker extends Node:
 			if _line_t <= 0.0 and line_layer != null:
 				line_layer.visible = false
 
-	## A lair scene (any scene but free roam and the main menu) shows the start line once when it begins.
+	## A menu scene (Buffs.MENU_SCENES) drops every buff; a lair scene (any other scene but free roam) shows the start
+	## line once when it begins.
 	func _watch_scene() -> void:
 		var cs: Node = get_tree().current_scene if is_inside_tree() else null
 		var id: int = cs.get_instance_id() if cs != null else 0
@@ -81,6 +86,12 @@ class Ticker extends Node:
 		if cs == null or Buffs.active.is_empty():
 			return
 		var p: String = cs.scene_file_path
+		if p in Buffs.MENU_SCENES:
+			Buffs.clear()
+			if line_layer != null:
+				line_layer.visible = false
+			_line_t = 0.0
+			return
 		if p == Buffs.FREE_ROAM_SCENE or p == Buffs.MAIN_MENU_SCENE or p == "":
 			return
 		show_line(Buffs.start_line())
@@ -195,7 +206,7 @@ static func tick(dt: float) -> void:
 		revision += 1
 
 
-## Drops every buff (tests; a new game does not keep them either).
+## Drops every buff (the menu scenes through the Ticker, so a new game or a load starts without them; tests).
 static func clear() -> void:
 	for b: Dictionary in active:
 		Perks.release(ShopData.buff_source(String(b["id"])))
