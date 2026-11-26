@@ -67,6 +67,10 @@ const TABLE: Dictionary = {
 		"name": "Sườn bì chả", "from": "Cơm tấm", "line": "máu tối đa +10"},
 	"buff.chac_bung": {"dmg_taken": 0.9,
 		"name": "Chắc bụng", "from": "Bún bò", "line": "bị đánh đau ít hơn 10 %"},
+	"buff.giai_khat": {"stamina_regen": 1.05,
+		"name": "Giải khát", "from": "Trà đá, Chè", "line": "thể lực hồi nhanh hơn 5 %"},
+	"buff.lot_da": {"regen_rate": 1.05,
+		"name": "Lót dạ", "from": "Cá viên chiên, Bánh bao, Mì trộn", "line": "máu hồi nhanh hơn 5 % ngoài trận"},
 	# --- end W9 shops
 }
 

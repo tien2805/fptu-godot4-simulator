@@ -136,6 +136,15 @@ func _purchases() -> void:
 			print("    %s: %s, paid %d" % [id, res, w0 - _wallet()])
 	_check(each_ok, "every dish eaten once at its price ticks \"Thực đơn\" (%d/13)" % Progress.count("dish"))
 	_check(Buffs.active.size() == Buffs.SLOTS, "three buff slots after eating everything")
+	var buff_ok: bool = true
+	for id2: String in ShopData.DISH_ORDER:
+		var bid: String = String(ShopData.DISHES[id2]["buff"])
+		var row: Dictionary = Perks.TABLE.get(ShopData.buff_source(bid), {})
+		if bid == "" or row.is_empty() or not ShopHost.dish_text(id2).contains("\"%s\"" % String(ShopData.buff(bid)["name"])) \
+				or not ShopHost.dish_text(id2).contains(String(ShopData.buff(bid)["desc"])):
+			buff_ok = false
+			print("    %s: buff \"%s\", text %s" % [id2, bid, ShopHost.dish_text(id2)])
+	_check(buff_ok, "every dish gives a buff with its Perks row, and the menu text names it and what it does (review S10)")
 	Buffs.clear()
 	Perks.enabled = true
 	Perks.hold("test.discount", {"stall_price": 0.9})

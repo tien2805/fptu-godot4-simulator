@@ -97,7 +97,8 @@ func _run() -> void:
 	roam.set("combat", cb)
 	root.add_child(roam as Node)
 	var r: Dictionary = Buffs.eat("che", roam)
-	_check(is_equal_approx(float(cb.get("hp")), 90.0) and is_equal_approx(float(r["heal"]), 40.0) and r["buff"] == "", "Chè heals 40")
+	_check(is_equal_approx(float(cb.get("hp")), 90.0) and is_equal_approx(float(r["heal"]), 40.0) and r["buff"] == "giai_khat" and Buffs.has("giai_khat"),
+		"Chè heals 40 and gives the short Giải khát")
 	Buffs.eat("banh_mi", roam)
 	_check(is_equal_approx(float(cb.get("hp")), 100.0) and Buffs.has("no_bung"), "Bánh mì never heals above the maximum, No bụng starts")
 	cb.set("hp", 10.0)

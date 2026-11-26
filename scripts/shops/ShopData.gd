@@ -18,21 +18,23 @@ const STALL_PRICE_KEY: String = "stall_price"
 const GARAGE_PRICE_KEY: String = "garage_price"
 const GARAGE_SLOGAN: String = "vá lốp lấy liền, độ pô lấy tiếng"
 
-## The thirteen dishes (spec 12.1). heal -1 = full health. carry: can be bought "mang đi" (three bag slots).
+## The thirteen dishes (spec 12.1). heal -1 = full health. carry: can be bought "mang đi" (three bag slots). Every dish
+## has a buff (the coordinator's call on review S10: a fight starts at full health, so heal alone is useless): the five
+## cheap heal dishes give a small short one, "Giải khát" or "Lót dạ" (+5 %, one or two minutes).
 const DISHES: Dictionary = {
-	"tra_da": {"name": "Trà đá", "price": 5, "heal": 15, "buff": "", "carry": false,
+	"tra_da": {"name": "Trà đá", "price": 5, "heal": 15, "buff": "giai_khat", "carry": false,
 		"desc": "Ly trà đá vỉa hè. Cô Sáu kể thêm một chuyện: chỉ chỗ một tấm thẻ chưa nhặt được."},
-	"ca_vien": {"name": "Cá viên chiên", "price": 15, "heal": 25, "buff": "", "carry": false,
+	"ca_vien": {"name": "Cá viên chiên", "price": 15, "heal": 25, "buff": "lot_da", "carry": false,
 		"desc": "Một xiên cá viên chiên, tương ớt tùy thích. Chó trong khu cũng mê món này."},
-	"banh_bao": {"name": "Bánh bao", "price": 15, "heal": 30, "buff": "", "carry": true,
+	"banh_bao": {"name": "Bánh bao", "price": 15, "heal": 30, "buff": "lot_da", "carry": true,
 		"desc": "Bánh bao trứng cút, nóng hổi. Bỏ túi mang đi được."},
-	"che": {"name": "Chè", "price": 20, "heal": 40, "buff": "", "carry": false,
+	"che": {"name": "Chè", "price": 20, "heal": 40, "buff": "giai_khat", "carry": false,
 		"desc": "Chè ba màu, đá bào thật nhiều."},
 	"nuoc_mia": {"name": "Nước mía", "price": 20, "heal": 20, "buff": "mat_nguoi", "carry": false,
 		"desc": "Nước mía tắc, ép tại chỗ."},
 	"ca_phe": {"name": "Cà phê sữa đá", "price": 25, "heal": 10, "buff": "tinh_tao", "carry": false,
 		"desc": "Cà phê sữa đá đậm, thức tới sáng vẫn được."},
-	"mi_tron": {"name": "Mì trộn", "price": 25, "heal": 50, "buff": "", "carry": false,
+	"mi_tron": {"name": "Mì trộn", "price": 25, "heal": 50, "buff": "lot_da", "carry": false,
 		"desc": "Mì trộn Inđômì, thêm trứng ốp la."},
 	"banh_mi": {"name": "Bánh mì", "price": 30, "heal": 60, "buff": "no_bung", "carry": true,
 		"desc": "Ổ bánh mì đầy đủ topping, to bằng cánh tay. Bỏ túi mang đi được."},
@@ -61,6 +63,8 @@ const BUFFS: Dictionary = {
 	"tang_dong": {"name": "Tăng động", "secs": 180.0, "desc": "chạy nước rút lâu hơn 10 %"},
 	"suon_bi_cha": {"name": "Sườn bì chả", "secs": 240.0, "desc": "máu tối đa +10"},
 	"chac_bung": {"name": "Chắc bụng", "secs": 240.0, "desc": "bị đánh đau ít hơn 10 %"},
+	"giai_khat": {"name": "Giải khát", "secs": 60.0, "desc": "thể lực hồi nhanh hơn 5 %"},
+	"lot_da": {"name": "Lót dạ", "secs": 120.0, "desc": "máu hồi nhanh hơn 5 % ngoài trận"},
 }
 
 ## The garage (spec 12.2): three lines of three tiers, then the looks. "zin" rows (price 0) are the bike as it came;
