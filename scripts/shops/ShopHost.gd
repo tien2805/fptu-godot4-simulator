@@ -1,0 +1,767 @@
+# File: res://scripts/shops/ShopHost.gd
+# The shops in the open world (Wave 9 stream shops, spec 2026-11-17-waves-8-9-master-design.md sections 12.0 to 12.3),
+# a RoamExtras system (story free roam, KHÁM PHÁ CAMPUS, the free days).
+#   - Places (ShopData.PLACES): the ten food places and the two garage branches, each a small code-built front (a cart
+#     with an awning and string lights, the Cóc Mart counter, an open garage shed) with its sign (the names of
+#     StreetNames, spec 18.3). Placement (place_all, cached per roam): the anchor, then the nearest point on rings
+#     RING_STEP m apart that is at least NightRoads.CINE_CLEAR + 1 m from every baked cinematic stage point (spec 2.7),
+#     outside BE6Site's keep-clear circles, GAP_M from the other shops, on dry ground (FreeRoam.free_spot_at at the
+#     front, the centre and the sides), off every road (a road's half width + ROAD_CLEAR_M) and facing the nearest road
+#     within ROAD_NEAR_M (the Cóc Mart counter stands at the campus shop door, facing out of the building).
+#   - [E]: an Interact entry per place (food: on foot; the garage: also on the bike), the gold rim within 12 m, the
+#     panel (ShopUI). Refused while wanted ("Đang bị truy nã, chủ quán đóng cửa rồi!"). "Ăn ngay" closes the panel and
+#     plays the eat clip for EAT_S at the stall; "Mang đi" puts the dish in the bag. Trà đá pins the nearest lost card not
+#     found yet on the map ("Hóng chuyện"), or tells a prank still to do when every card is found.
+#   - Radar blips (FreeRoam.blip_sources, rebuilt at 4 Hz): the places within BLIP_M, the found bus stops, the Trà đá pin.
+#   - Map pins: square pins with the shop names and the found stops (green). FreeRoam._sync_map_hotspots is stream
+#     week's, so ShopHost adds its pins to the map's list when the map opens (deferred after FreeRoam's own sync) and
+#     re-adds them at 4 Hz while the map is open if a sync dropped them (map_pins() is public for a cleaner hook later).
+#   - The buff chips (TOP_LEFT order 3, a roam claim: quiet in a mission) and, when a mission takes the HUD while a buff
+#     runs, the start line "Đang có: ..." for Buffs.LINE_S.
+#   - VèoBus (BusStops, a child), the garage's looks on the free-roam bike (Garage.apply_looks), the completion groups
+#     "dish" (13), "garage" (9) and "stop" (33), their lists, and the bag section of the "Hồ sơ" page.
+# Every system here runs at 4 Hz or on a signal; nothing is allocated per frame. No autoload identifiers here.
+class_name ShopHost
+extends Node
+
+const TICK_S: float = 0.25
+const RING_STEP: int = 2
+const MAX_R: int = 150
+const GAP_M: float = 12.0
+const ROAD_CLEAR_M: float = 1.6
+const ROAD_NEAR_M: float = 22.0
+const ROAD_SCAN_M: float = 260.0
+const FRONT_M: float = 1.9
+const USE_M: float = 2.8
+const BLIP_M: float = 140.0
+const STOP_BLIP_M: float = 90.0
+const EAT_S: float = 1.5
+const AWAY_M: float = 7.0
+const DISH_TOTAL: int = 13
+const GARAGE_TOTAL: int = 9
+const STOP_TOTAL: int = 33
+const GROUP_ORDER: Array = [["dish", "Thực đơn", 70], ["garage", "Tiệm sửa xe", 71], ["stop", "Trạm VèoBus", 72]]
+const T_FOOD_USE: String = "Ghé %s"
+const T_GARAGE_USE: String = "Vào %s"
+const T_FOOD_SUB: String = "Ăn ngay để hồi máu và có bùa · mang đi bỏ túi (3 món) · không tốn buổi"
+const T_EAT: String = "Ăn ngay"
+const T_CARRY: String = "Mang đi"
+const T_EATEN: String = "Ngon!"
+const T_BAGGED: String = "Đã bỏ túi. Ăn trong tab Hồ sơ của điện thoại."
+const T_HEAL: String = "Hồi %d máu."
+const T_HEAL_FULL: String = "Hồi đầy máu."
+const T_BUFF: String = " Bùa \"%s\": %s (%d phút)."
+const T_MISSION: String = "Đang làm nhiệm vụ, quán chưa bán."
+const T_AWAY: String = "Đi xa quán rồi."
+const T_HONG_CARD: String = "Cô Sáu: nghe nói có tấm thẻ sinh viên rớt quanh đây, cô ghim lên bản đồ rồi đó."
+const T_HONG_PRANK: String = "Cô Sáu: thẻ thì tụi bây nhặt hết rồi. Mà nghe nói có đứa định %s..."
+const T_HONG_NONE: String = "Cô Sáu: dạo này khu mình yên quá, chẳng có gì để hóng."
+const T_HONG_PIN: String = "Hóng"
+const T_DISH_ROW: String = "  %s"
+const T_DISH_NOT: String = "  ??? (chưa ăn)"
+const HONG_COLOR := Color("#FF4FA3")
+const GARAGE_COLOR := Color("#3FF2FF")
+
+static var _placed: Dictionary = {}       # roam instance id -> {place id -> {"pos": Vector3, "yaw": float, "front": Vector3}}
+static var _wired: bool = false
+
+var roam: Node3D
+var nodes: Dictionary = {}                # place id -> Node3D (the front)
+var interact_ids: Array[int] = []
+var ui_node: ShopUI
+var bus: BusStops
+var hud_layer: CanvasLayer
+var chip_holder: Control
+var chip_label: Label
+var line_label: Label
+var hong_pin: Variant = null              # Vector2 of the Trà đá pin, null when none
+var hong_card: int = -1
+var eating: bool = false
+var blip_cache: Array[Dictionary] = []
+var _tick_t: float = 0.0
+var _chip_rev: int = -1
+var _quiet_was: bool = false
+var _line_t: float = 0.0
+var _eat_t: float = 0.0
+var _eat_controls: bool = true
+var _pins_cache: Array = []
+
+
+static func attach(r: Node3D) -> Node:
+	if r == null or r.get("player") == null or not r.has_method("free_spot_at") or r.get("md") == null:
+		return null
+	var h := ShopHost.new()
+	h.name = "ShopHost"
+	h.roam = r
+	r.add_child(h)
+	h._setup()
+	return h
+
+
+## The completion groups, the lists and the bag section (ProfilePage asks every RoamExtras script; idempotent).
+static func register_groups() -> void:
+	for g: Array in GROUP_ORDER:
+		var total: int = DISH_TOTAL if g[0] == "dish" else (GARAGE_TOTAL if g[0] == "garage" else STOP_TOTAL)
+		Progress.register_group(String(g[0]), String(g[1]), total, int(g[2]))
+	ProfilePage.set_detail("dish", ShopHost.dish_list)
+	ProfilePage.set_detail("garage", ShopHost.garage_list)
+	ProfilePage.add_section(40, Buffs.bag_section)
+	Garage.register_levels()
+
+
+func _setup() -> void:
+	register_groups()
+	Buffs.ensure_ticker()
+	ui_node = ShopUI.new()
+	add_child(ui_node)
+	var src: Variant = roam.get("blip_sources")
+	if src is Array:
+		(src as Array).append(self)
+	var spots: Dictionary = place_all(roam)
+	for p: Dictionary in ShopData.PLACES:
+		var id: String = String(p["id"])
+		if not spots.has(id):
+			continue
+		var s: Dictionary = spots[id]
+		var n: Node3D = build_front(p, s)
+		roam.add_child(n)
+		nodes[id] = n
+		var front: Vector3 = s["front"]
+		var garage: bool = String(p["kind"]) == "garage"
+		interact_ids.append(Interact.add(self, func() -> Vector3: return front, USE_M,
+			_use_label.bind(p), open_place.bind(id), {"priority": 1, "mounted": garage, "rim": n}))
+	bus = BusStops.new()
+	add_child(bus)
+	bus.setup(roam)
+	_build_hud()
+	Garage.apply_looks(roam.get("bike") as PlayerBike)
+	var mo: Variant = roam.get("map_overlay")
+	if mo is Control:
+		(mo as Control).visibility_changed.connect(_on_map_toggled)
+
+
+func ui() -> ShopUI:
+	return ui_node
+
+
+func _exit_tree() -> void:
+	for id: int in interact_ids:
+		Interact.remove(id)
+	interact_ids.clear()
+	if eating:
+		_eat_done()
+	var src: Variant = roam.get("blip_sources") if roam != null and is_instance_valid(roam) else null
+	if src is Array:
+		(src as Array).erase(self)
+
+
+# ---------------------------------------------------------------------------
+# Placement
+# ---------------------------------------------------------------------------
+## The anchor of a place on the map (y 0).
+static func anchor(p: Dictionary, r: Node) -> Vector3:
+	var at: Variant = p["at"]
+	if at is Vector2:
+		return Vector3((at as Vector2).x, 0.0, (at as Vector2).y)
+	var s: String = String(at)
+	if s.begins_with("be6:"):
+		return BE6Site.raw(s.trim_prefix("be6:"))
+	if s == "gate":
+		var g := Vector2(16.1, 99.5)
+		var out: Vector2 = g + g.normalized() * 12.0
+		return Vector3(out.x, 0.0, out.y)
+	if s == "campus_shop":
+		return _campus_xf(r) * Vector3(FPTUCampusBuilder.back_gap_u() - 12.0, 0.0, FPTUCampusBuilder.RING_V1 + 2.6)
+	return Vector3.ZERO
+
+
+static func _campus_xf(r: Node) -> Transform3D:
+	var v: Variant = r.get("campus_xf") if r != null else null
+	return v if v is Transform3D else FPTUCampusBuilder.real_plot_transform()
+
+
+## Every place's spot for this roam (cached): {place id -> {"pos", "yaw", "front", "moved"}}.
+static func place_all(r: Node) -> Dictionary:
+	if r == null or not is_instance_valid(r):
+		return {}
+	var key: int = r.get_instance_id()
+	if _placed.has(key):
+		return _placed[key]
+	_placed.clear()
+	var out: Dictionary = {}
+	var taken: Array[Vector3] = []
+	var md: MapData = r.get("md")
+	for p: Dictionary in ShopData.PLACES:
+		var a: Vector3 = anchor(p, r)
+		var counter: bool = String(p.get("style", "")) == "counter"
+		var segs: Array = [] if counter else _segments(md, Vector2(a.x, a.z))
+		var face_out: Vector3 = (_campus_xf(r).basis * Vector3(0.0, 0.0, 1.0)).normalized() if counter else Vector3.ZERO
+		var s: Dictionary = _search(p, a, r, taken, segs, face_out)
+		if s.is_empty():
+			push_warning("ShopHost: no spot for %s near %s" % [String(p["id"]), str(a)])
+			continue
+		s["moved"] = Vector2(a.x, a.z).distance_to(Vector2((s["pos"] as Vector3).x, (s["pos"] as Vector3).z))
+		out[String(p["id"])] = s
+		taken.append(s["pos"])
+	_placed[key] = out
+	return out
+
+
+## Road segments within ROAD_SCAN_M of q: [a: Vector2, b: Vector2, half width].
+static func _segments(md: MapData, q: Vector2) -> Array:
+	var out: Array = []
+	if md == null:
+		return out
+	for rd: Dictionary in md.roads():
+		if int(rd.get("lanes", 2)) <= 0:
+			continue
+		var pts: PackedVector2Array = MapData.poly(rd.get("points", []))
+		var half: float = float(rd.get("width", 6.0)) * 0.5
+		for i: int in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			if Geometry2D.get_closest_point_to_segment(q, a, b).distance_to(q) <= ROAD_SCAN_M:
+				out.append([a, b, half])
+	return out
+
+
+## The road clearance at c: {"ok": off every road and one within ROAD_NEAR_M, "to": the nearest edge point}.
+static func _road_check(c: Vector2, segs: Array) -> Dictionary:
+	var best: float = INF
+	var to := Vector2.ZERO
+	for sg: Array in segs:
+		var cp: Vector2 = Geometry2D.get_closest_point_to_segment(c, sg[0], sg[1])
+		var d: float = cp.distance_to(c)
+		if d < float(sg[2]) + ROAD_CLEAR_M:
+			return {"ok": false}
+		var edge: float = d - float(sg[2])
+		if edge < best:
+			best = edge
+			to = cp
+	return {"ok": best <= ROAD_NEAR_M, "to": to}
+
+
+static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], segs: Array, face_out: Vector3) -> Dictionary:
+	var garage: bool = String(p.get("kind", "")) == "garage"
+	var half_w: float = 2.0 if garage else 1.1
+	var depth: float = 1.6 if garage else 0.6
+	for rad: int in range(0, MAX_R + 1, RING_STEP):
+		var n: int = 1 if rad == 0 else maxi(12, int(ceil(TAU * float(rad) / 2.5)))
+		for k: int in n:
+			var ang: float = TAU * float(k) / float(n)
+			var c: Vector3 = a + Vector3(cos(ang) * float(rad), 0.0, sin(ang) * float(rad))
+			if Collectibles.near_cine(c) or BE6Site.in_keep_clear(c):
+				continue
+			var close: bool = false
+			for t: Vector3 in taken:
+				if Vector2(t.x, t.z).distance_squared_to(Vector2(c.x, c.z)) < GAP_M * GAP_M:
+					close = true
+					break
+			if close:
+				continue
+			var f: Vector3 = face_out
+			if face_out == Vector3.ZERO:
+				var rc: Dictionary = _road_check(Vector2(c.x, c.z), segs)
+				if not bool(rc["ok"]):
+					continue
+				var to: Vector2 = rc["to"]
+				f = Vector3(to.x - c.x, 0.0, to.y - c.z)
+				if f.length_squared() < 0.01:
+					continue
+				f = f.normalized()
+			var rt := Vector3(-f.z, 0.0, f.x)
+			var ok: bool = true
+			var fy: float = 0.0
+			for probe: Vector3 in [c, c + f * FRONT_M, c + rt * half_w, c - rt * half_w, c - f * depth]:
+				var s: Variant = r.call("free_spot_at", Vector3(probe.x, 0.0, probe.z), 0.0)
+				if not (s is Vector3) or absf((s as Vector3).y) > 0.9:
+					ok = false
+					break
+				if probe == c:
+					fy = (s as Vector3).y
+			if not ok:
+				continue
+			var pos := Vector3(c.x, fy, c.z)
+			return {"pos": pos, "yaw": atan2(-f.x, -f.z), "front": pos + f * FRONT_M}
+	return {}
+
+
+# ---------------------------------------------------------------------------
+# The fronts (code-built)
+# ---------------------------------------------------------------------------
+## The front of a place at its spot: a StaticBody3D "Shop_<id>" (its -Z faces the customer), with its sign.
+static func build_front(p: Dictionary, s: Dictionary) -> Node3D:
+	var body := StaticBody3D.new()
+	body.name = "Shop_" + String(p["id"])
+	body.position = s["pos"]
+	body.rotation.y = float(s["yaw"])
+	var col := Color(String(p.get("color", "#FF4FA3")))
+	match String(p.get("style", "cart")):
+		"garage":
+			_build_garage(body, String(p["name"]), col)
+		"counter":
+			_build_counter(body, String(p["name"]), col)
+		_:
+			_build_cart(body, String(p["name"]), col)
+	return body
+
+
+static func _mat(col: Color, glow: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.7
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = glow
+		m.set_meta("vice_done", true)
+	return m
+
+
+static func _collide(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = size
+	cs.shape = b
+	cs.position = pos
+	body.add_child(cs)
+
+
+static func _sign(parent: Node3D, pos: Vector3, text: String, size: int, col: Color, w: float) -> Label3D:
+	var board: MeshInstance3D = CharacterBuilder._box(parent, pos + Vector3(0.0, 0.0, 0.04), Vector3(w, 0.5, 0.06), _mat(Color("#1B0F33")))
+	board.name = "SignBoard"
+	var l := Label3D.new()
+	l.name = "Sign"
+	l.text = text
+	l.font_size = size
+	l.pixel_size = 0.0042
+	l.modulate = col.lightened(0.25)
+	l.outline_size = 10
+	l.outline_modulate = Color("#1B0F33")
+	l.position = pos + Vector3(0.0, 0.0, -0.005)
+	l.rotation_degrees.y = 180.0          # readable from the customer's side (-Z)
+	l.width = w / l.pixel_size
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(l)
+	return l
+
+
+static func _build_cart(body: StaticBody3D, title: String, col: Color) -> void:
+	var paint: StandardMaterial3D = _mat(col)
+	var white: StandardMaterial3D = _mat(Color("#F4F1FF"))
+	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
+	var glass: StandardMaterial3D = _mat(Color(0.75, 0.9, 1.0, 0.5))
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	CharacterBuilder._box(body, Vector3(0.0, 0.6, 0.0), Vector3(1.9, 0.9, 0.9), paint).name = "Cart"
+	CharacterBuilder._box(body, Vector3(0.0, 1.07, 0.0), Vector3(2.0, 0.05, 1.0), white)
+	CharacterBuilder._box(body, Vector3(0.0, 1.33, 0.1), Vector3(1.6, 0.45, 0.55), glass).name = "Glass"
+	for sx: float in [-0.75, 0.75]:
+		var w: MeshInstance3D = CharacterBuilder._cyl(body, Vector3(sx, 0.26, 0.48), 0.26, 0.26, 0.08, dark)
+		w.rotation_degrees.x = 90.0
+	for corner: Vector2 in [Vector2(-1.05, -0.6), Vector2(1.05, -0.6), Vector2(-1.05, 0.55), Vector2(1.05, 0.55)]:
+		CharacterBuilder._box(body, Vector3(corner.x, 1.7, corner.y), Vector3(0.05, 2.2, 0.05), dark)
+	for k: int in 6:
+		var x: float = -1.0 + 0.4 * float(k) + 0.2
+		CharacterBuilder._box(body, Vector3(x, 2.82, -0.02), Vector3(0.4, 0.05, 1.45), paint if k % 2 == 0 else white).rotation_degrees.x = -6.0
+	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
+	for k2: int in 7:
+		var bl: MeshInstance3D = CharacterBuilder._box(body, Vector3(-1.05 + 0.35 * float(k2), 2.7, -0.72), Vector3(0.07, 0.07, 0.07), bulb)
+		bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sign(body, Vector3(0.0, 3.2, -0.6), title, 56, col, 2.4)
+	for sx2: float in [-1.0, 1.0]:
+		CharacterBuilder._cyl(body, Vector3(sx2, 0.22, -1.35), 0.17, 0.17, 0.44, _mat(Color("#E04F5F"))).name = "Stool"
+	_collide(body, Vector3(0.0, 0.7, 0.0), Vector3(1.9, 1.4, 0.95))
+
+
+static func _build_counter(body: StaticBody3D, title: String, col: Color) -> void:
+	var paint: StandardMaterial3D = _mat(col)
+	var teal: StandardMaterial3D = _mat(Color("#2EC4B6"))
+	CharacterBuilder._box(body, Vector3(0.0, 0.55, 0.0), Vector3(2.4, 1.1, 0.7), paint).name = "Counter"
+	CharacterBuilder._box(body, Vector3(0.0, 1.13, 0.0), Vector3(2.5, 0.06, 0.8), teal)
+	CharacterBuilder._box(body, Vector3(-0.6, 1.35, 0.1), Vector3(0.5, 0.38, 0.4), _mat(Color("#3FF2FF"), 0.6)).name = "Fridge"
+	_sign(body, Vector3(0.0, 2.2, -0.3), title, 60, col, 2.4)
+	for sx: float in [-1.15, 1.15]:
+		CharacterBuilder._box(body, Vector3(sx, 1.6, -0.3), Vector3(0.05, 1.3, 0.05), _mat(Color("#2A2233")))
+	_collide(body, Vector3(0.0, 0.6, 0.0), Vector3(2.4, 1.2, 0.75))
+
+
+static func _build_garage(body: StaticBody3D, title: String, col: Color) -> void:
+	var wall: StandardMaterial3D = _mat(Color("#D9D2C3"))
+	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
+	var tyre: StandardMaterial3D = _mat(Color("#151515"))
+	CharacterBuilder._box(body, Vector3(0.0, 1.5, 1.6), Vector3(4.0, 3.0, 0.15), wall).name = "BackWall"
+	for sx: float in [-2.0, 2.0]:
+		CharacterBuilder._box(body, Vector3(sx, 1.5, 0.75), Vector3(0.15, 3.0, 1.7), wall)
+		_collide(body, Vector3(sx, 1.5, 0.75), Vector3(0.15, 3.0, 1.7))
+	_collide(body, Vector3(0.0, 1.5, 1.6), Vector3(4.0, 3.0, 0.15))
+	var roof: MeshInstance3D = CharacterBuilder._box(body, Vector3(0.0, 3.1, 0.6), Vector3(4.6, 0.1, 2.6), _mat(col.darkened(0.2)))
+	roof.rotation_degrees.x = 5.0
+	for k: int in 3:
+		var t: MeshInstance3D = CharacterBuilder._torus(body, Vector3(1.4, 0.12 + 0.2 * float(k), 1.0), 0.18, 0.36, tyre)
+		t.name = "Tyre%d" % k
+	CharacterBuilder._box(body, Vector3(-1.3, 0.6, 1.2), Vector3(0.9, 1.2, 0.5), _mat(Color("#C0392B"))).name = "Toolbox"
+	CharacterBuilder._box(body, Vector3(0.0, 0.05, 0.6), Vector3(3.8, 0.04, 1.8), dark)
+	_sign(body, Vector3(0.0, 3.55, -0.65), title, 60, col, 3.6)
+	var slogan := Label3D.new()
+	slogan.name = "Slogan"
+	slogan.text = ShopData.GARAGE_SLOGAN
+	slogan.font_size = 36
+	slogan.pixel_size = 0.004
+	slogan.modulate = Color("#FFE14D")
+	slogan.outline_size = 8
+	slogan.outline_modulate = Color("#1B0F33")
+	slogan.position = Vector3(0.0, 2.75, -0.7)
+	slogan.rotation_degrees.y = 180.0
+	body.add_child(slogan)
+	var bulb: StandardMaterial3D = _mat(Color("#BFF6FF"), 2.0)
+	CharacterBuilder._box(body, Vector3(0.0, 2.98, 0.4), Vector3(2.4, 0.05, 0.08), bulb).name = "Tube"
+
+
+# ---------------------------------------------------------------------------
+# The panel
+# ---------------------------------------------------------------------------
+func _use_label(p: Dictionary) -> String:
+	if ui_node.is_open() or eating or bus.riding:
+		return ""
+	return (T_GARAGE_USE if String(p["kind"]) == "garage" else T_FOOD_USE) % String(p["name"])
+
+
+## Why a place's panel closes (or does not open): wanted, a mission, a cinematic, walked away.
+func _closes(place_id: String) -> String:
+	var w: String = ShopUI.wanted_refusal(roam)
+	if w != "":
+		return w
+	if HudSlots.quiet() or roam.get("cine_player") != null:
+		return T_MISSION
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return T_MISSION
+	var s: Dictionary = place_all(roam).get(place_id, {})
+	if not s.is_empty() and roam.has_method("roam_position"):
+		var q: Vector3 = roam.call("roam_position")
+		if q.distance_to(s["front"]) > AWAY_M:
+			return T_AWAY
+	return ""
+
+
+## [E] at a place: the panel (food or garage). true = the key was used.
+func open_place(place_id: String) -> bool:
+	if ui_node.is_open() or eating:
+		return false
+	var p: Dictionary = ShopData.place(place_id)
+	if p.is_empty():
+		return false
+	if String(p["kind"]) == "garage":
+		return ui_node.open(roam, String(p["name"]), ShopData.GARAGE_SLOGAN, Garage.rows.bind(_bike_fn), _closes.bind(place_id))
+	return ui_node.open(roam, String(p["name"]), T_FOOD_SUB, food_rows.bind(place_id), _closes.bind(place_id))
+
+
+func _bike() -> PlayerBike:
+	var b: Variant = roam.get("bike")
+	return b as PlayerBike if b is PlayerBike and is_instance_valid(b) else null
+
+
+func _bike_fn() -> PlayerBike:
+	return _bike()
+
+
+## The rows of a food place.
+func food_rows(place_id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var p: Dictionary = ShopData.place(place_id)
+	for did: Variant in p.get("sells", []):
+		var d: Dictionary = ShopData.dish(String(did))
+		var price: int = ShopUI.price(int(d["price"]), "stall")
+		var acts: Array = [{"key": "enter", "label": T_EAT, "done": T_EATEN, "fn": buy_dish.bind(String(did), false, place_id)}]
+		if bool(d["carry"]):
+			acts.append({"key": "tab", "label": T_CARRY, "done": T_BAGGED, "fn": buy_dish.bind(String(did), true, place_id)})
+		out.append({"title": String(d["name"]), "right": ShopData.money(price), "desc": dish_text(String(did)),
+			"price": ShopUI.T_PRICE % ShopData.money(price), "actions": acts, "id": String(did)})
+	return out
+
+
+## The description of a dish with what it does.
+static func dish_text(did: String) -> String:
+	var d: Dictionary = ShopData.dish(did)
+	var t: String = String(d["desc"])
+	var heal: int = int(d["heal"])
+	if heal < 0:
+		t += " " + T_HEAL_FULL
+	elif heal > 0:
+		t += " " + T_HEAL % heal
+	var bid: String = String(d["buff"])
+	if bid != "":
+		var b: Dictionary = ShopData.buff(bid)
+		t += T_BUFF % [String(b["name"]), String(b["desc"]), int(float(b["secs"]) / 60.0)]
+	return t
+
+
+## Buys a dish: eaten now (heal, buff, the eat clip, the panel closes) or carried (the bag). "" = done, else why not.
+func buy_dish(did: String, carry: bool, place_id: String = "") -> String:
+	var res: String = ShopHost.purchase_dish(did, carry, roam)
+	if res != "" or carry:
+		return res
+	if did == "tra_da":
+		hong_chuyen()
+	_eat_show(place_id)
+	return res
+
+
+## The purchase rule of a dish (tests drive it without a world): the wallet first; a carried dish also needs a profile
+## that can be saved and a free bag slot, and is put in the bag (read back from disk) before the money moves.
+static func purchase_dish(did: String, carry: bool, r: Node) -> String:
+	var d: Dictionary = ShopData.dish(did)
+	if d.is_empty():
+		return ShopUI.T_EMPTY
+	var w: String = ShopUI.wanted_refusal(r)
+	if w != "":
+		return w
+	var price: int = ShopUI.price(int(d["price"]), "stall")
+	if Progress.wallet() < price:
+		return ShopUI.T_SHORT
+	if carry:
+		if not bool(d["carry"]):
+			return ShopUI.T_EMPTY
+		if Buffs.bag_free() <= 0:
+			return Buffs.T_BAG_FULL
+		if not ShopUI.writable():
+			return ShopUI.T_NOSAVE
+		var before: int = Buffs.bag_free()
+		if not Buffs.bag_add(did) or not _bag_kept(did, before):
+			return ShopUI.T_NOSAVE
+		Progress.spend(price, String(d["name"]))
+		return ""
+	if not Progress.spend(price, String(d["name"])):
+		return ShopUI.T_SHORT
+	Buffs.eat(did, r)
+	return ""
+
+
+## The bag on disk holds one more `did` than before (the equip write went through).
+static func _bag_kept(did: String, free_before: int) -> bool:
+	var rd: Dictionary = SaveFile.read(Progress.path, Progress.judge)
+	var cfg: Variant = rd.get("cfg")
+	if not (cfg is ConfigFile):
+		return false
+	var n: int = 0
+	for i: int in Buffs.BAG_SLOTS:
+		if String((cfg as ConfigFile).get_value("equip", Buffs.bag_slot(i), "")) != "":
+			n += 1
+	return Buffs.BAG_SLOTS - n == free_before - 1
+
+
+func _eat_show(place_id: String) -> void:
+	if ui_node.is_open():
+		ui_node.close()
+	var pl: Node3D = roam.get("player")
+	if pl == null or bool(roam.get("mounted")):
+		return
+	eating = true
+	_eat_t = EAT_S
+	_eat_controls = bool(pl.get("controls_enabled"))
+	pl.set("controls_enabled", false)
+	var s: Dictionary = place_all(roam).get(place_id, {})
+	var model: Variant = pl.get("model")
+	if model is Node3D:
+		if not s.is_empty():
+			var d: Vector3 = (s["pos"] as Vector3) - pl.global_position
+			if Vector2(d.x, d.z).length_squared() > 0.01:
+				(model as Node3D).rotation.y = atan2(-d.x, -d.z) - pl.rotation.y
+		CharacterBuilder.play(model as Node3D, "eat", EAT_S)
+	ShopSfx.play_ui(self, "eat", -6.0)
+
+
+func _eat_done() -> void:
+	eating = false
+	var pl: Object = roam.get("player") if roam != null and is_instance_valid(roam) else null
+	if pl != null and is_instance_valid(pl):
+		pl.set("controls_enabled", not bool(roam.get("mounted")))
+		var model: Variant = pl.get("model")
+		if model is Node3D:
+			CharacterBuilder.stop_clip(model as Node3D)
+
+
+## "Hóng chuyện" (Trà đá): the nearest lost card not found yet is pinned on the map; with every card found, a prank tip.
+func hong_chuyen() -> String:
+	var q: Vector3 = roam.call("roam_position")
+	var best: int = -1
+	var bd: float = INF
+	var pos: Array[Vector3] = Collectibles.positions(roam)
+	for i: int in pos.size():
+		if Collectibles.found(i):
+			continue
+		var d: float = Vector2(pos[i].x, pos[i].z).distance_squared_to(Vector2(q.x, q.z))
+		if d < bd:
+			bd = d
+			best = i
+	var line: String = T_HONG_NONE
+	if best >= 0:
+		hong_card = best
+		hong_pin = Vector2(pos[best].x, pos[best].z)
+		line = T_HONG_CARD
+		_pins_cache.clear()
+		_sync_map()
+	else:
+		for pr: Dictionary in MischiefBook.PRANKS:
+			if not Progress.done("prank", String(pr["id"])):
+				line = T_HONG_PRANK % String(pr["line"]).to_lower()
+				break
+	if roam.has_method("flash_hint"):
+		roam.call("flash_hint", line)
+	return line
+
+
+# ---------------------------------------------------------------------------
+# 4 Hz: blips, chips, the start line, the map pins, the eat clip's end
+# ---------------------------------------------------------------------------
+func _process(delta: float) -> void:
+	if eating:
+		_eat_t -= delta
+		if _eat_t <= 0.0:
+			_eat_done()
+	_tick_t -= delta
+	if _tick_t > 0.0:
+		return
+	_tick_t = TICK_S
+	if roam == null or not is_instance_valid(roam):
+		return
+	_tick_blips()
+	_tick_hud()
+	var mo: Variant = roam.get("map_overlay")
+	if mo is Control and (mo as Control).visible:
+		_sync_map()
+	if hong_card >= 0 and Collectibles.found(hong_card):
+		hong_card = -1
+		hong_pin = null
+		_pins_cache.clear()
+
+
+func _tick_blips() -> void:
+	blip_cache.clear()
+	if roam.get("cine_player") != null:
+		return
+	var p: Vector3 = roam.call("roam_position")
+	var q := Vector2(p.x, p.z)
+	var spots: Dictionary = place_all(roam)
+	for pl: Dictionary in ShopData.PLACES:
+		var s: Variant = spots.get(String(pl["id"]))
+		if s == null:
+			continue
+		var at := Vector2((s["pos"] as Vector3).x, (s["pos"] as Vector3).z)
+		if at.distance_squared_to(q) <= BLIP_M * BLIP_M:
+			var garage: bool = String(pl["kind"]) == "garage"
+			blip_cache.append({"pos": at, "color": GARAGE_COLOR if garage else Color(String(pl["color"])),
+				"shape": "square" if garage else "circle"})
+	if bus != null:
+		bus.blips_near(q, STOP_BLIP_M, blip_cache)
+	if hong_pin is Vector2:
+		blip_cache.append({"pos": hong_pin, "color": HONG_COLOR, "shape": "diamond"})
+
+
+## FreeRoam.blip_sources.
+func blips() -> Array[Dictionary]:
+	return blip_cache
+
+
+func _build_hud() -> void:
+	hud_layer = CanvasLayer.new()
+	hud_layer.name = "ShopHUD"
+	hud_layer.layer = 4
+	add_child(hud_layer)
+	chip_holder = Control.new()
+	chip_holder.name = "ChipHolder"
+	chip_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chip_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip_holder.visible = false
+	hud_layer.add_child(chip_holder)
+	chip_label = Buffs.label("", 14, Buffs.GOLD)
+	chip_label.name = "BuffChips"
+	chip_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	chip_holder.add_child(chip_label)
+	HudSlots.claim(chip_label, HudSlots.TOP_LEFT, 3, {"roam": true, "fit": true})
+	line_label = Buffs.label("", 15, Buffs.GOLD)
+	line_label.name = "BuffStartLine"
+	line_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	line_label.visible = false
+	hud_layer.add_child(line_label)
+	HudSlots.claim(line_label, HudSlots.TOP_LEFT, 3, {"fit": true})
+
+
+func _tick_hud() -> void:
+	var quiet: bool = HudSlots.quiet()
+	var covered: bool = roam.get("cine_player") != null or (roam.has_method("phone_open") and bool(roam.call("phone_open")))
+	var mo: Variant = roam.get("map_overlay")
+	if mo is Control and (mo as Control).visible:
+		covered = true
+	chip_holder.visible = not Buffs.active.is_empty() and not covered
+	if chip_holder.visible and Buffs.revision != _chip_rev:
+		_chip_rev = Buffs.revision
+		chip_label.text = "   ".join(Buffs.chip_texts())
+	if quiet and not _quiet_was and not Buffs.active.is_empty():
+		line_label.text = Buffs.start_line()
+		line_label.visible = true
+		_line_t = Buffs.LINE_S
+	_quiet_was = quiet
+	if _line_t > 0.0:
+		_line_t -= TICK_S
+		if _line_t <= 0.0 or covered:
+			line_label.visible = false
+			_line_t = 0.0
+
+
+## The shops' map pins: [pos, colour, name, "square", false] per place, the found stops, the Trà đá pin.
+func map_pins() -> Array:
+	if not _pins_cache.is_empty():
+		return _pins_cache
+	var out: Array = []
+	var spots: Dictionary = place_all(roam)
+	for pl: Dictionary in ShopData.PLACES:
+		var s: Variant = spots.get(String(pl["id"]))
+		if s == null:
+			continue
+		var garage: bool = String(pl["kind"]) == "garage"
+		out.append([Vector2((s["pos"] as Vector3).x, (s["pos"] as Vector3).z), GARAGE_COLOR if garage else Color(String(pl["color"])),
+			String(pl["name"]), "square", false])
+	if bus != null:
+		out.append_array(bus.map_pins())
+	if hong_pin is Vector2:
+		out.append([hong_pin, HONG_COLOR, T_HONG_PIN, "square", false])
+	_pins_cache = out
+	return out
+
+
+func _on_map_toggled() -> void:
+	_pins_cache.clear()
+	call_deferred("_sync_map")
+
+
+## Adds the pins to the map's list when FreeRoam's own sync left them out.
+func _sync_map() -> void:
+	if roam == null or not is_instance_valid(roam):
+		return
+	var mo: Variant = roam.get("map_overlay")
+	if not (mo is Control) or not (mo as Control).visible or not mo.has_method("set_hotspots"):
+		return
+	var mine: Array = map_pins()
+	if mine.is_empty():
+		return
+	var have: Array = mo.get("hotspot_pts")
+	if have.size() >= mine.size() and have[have.size() - mine.size()] == mine[0] and have.back() == mine.back():
+		return
+	var all: Array = have.duplicate()
+	all.append_array(mine)
+	mo.call("set_hotspots", all)
+
+
+# ---------------------------------------------------------------------------
+# The completion lists (ProfilePage details)
+# ---------------------------------------------------------------------------
+static func dish_list(list: VBoxContainer, _phone: StoryPhone) -> void:
+	for did: String in ShopData.DISH_ORDER:
+		var on: bool = Progress.done("dish", did)
+		list.add_child(Buffs.label(T_DISH_ROW % String(ShopData.dish(did)["name"]) if on else T_DISH_NOT, 13,
+			Buffs.TEXT if on else Buffs.MUTED))
+
+
+static func garage_list(list: VBoxContainer, _phone: StoryPhone) -> void:
+	for line: String in ShopData.LINES.keys():
+		list.add_child(Buffs.label("  %s: cấp %d/3" % [String(ShopData.LINES[line][1]), Garage.tier_of(line)], 13, Buffs.TEXT))
