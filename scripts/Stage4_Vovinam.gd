@@ -28,6 +28,8 @@ const FEED_LEAD_BEATS: float = 0.5        # the partner's strike starts half a b
 const DODGE_GRACE_S: float = 0.6          # a red strike that whiffs within this long after a roll counts as rolled through
 const RESTRIKE_GAP_S: float = 0.35        # "Đỡ rồi phản!": a punch not countered, the partner punches again after this...
 const RESTRIKE_NEED_S: float = 0.9        # ...when the window still has this long (wind-up + impact + a reaction)
+const HEAVY_NEED_S: float = 1.1           # "Lăn né!": a red strike that landed comes again when the window has this long
+                                          #   (the red tell + the impact + a reaction: on Dễ's longer bars)
 const DRUM_DB: float = -3.0
 const DRUM_ACCENT_DB: float = 0.0
 const RANK_S: float = 90.0
@@ -42,6 +44,8 @@ const HOME_STEP_M: float = 1.5            #   partner steps up to this far in fr
 const MAT_MIN := Vector2(-3.2, -2.6)      # where the partner may stand (x, z): the mat in front of the podium
 const MAT_MAX := Vector2(3.2, 3.4)
 const SLOW_PCT: float = 25.0              # x the mean answer time (share of the window)
+const HP_FLOOR: float = 0.35               # the drill's padded partner never knocks the hero out: under this share of his
+const HP_BACK: float = 0.6                 #   HP the master steps in ("Thở đi!") and he is back to this share
 const T_TITLE: String = "MÀN 4 · VÕ ĐƯỜNG VOVINAM"
 const T_LEVEL: String = "Cấp %d · %s"
 const T_PROGRESS: String = "Đạt %d/%d · cần %d"
@@ -55,6 +59,8 @@ const T_PARTNER: String = "Đồng môn"
 const T_TIP: String = "Nhìn tay thầy trước, banner hiện phím thì làm theo ngay."
 const T_SPAR: String = "Đối luyện: còn %d người"
 const T_TELLS: String = "Đòn 21: %d/%d · cần %d"
+const T_SCORE: String = "Điểm %d %%, cần %d %%: trả lời chậm hoặc bị đánh trúng nhiều."
+const T_BREATHE: String = "THẦY: Dừng! Thở đi, rồi làm tiếp."
 const T_EXAMINER: String = "Huynh trưởng"
 const T_TIP_EXAM: String = "Đối luyện: đỡ đòn vàng, lăn đòn đỏ. Đòn 21: nhìn huynh trưởng, bấm đúng phím trong 0,9 giây."
 # Level 5, the belt exam: the spar (three partners, two at once), then the #21 finisher as five tells on the examiner.
@@ -103,7 +109,7 @@ const CALLS: Dictionary = {
 	"chair": {"say": "Nhặt ghế!", "key": "[E] nhặt ghế rồi đánh 2 cái", "need": {"pick": 1}, "then": {"prop_hit": 2},
 		"beats": 7, "feed": "chair", "demo": "chair"},
 	"dodge_throw": {"say": "Né rồi quật!", "key": "[Space] né đòn đỏ, rồi [E]", "need": {"dodge": 1},
-		"then": {"throw": 1}, "beats": 5, "feed": "heavy", "demo": "roll"},
+		"then": {"throw": 1}, "beats": 5, "feed": "heavy", "demo": "roll", "fed": true},
 }
 ## The levels (spec 8.4). "pass": calls to answer; "pass_id": per call id as well.
 const LEVELS: Array[Dictionary] = [
@@ -111,9 +117,9 @@ const LEVELS: Array[Dictionary] = [
 		"calls": ["punch3", "punch3", "kick", "punch3", "kick", "kick", "finish", "finish"]},
 	{"name": "Đỡ rồi phản", "bpm": 104.0, "pass": 8, "pass_id": {"counter": 5},
 		"calls": ["counter", "counter", "counter", "punch3", "counter", "kick", "counter", "finish", "counter", "punch3"]},
-	{"name": "Đòn đỏ thì né", "bpm": 104.0, "pass": 7,
+	{"name": "Đòn đỏ thì né", "bpm": 100.0, "pass": 7,
 		"calls": ["dodge", "counter", "dodge", "punch3", "counter", "dodge", "counter", "punch3", "dodge", "counter"]},
-	{"name": "Quật và đồ nghề", "bpm": 100.0, "pass": 6,
+	{"name": "Quật và đồ nghề", "bpm": 108.0, "pass": 6,
 		"calls": ["throw", "throw", "chair", "throw", "dodge_throw", "chair", "dodge_throw", "dodge_throw"]},
 	{"name": "Thi lên đai", "bpm": 108.0, "spar": true, "pass": 4,
 		"tells": ["tell_a", "tell_d", "tell_space", "tell_q", "tell_e"]},
@@ -163,6 +169,7 @@ var _picks_seen: int = 0
 var _roll_t: float = -99.0
 var _clock: float = 0.0
 var _hp_seen: float = 0.0
+var _fed_hit: bool = false                 # the partner's fed strike of the open call landed (the next strike resolves it)
 # HUD
 var title_panel: PanelContainer
 var level_label: Label
@@ -437,8 +444,9 @@ func _on_tells_finished(t: Dictionary) -> void:
 	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
 	var why: String = "Đòn 21: đạt %d/%d thế, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
 	var p: float = exam_pct(t, forgiven, spar_hits, spar_s)
-	if p < RANK_B:
+	if p < RANK_B and ok:
 		ok = false
+		why = T_SCORE % [int(p), int(RANK_B)]
 	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven, "why": why}
 	if ok:
 		_finisher_success()
@@ -587,11 +595,18 @@ func _on_finisher(e: Node3D) -> void:
 
 
 func _on_hp_changed(hp: float) -> void:
-	if hp < _hp_seen - 0.01 and phase == "spar":
-		spar_hits += 1
-	elif hp < _hp_seen - 0.01 and drill != null:
-		drill.note("hit_taken")
+	var hit: bool = hp < _hp_seen - 0.01
 	_hp_seen = hp
+	if hit and phase == "spar":
+		spar_hits += 1
+	elif hit and drill != null:
+		drill.note("hit_taken")
+		_fed_hit = drill.is_open() and bool(drill.current().get("fed", false))
+		if phase == "drill" and hp < combat.max_hp * HP_FLOOR:
+			combat.hp = combat.max_hp * HP_BACK   # (in the damage call: it never reaches 0)
+			_hp_seen = combat.hp
+			master_bubble.text = T_BREATHE
+			combat.hp_changed.emit(combat.hp)
 
 
 func _on_lost() -> void:
@@ -632,6 +647,8 @@ func _physics_process(delta: float) -> void:
 ## time, then the counter call is lost; a red
 ## strike rolled through answers the roll and leaves him reeling (throwable) for the rest of a "Né rồi quật!".
 func _on_partner_strike(r: String) -> void:
+	var landed: bool = _fed_hit
+	_fed_hit = false
 	var c: Dictionary = drill.current()
 	match String(c.get("feed", "")):
 		"light":
@@ -641,14 +658,24 @@ func _on_partner_strike(r: String) -> void:
 				_feed_kind = "light"
 				_feed_t = RESTRIKE_GAP_S
 			else:
-				drill.close_miss()
+				_close_fed_miss(landed)
 		"heavy":
 			if (r == "dodged" or r == "miss") and _clock - _roll_t <= DODGE_GRACE_S:
 				drill.note("dodge")
 				if drill.is_open() and not (c.get("then", {}) as Dictionary).is_empty():
 					partner.force_stagger(maxf(drill.time_left(), 0.3))
+			elif drill.is_open() and (c.get("then", {}) as Dictionary).is_empty() and drill.time_left() > HEAVY_NEED_S:
+				_feed_kind = "heavy"
+				_feed_t = RESTRIKE_GAP_S
 			else:
-				drill.close_miss()
+				_close_fed_miss(landed)
+
+
+## A fed strike closed its call as a miss: when it landed, that hit is the miss itself, not one more hit taken.
+func _close_fed_miss(landed: bool) -> void:
+	if landed and drill.hits_taken > 0:
+		drill.hits_taken -= 1
+	drill.close_miss()
 
 
 # ===========================================================================
@@ -695,8 +722,9 @@ func _judge_drill(t: Dictionary) -> void:
 			why = "%s đạt %d/%d, cần %d." % [String((CALLS[String(id)] as Dictionary)["say"]), int(got[0]), int(got[1]),
 				int(pid[id])]
 	var p: float = pct(t, forgiven)
-	if p < RANK_B:
+	if p < RANK_B and ok:
 		ok = false
+		why = T_SCORE % [int(p), int(RANK_B)]
 	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven, "why": why}
 	if ok:
 		_complete_stage()

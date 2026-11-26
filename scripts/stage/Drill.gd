@@ -30,7 +30,8 @@
 #        "need": {event: count} (all of them, in any order, while the call is open), "beats": the window in beats
 #        (0 = untimed: open until answered, a warm-up prompt) or "secs" (seconds x slow), "then": {event: count}
 #        an optional second stage that only counts after "need" is met (Né rồi quật: a dodge, then a throw),
-#        "fed": true = the answer waits on the partner's strike (a counter, a roll): its time is his, not a latency}
+#        "fed": true = the answer waits on the partner's strike (a counter, a roll): its time is his, not a latency;
+#        with "then", the latency counts from the second stage's start (Né rồi quật: the throw after the roll)}
 # demo_beats 0 (the belt exam's tells, the warm-ups): no demonstration, a call opens at once (no "shown").
 # Events the hosts send: "light" (a punch landed), "guard_break" (the kick broke the guard), "finisher", "counter",
 # "dodge" (a red strike rolled through), "throw", "pick" (an improvised weapon picked up), "prop_hit", "aim", "shot",
@@ -81,6 +82,7 @@ var by_id: Dictionary = {}
 var _beat_t: float = 0.0
 var _refeed_t: float = 0.0
 var _repeat_next: bool = false
+var _t2: float = 0.0                     # t when the open call's "then" stage began
 
 
 func setup(opts: Dictionary) -> void:
@@ -193,6 +195,7 @@ func note(event: String, n: int = 1) -> void:
 			return
 	if not stage2 and not (c.get("then", {}) as Dictionary).is_empty():
 		stage2 = true
+		_t2 = t
 		got.clear()
 		return
 	_answer()
@@ -278,7 +281,10 @@ func _answer() -> void:
 	if not again:
 		n_first += 1
 	var w: float = window_s(c)
-	latency += clampf(t / w, 0.0, 1.0) if w > 0.0 and not bool(c.get("fed", false)) else 0.0
+	if w > 0.0 and not bool(c.get("fed", false)):
+		latency += clampf(t / w, 0.0, 1.0)
+	elif w > 0.0 and stage2:
+		latency += clampf((t - _t2) / maxf(w - _t2, 0.01), 0.0, 1.0)
 	var id: String = String(c.get("id", ""))
 	if by_id.has(id):
 		(by_id[id] as Array)[0] = int((by_id[id] as Array)[0]) + 1
