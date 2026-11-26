@@ -3,7 +3,8 @@
 # bare hands, against a street club in blue Vovinam uniforms, wave after wave, the last one with its master. The traffic is
 # parked while it runs (a street fight stops the road), given back after. Won: the rank by the time per opponent and the
 # HP left. Knocked out: given up (no retry: try again from the ring).
-#   vo_hem   "Lò võ đầu hẻm": three students, then the "Võ sư Ba Đòn" (hp x2.5), on Đỗ Thế Diện (Dễ: two, then hp x2).
+#   vo_hem   "Lò võ đầu hẻm": three students, then the "Võ sư Ba Đòn" (hp x2.5) with one more student beside him on
+#            Thường, on Đỗ Thế Diện (Dễ: two, then the master alone, hp x2).
 #   vo_cau   "Thách đấu dưới chân cầu": three students, then two, then the "Võ sư Lưỡng Long" (hp x2.5) with one more
 #            student beside him on Thường (Dễ: the master alone), on Nguyễn Văn Tăng.
 # API: like SideRace: setup({"roam", "id"}), start(), advance(dt) (auto_tick false in tests), stop(); fight (MeleeFight);
@@ -18,8 +19,10 @@ signal failed(id: String, reason: String)
 const GameFXScript = preload("res://scripts/GameFX.gd")
 const BLUE := Color("#1F4FA3")
 const FIGHTS: Dictionary = {
+	# w8-fight fix round (review B1, the honest bots: 0.53 fails a run over 32 seeds, every KO in the students' wave, so
+	# the master's own row could not move it): Môn sinh Tẹo beside Ba Đòn on Thường (the Wave 7 vo_cau lever); Dễ as before.
 	"vo_hem": {"title": "Lò võ đầu hẻm", "at": Vector2(1774.0, -17.0),
-		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0]], [["Võ sư Ba Đòn", 2.5]]],
+		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0]], [["Võ sư Ba Đòn", 2.5], ["Môn sinh Tẹo", 1.0]]],
 		"waves_easy": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0]], [["Võ sư Ba Đòn", 2.0]]]},
 	"vo_cau": {"title": "Thách đấu dưới chân cầu", "at": Vector2(1905.0, -44.0),
 		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]],
