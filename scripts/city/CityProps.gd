@@ -37,6 +37,7 @@ static func material() -> StandardMaterial3D:
 	if _mat == null:
 		_mat = StandardMaterial3D.new()
 		_mat.vertex_color_use_as_albedo = true
+		_mat.vertex_color_is_srgb = true   # the BARK / FROND colours are sRGB; without it the palms read pale mint
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mat.roughness = 0.9
 	return _mat

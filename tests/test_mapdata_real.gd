@@ -491,6 +491,7 @@ func _city_props() -> void:
 	var tall: ArrayMesh = CityProps.date_palm_mesh(20.0)
 	_check(absf(tall.get_aabb().end.y - 8.0) < 0.3, "date palm height clamped to 8 m")
 	_check(m5.surface_get_material(0) == CityProps.material(), "date palm uses the shared material")
+	_check(CityProps.material().vertex_color_is_srgb, "the props' vertex colours are read as sRGB")
 	var xf: Array = []
 	for i: int in range(12):
 		xf.append(Transform3D(Basis(), Vector3(float(i) * 9.0, 0.0, 0.0)))
