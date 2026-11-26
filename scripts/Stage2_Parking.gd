@@ -9,18 +9,20 @@
 #   - the set piece at the atrium: a class just let out crosses all three lanes; a painted "NHẢY!" strip in front of it:
 #     a jump on the strip is a long jump that clears the crowd, any other way through is a stumble;
 #   - the stairs: students coming down faster, one janitor's "SÀN ƯỚT" sign hung across to slide under.
-#   The runner: RUN_SPEED / SPRINT_SPEED (stamina), on the stairs STAIR_SPEED_K of it (a climb: the stairs are 22-40 s);
+#   The runner: RUN_SPEED / SPRINT_SPEED (stamina: the sprint drain over Perks "sprint_time", the regen times
+#   "stamina_regen"), on the stairs STAIR_SPEED_K of it (a climb: the stairs are 22-40 s);
 #   a student stands until the runner is NPC_WAKE_M away, then walks at him; a jump or a slide must hold from an
 #   obstacle's front edge to its middle; a stumble stops him STUMBLE_S (a wet floor SLIP_S) and costs STUMBLE_STAMINA.
-#   Tuned with tests/sim_run.gd (sloppy bot, Perks off): Thường 1.31 mean fails before the first in-time run (16 seeds),
-#   Dễ 0.06; the clean bot 38.5 s, no stumble, rank S.
+#   Tuned with tests/sim_run.gd (sloppy bot, mean fails before the first in-time run, 16 seeds): Thường perks off 1.19,
+#   PERKS_ALL=1 0.88 (RUN_TIME 39: at 40 the sprint perks left 0.31); Dễ 0.06; the clean bot 38.5 s, no stumble, rank S.
 #   [A/D] lanes, [SPACE] jump, [S] slide, [SHIFT] sprint (stamina), [Q] a carried Quái Thú; the vending machine of Cóc
 #   Mart 24h by the bay is a stall: [E] while passing buys a Quái Thú (ShopData "quai_thu" at the stall price, through
 #   ShopHost.purchase_dish: stamina full, 3 s of free sprint, the "Hăng máu" buff).
 # Where it plays: the free mode (the hub, the KHÁM PHÁ CAMPUS hotspot "CHẠY LÊN LỚP · kỷ lục ...") ends on StageShell's
-# card (in time = a pass); in the story, run_first() plays it before the first campus classroom class of a day (Lớp học,
-# Coi thi): at the door in time "ĐÚNG GIỜ" (+20 CV, the class gets one free miss), late "TRỄ 5 PHÚT" (the class starts one
-# life down), [Tab] skips it (no bonus, no penalty); then StoryDirector.launch_class starts the class. The best time is
+# card (in time = a pass); in the story, run_first() plays it before the first campus classroom class of a day
+# (RUN_CLASSES: Lớp học, the class that reads StageShell.late() / free_misses()): at the door in time "ĐÚNG GIỜ" (+20 CV,
+# the class gets one free miss), late "TRỄ 5 PHÚT" (the class starts one life down), [Tab] held WarmUp.HOLD_S skips it
+# (no bonus, no penalty); then StoryDirector.launch_class starts the class. The best time is
 # Progress stat RECORD_STAT (min).
 class_name Stage2_Parking
 extends Node3D
@@ -44,7 +46,7 @@ signal stage_completed()
 
 const STAGE_ID: int = 2
 const GATE_U: float = FPTUCampusBuilder.WEST_GATE_U       # cổng tây thật (u = 181) = cổng bãi xe máy
-const RUN_TIME: float = 40.0
+const RUN_TIME: float = 39.0
 const RUN_TIME_EASY: float = 48.0
 const LANE_OFFSET: float = 1.5
 const RUN_SPEED: float = 5.0
@@ -70,11 +72,11 @@ const BUY_NEAR_M: float = 6.0            # [E] buys while the runner is this clo
 const ON_TIME_CV: int = 20
 const END_HOLD_S: float = 1.6            # the story run's "ĐÚNG GIỜ" / "TRỄ 5 PHÚT" banner before the class starts
 const RECORD_STAT: String = "run_lab402_best"
-const RUN_CLASSES: Array[String] = ["lop_hoc", "coi_thi"]
+const RUN_CLASSES: Array[String] = ["lop_hoc"]   # the classes that read StageShell.late() / free_misses()
 const T_TITLE: String = "TRỄ HỌC! CHẠY LÊN LAB 402"
 const T_ON_TIME: String = "ĐÚNG GIỜ!"
 const T_LATE: String = "TRỄ 5 PHÚT"
-const T_SKIP: String = "[Tab] bỏ qua"
+const T_SKIP: String = "giữ [Tab] bỏ qua"   # held WarmUp.HOLD_S, as in the warm-ups
 const T_TIP: String = "Đi theo hàng ly giấy là làn an toàn; tới sảnh nhảy đúng trên vạch NHẢY!"
 
 var spot_candidates: Array[Vector3] = FPTUCampusBuilder.parking_spot_candidates()
@@ -119,6 +121,8 @@ var slide_t: float = -1.0
 var stumble_timer: float = 0.0
 var exhausted_timer: float = 0.0
 var free_sprint_timer: float = 0.0
+var tab_override: Variant = null          # tests: true / false holds or releases [Tab] (the story run's skip)
+var _tab_t: float = 0.0
 var heart_sfx_timer: float = 0.0
 var stamina: float = 100.0
 var stumbles: int = 0
@@ -228,9 +232,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_try_drink_monster()
 		KEY_E:
 			try_buy()
-		KEY_TAB:
-			if not run_for.is_empty():
-				skip_run()
 
 
 ## One input of the runner ("left", "right", "jump", "slide"): the keys and the sims call it.
@@ -469,6 +470,8 @@ func _quai_thu_price() -> int:
 func try_buy() -> String:
 	if bought or is_stage_ended or machine_offset < 0.0 or absf(run_progress - machine_offset) > BUY_NEAR_M:
 		return "far"
+	if monster_can == null or not is_instance_valid(monster_can):
+		return "sold_out"                     # bought in an earlier try of this stage: the machine stays empty
 	var why: String = ShopHost.purchase_dish("quai_thu", false, null)
 	if why != "":
 		GameFX.play_sfx("error", -6.0)
@@ -539,8 +542,8 @@ func _build_route() -> void:
 	machine_offset = run_curve.get_closest_offset(Vector3(MACHINE_AT.x, g, lane_v))
 	checkpoints = [
 		{"progress": run_curve.get_closest_offset(pts[cp_back]), "text": "LỐI VÀO SAU – CĂN TIN E2A & CÓC MART. XUYÊN QUA SÂN TRONG!", "done": false},
-		{"progress": lobby_at, "text": "SẢNH: CẢ LỚP VỪA TAN RA – NHẢY TRÊN VẠCH NHẢY!", "done": false},
-		{"progress": stairs_at, "text": "CẦU THANG TRONG NHÀ – 105 BẬC LÊN LAB 402! BỨT TỐC!", "done": false}
+		{"progress": lobby_at, "text": "SẢNH: CẢ LỚP VỪA TAN RA · NHẢY TRÊN VẠCH NHẢY!", "done": false},
+		{"progress": stairs_at, "text": "CẦU THANG TRONG NHÀ · 105 BẬC LÊN LAB 402! BỨT TỐC!", "done": false}
 	]
 
 
@@ -575,6 +578,7 @@ func start_run() -> void:
 	stumble_timer = 0.0
 	exhausted_timer = 0.0
 	free_sprint_timer = 0.0
+	_tab_t = 0.0
 	stumbles = 0
 	dodges = 0
 	cups = 0
@@ -894,7 +898,7 @@ func _make_obstacle_node(type: String, lanes: Array) -> Node3D:
 			sl.position = Vector3(0.0, 0.05, CROWD_HALF + 0.3 + STRIP_M * 0.5)
 			root.add_child(sl)
 			var lbl := Label3D.new()
-			lbl.text = "CẢ LỚP VỪA TAN – NHẢY TRÊN VẠCH!"
+			lbl.text = "CẢ LỚP VỪA TAN · NHẢY TRÊN VẠCH!"
 			lbl.font_size = 22
 			lbl.outline_size = 8
 			lbl.modulate = Color("#FFD23F")
@@ -913,7 +917,7 @@ func _make_obstacle_node(type: String, lanes: Array) -> Node3D:
 			board.position = Vector3(0.0, 1.15, 0.0)
 			root.add_child(board)
 			var lbl := Label3D.new()
-			lbl.text = "SÀN ƯỚT – TRƯỢT [S] BÊN DƯỚI!"
+			lbl.text = "SÀN ƯỚT · TRƯỢT [S] BÊN DƯỚI!"
 			lbl.font_size = 20
 			lbl.outline_size = 7
 			lbl.modulate = Color("#1B0F33")
@@ -940,6 +944,12 @@ func _process(delta: float) -> void:
 		return
 	if is_stage_ended:
 		return
+	if not run_for.is_empty():
+		var held: bool = bool(tab_override) if tab_override != null else Input.is_physical_key_pressed(KEY_TAB)
+		_tab_t = _tab_t + delta if held else 0.0
+		if _tab_t >= WarmUp.HOLD_S:
+			skip_run()
+			return
 	time_left -= delta
 	elapsed_total += delta
 	_update_clock()
@@ -988,13 +998,13 @@ func _process_run(delta: float) -> void:
 	if sprint_held and stumble_timer <= 0.0 and exhausted_timer <= 0.0 and (stamina > 0.0 or free_sprint_timer > 0.0):
 		sprinting = true
 		if free_sprint_timer <= 0.0:
-			stamina -= 24.0 * delta
+			stamina -= 24.0 / Perks.mul("sprint_time") * delta
 			if stamina <= 0.0:
 				stamina = 0.0
 				_trigger_exhausted()
 				sprinting = false
 	else:
-		stamina = minf(100.0, stamina + 9.0 * delta)
+		stamina = minf(100.0, stamina + 9.0 * Perks.mul("stamina_regen") * delta)
 	stamina_bar.value = stamina
 	GameFX.set_bar_color(stamina_bar, GameFX.FPT_GREEN if stamina > 40.0 else (GameFX.FPT_YELLOW if stamina > 15.0 else GameFX.FPT_RED))
 	var target_speed: float = SPRINT_SPEED if sprinting else RUN_SPEED
@@ -1021,8 +1031,9 @@ func _process_run(delta: float) -> void:
 	_update_checkpoints()
 	_update_run_camera(delta)
 	run_progress_bar.value = run_progress / run_length * 100.0
-	if machine_offset >= 0.0 and not bought and absf(run_progress - machine_offset) <= BUY_NEAR_M and prompt_timer <= 0.0:
-		_say("[E] MUA QUÁI THÚ %d CV – ĐẦY THỂ LỰC + HĂNG MÁU" % _quai_thu_price(), GameFX.FPT_GREEN, 0.4)
+	if machine_offset >= 0.0 and not bought and monster_can != null and absf(run_progress - machine_offset) <= BUY_NEAR_M \
+			and prompt_timer <= 0.0:
+		_say("[E] MUA QUÁI THÚ %d CV · ĐẦY THỂ LỰC · HĂNG MÁU" % _quai_thu_price(), GameFX.FPT_GREEN, 0.4)
 	if run_progress >= run_length - 0.4:
 		if run_for.is_empty():
 			_complete_stage()
@@ -1305,7 +1316,7 @@ func _end_story_run(in_time: bool) -> void:
 	_end_t = END_HOLD_S
 
 
-## [Tab] in the story run: straight to the class, no bonus, no penalty.
+## [Tab] held WarmUp.HOLD_S in the story run: straight to the class, no bonus, no penalty.
 func skip_run() -> void:
 	if run_for.is_empty() or is_stage_ended:
 		return

@@ -69,9 +69,9 @@ const CONTROLS_GUIDE: Array = [
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
 	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [SHIFT] nitro · [C] nhìn sau · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
-	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: [TAB] bỏ qua"],
+	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: giữ [TAB] bỏ qua"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
-	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] khi viền vàng sáng = phản đòn · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
+	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] phản đòn khi viền vàng sáng · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
 	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
 	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
 	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]

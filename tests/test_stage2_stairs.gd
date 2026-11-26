@@ -5,10 +5,12 @@
 #      stumble at the crowd, paper cups picked up (each +0.3 s).
 #   3. The crowd: a plain jump into it is a stumble; the long jump from the strip clears it.
 #   4. The vending machine (Cóc Mart 24h): [E] far from it does nothing; beside it with an empty wallet the stall refuses;
-#      with the money it sells a Quái Thú (the wallet pays the stall price, stamina full, the "Hăng máu" buff).
+#      with the money it sells a Quái Thú (the wallet pays the stall price, stamina full, the "Hăng máu" buff); after a
+#      retry the drunk can is gone and the machine sells nothing.
 #   5. The record: Progress stat RECORD_STAT keeps the smallest time.
-#   6. The story run: the context's "run" is read; [Tab] skips with no extras, in time gives +20 CV and one free miss,
-#      late gives "late"; run_first() refuses outside a story.
+#   6. The story run: only before the classroom class; the context's "run" is read; a tap of [Tab] does nothing, [Tab]
+#      held skips with no extras, in time gives +20 CV and one free miss, late gives "late"; run_first() refuses outside
+#      a story.
 # Run: bash tools/gdtest.sh tests/test_stage2_stairs.gd <log>
 extends SceneTree
 
@@ -235,6 +237,11 @@ func _part_machine() -> void:
 	_check(why == "" and Progress.wallet() == w1 - price, "the machine sells a Quái Thú at the stall price (%d CV)" % price)
 	_check(float(stage.get("stamina")) >= 99.0 and Buffs.has("hang_mau"), "drunk at once: stamina full, the Hăng máu buff on")
 	_check(String(stage.call("try_buy")) == "far", "one per run")
+	stage.call("start_run")                    # StageShell's retry
+	await _frames(2)
+	stage.set("run_progress", float(stage.get("machine_offset")))
+	var w2: int = Progress.wallet()
+	_check(String(stage.call("try_buy")) != "" and Progress.wallet() == w2, "a retry after the sale: the empty machine sells nothing")
 	Buffs.clear()
 
 
@@ -252,6 +259,8 @@ func _part_story() -> void:
 	var run: Script = load("res://scripts/Stage2_Parking.gd")
 	_check(not bool(run.call("run_first", "lop_hoc", 1, null)), "run_first refuses outside a story")
 	_check(not bool(run.call("run_first", "vovinam", 1, null)), "run_first only for the classroom classes")
+	var rc: Array = K["RUN_CLASSES"]
+	_check(rc.size() == 1 and String(rc[0]) == "lop_hoc", "the run comes before Lớp học only (Coi thi reads no late / free miss)")
 	var sd: Node = root.get_node("StoryDirector")
 	var was: Array = [sd.get("active"), sd.get("step"), sd.get("day"), (sd.get("flags") as Dictionary).duplicate()]
 	sd.set("active", true)
@@ -275,7 +284,15 @@ func _part_story() -> void:
 		var w0: int = Progress.wallet()
 		match mode:
 			"skip":
-				s2.call("skip_run")
+				s2.set("tab_override", true)       # a tap...
+				await _frames(2)
+				s2.set("tab_override", false)
+				await _frames(2)
+				_check(not bool(s2.get("is_stage_ended")), "a tap of [Tab] does not skip the run")
+				s2.set("tab_override", true)       # ...and a hold of WarmUp.HOLD_S
+				var t0: int = Time.get_ticks_msec()
+				while not bool(s2.get("is_stage_ended")) and Time.get_ticks_msec() - t0 < 4000:
+					await _frames(1)
 			"in_time":
 				s2.call("_end_story_run", true)
 			"late":
@@ -283,7 +300,7 @@ func _part_story() -> void:
 		var ex: Dictionary = (s2.get("run_for") as Dictionary).get("extras", {"none": true})
 		match mode:
 			"skip":
-				_check(ex.is_empty() and bool(s2.get("is_stage_ended")), "[Tab] skips: no bonus, no penalty")
+				_check(ex.is_empty() and bool(s2.get("is_stage_ended")), "[Tab] held skips: no bonus, no penalty")
 			"in_time":
 				_check(int(ex.get("free_misses", 0)) == 1 and Progress.wallet() == w0 + int(K["ON_TIME_CV"]),
 					"in time: ĐÚNG GIỜ, +20 CV and one free miss")

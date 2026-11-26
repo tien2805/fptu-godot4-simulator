@@ -9,7 +9,8 @@
 #   - it follows the paper cups 65 % of the time when nothing is coming;
 #   - sprint: held above 45 stamina, let go under 12; it never buys at the vending machine (the wallet baseline).
 # A run out of time counts as a fail; the bot runs again (start_run) until it makes it (at most MAX_TRIES), so the
-# number per seed is the fails before the pass. Perks.enabled = false. "clean" = the clean bot (reads everything at the
+# number per seed is the fails before the pass. Perks: the headless default (off; PERKS_ALL=1: every perk on, the run
+# reads sprint_time and stamina_regen). "clean" = the clean bot (reads everything at the
 # best moment, never wrong).
 # Run (fast, no real-time sync): godot --headless --path . --fixed-fps 60 --script tests/sim_run.gd -- normal 1 16 [clean]
 extends SceneTree
@@ -64,9 +65,9 @@ func _frames(n: int) -> void:
 
 
 func _run() -> void:
-	Perks.enabled = false
 	Difficulty.set_easy(diff == "easy")
-	print("--- SIM RUN (%s bot, %s, seeds %d..%d) ---" % ["clean" if clean else "sloppy", diff, seed0, seed0 + seeds - 1])
+	print("--- SIM RUN (%s bot, %s, perks %s, seeds %d..%d) ---" % ["clean" if clean else "sloppy", diff,
+		"on" if Perks.enabled else "off", seed0, seed0 + seeds - 1])
 	st = (load("res://scenes/Stage2_Parking.tscn") as PackedScene).instantiate()
 	st.set("sim", true)
 	root.add_child(st)
@@ -75,7 +76,6 @@ func _run() -> void:
 		await _seed_run(seed0 + m)
 	_summary()
 	Difficulty.set_easy(false)
-	Perks.enabled = true
 	print("SUCCESS: sim run done")
 	quit(0)
 
