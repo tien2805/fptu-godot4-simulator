@@ -14,7 +14,11 @@
 # "vice_done" so ViceStyle never restyles them. Returns:
 #   {"headlamp_mat", "tail_mat", "pos_lamp_mat", "strobe_red_mat", "strobe_blue_mat": StandardMaterial3D,
 #    "headlamp_pos": Vector3 (bar space, the lens centre), "strobe_pos": Vector3 (root space, under the tail),
-#    "plate": Label3D, "parts": Dictionary name -> Node3D}
+#    "plate": Label3D, "parts": Dictionary name -> Node3D,
+#    "paint": Color, "paint_meshes": Array of the MeshInstance3D painted in it (W9 shops: repaint)}
+# W9 shops (spec 12.2): `paint` (default SILVER, the bike as it came) colours the body panels: fork shrouds, fender, leg
+# shield sides, lower covers, flanks and the tail cover. repaint(result, col) changes them later (the garage's paints);
+# build_underglow(root, col) adds the rivals' underglow recipe (two emissive strips and a small light) under the bike.
 class_name OwnerBikeBuilder
 extends RefCounted
 
@@ -36,10 +40,10 @@ const PART_NAMES: Array[String] = ["Cowl", "HeadlampUpper", "HeadlampLower", "Vi
 	"Seat", "Muffler", "TailLight", "Plate", "StrobeBar", "StrobeRed", "StrobeBlue"]
 
 
-static func build(root: Node3D, front: Node3D, rear: Node3D, bar: Node3D) -> Dictionary:
+static func build(root: Node3D, front: Node3D, rear: Node3D, bar: Node3D, paint: Color = SILVER) -> Dictionary:
 	var parts: Dictionary = {}
 	var mats: Dictionary = _light_materials()
-	var silver: Material = PropBuilder.paint(SILVER)
+	var silver: Material = PropBuilder.paint(paint)
 	var silver_w: Material = PropBuilder.paint(SILVER_WHITE)
 	var black: Material = PropBuilder.paint(GLOSS_BLACK)
 	var plastic: Material = PropBuilder.black_plastic()
@@ -53,10 +57,56 @@ static func build(root: Node3D, front: Node3D, rear: Node3D, bar: Node3D) -> Dic
 	_build_body(root, silver, black, plastic, chr, engine, parts)
 	_build_rear(root, black, plastic, chr, mats, parts)
 	_build_cowl(bar, silver_w, plastic, chr, clear, mats, parts)
+	var painted: Array = []
+	_collect_painted(root, silver, painted)
 	return {"headlamp_mat": mats["headlamp"], "tail_mat": mats["tail"], "pos_lamp_mat": mats["pos"],
 		"strobe_red_mat": mats["strobe_red"], "strobe_blue_mat": mats["strobe_blue"],
 		"headlamp_pos": Vector3(0.0, 0.0, -0.2), "strobe_pos": Vector3(0.0, 0.66, 0.93),
-		"plate": parts.get("Plate"), "parts": parts}
+		"plate": parts.get("Plate"), "parts": parts, "paint": paint, "paint_meshes": painted}
+
+
+static func _collect_painted(n: Node, mat: Material, out: Array) -> void:
+	for c: Node in n.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).material_override == mat:
+			out.append(c)
+		_collect_painted(c, mat, out)
+
+
+## W9 shops: the body panels of a build() result in `col` (the garage's paints; SILVER = as it came).
+static func repaint(result: Dictionary, col: Color) -> void:
+	var mat: Material = PropBuilder.paint(col)
+	for mi: Variant in result.get("paint_meshes", []):
+		if is_instance_valid(mi):
+			(mi as MeshInstance3D).material_override = mat
+	result["paint"] = col
+
+
+## W9 shops: the underglow under the bike (the rivals' recipe of DriftRival / SideRaceRivals): two thin emissive strips
+## along the sides and one small OmniLight. Returns the node "Underglow" (free it to take the underglow off).
+static func build_underglow(root: Node3D, col: Color) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Underglow"
+	root.add_child(n)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = 4.0
+	m.set_meta("vice_done", true)
+	for sx: float in [-0.12, 0.12]:
+		var strip: MeshInstance3D = CharacterBuilder._box(n, Vector3(sx, 0.17, 0.05), Vector3(0.03, 0.02, 1.0), m)
+		strip.name = "StripL" if sx < 0.0 else "StripR"
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := OmniLight3D.new()
+	l.name = "UnderglowLight"
+	l.light_color = col
+	l.omni_range = 2.6
+	l.light_energy = 1.2
+	l.shadow_enabled = false
+	l.position = Vector3(0.0, 0.1, 0.05)
+	n.add_child(l)
+	return n
 
 
 ## One emissive material per light, unique to this bike (energy changed at run time).

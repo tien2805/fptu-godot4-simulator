@@ -31,7 +31,22 @@ func _neutral(tag: String) -> void:
 
 func _run() -> void:
 	_check(not Perks.enabled, "headless: Perks.enabled is false by default")
-	_check(Perks.TABLE.is_empty(), "the shipped table is empty in Wave 8")
+	# Wave 9 fills the shipped table: every row carries its completion-page sentence, and no mul value is past the cap
+	var rows_ok: bool = true
+	for src: Variant in Perks.TABLE.keys():
+		var row: Dictionary = Perks.TABLE[src]
+		if not (row.get("line") is String) or String(row.get("line")) == "":
+			rows_ok = false
+		for k: Variant in row.keys():
+			var v: Variant = row[k]
+			# the food buffs and the top-speed tiers are multipliers: each within 10 % (spec 12.1, 12.2)
+			var mul_row: bool = String(src).begins_with("buff.") or String(src).begins_with("bike.po_")
+			if mul_row and (v is float) and k != "max_hp" and absf(float(v) - 1.0) > 0.1 + 1e-6:
+				rows_ok = false
+	_check(rows_ok, "every shipped row has its line; the food and top-speed multipliers are within 10 %")
+	# no source is active on an empty registry: the shipped table reads neutral like an empty one
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("perks_profile0.cfg")
 	_neutral("off")
 	Perks.enabled = true
 	_neutral("on, empty table")

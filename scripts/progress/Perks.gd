@@ -25,7 +25,29 @@ extends RefCounted
 const CAP: float = 0.15
 ## source id -> {key: value}. Empty in Wave 8; Wave 9 fills it (class perks 7.3, ally abilities 6.2, garage 12.2,
 ## outfits 12.4, food buffs 12.1).
-const TABLE: Dictionary = {}
+const TABLE: Dictionary = {
+	# --- W9 shops (spec 12.1, 12.2): the garage lines (unlocks "bike.<line>_<tier>", each tier adds its step) and the food
+	# buffs (runtime sources "buff.<id>", held by Buffs while they last; +10 % at most, spec 12.1). "line" is the
+	# completion page's sentence ("Năng lực đang có").
+	"bike.po_1": {"bike_top_speed": 1.025, "line": "Pô độ cấp 1: tốc độ tối đa của xe +2,5 %"},
+	"bike.po_2": {"bike_top_speed": 1.05 / 1.025, "line": "Pô độ cấp 2: tốc độ tối đa của xe +5 %"},
+	"bike.po_3": {"bike_top_speed": 1.075 / 1.05, "line": "Pô độ cấp 3: tốc độ tối đa của xe +7,5 %"},
+	"bike.nitro_1": {"nitro_time": 0.15, "line": "Bình nitro cấp 1: nitro cháy lâu hơn 15 %"},
+	"bike.nitro_2": {"nitro_time": 0.15, "line": "Bình nitro cấp 2: nitro cháy lâu hơn 30 %"},
+	"bike.nitro_3": {"nitro_time": 0.15, "line": "Bình nitro cấp 3: nitro cháy lâu hơn 45 %"},
+	"bike.lop_1": {"drift_charge": 0.15, "line": "Lốp bám cấp 1: drift nạp nitro nhanh hơn 15 %"},
+	"bike.lop_2": {"drift_charge": 0.15, "line": "Lốp bám cấp 2: drift nạp nitro nhanh hơn 30 %"},
+	"bike.lop_3": {"drift_charge": 0.15, "line": "Lốp bám cấp 3: drift nạp nitro nhanh hơn 45 %"},
+	"buff.mat_nguoi": {"stamina_regen": 1.1, "line": "Mát người (nước mía): thể lực hồi nhanh hơn 10 %"},
+	"buff.tinh_tao": {"nitro_charge": 1.1, "line": "Tỉnh táo (cà phê sữa đá): nitro nạp nhanh hơn 10 %"},
+	"buff.no_bung": {"regen_rate": 1.1, "line": "No bụng (bánh mì): máu hồi nhanh hơn 10 % ngoài trận"},
+	"buff.chich_dien": {"focus_refill": 1.1, "line": "Chích điện (Chích Dâu): thanh tập trung đầy nhanh hơn 10 %"},
+	"buff.hang_mau": {"melee_dmg": 1.1, "line": "Hăng máu (Quái Thú): đòn tay chân mạnh hơn 10 %"},
+	"buff.tang_dong": {"sprint_time": 1.1, "line": "Tăng động (trà sữa): chạy nước rút lâu hơn 10 %"},
+	"buff.suon_bi_cha": {"max_hp": 10.0, "line": "Sườn bì chả (cơm tấm): máu tối đa +10"},
+	"buff.chac_bung": {"dmg_taken": 0.9, "line": "Chắc bụng (bún bò): bị đánh đau ít hơn 10 %"},
+	# --- end W9 shops
+}
 
 static var enabled: bool = DisplayServer.get_name() != "headless"
 ## The table in use (TABLE; tests swap in their own).
