@@ -25,6 +25,12 @@
 #   PALM_HOTSPOT_CLEAR of the BE6 spawn / the FreeRoam Stage 1 hotspot or PALM_GATE_CLEAR of a campus gate (main, west,
 #   back = the Stage 2 hotspot), or within the extra opts.palm_keepout discs. More than MAX_PALMS_PER_REGION -> the
 #   spacing grows until they fit. One PalmField per region, visual-only unless opts.palm_colliders.
+#   Phố thật roads: a way whose `verge` is broadleaf / shade / none gets no palms (RoadDress plants its street trees),
+#   except within PALM_CINE_KEEP_M of a baked cinematic stage (the stage keeps the clutter it was baked with); a `palm`
+#   verge with `verge_gap` uses it as its spacing (Rodeo 8 m). LOCALITY: each palm's shape (height, yaw, lean, crown
+#   turn) comes from palm_seed(its own base), never from one sequence over the field, and placement walks each way on
+#   its own, so a building or road changed in one place cannot move or reshape a palm anywhere else (the baked
+#   cinematic stages read the palms as clutter).
 #
 # FACADE UV CONTRACT (walls, see Task 2 tile table): every facade material has uv1_scale = (1, 1, 1); the repeats
 #   are baked into the mesh UVs. u = u0 + distance along the edge / TILE_W[style], growing to the right as seen from
@@ -53,6 +59,8 @@
 #   code-drawn city_ground_vice.png (8 m tile) tinted by the ground set (GROUND_SETS; LookSwitch picks it); classic
 #   keeps the old lawn. Parks of PARK_CLUMP_M2 and more get their trees in clumps (same count), except a park within
 #   PARK_CINE_KEEP_M of a baked cinematic stage (NightRoads.cine_clear_points), which keeps the old uniform points.
+#   The open central lawn (landmark central_lawn [x, z, radius], stream parks dresses it: path ring, palms, big top)
+#   gets no generic park trees: the park containing its centre is left bare and no tree point falls within its radius.
 #   UV2 (Wave 8 city, spec 14.2): the walls of WINDOW_GRID_STYLES (tower, beverly) also carry uv2 = (uv + offset) /
 #   WINDOW_GRID, the offset a whole number of tiles per building and edge (_window_grid_base): their night emission map
 #   is a WINDOW_GRID x WINDOW_GRID grid of window tiles with about a third lit, sampled on UV2 (ViceStyle sets
@@ -192,6 +200,28 @@ const PALM_HOTSPOT_CLEAR: float = 8.0
 const PALM_GATE_CLEAR: float = 9.0
 const PALM_BE6_RING_M: float = 25.0
 const MAX_PALMS_PER_REGION: int = 1500
+## Phố thật roads (header "PALMS"): verges that get no palms (street trees or nothing instead), except within
+## PALM_CINE_KEEP_M of a baked cinematic stage, where the palms the stage was baked with stay.
+const NO_PALM_VERGES: Array[String] = ["broadleaf", "shade", "none"]
+const PALM_CINE_KEEP_M: float = 60.0
+# Phố thật roads (header "ROAD PROFILES")
+const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick", "grass"]
+const WALK_MATERIAL: Dictionary = {"tiles": "sidewalk", "tiles2": "walk_tiles2", "forecourt": "walk_forecourt", "brick": "walk_brick", "grass": "park"}
+const KERB_PAINT_M: float = 6.0          # red / white kerb paint this far from a junction disc on VGP roads
+const KERB_PAINT_STEP_M: float = 2.0
+const TACTILE_W: float = 0.4
+const TACTILE_IN: float = 0.8            # the yellow tactile line starts this far behind the kerb
+const MARK_LIFT: float = 0.004
+const TACTILE_ROADS: Dictionary = {"Đường Hải Đăng": "north", "Đường Cầu Vồng 5": "both"}
+const RUMBLE_ROADS: Array[String] = ["Đường Cầu Vồng 5"]
+const RUMBLE_W: float = 0.35
+const RUMBLE_GAP: float = 1.0            # between bars (edge to edge)
+const RUMBLE_COUNT: int = 6
+const RUMBLE_BEFORE_M: float = 15.0      # the last bar this far before the junction disc
+const VIADUCT_PIER_EVERY_M: float = 38.0
+const VIADUCT_PIER_SIZE: Vector2 = Vector2(2.4, 1.6)   # across the deck, along it
+const VIADUCT_PIER_SLIDE_M: float = 12.0   # a pier in a ground carriageway slides this far along the deck at most
+const VIADUCT_PARAPET_H: float = 1.1
 
 static var _mats: Dictionary = {}
 ## The ground set in use (GROUND_SETS key) and the FreeRoam ground materials handed out (WeakRef), retinted on a change.
@@ -221,6 +251,11 @@ static var _osm_polys: Array = []            # PackedVector2Array outer ring of 
 static var _osm_boxes: Array = []            # Rect2 per _osm_polys entry
 static var _osm_hash: Dictionary = {}        # Vector2i cell -> Array[int] into _osm_polys
 static var _cway_ids: Array = []             # road id per _carriageways entry (palms: own carriageway vs others)
+static var _names_md: MapData = null
+static var _names_by_id: Dictionary = {}   # road id -> name (rumble bars: named junctions)
+static var _cway_bridge: Array = []          # true per _carriageways entry that is a bridge deck (viaduct piers)
+## The viaduct pier centres of the last _build_roads (map plane; tests: spacing, none in a ground carriageway).
+static var viaduct_piers: PackedVector2Array = PackedVector2Array()
 static var _palm_md: MapData = null
 static var _palm_bld: Array = []             # [PackedVector2Array outline, Rect2 bbox] of every building (OSM + raw msft)
 static var _palm_bld_hash: Dictionary = {}   # Vector2i cell -> Array[int] into _palm_bld
@@ -257,8 +292,9 @@ class Batch:
 ##       palms (false: one PalmField along the carriageways, header "PALMS"; pass it only for the vice art style),
 ##       palm_spacing (14.0 m), palm_verge (2.6 m behind the carriageway edge; Stage 1 moves its palms behind the
 ##       RoadManager route-tree row), palm_colliders (false: one CylinderShape3D per trunk), palm_keepout ([]: extra
-##       [Vector2 centre, float radius] discs kept free of palms), landmarks (false: true adds Landmarks.keepout's discs
-##       to the palm keep-out; free roam passes it, Màn 1 does not and keeps its palms).
+##       [Vector2 centre, float radius] discs kept free of palms), palm_verge_rule (true: the rs-roads verge rule, header
+##       "PALMS"; Màn 1 passes false and keeps the palms it had before the wave: every eligible verge, one spacing),
+##       landmarks (false: true adds Landmarks.keepout's discs to the palm keep-out; free roam passes it, Màn 1 does not).
 static func build_region(parent: Node3D, md: MapData, region: String, opts: Dictionary = {}) -> Node3D:
 	var t0: int = Time.get_ticks_msec()
 	var o: Dictionary = _defaults(opts)
@@ -591,6 +627,15 @@ static func materials() -> Dictionary:
 	m["pole"] = _plain(Color(0.35, 0.37, 0.4), 0.45)
 	m["sign_blue"] = _plain(Color(0.12, 0.38, 0.78), 0.5)
 	m["box"] = _plain(Color(0.84, 0.80, 0.78), 0.9)
+	# phố thật roads (header "ROAD PROFILES"): the apron kinds, kerb paint, yellow road marks, the viaduct concrete
+	m["walk_tiles2"] = _tex_mat("road_tiles2.png", Color("#C8BEA6"), false, 1.0, 0.9)
+	var fc: StandardMaterial3D = _tex_mat("road_forecourt.png", Color("#B5B0A6"), false, 1.0, 0.95)
+	fc.uv1_scale = Vector3(0.5, 0.5, 1.0)   # apron UVs run 1 per 2 m, the forecourt texture spans 4 m
+	m["walk_forecourt"] = fc
+	m["walk_brick"] = _tex_mat("road_brick.png", Color("#B9715E"), false, 1.0, 0.9)
+	m["kerb_paint"] = _tex_mat("road_kerb_rw.png", Color("#C8302C"), false, 1.0, 0.8)
+	m["road_marks"] = _plain(Color("#F2C200"), 0.7)
+	m["viaduct"] = _plain(Color("#B9BBB8"), 0.85)
 	var tank: StandardMaterial3D = _plain(Color(0.80, 0.81, 0.83), 0.3)   # brushed stainless steel water tank
 	tank.metallic = 0.8
 	tank.cull_mode = BaseMaterial3D.CULL_DISABLED   # one-quad leg plates seen from both sides (_emit_roof_tank)
@@ -604,7 +649,8 @@ static func materials() -> Dictionary:
 
 static func _defaults(opts: Dictionary) -> Dictionary:
 	var o: Dictionary = {"colliders": true, "roads": true, "buildings": true, "water": true, "areas": true, "trees": true, "labels": true, "skip_building_ids": [], "skip_area_ids": [], "lod": 0, "y": 0.0,
-		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": [], "landmarks": false}
+		"palms": false, "palm_spacing": PALM_SPACING_M, "palm_verge": PALM_VERGE_M, "palm_colliders": false, "palm_keepout": [], "palm_verge_rule": true,
+		"landmarks": false}
 	for k: Variant in opts.keys():
 		o[k] = opts[k]
 	return o
@@ -660,6 +706,7 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	var lod: int = int(o["lod"])
 	var skip_areas: Array = o["skip_area_ids"]
 	var cine_pts: PackedVector2Array = NightRoads.cine_clear_points()
+	var lawn: Vector3 = open_lawn(md)
 	for a: Dictionary in md.areas(region):
 		if skip_areas.has(int(a.get("id", 0))):
 			continue
@@ -683,6 +730,8 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 			_emit_area_lines(lines, kind, poly, y)
 		if bool(o["trees"]) and lod == 0:
 			var density: float = _tree_density(kind, tag)
+			if lawn.z > 0.0 and _bbox(poly).has_point(Vector2(lawn.x, lawn.y)) and Geometry2D.is_point_in_polygon(Vector2(lawn.x, lawn.y), poly):
+				density = 0.0   # the open central lawn
 			if density > 0.0:
 				if kind == "park" and tag != "forest" and area_m2 >= PARK_CLUMP_M2 and not _near_cine_stage(poly, cine_pts):
 					_sample_tree_clumps(poly, pieces, area_m2 / density, int(a.get("id", 1)), tree_pts)
@@ -697,6 +746,12 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	if lmi:
 		lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(lmi)
+	if lawn.z > 0.0:
+		var kept := PackedVector2Array()
+		for tp: Vector2 in tree_pts:
+			if tp.distance_to(Vector2(lawn.x, lawn.y)) > lawn.z:
+				kept.append(tp)
+		tree_pts = kept
 	if tree_pts.size() > MAX_TREES_PER_REGION:
 		var keep := PackedVector2Array()
 		var step: float = float(tree_pts.size()) / float(MAX_TREES_PER_REGION)
@@ -706,6 +761,14 @@ static func _build_areas(root: Node3D, md: MapData, region: String, water_polys:
 	if tree_pts.size() > 0:
 		_build_trees(root, tree_pts, o)
 	o["_tree_pts"] = tree_pts   # palms keep clear of these canopies (build_region's private copy of the opts)
+
+
+## The open central lawn: Vector3(x, z, radius) from the landmark central_lawn, radius 0 when the map has none.
+static func open_lawn(md: MapData) -> Vector3:
+	var v: Variant = md.landmark("central_lawn")
+	if v is Array and (v as Array).size() >= 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return Vector3.ZERO
 
 
 static func _emit_area_lines(lines: Batch, kind: String, poly: PackedVector2Array, y: float) -> void:
@@ -740,12 +803,19 @@ static func _build_water(root: Node3D, md: MapData, region: String, m: Dictionar
 static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionary, o: Dictionary) -> void:
 	var by_class: Dictionary = {}
 	var kerbs := Batch.new()
+	var paint := Batch.new()
+	var marks := Batch.new()
 	var overlay := Batch.new()
 	var foot := Batch.new()
 	var bridge_parts := Batch.new()
-	var apron := Batch.new()
+	var viaduct := Batch.new()
+	viaduct_piers = PackedVector2Array()
+	var aprons: Dictionary = {}
+	for k: String in WALK_KINDS:
+		aprons[k] = Batch.new()
 	var lod: int = int(o["lod"])
 	_prepare_water_hash(md)
+	var pairs: Dictionary = _pair_points(md)
 	for r: Dictionary in md.roads(region):
 		var pts2: PackedVector2Array = MapData.poly(r.get("points", []))
 		if pts2.size() < 2:
@@ -759,7 +829,8 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 			_emit_skirts(foot, fp, w, GROUND_Y - 0.05)
 			continue
 		var bridge: bool = bool(r.get("bridge", false))
-		var pts3: PackedVector3Array = _road_profile(pts2, bridge, ROAD_Y)
+		var deck_h: float = float(r.get("deck_h", BRIDGE_H))
+		var pts3: PackedVector3Array = _road_profile(pts2, bridge, ROAD_Y, deck_h)
 		var cls: String = str(r.get("class", "residential"))
 		cls = str(CLASS_ALIAS.get(cls, cls))
 		if not by_class.has(cls):
@@ -768,10 +839,20 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 		if lod >= 2:
 			continue
 		if bridge:
-			_emit_bridge_parts(bridge_parts, pts3, width)
+			if r.has("deck_h"):
+				_emit_bridge_parts(viaduct, pts3, width, VIADUCT_PIER_EVERY_M, VIADUCT_PARAPET_H, true)
+			else:
+				_emit_bridge_parts(bridge_parts, pts3, width)
 		elif width >= KERB_MIN_ROAD_W:
-			_emit_kerbs(kerbs, pts3, width)
-			_emit_apron(apron, pts3, width)
+			var pair_pts: PackedVector2Array = pairs.get(int(r.get("pair", -1)), PackedVector2Array()) if r.has("median") else PackedVector2Array()
+			_emit_kerbs(kerbs, pts3, width, paint if (is_vgp_road(r) or pair_pts.size() >= 2) else null, is_vgp_road(r), pair_pts, int(r.get("id", 0)))
+			var kind: String = walk_kind(r)
+			var sides: Array = [aprons[kind], aprons[kind]]
+			if str(r.get("verge", "")) == "shade":
+				sides[_east_side_index(pts2)] = aprons["grass"]
+			_emit_apron(aprons[kind], pts3, width, float(r.get("walk", APRON_W)), sides, marks, _tactile_mask(r, pts2))
+			if str(r.get("name", "")) in RUMBLE_ROADS:
+				_emit_rumble_bars(marks, pts3, width, md, str(r["name"]))
 		if width >= KERB_MIN_ROAD_W and cls != "service":
 			_emit_overlay(overlay, pts3, width, bool(r.get("oneway", false)))
 	var colliders: bool = bool(o["colliders"])
@@ -792,10 +873,36 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 	if omi:
 		omi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(omi)
-	var ami: MeshInstance3D = _commit(apron, m["sidewalk"], "Aprons")
-	if ami:
+	var pmi: MeshInstance3D = _commit(paint, m["kerb_paint"], "KerbPaint")
+	if pmi:
+		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # 10 cm of paint: not worth a shadow draw per cascade
+		root.add_child(pmi)
+		if colliders:
+			_add_trimesh_collider(pmi)
+	var mmi: MeshInstance3D = _commit(marks, m["road_marks"], "RoadMarks")
+	if mmi:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi)
+	var amesh := ArrayMesh.new()
+	for k: String in WALK_KINDS:
+		var ab: Batch = aprons[k]
+		if ab.n == 0:
+			continue
+		ab.st.commit(amesh)
+		var si: int = amesh.get_surface_count() - 1
+		amesh.surface_set_name(si, k)
+		amesh.surface_set_material(si, m[WALK_MATERIAL[k]])
+	if amesh.get_surface_count() > 0:
+		var ami := MeshInstance3D.new()
+		ami.name = "Aprons"
+		ami.mesh = amesh
 		ami.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(ami)
+	var vmi: MeshInstance3D = _commit(viaduct, m["viaduct"], "ViaductParts")
+	if vmi:
+		root.add_child(vmi)
+		if colliders:
+			_add_trimesh_collider(vmi)
 	var fmi: MeshInstance3D = _commit(foot, m["sidewalk"], "Footways")
 	if fmi:
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1623,7 +1730,72 @@ static func _build_palms(root: Node3D, md: MapData, region: String, o: Dictionar
 	var pts: PackedVector3Array = palm_points(md, region, o)
 	if pts.is_empty():
 		return
-	PropBuilder.build_palm_field(root, pts, {"seed": absi(region.hash()) % 100000 + 17, "colliders": bool(o["palm_colliders"])})
+	_palm_field(root, pts, bool(o["palm_colliders"]))
+
+
+## The seed of one palm's shape (height, yaw, lean, crown turn): a hash of its own base rounded to 1 cm (header "PALMS",
+## locality), so no palm's look depends on how many palms came before it.
+static func palm_seed(p: Vector3) -> int:
+	var xi: int = roundi(p.x * 100.0)
+	var zi: int = roundi(p.z * 100.0)
+	return absi((xi * 73856093) ^ (zi * 19349663) ^ 0x5bd1e995) % 2147483647
+
+
+## The transforms of one palm (PropBuilder.palm_field_xforms of that palm alone, seeded by palm_seed):
+## {"trunk": Transform3D, "crown": Transform3D, "height": float}.
+static func palm_xform(p: Vector3) -> Dictionary:
+	var x: Dictionary = PropBuilder.palm_field_xforms(PackedVector3Array([p]), {"seed": palm_seed(p)})
+	return {"trunk": (x["trunk"] as Array)[0], "crown": (x["crown"] as Array)[0], "height": (x["heights"] as PackedFloat32Array)[0]}
+
+
+## PropBuilder.build_palm_field's node layout (PalmField: Trunks + Crowns, optional PalmColliders, the same metas and
+## cine_xforms), with every palm shaped by its own palm_xform() instead of one sequence over the field.
+static func _palm_field(parent: Node3D, points: PackedVector3Array, colliders: bool) -> Node3D:
+	var pm: Dictionary = PropBuilder.palm_meshes()
+	var n: int = points.size()
+	var trunks: Array = []
+	var crowns: Array = []
+	var heights := PackedFloat32Array()
+	for p: Vector3 in points:
+		var x: Dictionary = palm_xform(p)
+		trunks.append(x["trunk"])
+		crowns.append(x["crown"])
+		heights.append(float(x["height"]))
+	var field := Node3D.new()
+	field.name = "PalmField"
+	var body: StaticBody3D = null
+	if colliders:
+		body = StaticBody3D.new()
+		body.name = "PalmColliders"
+		for i: int in range(n):
+			var shape := CylinderShape3D.new()
+			shape.radius = PropBuilder.PALM_COLLIDER_R
+			shape.height = heights[i]
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			cs.position = points[i] + Vector3(0.0, heights[i] * 0.5, 0.0)
+			body.add_child(cs)
+	for pair: Array in [["Trunks", pm["trunk"], trunks], ["Crowns", pm["crown"], crowns]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = pair[1]
+		mm.instance_count = n
+		var xfs: Array = pair[2]
+		for i: int in range(n):
+			mm.set_instance_transform(i, xfs[i])
+		mm.set_meta("cine_xforms", xfs.duplicate())   # FreeRoam's cinematic clutter check (headless too)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = pair[0]
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		field.add_child(mmi)
+	if body:
+		field.add_child(body)
+	field.set_meta("palm_count", n)
+	field.set_meta("palm_points", points)
+	field.set_meta("palm_heights", heights)
+	parent.add_child(field)
+	return field
 
 
 ## Palm bases (y = 0) of a region by the rules of the header "PALMS"; opts as build_region (palm_spacing, palm_keepout).
@@ -1694,7 +1866,8 @@ static func _palm_context(md: MapData, region: String, o: Dictionary) -> Diction
 		if not trees.has(cell):
 			trees[cell] = []
 		(trees[cell] as Array).append(t)
-	return {"keep": keep, "no_go": no_go, "shape": shape, "verge": maxf(0.5, float(o["palm_verge"])), "trees": trees}
+	return {"keep": keep, "no_go": no_go, "shape": shape, "verge": maxf(0.5, float(o["palm_verge"])), "trees": trees,
+		"cine": NightRoads.cine_clear_points(), "verge_rule": bool(o["palm_verge_rule"])}
 
 
 ## Both sides of every eligible carriageway of the region, every `spacing` m along the polyline (header "PALMS"); a
@@ -1713,9 +1886,16 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
 		if pts.size() < 2:
 			continue
+		var verge: String = str(r.get("verge", ""))
+		var cine_only: bool = verge in NO_PALM_VERGES and bool(ctx["verge_rule"])
+		if cine_only and not _near_any(pts, ctx["cine"], PALM_CINE_KEEP_M + 20.0):
+			continue
+		var road_spacing: float = spacing
+		if verge == "palm" and r.has("verge_gap") and bool(ctx["verge_rule"]):
+			road_spacing = spacing * float(r["verge_gap"]) / PALM_SPACING_M
 		var half: float = float(r.get("width", 6.0)) * 0.5 + float(ctx["verge"])
 		var own: int = int(r.get("id", 0))
-		var s_next: float = spacing * 0.5
+		var s_next: float = road_spacing * 0.5
 		var acc: float = 0.0
 		for i: int in range(pts.size() - 1):
 			var a: Vector2 = pts[i]
@@ -1729,6 +1909,8 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 				var q: Vector2 = a + d * (s_next - acc)
 				for sgn: float in [-1.0, 1.0]:
 					var c: Vector2 = q + nrm * (half * sgn)
+					if cine_only and not _near_point(c, ctx["cine"], PALM_CINE_KEEP_M):
+						continue
 					if _palm_taken(c, taken, min_gap) or not _palm_ok(c, own, ctx):
 						continue
 					var cell: Vector2i = _cell(c)
@@ -1736,9 +1918,30 @@ static func _palm_candidates(md: MapData, region: String, spacing: float, ctx: D
 						taken[cell] = []
 					(taken[cell] as Array).append(c)
 					out.append(Vector3(c.x, 0.0, c.y))
-				s_next += spacing
+				s_next += road_spacing
 			acc += len
 	return out
+
+
+## True when a point of `pts` lies within `r` of one of `centres` (bounding boxes first).
+static func _near_any(pts: PackedVector2Array, centres: PackedVector2Array, r: float) -> bool:
+	var bb: Rect2 = _bbox(pts).grow(r)
+	for c: Vector2 in centres:
+		if bb.has_point(c):
+			for p: Vector2 in pts:
+				if p.distance_to(c) < r:
+					return true
+			for i: int in range(pts.size() - 1):
+				if _dist_point_segment(c, pts[i], pts[i + 1]) < r:
+					return true
+	return false
+
+
+static func _near_point(p: Vector2, centres: PackedVector2Array, r: float) -> bool:
+	for c: Vector2 in centres:
+		if p.distance_squared_to(c) < r * r:
+			return true
+	return false
 
 
 static func _palm_taken(c: Vector2, taken: Dictionary, min_gap: float) -> bool:
@@ -1840,7 +2043,7 @@ static func _grown_outers(poly: PackedVector2Array, dist: float) -> Array:
 # ===========================================================================
 
 ## Resamples the polyline (<= RIBBON_STEP_M) and assigns y: `y` on the ground, plus the bridge ramp profile.
-static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float) -> PackedVector3Array:
+static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float, deck_h: float = BRIDGE_H) -> PackedVector3Array:
 	var rs: PackedVector2Array = _resample(pts2, RIBBON_STEP_M)
 	var out := PackedVector3Array()
 	out.resize(rs.size())
@@ -1853,7 +2056,7 @@ static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float) -> P
 			s += rs[i - 1].distance_to(rs[i])
 		var h: float = 0.0
 		if bridge:
-			h = BRIDGE_H * clampf(minf(s, total - s) / BRIDGE_RAMP_M, 0.0, 1.0)
+			h = deck_h * clampf(minf(s, total - s) / BRIDGE_RAMP_M, 0.0, 1.0)
 		out[i] = Vector3(rs[i].x, y + h, rs[i].y)
 	return out
 
@@ -1946,15 +2149,22 @@ static func _emit_skirts(b: Batch, pts: PackedVector3Array, width: float, y_bott
 ## The paved apron of a kerbed carriageway (header "GROUND"): APRON_W wide just outside the kerbs on both sides, flat at
 ## APRON_Y, over the same runs as the kerbs (outside the junction discs), in pieces of at most APRON_PIECE_M; a piece
 ## with a corner over water, or its centre on a carriageway, is left out.
-static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Phố thật roads: `walk` is the apron width (the road's field, default APRON_W), `sides` the batch of the side -1 and
+## the side +1 apron (empty = both in `b`), `marks` + `tactile` (bit 0 = side -1, bit 1 = side +1) the yellow tactile
+## line TACTILE_W wide, TACTILE_IN behind the kerb.
+static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float, walk: float = APRON_W, sides: Array = [], marks: Batch = null, tactile: int = 0) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var r0: float = half + KERB_W
-	var r1: float = r0 + APRON_W
+	var r1: float = r0 + maxf(0.5, walk)
+	var t0r: float = r0 + TACTILE_IN
+	var t1r: float = t0r + TACTILE_W
 	for side: float in [-1.0, 1.0]:
+		var sb: Batch = b if sides.size() < 2 else sides[0 if side < 0.0 else 1]
+		var tact: bool = marks != null and (tactile & (1 if side < 0.0 else 2)) != 0 and t1r < r1
 		for i: int in range(n - 1):
 			var a := Vector2(pts[i].x, pts[i].z)
 			var c := Vector2(pts[i + 1].x, pts[i + 1].z)
@@ -1980,8 +2190,16 @@ static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float) -> void
 						continue
 					if _near_carriageway((q0 + q2) * 0.5, 0.0):
 						continue   # under a crossing or parallel carriageway: never seen
-					_quad(b, Vector3(q0.x, APRON_Y, q0.y), Vector3(q1.x, APRON_Y, q1.y), Vector3(q2.x, APRON_Y, q2.y), Vector3(q3.x, APRON_Y, q3.y),
+					_quad(sb, Vector3(q0.x, APRON_Y, q0.y), Vector3(q1.x, APRON_Y, q1.y), Vector3(q2.x, APRON_Y, q2.y), Vector3(q3.x, APRON_Y, q3.y),
 						q0 * 0.5, q1 * 0.5, q2 * 0.5, q3 * 0.5, Vector3.UP)
+					if tact:
+						var y: float = APRON_Y + MARK_LIFT
+						var m0: Vector2 = pa + na * t0r
+						var m1: Vector2 = pb + nb * t0r
+						var m2: Vector2 = pb + nb * t1r
+						var m3: Vector2 = pa + na * t1r
+						_quad(marks, Vector3(m0.x, y, m0.y), Vector3(m1.x, y, m1.y), Vector3(m2.x, y, m2.y), Vector3(m3.x, y, m3.y),
+							Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP)
 
 
 ## Water polygons of the map by HASH_CELL cell (bounding boxes), built once per MapData.
@@ -2086,14 +2304,23 @@ static func _apply_ground_style(m: Dictionary) -> void:
 
 ## Kerb boxes (KERB_W wide, top at road y + KERB_ABOVE_ROAD) along both edges, with the runs inside junction
 ## discs left out and end caps where a run starts or stops.
-static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Phố thật roads (header "ROAD PROFILES"): with a `paint` batch, the kerb pieces within KERB_PAINT_M of a junction disc
+## (when `near_discs`) and the whole kerb on the median side of a pair (the side facing `pair_pts`) go to `paint` (the
+## red / white striped material, u = 1 per 2 m) instead of `b`.
+static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: Batch = null, near_discs: bool = false, pair_pts: PackedVector2Array = PackedVector2Array(), own_id: int = -1) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var y_bottom: float = GROUND_Y - 0.05
+	var median_side: float = 0.0
+	if paint != null and pair_pts.size() >= 2:
+		median_side = _side_towards(pts, offs, pair_pts)
 	for side: float in [-1.0, 1.0]:
+		if paint != null and (near_discs or side == median_side):
+			_emit_kerb_side_painted(b, paint, pts, offs, half, side, side == median_side, own_id)
+			continue
 		var prev_open: bool = false
 		for i: int in range(n - 1):
 			var a: Vector3 = pts[i]
@@ -2136,6 +2363,247 @@ static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float) -> void
 			prev_open = last_t1 >= 0.999
 
 
+## One side of _emit_kerbs with the paint split: each free run is cut into KERB_PAINT_STEP_M pieces classified painted
+## (all of it on the median side, else within KERB_PAINT_M of a junction disc edge), consecutive pieces of one class
+## merged; the end caps go to the plain batch.
+static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Array, offs: PackedVector2Array, half: float, side: float, all_painted: bool, own_id: int = -1) -> void:
+	var n: int = pts.size()
+	var y_bottom: float = GROUND_Y - 0.05
+	var prev_open: bool = false
+	var u_acc: float = 0.0   # the stripes run on along the side (u in 2 m tiles), they do not restart per segment
+	for i: int in range(n - 1):
+		var a: Vector3 = pts[i]
+		var c: Vector3 = pts[i + 1]
+		var oa := Vector3(offs[i].x, 0.0, offs[i].y) * side
+		var oc := Vector3(offs[i + 1].x, 0.0, offs[i + 1].y) * side
+		var ia: Vector3 = a + oa * half
+		var ic: Vector3 = c + oc * half
+		var xa: Vector3 = a + oa * (half + KERB_W)
+		var xc: Vector3 = c + oc * (half + KERB_W)
+		var runs: Array = _free_runs(Vector2(ia.x, ia.z), Vector2(ic.x, ic.z))
+		var dir: Vector3 = c - a
+		var seg: float = dir.length()
+		var u_base: float = u_acc
+		u_acc += seg * 0.5
+		# build time: a segment far from every junction disc is one plain piece; the 1 m samples against another
+		# carriageway only run where one comes near this kerb strip
+		var a2 := Vector2(ia.x, ia.z)
+		var c2 := Vector2(ic.x, ic.z)
+		var may_paint: bool = all_painted or _seg_disc_gap(a2, c2) < KERB_PAINT_M + KERB_PAINT_STEP_M
+		var near_other: bool = may_paint and _other_cway_near(a2, c2, own_id, KERB_W + 0.6)
+		var last_t1: float = -1.0
+		for run: Array in runs:
+			var t0: float = run[0]
+			var t1: float = run[1]
+			# split into classified pieces
+			var pieces: Array = []
+			# one piece when the class cannot change along the run (plain far from discs, a median side clear of others)
+			var steps: int = maxi(1, ceili((t1 - t0) * seg / KERB_PAINT_STEP_M)) if may_paint and not (all_painted and not near_other) else 1
+			for k: int in range(steps):
+				var ta: float = lerpf(t0, t1, float(k) / float(steps))
+				var tb: float = lerpf(t0, t1, float(k + 1) / float(steps))
+				var mid: Vector3 = ia.lerp(ic, (ta + tb) * 0.5)
+				var painted: bool = may_paint and (all_painted or _disc_edge_dist(Vector2(mid.x, mid.z)) < KERB_PAINT_M)
+				# a piece touching another carriageway stays a plain kerb: RoadManager cuts "Kerbs" there (Màn 1), never
+				# "KerbPaint". Inner edge points sit on the own carriageway's edge (margin < 0), outer ones 0.3 m out.
+				if painted and near_other:
+					for e: Array in [[ia, ic, -0.02], [xa, xc, 0.05]]:
+						for t: float in [ta, (ta + tb) * 0.5, tb]:
+							var q: Vector3 = (e[0] as Vector3).lerp(e[1] as Vector3, t)
+							if _near_carriageway(Vector2(q.x, q.z), float(e[2])):
+								painted = false
+				if not pieces.is_empty() and bool((pieces[-1] as Array)[2]) == painted:
+					(pieces[-1] as Array)[1] = tb
+				else:
+					pieces.append([ta, tb, painted])
+			for pc: Array in pieces:
+				var pa: float = pc[0]
+				var pb: float = pc[1]
+				var tgt: Batch = paint if bool(pc[2]) else b
+				var i0: Vector3 = ia.lerp(ic, pa)
+				var i1: Vector3 = ia.lerp(ic, pb)
+				var x0: Vector3 = xa.lerp(xc, pa)
+				var x1: Vector3 = xa.lerp(xc, pb)
+				var ti0 := Vector3(i0.x, i0.y + KERB_ABOVE_ROAD, i0.z)
+				var ti1 := Vector3(i1.x, i1.y + KERB_ABOVE_ROAD, i1.z)
+				var tx0 := Vector3(x0.x, x0.y + KERB_ABOVE_ROAD, x0.z)
+				var tx1 := Vector3(x1.x, x1.y + KERB_ABOVE_ROAD, x1.z)
+				var bx0 := Vector3(x0.x, y_bottom, x0.z)
+				var bx1 := Vector3(x1.x, y_bottom, x1.z)
+				var u0: float = u_base + pa * seg * 0.5
+				var u1: float = u_base + pb * seg * 0.5
+				_quad(tgt, ti0, ti1, tx1, tx0, Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.3), Vector2(u0, 0.3), Vector3.UP)
+				_quad(tgt, i0, i1, ti1, ti0, Vector2(u0, 0.5), Vector2(u1, 0.5), Vector2(u1, 0.4), Vector2(u0, 0.4), -oa)
+				_quad(tgt, bx0, bx1, tx1, tx0, Vector2(u0, 0.8), Vector2(u1, 0.8), Vector2(u1, 0.6), Vector2(u0, 0.6), oa)
+			var i0r: Vector3 = ia.lerp(ic, t0)
+			var i1r: Vector3 = ia.lerp(ic, t1)
+			var x0r: Vector3 = xa.lerp(xc, t0)
+			var x1r: Vector3 = xa.lerp(xc, t1)
+			if t0 > 0.001 or i == 0 or not prev_open:
+				_quad(b, Vector3(i0r.x, y_bottom, i0r.z), Vector3(x0r.x, y_bottom, x0r.z), Vector3(x0r.x, x0r.y + KERB_ABOVE_ROAD, x0r.z), Vector3(i0r.x, i0r.y + KERB_ABOVE_ROAD, i0r.z), Vector2(0, 1), Vector2(0.3, 1), Vector2(0.3, 0.8), Vector2(0, 0.8), -dir)
+			if t1 < 0.999 or i == n - 2:
+				_quad(b, Vector3(i1r.x, y_bottom, i1r.z), Vector3(x1r.x, y_bottom, x1r.z), Vector3(x1r.x, x1r.y + KERB_ABOVE_ROAD, x1r.z), Vector3(i1r.x, i1r.y + KERB_ABOVE_ROAD, i1r.z), Vector2(0, 1), Vector2(0.3, 1), Vector2(0.3, 0.8), Vector2(0, 0.8), dir)
+			last_t1 = t1
+		prev_open = last_t1 >= 0.999
+
+
+## Distance from `p` to the edge of the nearest junction disc (INF when none is within a hash cell).
+static func _disc_edge_dist(p: Vector2) -> float:
+	var best: float = INF
+	var cell: Vector2i = _cell(p)
+	for dx: int in [-1, 0, 1]:
+		for dy: int in [-1, 0, 1]:
+			for di: int in _disc_hash.get(Vector2i(cell.x + dx, cell.y + dy), []):
+				best = minf(best, p.distance_to(_discs[di][0]) - float(_discs[di][1]))
+	return best
+
+
+## The smallest gap between segment a->b and the edge of a junction disc near it (INF when none is hashed nearby).
+static func _seg_disc_gap(a: Vector2, b: Vector2) -> float:
+	var best: float = INF
+	var seen: Dictionary = {}
+	for cell: Vector2i in _cells_of_box(_seg_box(a, b), KERB_PAINT_M + _max_disc_r):
+		for di: int in _disc_hash.get(cell, []):
+			if seen.has(di):
+				continue
+			seen[di] = true
+			best = minf(best, _dist_point_segment(_discs[di][0], a, b) - float(_discs[di][1]))
+	return best
+
+
+## True when the ribbon of a carriageway of another road than `own_id` comes within `margin` + KERB_W of segment a->b.
+static func _other_cway_near(a: Vector2, b: Vector2, own_id: int, margin: float) -> bool:
+	for cell: Vector2i in _cells_of_box(_seg_box(a, b), _max_road_w * 0.5 + margin + KERB_W):
+		for sv: Vector2i in _seg_hash.get(cell, []):
+			if int(_cway_ids[sv.x]) == own_id:
+				continue
+			var cw: Array = _carriageways[sv.x]
+			var pts: PackedVector2Array = cw[0]
+			var cp: PackedVector2Array = Geometry2D.get_closest_points_between_segments(a, b, pts[sv.y], pts[sv.y + 1])
+			if cp[0].distance_to(cp[1]) <= float(cw[1]) * 0.5 + margin + KERB_W:
+				return true
+	return false
+
+
+## The side (-1 / +1, as _emit_kerbs offsets) of the polyline that faces `other` (majority over the segment midpoints).
+static func _side_towards(pts: PackedVector3Array, offs: PackedVector2Array, other: PackedVector2Array) -> float:
+	var vote: float = 0.0
+	for i: int in range(pts.size() - 1):
+		var mid := Vector2((pts[i].x + pts[i + 1].x) * 0.5, (pts[i].z + pts[i + 1].z) * 0.5)
+		var o: Vector2 = ((offs[i] + offs[i + 1]) * 0.5).normalized()
+		var dp: float = _dist_polyline2(mid + o * 2.0, other)
+		var dm: float = _dist_polyline2(mid - o * 2.0, other)
+		vote += 1.0 if dp < dm else -1.0
+	return 1.0 if vote >= 0.0 else -1.0
+
+
+static func _dist_polyline2(p: Vector2, pts: PackedVector2Array) -> float:
+	var best: float = INF
+	for i: int in range(pts.size() - 1):
+		best = minf(best, _dist_point_segment(p, pts[i], pts[i + 1]))
+	return best
+
+
+## Road id -> points of every way that is the `pair` of a median way (header "ROAD PROFILES"), all regions.
+static func _pair_points(md: MapData) -> Dictionary:
+	var want: Dictionary = {}
+	for r: Dictionary in md.roads():
+		if r.has("median") and r.has("pair"):
+			want[int(r["pair"])] = true
+	var out: Dictionary = {}
+	for r: Dictionary in md.roads():
+		var id: int = int(r.get("id", 0))
+		if want.has(id):
+			out[id] = MapData.poly(r.get("points", []))
+	return out
+
+
+## A VGP street of the road table (a profiled residential way): kerb paint at its junctions, LED lamps, street trees.
+static func is_vgp_road(r: Dictionary) -> bool:
+	return r.has("walk_kind") and str(CLASS_ALIAS.get(str(r.get("class", "")), str(r.get("class", "")))) == "residential"
+
+
+## The apron kind of a road (header "ROAD PROFILES"): its walk_kind, an unknown or absent kind -> tiles.
+static func walk_kind(r: Dictionary) -> String:
+	var k: String = str(r.get("walk_kind", "tiles"))
+	return k if k in WALK_KINDS and k != "grass" else "tiles"
+
+
+## 0 when the side -1 apron of the polyline lies east (+x) on average, else 1 (index into the `sides` of _emit_apron).
+static func _east_side_index(pts2: PackedVector2Array) -> int:
+	var sx: float = 0.0
+	for i: int in range(pts2.size() - 1):
+		var d: Vector2 = (pts2[i + 1] - pts2[i]).normalized()
+		sx += -d.y   # the left normal (-d.y, d.x) is the +1 side in _mitre_offsets
+	return 1 if sx > 0.0 else 0
+
+
+## The tactile line sides of a road (TACTILE_ROADS: "both", or "north" = the side whose normal points to -z).
+static func _tactile_mask(r: Dictionary, pts2: PackedVector2Array) -> int:
+	var rule: String = str(TACTILE_ROADS.get(str(r.get("name", "")), ""))
+	if rule == "both":
+		return 3
+	if rule != "north":
+		return 0
+	var sz: float = 0.0
+	for i: int in range(pts2.size() - 1):
+		var d: Vector2 = (pts2[i + 1] - pts2[i]).normalized()
+		sz += d.x   # z of the +1 side normal (-d.y, d.x)
+	return 2 if sz < 0.0 else 1
+
+
+## RUMBLE_COUNT yellow bars across the carriageway, RUMBLE_W deep and RUMBLE_GAP apart, the nearest RUMBLE_BEFORE_M
+## before each named junction on the way (a junction disc another named road runs into; both approaches), in the
+## RoadMarks batch.
+static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float, md: MapData = null, own_name: String = "") -> void:
+	var n: int = pts.size()
+	if n < 2:
+		return
+	var cum := PackedFloat32Array([0.0])
+	for i: int in range(1, n):
+		cum.append(cum[i - 1] + Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length())
+	var total: float = cum[n - 1]
+	var half: float = width * 0.5
+	var stations := PackedFloat32Array()
+	for di: int in range(_discs.size()):
+		var dc: Vector2 = _discs[di][0]
+		var dr: float = _discs[di][1]
+		var best: float = INF
+		var at: float = 0.0
+		for i: int in range(n - 1):
+			var a := Vector2(pts[i].x, pts[i].z)
+			var c := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(dc, a, c)
+			var d: float = q.distance_to(dc)
+			if d < best:
+				best = d
+				at = cum[i] + a.distance_to(q)
+		if best > 0.7 or (md != null and not _disc_meets_named(md, dc, dr, own_name)):
+			continue
+		for sgn: float in [-1.0, 1.0]:
+			for k: int in range(RUMBLE_COUNT):
+				var s: float = at + sgn * (dr + RUMBLE_BEFORE_M + float(k) * (RUMBLE_W + RUMBLE_GAP))
+				if s > RUMBLE_W and s < total - RUMBLE_W:
+					stations.append(s)
+	for s: float in stations:
+		var i: int = 0
+		while i < n - 2 and cum[i + 1] < s:
+			i += 1
+		var a := Vector2(pts[i].x, pts[i].z)
+		var c := Vector2(pts[i + 1].x, pts[i + 1].z)
+		var d: Vector2 = (c - a).normalized()
+		var nrm := Vector2(-d.y, d.x)
+		var p: Vector2 = a + d * (s - cum[i])
+		var y: float = lerpf(pts[i].y, pts[i + 1].y, clampf((s - cum[i]) / maxf(0.01, cum[i + 1] - cum[i]), 0.0, 1.0)) + OVERLAY_LIFT * 2.0
+		var f: Vector2 = d * RUMBLE_W * 0.5
+		var w: Vector2 = nrm * (half - 0.3)
+		var q0: Vector2 = p - f - w
+		var q1: Vector2 = p + f - w
+		var q2: Vector2 = p + f + w
+		var q3: Vector2 = p - f + w
+		_quad(b, Vector3(q0.x, y, q0.y), Vector3(q1.x, y, q1.y), Vector3(q2.x, y, q2.y), Vector3(q3.x, y, q3.y), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP)
+
+
 ## Lane overlay strip (city_road_overlay.png: 4 m along u x one carriageway across v) lifted OVERLAY_LIFT above
 ## the ribbon, cut inside junction discs. Two-way: full tile (edge lines + yellow centre dashes); oneway: the two
 ## edge bands only (v 0..0.45 and 0.55..1), so no centre line.
@@ -2174,15 +2642,17 @@ static func _emit_overlay(b: Batch, pts: PackedVector3Array, width: float, onewa
 		u += seg_len
 
 
-## Bridge extras: side barriers where the deck is up, deck underside, pillars every PILLAR_EVERY_M.
-static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Bridge extras: side barriers where the deck is up, deck underside, pillars every PILLAR_EVERY_M. The Ring Road 3
+## viaduct (header "ROAD PROFILES") passes its own pier spacing and parapet height and oval = true: single oval piers
+## VIADUCT_PIER_SIZE (long axis across the deck) instead of the square pillars.
+static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float, pier_every: float = PILLAR_EVERY_M, barrier_h: float = BARRIER_H, oval: bool = false) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var s: float = 0.0
-	var next_pillar: float = PILLAR_EVERY_M * 0.5
+	var next_pillar: float = pier_every * 0.5
 	for i: int in range(n - 1):
 		var a: Vector3 = pts[i]
 		var c: Vector3 = pts[i + 1]
@@ -2199,7 +2669,7 @@ static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) 
 				var ic: Vector3 = c + oc * half * side
 				var xa: Vector3 = a + oa * (half + BARRIER_W) * side
 				var xc: Vector3 = c + oc * (half + BARRIER_W) * side
-				var h := Vector3(0.0, BARRIER_H, 0.0)
+				var h := Vector3(0.0, barrier_h, 0.0)
 				var want: Vector3 = oa * side
 				_quad(b, ia, ic, ic + h, ia + h, Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), -want)
 				_quad(b, ia + h, ic + h, xc + h, xa + h, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector3.UP)
@@ -2212,9 +2682,45 @@ static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) 
 			if p.y > ROAD_Y + 2.5:
 				var top: float = p.y - DECK_T + 0.05
 				var bottom: float = GROUND_Y - 0.5
-				_emit_box(b, Vector3(p.x, (top + bottom) * 0.5, p.z), Vector3(1.4, top - bottom, 1.4))
-			next_pillar += PILLAR_EVERY_M
+				if oval:
+					# a viaduct pier never stands in a ground carriageway (Đường 15A at about 3356, -1043): it slides
+					# along the deck, 2 m at a time, up to VIADUCT_PIER_SLIDE_M either way
+					var along: Vector2 = Vector2(c.x - a.x, c.z - a.z).normalized()
+					var pc := Vector2(p.x, p.z)
+					var clear: float = VIADUCT_PIER_SIZE.x * 0.5 + 0.3
+					if _near_ground_carriageway(pc, clear):
+						for k: int in range(1, int(VIADUCT_PIER_SLIDE_M / 2.0) + 1):
+							var hit: bool = false
+							for sg: float in [1.0, -1.0]:
+								var q: Vector2 = pc + along * (2.0 * float(k) * sg)
+								if not _near_ground_carriageway(q, clear):
+									pc = q
+									hit = true
+									break
+							if hit:
+								break
+					viaduct_piers.append(pc)
+					_emit_oval_pier(b, pc, along, bottom, top)
+				else:
+					_emit_box(b, Vector3(p.x, (top + bottom) * 0.5, p.z), Vector3(1.4, top - bottom, 1.4))
+			next_pillar += pier_every
 		s = s_end
+
+
+## One oval pier (VIADUCT_PIER_SIZE, 12 sides) from `bottom` to `top`, its long axis across `along`.
+static func _emit_oval_pier(b: Batch, c: Vector2, along: Vector2, bottom: float, top: float) -> void:
+	var across := Vector2(-along.y, along.x)
+	var sides: int = 12
+	var ring := PackedVector2Array()
+	for k: int in range(sides):
+		var a: float = TAU * float(k) / float(sides)
+		ring.append(c + across * cos(a) * VIADUCT_PIER_SIZE.x * 0.5 + along * sin(a) * VIADUCT_PIER_SIZE.y * 0.5)
+	for k: int in range(sides):
+		var p0: Vector2 = ring[k]
+		var p1: Vector2 = ring[(k + 1) % sides]
+		var mid: Vector2 = (p0 + p1) * 0.5 - c
+		_quad(b, Vector3(p0.x, bottom, p0.y), Vector3(p1.x, bottom, p1.y), Vector3(p1.x, top, p1.y), Vector3(p0.x, top, p0.y),
+			Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector3(mid.x, 0.0, mid.y))
 
 
 # ===========================================================================
@@ -2562,6 +3068,7 @@ static func _prepare_road_index(md: MapData) -> void:
 	_seg_hash = {}
 	_carriageways = []
 	_cway_ids = []
+	_cway_bridge = []
 	_discs = []
 	_disc_hash = {}
 	_max_disc_r = 0.0
@@ -2590,6 +3097,7 @@ static func _prepare_road_index(md: MapData) -> void:
 		var ci: int = _carriageways.size()
 		_carriageways.append([pts, float(r.get("width", 6.0))])
 		_cway_ids.append(int(r.get("id", 0)))
+		_cway_bridge.append(bool(r.get("bridge", false)))
 		_max_road_w = maxf(_max_road_w, float(r.get("width", 6.0)))
 		for si: int in range(pts.size() - 1):
 			for cell: Vector2i in _cells_of_box(_seg_box(pts[si], pts[si + 1]), 0.0):
@@ -2680,6 +3188,36 @@ static func _segments_near(p: Vector2) -> Array:
 ## True when `p` lies on a carriageway ribbon (distance to the centreline <= width / 2 + margin).
 static func _near_carriageway(p: Vector2, margin: float) -> bool:
 	for sv: Vector2i in _segments_near(p):
+		var cw: Array = _carriageways[sv.x]
+		var pts: PackedVector2Array = cw[0]
+		if _dist_point_segment(p, pts[sv.y], pts[sv.y + 1]) <= float(cw[1]) * 0.5 + margin:
+			return true
+	return false
+
+
+## True when a carriageway of a named road other than `own_name` reaches the junction disc (dc, dr).
+static func _disc_meets_named(md: MapData, dc: Vector2, dr: float, own_name: String) -> bool:
+	if _names_md != md:
+		_names_by_id = {}
+		for r: Dictionary in md.roads():
+			_names_by_id[int(r.get("id", 0))] = str(r.get("name", ""))
+		_names_md = md
+	for sv: Vector2i in _segments_near(dc):
+		var nm: String = _names_by_id.get(int(_cway_ids[sv.x]), "")
+		if nm == "" or nm == own_name:
+			continue
+		var cw: Array = _carriageways[sv.x]
+		var pts: PackedVector2Array = cw[0]
+		if _dist_point_segment(dc, pts[sv.y], pts[sv.y + 1]) <= maxf(dr, float(cw[1]) * 0.5 + 0.6):
+			return true
+	return false
+
+
+## True when `p` lies within `margin` of the edge of a carriageway that is not a bridge deck (or inside one).
+static func _near_ground_carriageway(p: Vector2, margin: float) -> bool:
+	for sv: Vector2i in _segments_near(p):
+		if bool(_cway_bridge[sv.x]):
+			continue
 		var cw: Array = _carriageways[sv.x]
 		var pts: PackedVector2Array = cw[0]
 		if _dist_point_segment(p, pts[sv.y], pts[sv.y + 1]) <= float(cw[1]) * 0.5 + margin:
