@@ -4,8 +4,8 @@ Drawn entirely by code (Pillow + numpy): no photos, no AI images, no downloads. 
 
   park_lattice.png  256 x 256 RGBA  the super-tree lattice (SV5.2): white steel bars #F3F3F0 in a diamond grid with
                                     vertical members, transparent holes (alpha scissor). One tile = 1.5 m x 1.5 m.
-  park_net.png      128 x 128 RGBA  the golf-range netting (R5.19): a sparse dark-green grid #3E6B3E, 8 x 8 meshes per
-                                    tile, mostly transparent. One tile = 2 m x 2 m.
+  park_net.png      128 x 128 RGBA  the golf-range netting (R5.19): a sparse dark-green grid #3E6B3E, 4 x 4 meshes per
+                                    tile (50 cm), mostly transparent. One tile = 2 m x 2 m.
   park_sand.png     256 x 256 RGB   white beach sand #EDE3CC (SV5.1) with grain, darker damp specks and soft wind ripples,
                                     tiles in both directions. One tile = 6 m x 6 m.
   park_paving.png   256 x 256 RGB   grey concrete paving #B9B6AE (SV5.2, SV5.1 path ring): 1 m x 0.5 m slabs in a stretcher
@@ -70,7 +70,7 @@ def net() -> Image.Image:
     s = 128
     a = np.zeros((s, s), np.uint8)
     col = hexrgb("#3E6B3E")
-    cells = 8
+    cells = 4
     step = s // cells
     for k in range(cells):
         a[:, k * step:k * step + 2] = 235
