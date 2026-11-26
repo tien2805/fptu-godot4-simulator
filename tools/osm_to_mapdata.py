@@ -15,7 +15,8 @@ Real-streets pass (wave "phố thật", plan docs/superpowers/plans/2026-11-19-r
                    (VINHOMES_LANDUSE_WAY) is kept whatever its distance to BE6 or the route: region "vinhomes",
                    "skyline": true (17 towers: S1.01, S1.07, S2.01, S2.05, S3.03, S3.05, S7.02, S7.03, S8.01-S8.03,
                    S9.01-S9.03, Lumière Boulevard Tower C, D, E), plus one synthetic office tower (id 9100000001).
-                   Counts: 57 tower/beverly buildings in the vinhomes region (40 before), 70 skinned buildings.
+                   Counts: 58 tower/beverly buildings in the vinhomes region (40 before), 74 skinned buildings (the 70
+                   apartment towers in VGP, the mall, the Ginza block, F-Town 3 and the office tower).
   * real_levels(): storeys per subdivision (OSM tags win), real_buildings(): skin / podium / crown / display,
     road_profiles(): real widths, aprons, verges and medians per road with two guards (a widened carriageway stays
     0.5 m clear of every OSM footprint; no widened road within CINE_CLEAR m of a baked cinematic stage),
@@ -314,7 +315,6 @@ LUMIERE_IDS = (1308941544, 1223402501, 1224010370, 1223353340, 1308941543)
 PODIUM = {"beverly": 2, "oasis": 2, "solari": 2, "glory": 2, "rainbow": 2, "origami": 2, "masteri": 2, "office": 2,
           "lumiere": 1, "mall": 0, "ginza": 0, "opus": 0}
 CROWN = {"origami": "step3", "glory": "gold_band", "lumiere": "led", "opus": "site"}
-SUB_RE = None
 
 
 def _subdivision(name):
@@ -383,7 +383,7 @@ def office_tower():
             "area": 1280.0, "outer": ring, "inner": [], "skyline": True}
 
 
-def real_buildings(buildings, areas, els):
+def real_buildings(buildings, els):
     """Levels, skins, podium, crown and display names of the real-streets pass (brief step 0 items 2, 3, 4, 7)."""
     oasis_poly = rings_of(els[("way", OASIS_AREA)])[0]
     buildings.append(office_tower())
@@ -444,9 +444,6 @@ def _heading(pts):
     L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
     return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
 
-
-def _mid(pts):
-    return centroid(pts)
 
 
 VGP_TEN_M = ["Đường N2", "Đường Hoa Giấy", "Đường D9", "Đường V3", "Đường M1", "Masteri Centre Point"] + \
@@ -516,7 +513,7 @@ def _pair_oneways(roads, ids, max_sep=40.0):
     for rid in ids:
         r = by_id[rid]
         h = _heading(r["points"])
-        m = _mid([tuple(p) for p in r["points"]])
+        m = centroid([tuple(p) for p in r["points"]])
         best = None
         for o in roads:
             if o["id"] == rid or o["name"] != r["name"] or not o["oneway"] or o["id"] not in ids:
@@ -550,47 +547,56 @@ def road_profiles(roads, buildings):
         pts = [tuple(q) for q in r["points"]]
         w = p.pop("width", None)
         lanes = p.pop("lanes", None)
-        if w is not None and abs(w - r["width"]) > 1e-6 and w < r["width"]:
+        guarded = (w is not None and abs(w - r["width"]) > 1e-6 and bool(cine) and
+                   min(line_dist(pts, c) for c in cine) - max(w, r["width"]) * 0.5 < CINE_CLEAR)
+        if guarded:
+            stats["cine_kept"].append(r["id"])              # the cinematic guard comes first, for narrower ways too
+        elif w is not None and abs(w - r["width"]) > 1e-6 and w < r["width"]:
             r["width"] = w                                  # narrower (Nguyễn Xiển south): no footprint can collide
             r["real_width"] = True
             stats["widened"] += 1
             if lanes is not None:
                 r["lanes"] = lanes
         elif w is not None and abs(w - r["width"]) > 1e-6:
-            if cine and min(line_dist(pts, c) for c in cine) - max(w, r["width"]) * 0.5 < CINE_CLEAR:
-                stats["cine_kept"].append(r["id"])
-            else:
-                bb = bbox_of(pts)
-                reach = w * 0.5 + KERB_W + BUILDING_CLEAR
-                clear = 1e18
-                for b, poly, pb in osm:
-                    if pb[2] < bb[0] - reach or pb[0] > bb[2] + reach or pb[3] < bb[1] - reach or pb[1] > bb[3] + reach:
-                        continue
-                    clear = min(clear, poly_dist(pts, poly))
-                if clear < reach:
-                    w2 = math.floor((clear - KERB_W - BUILDING_CLEAR) * 2.0 * 10.0) / 10.0
-                    stats["clamped"].append((r["id"], r["name"], w, w2))
-                    w = max(w2, r["width"])
-                if abs(w - r["width"]) > 1e-6:
-                    r["width"] = w
-                    r["real_width"] = True
-                    stats["widened"] += 1
-                    if lanes is not None:
-                        r["lanes"] = lanes
+            bb = bbox_of(pts)
+            reach = w * 0.5 + KERB_W + BUILDING_CLEAR
+            clear = 1e18
+            for b, poly, pb in osm:
+                if pb[2] < bb[0] - reach or pb[0] > bb[2] + reach or pb[3] < bb[1] - reach or pb[1] > bb[3] + reach:
+                    continue
+                clear = min(clear, poly_dist(pts, poly))
+            if clear < reach:
+                w2 = math.floor((clear - KERB_W - BUILDING_CLEAR) * 2.0 * 10.0) / 10.0
+                stats["clamped"].append((r["id"], r["name"], w, w2))
+                w = max(w2, r["width"])
+            if abs(w - r["width"]) > 1e-6:
+                r["width"] = w
+                r["real_width"] = True
+                stats["widened"] += 1
+                if lanes is not None:
+                    r["lanes"] = lanes
         r.update(p)
         if "median" in p:
             median_ids[r["id"]] = p["median"]
-    pairs = _pair_oneways(roads, [i for i, k in median_ids.items()])
     by_id = {r["id"]: r for r in roads}
+    # a one-lane slip way is not a carriageway of the divided road: no median, never a partner (review S3)
+    for rid in [i for i in median_ids if by_id[i]["lanes"] < 2]:
+        by_id[rid].pop("median", None)
+        del median_ids[rid]
+    near = _pair_oneways(roads, [i for i, k in median_ids.items()])
+    # `pair` only when the nearest antiparallel carriageway is mutual (both point at each other). planted / barrier
+    # need a mutual partner or lose the median; a `wide` (D1 lawn) carriageway keeps its median one-sided when the
+    # other side is split differently: roads builds it from the nearest antiparallel way of the same name
+    pairs = {rid: v for rid, v in near.items() if near.get(v[1], (0, None))[1] == rid}
     for rid, (sep, other) in pairs.items():
         by_id[rid]["pair"] = other
         stats["pairs"] += 1
-    for rid in median_ids:
-        if rid not in pairs:
+    for rid, kind in median_ids.items():
+        if rid not in pairs and (kind != "wide" or rid not in near):
             by_id[rid].pop("median", None)            # no partner: a single carriageway has no median
     stats["medians_opened"] = _open_medians(roads, pairs)
     # NX south: only the east carriageway carries the shade trees (SV7.1); verge none on the west one
-    east = max(NX_SOUTH, key=lambda i: _mid([tuple(p) for p in by_id[i]["points"]])[0])
+    east = max(NX_SOUTH, key=lambda i: centroid([tuple(p) for p in by_id[i]["points"]])[0])
     for i in NX_SOUTH:
         by_id[i]["verge"] = "shade" if i == east else "none"
     for c in stats["clamped"]:
@@ -602,6 +608,7 @@ def road_profiles(roads, buildings):
 
 MEDIAN_W = {"planted": 1.5, "barrier": 0.4}   # SV6 (1.5 m planted strip), SV7.1 (0.4 m concrete barrier)
 MEDIAN_TAPER_M = 15.0
+JUNCTION_M = 0.5        # another road's vertex within this of a carriageway is a junction there (it never moves)
 MEDIAN_STEP_M = 20.0
 
 
@@ -627,10 +634,41 @@ def _open_medians(roads, pairs):
     """OSM draws the D2A and Nguyễn Xiển south carriageways about 7.3 m apart, so two 7 m carriageways would touch and
     leave no room for the median. Each carriageway of a planted / barrier pair moves outward, away from its partner, by
     half of what is missing (the gap between the inner kerbs = MEDIAN_W of its kind), tapering to zero over
-    MEDIAN_TAPER_M at both ends: the junction nodes do not move, so the road graph keeps its links. Returns
-    {id: largest shift in metres}."""
+    MEDIAN_TAPER_M at both ends and around every vertex another road shares (a side road joining mid-way, review
+    rs-data S2): the junction nodes do not move, so the road graph keeps its links. Returns {id: largest shift in
+    metres}."""
     by_id = {r["id"]: r for r in roads}
     orig = {rid: [tuple(p) for p in by_id[rid]["points"]] for rid in pairs}
+    # every vertex of every road, before any shift: where another road's vertex lies on a carriageway (at one of its
+    # vertices or mid-segment, as Đường T6 and the service way 1503296520 on D2A) the carriageway gets a fixed vertex
+    grid = {}
+    for o in roads:
+        for x, z in o["points"]:
+            grid.setdefault((int(x // 4.0), int(z // 4.0)), []).append((o["id"], x, z))
+
+    def with_joins(rid, line):
+        """The polyline with a vertex at every point where another road joins it, and the set of those points."""
+        joins = set()
+        out = [line[0]]
+        for i in range(len(line) - 1):
+            a, b = line[i], line[i + 1]
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            hits = []
+            for gx in range(int(min(a[0], b[0]) // 4.0) - 1, int(max(a[0], b[0]) // 4.0) + 2):
+                for gz in range(int(min(a[1], b[1]) // 4.0) - 1, int(max(a[1], b[1]) // 4.0) + 2):
+                    for oid, x, z in grid.get((gx, gz), ()):
+                        if oid == rid or seg_dist((x, z), a, b) > JUNCTION_M:
+                            continue
+                        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / L2))
+                        hits.append(t)
+            for t in sorted(set(round(h, 6) for h in hits)):
+                q = a if t <= 1e-6 else (b if t >= 1 - 1e-6 else (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                joins.add(q)
+                if q != a and q != b and q != out[-1]:
+                    out.append(q)
+            out.append(b)
+        return out, joins
+
     moved = {}
     for rid, (_, other) in pairs.items():
         r, o = by_id[rid], by_id[other]
@@ -638,16 +676,21 @@ def _open_medians(roads, pairs):
         if kind not in MEDIAN_W:
             continue
         need = (r["width"] + o["width"]) * 0.5 + MEDIAN_W[kind] + 2.0 * KERB_W
-        pts = _resample(orig[rid], MEDIAN_STEP_M)
+        line, joins = with_joins(rid, orig[rid])
+        pts = _resample(line, MEDIAN_STEP_M)
         partner = orig[other]
         total = _len(pts)
-        acc, out, big = 0.0, [], 0.0
+        cum = [0.0]
+        for i in range(1, len(pts)):
+            cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+        # the ends and every join (the resampled line keeps the vertices of `line`) stay put
+        anchors = [0.0, total] + [cum[i] for i, p in enumerate(pts) if p in joins]
+        out, big = [], 0.0
         for i, p in enumerate(pts):
-            if i > 0:
-                acc += math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])
+            acc = cum[i]
             q = _closest_on_poly(partner, p)
             d = math.hypot(p[0] - q[0], p[1] - q[1])
-            taper = min(1.0, min(acc, total - acc) / MEDIAN_TAPER_M)
+            taper = min(1.0, min(abs(acc - a) for a in anchors) / MEDIAN_TAPER_M)
             if d < 0.5 or d >= need or taper <= 0.0:
                 out.append(p)
                 continue
@@ -727,6 +770,35 @@ def _free_spot(q, blds, step=4.0, rmax=60.0):
     return q
 
 
+PLAZA_W = 40.0     # the brief's mall plaza width (m)
+
+
+def _plaza_depth(mid, n, u, roads, buildings, own_id):
+    """Free depth (m) in front of a building side: the least, over 5 points across PLAZA_W, of the distance out along
+    n before a road's reach (half width + kerb + apron) or another footprint. Returns (depth, name of the named road
+    that stops the middle ray, or None)."""
+    near_r = [r for r in roads if r["lanes"] > 0 and line_dist([tuple(p) for p in r["points"]], mid) < 120.0]
+    near_b = [[tuple(p) for p in b["outer"]] for b in buildings if b["id"] != own_id
+              and min(math.hypot(p[0] - mid[0], p[1] - mid[1]) for p in b["outer"]) < 120.0]
+    depth, stop = 1e9, None
+    for s in (-0.5, -0.25, 0.0, 0.25, 0.5):
+        o = (mid[0] + u[0] * s * PLAZA_W, mid[1] + u[1] * s * PLAZA_W)
+        d, hit = 0.0, None
+        while d < 80.0 and hit is None:
+            d += 0.5
+            q = (o[0] + n[0] * d, o[1] + n[1] * d)
+            for r in near_r:
+                if line_dist([tuple(p) for p in r["points"]], q) < r["width"] * 0.5 + KERB_W + float(r.get("walk", 3.0)):
+                    hit = r["name"] or "-"
+                    break
+            if hit is None and any(point_in_poly(q, pb) for pb in near_b):
+                hit = "-"
+        depth = min(depth, d - 0.5)
+        if s == 0.0:
+            stop = hit if hit and hit != "-" else None
+    return depth, stop
+
+
 def real_landmarks(buildings, roads, water, areas, route):
     """Landmark points of the wave (brief step 0 item 6 and the SV13 route keys). Printed for the streams to check."""
     P = lambda v: [r2(v[0]), r2(v[1])]
@@ -771,22 +843,28 @@ def real_landmarks(buildings, roads, water, areas, route):
     lawn = [tuple(p) for p in area_by[LAWN_PARK]["outer"]]
     lc = _area_centroid(lawn)
     lm["central_lawn"] = P(lc) + [r2(math.sqrt(area(lawn) / math.pi))]
-    # the mall entrance: midpoint of the mall edge (20 m or longer) whose outward normal is closest to +z (D2A side)
+    # the mall entrance (review S5): the mall side that faces a named street and leaves the deepest plaza (the brief's
+    # 40 x 25 m) before that street's apron. That is the D2A side (about 24 m free); the Hải Đăng side (SV4, the canopy
+    # seen from the south) has about 9 m. mall_entrance = [x, z, yaw outward] at the side's middle; mall_plaza =
+    # [x, z, yaw, width, depth]: the free rectangle in front of it (x, z = the middle of its mall-side edge).
     mall = [tuple(p) for p in bld[MALL_ID]["outer"]]
     mc = _area_centroid(mall)
     best = None
     for i in range(len(mall) - 1):
         a, b = mall[i], mall[i + 1]
         L = math.hypot(b[0] - a[0], b[1] - a[1])
-        if L < 20.0:
+        if L < PLAZA_W:
             continue
-        n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        n = (-u[1], u[0])
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         if (mid[0] - mc[0]) * n[0] + (mid[1] - mc[1]) * n[1] < 0:
             n = (-n[0], -n[1])
-        if best is None or n[1] > best[0]:
-            best = (n[1], mid, n)
+        depth, stop = _plaza_depth(mid, n, u, roads, buildings, MALL_ID)
+        if stop and (best is None or depth > best[0]):
+            best = (depth, mid, n)
     lm["mall_entrance"] = P(best[1]) + [_yaw_deg(best[2])]
+    lm["mall_plaza"] = P(best[1]) + [_yaw_deg(best[2]), PLAZA_W, r2(math.floor(best[0]))]
     lm["night_market"] = [3850.0, 180.0, 3910.0, 310.0]                 # R1.5
     lm["vinbus_depot"] = [3583.0, -510.0, 3649.0, -430.0]               # SV3.1, R5.9
     lm["oasis_pool"] = P(_area_centroid([tuple(p) for p in area_by[OASIS_POOL]["outer"]]))
@@ -897,7 +975,7 @@ def real_landmarks(buildings, roads, water, areas, route):
     # (S) the D1 overhead sign gantry near the campus corner: on the route at 5380 m, facing the traffic
     gp2, gd2 = _along(route, 5380.0)
     lm["d1_gantry"] = P(gp2) + [_yaw_deg((-gd2[0], -gd2[1]))]
-    for k in ("vgp_gate", "golden_eagle", "central_lawn", "mall_entrance", "oasis_pool", "oasis_sign", "mini_roundabouts",
+    for k in ("vgp_gate", "golden_eagle", "central_lawn", "mall_entrance", "mall_plaza", "oasis_pool", "oasis_sign", "mini_roundabouts",
               "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"):
         print("  landmark %s = %s" % (k, lm.get(k)))
     return lm
@@ -1125,7 +1203,7 @@ def main():
     if use_ms:
         added, ms_stats = merge_microsoft(buildings, roads, water, els, plot, hutech_plot)
         buildings.extend(added)
-    real_buildings(buildings, areas, els)
+    real_buildings(buildings, els)
     profile_stats = road_profiles(roads, buildings)
     for b in buildings:
         b.pop("_tagged", None)

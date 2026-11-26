@@ -16,6 +16,10 @@ const BUILDING_CLEAR: float = 0.5
 const CINE_CLEAR: float = 45.0
 const MEDIAN_W: Dictionary = {"planted": 1.5, "barrier": 0.4}
 const TAPER_M: float = 15.0
+const JUNCTION_M: float = 0.5
+## Road vertices OSM itself draws 0.05-1.5 m off a carriageway (not junctions the generator moved): Đường D9's last
+## vertex 0.21 m off D2A 1223367840, and the service way 1503296516 running 0.92 m beside D2A 1229275092.
+const LOOSE_IN_OSM: Array[int] = [853094913, 1503296516]
 const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick"]
 const VERGES: Array[String] = ["palm", "broadleaf", "shade", "none"]
 const MEDIANS: Array[String] = ["planted", "barrier", "wide"]
@@ -41,10 +45,10 @@ const TABLE: Dictionary = {
 const CV5_JUNCTION: int = 1501789372
 const LANDMARK_KEYS: Array[String] = ["vgp_gate", "golden_eagle", "light_park", "light_trees", "central_lawn",
 	"mall_entrance", "night_market", "vinbus_depot", "oasis_pool", "oasis_sign", "ginza_block", "opus_site",
-	"beach_line", "mini_roundabouts", "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"]
+	"beach_line", "mall_plaza", "mini_roundabouts", "d2a_arch", "glory_sign", "nvt_junction", "telecom_mast", "d2b_bridge", "d1_gantry"]
 ## route landmark -> largest distance (m) from the route BE6 -> FPTU
 const ON_ROUTE: Dictionary = {"vgp_gate": 5.0, "d2a_arch": 20.0, "glory_sign": 20.0, "d1_gantry": 5.0,
-	"telecom_mast": 60.0, "mall_entrance": 25.0}
+	"telecom_mast": 60.0, "mall_entrance": 35.0}
 const DISPLAYS: Dictionary = {
 	1223402501: "Lumière Boulevard - Tower B", 1224010370: "Lumière Boulevard - Tower C",
 	1308941543: "Lumière Boulevard - Tower E", 1223402502: "Masteri Centre Point - Tower C",
@@ -212,9 +216,14 @@ func _medians() -> void:
 			continue
 		n += 1
 		var kind: String = str(r["median"])
-		var o: Dictionary = by_id.get(int(r.get("pair", -1)), {})
-		if not _check(not o.is_empty() and str(o.get("median", "")) == kind and bool(r["oneway"]) and bool(o["oneway"]),
-				"%d: median '%s' with a one-way partner of the same kind" % [int(r["id"]), kind]):
+		# S3: a median only on a carriageway of two lanes or more; `pair` only when mutual; `wide` may stand one-sided
+		_check(int(r["lanes"]) >= 2 and bool(r["oneway"]), "%d: median '%s' on a one-way carriageway of 2+ lanes" % [int(r["id"]), kind])
+		if not r.has("pair"):
+			_check(kind == "wide", "%d: a %s median needs its pair" % [int(r["id"]), kind])
+			continue
+		var o: Dictionary = by_id.get(int(r["pair"]), {})
+		if not _check(not o.is_empty() and str(o.get("median", "")) == kind and bool(o["oneway"]) and int(o.get("pair", -1)) == int(r["id"]),
+				"%d: median '%s' with a mutual one-way partner of the same kind" % [int(r["id"]), kind]):
 			continue
 		var a: PackedVector2Array = MapData.poly(r["points"])
 		var b: PackedVector2Array = MapData.poly(o["points"])
@@ -223,21 +232,62 @@ func _medians() -> void:
 		_check(ha.dot(hb) <= -0.7, "%d and %d run opposite ways" % [int(r["id"]), int(o["id"])])
 		if not MEDIAN_W.has(kind):
 			continue
-		_check(int(o.get("pair", -1)) == int(r["id"]), "%d: the %s pair is mutual" % [int(r["id"]), kind])
 		var need: float = float(MEDIAN_W[kind]) * 0.7
 		var worst: float = 1e9
 		var la: float = _length(a)
 		var lb: float = _length(b)
+		var joins_a: PackedFloat32Array = _joins(a, int(r["id"]))      # the shift tapers to 0 around every junction
+		var joins_b: PackedFloat32Array = _joins(b, int(o["id"]))
 		var m: float = TAPER_M
 		while m <= la - TAPER_M:
 			var q: Vector2 = _at(a, m)
 			var pr: Vector2 = _project(b, q)           # [distance, metres along b]
-			if pr.y >= TAPER_M and pr.y <= lb - TAPER_M and pr.x < 40.0:
+			if pr.y >= TAPER_M and pr.y <= lb - TAPER_M and pr.x < 40.0 and _clear_of(joins_a, m) and _clear_of(joins_b, pr.y):
 				worst = minf(worst, pr.x - (float(r["width"]) + float(o["width"])) * 0.5 - 2.0 * KERB_W)
 			m += 5.0
 		if worst < 1e8:
 			_check(worst >= need, "%s %d: inner kerbs %.2f m apart, the %s median needs %.2f" % [str(r["name"]), int(r["id"]), worst, kind, need])
-	_check(n >= 30, "one-way pairs with a median (%d)" % n)
+	_check(n >= 30, "carriageways with a median (%d)" % n)
+	# S2: opening a median never pulls a carriageway off a junction. Every other road's vertex within 1.5 m of a moved
+	# carriageway lies on it, except the two that OSM itself draws off the line.
+	var loose: Array[String] = []
+	for r: Dictionary in md.roads():
+		if not r.has("median_w"):
+			continue
+		var a: PackedVector2Array = MapData.poly(r["points"])
+		var ra: Rect2 = _rect(a).grow(1.5)
+		for o: Dictionary in md.roads():
+			if int(o["id"]) == int(r["id"]):
+				continue
+			for v: Vector2 in MapData.poly(o["points"]):
+				if not ra.has_point(v):
+					continue
+				var d: float = _line_dist(a, v)
+				if d > 0.05 and d < 1.5 and not LOOSE_IN_OSM.has(int(o["id"])):
+					loose.append("%d (%s) %.2f m off %d" % [int(o["id"]), str(o["name"]), d, int(r["id"])])
+	_check(loose.is_empty(), "junctions on the moved carriageways still link: %s" % ", ".join(loose))
+
+
+## Metres along `line` of every point where another road's vertex lies on it (within JUNCTION_M): the junctions.
+func _joins(line: PackedVector2Array, id: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var rr: Rect2 = _rect(line).grow(JUNCTION_M)
+	for o: Dictionary in md.roads():
+		if int(o["id"]) == id:
+			continue
+		for v: Vector2 in MapData.poly(o["points"]):
+			if rr.has_point(v):
+				var pr: Vector2 = _project(line, v)
+				if pr.x <= JUNCTION_M:
+					out.append(pr.y)
+	return out
+
+
+func _clear_of(joins: PackedFloat32Array, m: float) -> bool:
+	for j: float in joins:
+		if absf(j - m) < TAPER_M:
+			return false
+	return true
 
 
 # --- the landmarks -------------------------------------------------------------------------------------------------------
@@ -267,11 +317,47 @@ func _landmarks() -> void:
 	_check(mr.size() == 4, "four mini roundabouts")
 	for e: Array in mr:
 		_check(e.size() == 3 and float(e[2]) >= 2.5 and float(e[2]) <= 7.0 and _route_dist(e) < 10.0, "mini roundabout %s on the route" % str(e))
+		# S4: the island stays clear (a kerb width) of every named road's ribbon, drawn with flat ends as MapBuilder does;
+		# the 14 m N2 / Anh Đào ways end on the loop ring, 5.5-5.9 m from the centre
+		var c := Vector2(float(e[0]), float(e[1]))
+		for r: Dictionary in md.roads():
+			if str(r["name"]) == "" or int(r["lanes"]) <= 0:
+				continue
+			var p: PackedVector2Array = MapData.poly(r["points"])
+			if not _rect(p).grow(20.0).has_point(c):
+				continue
+			var gap: float = _ribbon_dist(p, float(r["width"]) * 0.5, c) - float(e[2])
+			_check(gap >= KERB_W, "mini roundabout %s: island %.2f m into %s %d" % [str(e), -gap, str(r["name"]), int(r["id"])])
 	var br: Array = md.landmark("d2b_bridge")
 	_check(br.size() == 4 and _route_dist([br[0], br[1]]) < 5.0 and _route_dist([br[2], br[3]]) < 5.0, "the D2B bridge on the route")
 	for k2: String in ["vinbus_depot", "night_market"]:
 		var bx: Array = md.landmark(k2)
 		_check(bx.size() == 4 and float(bx[0]) < float(bx[2]) and float(bx[1]) < float(bx[3]), "%s is [x0, z0, x1, z1]" % k2)
+	# S5: the mall plaza [x, z, yaw, width, depth] in front of the entrance, free of road aprons and footprints
+	var mp: Array = md.landmark("mall_plaza")
+	var me: Array = md.landmark("mall_entrance")
+	if _check(mp.size() == 5 and float(mp[3]) >= 40.0 and float(mp[4]) >= 10.0 and is_equal_approx(float(mp[2]), float(me[2]))
+			and Vector2(float(mp[0]), float(mp[1])).distance_to(Vector2(float(me[0]), float(me[1]))) < 0.1, "mall_plaza at the entrance, 40 m wide"):
+		var out: Vector2 = Vector2(0.0, -1.0).rotated(-deg_to_rad(float(mp[2])))     # -Z turned by yaw: the outward normal
+		var across := Vector2(-out.y, out.x)
+		var o := Vector2(float(mp[0]), float(mp[1]))
+		var mall: Variant = _building(1115566351)
+		_check(mall != null and not Geometry2D.is_point_in_polygon(o + out * 2.0, MapData.poly((mall as Dictionary)["outer"]))
+			and Geometry2D.is_point_in_polygon(o - out * 2.0, MapData.poly((mall as Dictionary)["outer"])), "mall_entrance yaw points out of the mall")
+		for k: float in [-0.5, 0.0, 0.5]:
+			for t: float in [0.5, float(mp[4])]:
+				var q: Vector2 = o + across * float(mp[3]) * k + out * t
+				for r: Dictionary in md.roads():
+					if int(r["lanes"]) > 0:
+						var rp: PackedVector2Array = MapData.poly(r["points"])
+						if _rect(rp).grow(40.0).has_point(q):
+							_check(_line_dist(rp, q) >= float(r["width"]) * 0.5 + KERB_W + float(r.get("walk", 3.0)) - 0.05,
+								"mall plaza point %s on %s's apron" % [str(q), str(r["name"])])
+				var inside: bool = false
+				for b: Dictionary in md.buildings():
+					if int(b["id"]) != 1115566351 and Geometry2D.is_point_in_polygon(q, MapData.poly(b["outer"])):
+						inside = true
+				_check(not inside, "mall plaza point %s inside a footprint" % str(q))
 	var gate: Array = md.landmark("vgp_gate")
 	_check(gate.size() == 3, "vgp_gate [x, z, yaw]")
 	var eagle: Array = md.landmark("golden_eagle")
@@ -368,7 +454,32 @@ func _podium_plan() -> void:
 			_check(c >= lo and c <= hi, "cell_of(%s, %d) = %d in %d..%d" % [kind2, s, c, lo, hi])
 			hit[c] = true
 		_check(hit.size() == hi - lo + 1, "cell_of(%s) reaches every cell of its kind" % kind2)
-	print("  podium plan over %d bays: %s" % [n, ", ".join(shares)])
+	# S6: bays(b) on the raw JSON ring: one entry per edge, the bays fill the edge, the normal points out
+	var n_edges: int = 0
+	var n_bays: int = 0
+	for b: Dictionary in md.buildings():
+		if str(b.get("skin", "")) == "":
+			continue
+		var ring: PackedVector2Array = MapData.poly(b["outer"])
+		var es: Array = PodiumPlan.bays(b)
+		_check(es.size() == ring.size() - 1, "%d: one bays() entry per edge" % int(b["id"]))
+		for e: Dictionary in es:
+			var i: int = int(e["edge"])
+			var length: float = ring[i].distance_to(ring[i + 1])
+			n_edges += 1
+			n_bays += int(e["count"])
+			_check(int(e["count"]) == floori(length / PodiumPlan.BAY_M) and absf(float(e["count"]) * float(e["width"]) - (length if int(e["count"]) > 0 else 0.0)) < 0.01,
+				"%d edge %d: %d bays fill %.2f m" % [int(b["id"]), i, int(e["count"]), length])
+			if int(e["count"]) == 0:
+				continue
+			var nrm: Vector2 = e["normal"]
+			var mid: Vector2 = PodiumPlan.bay_mid(e, int(e["count"]) / 2)
+			_check(absf(nrm.length() - 1.0) < 0.001 and not Geometry2D.is_point_in_polygon(mid + nrm * 0.05, ring)
+				and Geometry2D.is_point_in_polygon(mid - nrm * 0.05, ring), "%d edge %d: the normal points out" % [int(b["id"]), i])
+			var c: int = PodiumPlan.cell_for(int(b["id"]), i, 0)
+			_check(c == PodiumPlan.cell_of(PodiumPlan.bay_kind(int(b["id"]), i, 0), PodiumPlan.seed_of(int(b["id"]), i, 0)), "cell_for = cell_of(bay_kind, seed_of)")
+	_check(n_bays > 1000, "bays over the skinned towers (%d on %d edges)" % [n_bays, n_edges])
+	print("  podium plan over %d bays: %s; bays(): %d bays on %d edges" % [n, ", ".join(shares), n_bays, n_edges])
 
 
 func _city_props() -> void:
@@ -380,6 +491,7 @@ func _city_props() -> void:
 	var tall: ArrayMesh = CityProps.date_palm_mesh(20.0)
 	_check(absf(tall.get_aabb().end.y - 8.0) < 0.3, "date palm height clamped to 8 m")
 	_check(m5.surface_get_material(0) == CityProps.material(), "date palm uses the shared material")
+	_check(CityProps.material().vertex_color_is_srgb, "the props' vertex colours are read as sRGB")
 	var xf: Array = []
 	for i: int in range(12):
 		xf.append(Transform3D(Basis(), Vector3(float(i) * 9.0, 0.0, 0.0)))
@@ -390,8 +502,11 @@ func _city_props() -> void:
 		"multimesh: 12 instances under the parent, range 100 m")
 	if DisplayServer.get_name() != "headless":      # the headless dummy renderer keeps no instance buffer
 		_check(near.multimesh.get_instance_transform(11).origin.is_equal_approx(Vector3(99.0, 0.0, 0.0)), "multimesh keeps the transforms")
-	_check(near.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		"shadows only for near fields")
+	_check(near.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and near.get_child_count() == 0, "a near field casts from itself")
+	var sh: MultiMeshInstance3D = far.get_node_or_null("Shadow") as MultiMeshInstance3D
+	_check(far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and sh != null and sh.multimesh == far.multimesh
+		and sh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and is_equal_approx(sh.visibility_range_end, CityProps.SHADOW_MAX_M),
+		"a far field: no shadow from the node, a shared shadows-only child up to 120 m")
 	_check(far.get_parent() == null, "multimesh with no parent stays loose")
 	far.free()
 	root.free()
@@ -438,6 +553,20 @@ static func _project(p: PackedVector2Array, q: Vector2) -> Vector2:
 
 static func _line_dist(p: PackedVector2Array, q: Vector2) -> float:
 	return _project(p, q).x
+
+
+## Distance from q to the ribbon of half width hw along the polyline, with flat ends (MapBuilder._emit_ribbon).
+static func _ribbon_dist(p: PackedVector2Array, hw: float, q: Vector2) -> float:
+	var best: float = 1e18
+	for i: int in range(p.size() - 1):
+		var l: float = p[i].distance_to(p[i + 1])
+		if l <= 0.0:
+			continue
+		var u: Vector2 = (p[i + 1] - p[i]) / l
+		var along: float = (q - p[i]).dot(u)
+		var side: float = absf((q - p[i]).cross(u))
+		best = minf(best, Vector2(maxf(0.0, maxf(-along, along - l)), maxf(0.0, side - hw)).length())
+	return best
 
 
 ## Smallest distance between a polyline and a polygon outline (0 when a polyline vertex is inside).
