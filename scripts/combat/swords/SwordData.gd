@@ -51,7 +51,10 @@ const HP_SCALE_EASY: float = 1.1
 ## Wave 7 (plan 2026-11-17-w7-input.md): Thường 2.3 -> 2.6. The 0.3 s counter window lets the sloppy bot parry most
 ## slashes it reads, which took the Day 5 duel and the Day 7 katana under one fail per run; 2.6 gives 1.25 / 1.08 / 1.46
 ## (Day 5, Day 7 katana, Day 7 saber, 24 seeds). A shorter parry stagger was tried first and made them easier.
-const DMG_SCALE: float = 2.6
+## Wave 8 fix round (review B1): Thường 2.6 -> 3.1. After TEMPO_K 0.57 the three duels stood at 0.78 / 0.75 / 1.31 fails
+## a run over 32 seeds, and Za Mẫn's HP x1.1 did not move Day 5 (0.72); 2.9 and 3.0 left the Day 7 katana floor on 1.00,
+## 3.1 gives 1.25 / 1.28 / 1.75. The tells (TELL_S), the counter window and Dễ (1.2) stay.
+const DMG_SCALE: float = 3.1
 const DMG_SCALE_EASY: float = 1.2
 
 
@@ -71,8 +74,9 @@ static func dmg_scale() -> float:
 ## Wave 8 (spec 16.6 / 17.1, the pressure lever after the last-third one): the phase marks and the input help took the
 ## sloppy bot's Day 5 duel to 0.81 fails a run and Day 7's katana floor to 0.56-0.75 on Thường, and the last third
 ## alone barely moved them (most fails come before 33 %), so Thường's tempo goes 0.7 -> 0.63 (he attacks about 10 %
-## more often all fight); the glints and Dễ are untouched. Fix round (review B1): 0.63 -> 0.57 (Day 5 0.78, Day 7's
-## floor 0.91 over 32 seeds).
+## more often all fight); the glints and Dễ are untouched. Fix round (review B1): 0.63 -> 0.57, the reviewer's lever;
+## with the honest bots it did not lift them (Day 5 0.78 -> 0.78, Day 7's floor 0.91 -> 0.75 over 32 seeds), so
+## DMG_SCALE went up as well.
 const TEMPO_K: float = 0.57
 const TEMPO_K_EASY: float = 1.0
 
