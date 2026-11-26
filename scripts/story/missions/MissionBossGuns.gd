@@ -46,7 +46,7 @@ const STUB_H: float = 0.35
 const T_SHATTER: String = "Bình cổ vỡ! Chỗ nấp sập rồi!"
 ## T2: his aimed volley.
 const VOLLEY_FIRST_S: float = 3.0
-const VOLLEY_EVERY: float = 7.0
+const VOLLEY_EVERY: float = 6.0   # w8-fight fix round (review B1): 7.0 -> 6.0 on Thường; the 1 s telegraph and Dễ unchanged
 const VOLLEY_EVERY_EASY: float = 9.5
 const VOLLEY_TELE_S: float = 1.0
 const VOLLEY_TELE_EASY: float = 1.4
