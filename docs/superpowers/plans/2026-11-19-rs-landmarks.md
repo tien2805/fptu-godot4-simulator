@@ -138,3 +138,14 @@ the test checks every shape.
      		extra.append_array((load("res://scripts/city/Landmarks.gd") as Script).call("keepout", m))
      ```
   The cache is a static var, filled on the first call. All three callers run on the main thread at build time.
+- [x] **S1. The map index.**
+  - Buildings are indexed by their bounding box, in every site cell the box touches, not by their first vertex.
+  - `site_points()` comes from the builders' own constants: `LUMIERE_KEY`, `ROUTE_START`, and the box centres of
+    `DEPOT_AREA`, `RAINBOW_POND` and `EAGLE_WATER` read from MapData, plus `SITE_KEYS`. The duplicated `SITE_POINTS`
+    table is gone.
+  - `building_gap`, `road_gap` and `nearest_road` count every query that reaches past the indexed cells and
+    `push_warning` once (`unindexed_queries`).
+  - test_landmarks has an independent checker: plain distances over every `md.roads()` and `md.buildings()`, with no
+    grid and no site filter. It checks every collider sample (off roads, footways and footprints), the gate pylons, the
+    mast and the gantry posts, and that the index gives the same gap as the checker at every collider sample.
+    `unindexed_queries` must stay 0.

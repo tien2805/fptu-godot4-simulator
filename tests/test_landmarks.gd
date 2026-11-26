@@ -33,6 +33,7 @@ func _initialize() -> void:
 		return
 	lm = Landmarks.build(md)
 	print("  build_ms = %d, colliders = %d, texts = %s" % [lm.build_ms, lm.collider_count, str(lm.texts)])
+	_bf_prepare(md)
 	_landmarks_present(md)
 	_rules()
 	_gate(md)
@@ -93,6 +94,7 @@ func _rules() -> void:
 	var bad_cine: Array[String] = []
 	var bad_glow: Array[String] = []
 	var ticking: Array[String] = []
+	var index_disagrees: Array[String] = []
 	var stack: Array[Node] = [lm]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -107,11 +109,19 @@ func _rules() -> void:
 			var p := Vector2(w.x, w.z)
 			var samples: PackedVector2Array = _footprint(cs)
 			var worst: float = INF
-			for q: Vector2 in samples:
-				worst = minf(worst, lm.road_gap(q, 4.0))
+			var inside: bool = false
+			for q: Vector2 in samples:     # the brute-force checker over MapData, not the landmarks' index
+				var bf: float = _bf_road_gap(q)
+				worst = minf(worst, bf)
+				if absf(minf(bf, 4.0) - lm.road_gap(q, 4.0)) > 0.01 or absf(minf(_bf_building_gap(q), 6.0) - lm.building_gap(q, 6.0)) > 0.01:
+					index_disagrees.append("%s at (%.1f, %.1f)" % [str(lm.get_path_to(cs)), q.x, q.y])
+				if _bf_building_gap(q, Landmarks.EAGLE_PLINTH_ID) < 0.0:
+					inside = true
 			var why: String = ""
 			if worst < 0.0:
 				why += " on a road, apron or footway (%.1f m)" % worst
+			if inside:
+				why += " inside a building footprint"
 			if lm.anchor_gap(p) < Landmarks.ANCHOR_CLEAR_M:
 				why += " near an anchor (%.1f m)" % lm.anchor_gap(p)
 			if lm.cine_gap(p) < Landmarks.CINE_CLEAR_M:
@@ -134,11 +144,68 @@ func _rules() -> void:
 				if not gi.is_in_group(&"vice_neon") or gi.visible:
 					bad_glow.append(str(lm.get_path_to(gi)))
 	_check(shapes == lm.collider_count, "collider count matches the shapes (%d)" % shapes)
-	_check(bad_col.is_empty(), "every collider is off the roads and footways, 8 m from anchors, 45 m from stages: %s" % str(bad_col))
+	_check(bad_col.is_empty(), "every collider is off the roads, footways and footprints (checked on MapData directly), 8 m from anchors, 45 m from stages: %s" % str(bad_col))
+	_check(index_disagrees.is_empty(), "the landmarks' map index agrees with the brute-force checker at every collider: %s" % str(index_disagrees))
+	_check(lm.unindexed_queries == 0, "no map query reached past the index (%d)" % lm.unindexed_queries)
 	_check(bad_vis.is_empty(), "every mesh has a visibility range: %s" % str(bad_vis))
 	_check(bad_cine.is_empty(), "no mesh within 45 m of a baked cinematic stage: %s" % str(bad_cine))
 	_check(bad_glow.is_empty(), "night overlays are in vice_neon and hidden at build: %s" % str(bad_glow))
 	_check(ticking.is_empty(), "nothing processes per frame: %s" % str(ticking))
+
+
+# The independent checker: plain distances over every road and building of MapData (no grid, no site filter).
+var _bf_roads: Array = []    # [PackedVector2Array, clearance (half carriageway + kerb + apron, or half ribbon), Rect2]
+var _bf_blds: Array = []     # [PackedVector2Array, Rect2, id]
+
+
+func _bf_prepare(md: MapData) -> void:
+	for rd: Dictionary in md.roads():
+		var pts: PackedVector2Array = MapData.poly(rd.get("points", []))
+		if pts.size() < 2:
+			continue
+		var clear: float = float(rd.get("width", 4.0)) * 0.5
+		if int(rd.get("lanes", 0)) > 0:
+			clear += float(rd.get("walk", Landmarks.APRON_DEFAULT)) + Landmarks.KERB_W
+		var r := Rect2(pts[0], Vector2.ZERO)
+		for q: Vector2 in pts:
+			r = r.expand(q)
+		_bf_roads.append([pts, clear, r.grow(clear)])
+	for b: Dictionary in md.buildings():
+		var ring: PackedVector2Array = MapData.poly(b.get("outer", []))
+		if ring.size() < 3:
+			continue
+		var r := Rect2(ring[0], Vector2.ZERO)
+		for q: Vector2 in ring:
+			r = r.expand(q)
+		_bf_blds.append([ring, r, int(b.get("id", 0))])
+
+
+## Clearance from p to the nearest road surface (negative = on it); INF far from every road.
+func _bf_road_gap(p: Vector2) -> float:
+	var best: float = INF
+	for r: Array in _bf_roads:
+		if not (r[2] as Rect2).grow(10.0).has_point(p):
+			continue
+		var pts: PackedVector2Array = r[0]
+		for i: int in range(pts.size() - 1):
+			best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])) - float(r[1]))
+	return best
+
+
+## Distance from p to the nearest building wall (negative inside), skipping building `skip`; INF far from all.
+func _bf_building_gap(p: Vector2, skip: int = -1) -> float:
+	var best: float = INF
+	for b: Array in _bf_blds:
+		if int(b[2]) == skip or not (b[1] as Rect2).grow(10.0).has_point(p):
+			continue
+		var ring: PackedVector2Array = b[0]
+		var d: float = INF
+		for i: int in range(ring.size()):
+			d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, ring[i], ring[(i + 1) % ring.size()])))
+		if Geometry2D.is_point_in_polygon(p, ring):
+			d = -d
+		best = minf(best, d)
+	return best
 
 
 ## The transform of n in the map frame (the Landmarks node sits at the origin; works outside the tree).
@@ -188,7 +255,7 @@ func _gate(md: MapData) -> void:
 	var a: Vector2 = Landmarks.map_point(f, Vector3(-Landmarks.GATE_HALF_SPAN, 0, 0))
 	var b: Vector2 = Landmarks.map_point(f, Vector3(Landmarks.GATE_HALF_SPAN, 0, 0))
 	_check(absf(a.distance_to(b) - 24.0) < 0.01, "pylons 24 m apart")
-	_check(lm.building_gap(a, 6.0) >= Landmarks.GATE_PYLON_CLEAR and lm.building_gap(b, 6.0) >= Landmarks.GATE_PYLON_CLEAR, "both pylons clear of footprints")
+	_check(_bf_building_gap(a) >= Landmarks.GATE_PYLON_CLEAR and _bf_building_gap(b) >= Landmarks.GATE_PYLON_CLEAR, "both pylons clear of footprints (MapData directly: %.1f, %.1f m)" % [_bf_building_gap(a), _bf_building_gap(b)])
 	var rd: Dictionary = lm.nearest_road(at)
 	_check(not rd.is_empty() and int(rd["id"]) == 1034992776 and float(rd["dist"]) < 1.0, "the gate spans Cầu Vồng 5 on its centreline")
 	_check(Landmarks.GATE_GEM_Y - Landmarks.GATE_BEAM.y * 0.5 >= 7.69, "7.7 m clear under the beam")
@@ -342,7 +409,7 @@ func _route_pieces(md: MapData) -> void:
 	if mast != null:
 		print("  mast moved %.1f m off the key to clear ground" % float(mast.get_meta("moved_m", 0.0)))
 		var mp := Vector2(mast.position.x, mast.position.z)
-		_check(lm.building_gap(mp, 6.0) >= 4.0, "the mast stands 4 m or more from the buildings")
+		_check(_bf_building_gap(mp) >= 4.0, "the mast stands 4 m or more from the buildings (MapData directly: %.1f m)" % _bf_building_gap(mp))
 		_check(mast.get_node_or_null("Glow") != null, "the red light on top at night")
 	var g: Node3D = lm.get_node_or_null("D1Gantry")
 	if g != null:
@@ -353,7 +420,7 @@ func _route_pieces(md: MapData) -> void:
 		_check(float(g.get_meta("clear_m", 0.0)) >= 5.0, "5 m clear under the gantry board")
 		for x: Variant in xs:
 			var q: Vector2 = Landmarks.map_point(g, Vector3(float(x), 0, 0))
-			_check(lm.road_gap(q, 3.0) >= 0.2, "gantry post at %.1f m stands off the carriageway and its apron" % float(x))
+			_check(_bf_road_gap(q) >= 0.2, "gantry post at %.1f m stands off the carriageway and its apron" % float(x))
 		var gk: Array = md.landmark("d1_gantry")
 		var fwd := Vector2(-sin(deg_to_rad(float(gk[2]))), -cos(deg_to_rad(float(gk[2]))))
 		var gb: Vector3 = -g.transform.basis.z
@@ -403,7 +470,7 @@ func _keepout(md: MapData) -> void:
 		var view: bool = false
 		for k: Array in ko:
 			var c: Vector2 = k[0]
-			if float(k[1]) >= Landmarks.KEEP_EAGLE_VIEW_R and c.distance_to(Vector2(en.position.x, en.position.z)) < 80.0 					and lm.road_gap(c, 3.0) < 0.5:
+			if float(k[1]) >= Landmarks.KEEP_EAGLE_VIEW_R and c.distance_to(Vector2(en.position.x, en.position.z)) < 80.0 and lm.road_gap(c, 3.0) < 0.5:
 				view = true
 		_check(view, "a view disc on the road edge in front of GOLDEN EAGLE")
 

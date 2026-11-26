@@ -91,9 +91,8 @@ const GRID_M: float = 32.0
 const SITE_MARGIN_M: float = 170.0   # map data further than this from every site is not indexed
 const SITE_KEYS: Array[String] = ["vgp_gate", "mall_entrance", "d2a_arch", "glory_sign", "golden_eagle", "oasis_pool",
 	"oasis_sign", "telecom_mast", "d1_gantry"]
-const SITE_POINTS: Array[Vector2] = [Vector2(3616.0, -470.0), Vector2(3171.0, 126.0), Vector2(3015.0, -35.0),
-	Vector2(3959.8, -330.1)]   # the depot, Lumière, the Rainbow Park pond, the route start
 var _site_cells: Dictionary = {}
+var unindexed_queries: int = 0   # map queries that reached past the indexed cells (warned once)
 const GROUND_Y: float = -0.03      # MapBuilder.GROUND_Y
 const WATER_Y: float = -0.3        # MapBuilder.WATER_Y
 
@@ -150,17 +149,19 @@ func _index() -> void:
 				_site_cells[c + Vector2i(dx, dz)] = true
 	for b: Dictionary in md.buildings():
 		var raw: Array = b.get("outer", [])
-		if raw.is_empty() or not _near_site(Vector2(float(raw[0][0]), float(raw[0][1]))):
+		if raw.size() < 3:
+			continue
+		var r := Rect2(float(raw[0][0]), float(raw[0][1]), 0.0, 0.0)
+		for v: Variant in raw:
+			r = r.expand(Vector2(float(v[0]), float(v[1])))
+		if not _rect_near_site(r):     # by its bounding box: a long footprint counts wherever it reaches a site cell
 			continue
 		var ring: PackedVector2Array = MapData.poly(raw)
 		if ring.size() >= 2 and ring[0].is_equal_approx(ring[ring.size() - 1]):
 			ring.remove_at(ring.size() - 1)
 		if ring.size() < 3:
 			continue
-		var r := Rect2(ring[0], Vector2.ZERO)
-		for q: Vector2 in ring:
-			r = r.expand(q)
-		_grid_add(_bgrid, r, _blds.size())
+		_grid_add(_bgrid, r, _blds.size(), _site_cells)
 		_blds.append([ring, r, int(b.get("id", 0))])
 	for rd: Dictionary in md.roads():
 		var pts: PackedVector2Array = MapData.poly(rd.get("points", []))
@@ -197,9 +198,19 @@ static func story_anchor_points(m: MapData) -> PackedVector2Array:
 	return out
 
 
-## The points the landmarks stand at (the index covers SITE_MARGIN_M round them).
+## The points the landmarks stand at (the index covers SITE_MARGIN_M round them): the builders' own constants (the
+## Lumière point, the route start, the depot area and the Rainbow Park pond by id) and the landmark keys.
 static func site_points(m: MapData) -> Array[Vector2]:
-	var out: Array[Vector2] = SITE_POINTS.duplicate()
+	var out: Array[Vector2] = [LUMIERE_KEY, ROUTE_START]
+	for f: Array in [[DEPOT_AREA, false], [RAINBOW_POND, true], [EAGLE_WATER, true]]:
+		for d: Dictionary in (m.water() if bool(f[1]) else m.areas()):
+			if int(d.get("id", 0)) == int(f[0]):
+				var ring: PackedVector2Array = MapData.poly(d.get("outer", []))
+				if not ring.is_empty():
+					var r := Rect2(ring[0], Vector2.ZERO)
+					for q: Vector2 in ring:
+						r = r.expand(q)
+					out.append(r.get_center())
 	for k: String in SITE_KEYS:
 		var v: Variant = m.landmark(k)
 		if v is Array and (v as Array).size() >= 2:
@@ -290,15 +301,31 @@ static func to_map(p: Vector2, yaw: float, local: Vector3) -> Vector2:
 	return p + Vector2(cos(yaw), -sin(yaw)) * local.x + Vector2(sin(yaw), cos(yaw)) * local.z
 
 
-func _near_site(q: Vector2) -> bool:
-	return _site_cells.has(Vector2i(floori(q.x / GRID_M), floori(q.y / GRID_M)))
+func _rect_near_site(r: Rect2) -> bool:
+	for cx: int in range(floori(r.position.x / GRID_M), floori(r.end.x / GRID_M) + 1):
+		for cz: int in range(floori(r.position.y / GRID_M), floori(r.end.y / GRID_M) + 1):
+			if _site_cells.has(Vector2i(cx, cz)):
+				return true
+	return false
+
+
+## The index cells within `reach` of p; a query past the indexed cells would quietly read "clear", so it warns (once).
+func _query_cells(p: Vector2, reach: float) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = _cells(p, reach)
+	for c: Vector2i in cells:
+		if not _site_cells.has(c):
+			unindexed_queries += 1
+			if unindexed_queries == 1:
+				push_warning("Landmarks: a map query at (%.0f, %.0f) reaches past the index (%.0f m round site_points); add the site to SITE_KEYS or site_points" % [p.x, p.y, SITE_MARGIN_M])
+			break
+	return cells
 
 
 ## Distance from p to the nearest building wall (negative inside a footprint), searched within `reach` m.
 func building_gap(p: Vector2, reach: float = 30.0) -> float:
 	var best: float = reach
 	var seen: Dictionary = {}
-	for cell: Vector2i in _cells(p, reach):
+	for cell: Vector2i in _query_cells(p, reach):
 		for bi: int in _bgrid.get(cell, []):
 			if seen.has(bi):
 				continue
@@ -319,7 +346,7 @@ func building_gap(p: Vector2, reach: float = 30.0) -> float:
 ## (negative = on it), searched within `reach` m.
 func road_gap(p: Vector2, reach: float = 40.0) -> float:
 	var best: float = reach
-	for cell: Vector2i in _cells(p, reach):
+	for cell: Vector2i in _query_cells(p, reach):
 		for sg: Array in _rgrid.get(cell, []):
 			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, sg[0], sg[1])
 			best = minf(best, p.distance_to(q) - float(sg[2]))
@@ -364,7 +391,7 @@ func anchor_gap(p: Vector2) -> float:
 func nearest_road(p: Vector2, reach: float = 80.0) -> Dictionary:
 	var out: Dictionary = {}
 	var best: float = reach
-	for cell: Vector2i in _cells(p, reach):
+	for cell: Vector2i in _query_cells(p, reach):
 		for sg: Array in _rgrid.get(cell, []):
 			var rd: Array = _roads[int(sg[3])]
 			if int(rd[3]) <= 0:
