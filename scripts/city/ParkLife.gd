@@ -982,7 +982,7 @@ static var _coconut: ArrayMesh = null
 
 ## White sand along the lake edge of `beach_line`, extended along the same edge to about BEACH_LEN where the land is free
 ## (25 m wide, narrower where a road or the night market comes close; it slopes under the water line); two staggered rows
-## of coconut palms behind it every 8 m; six kayaks pulled up on the sand. The data's `footbridge` is absent: no bridge.
+## of coconut palms behind it every 8 m; six kayaks pulled up on the sand in two groups of three. The data's `footbridge` is absent: no bridge.
 func _build_beach() -> void:
 	var bl: Variant = md.landmark("beach_line")
 	if not (bl is Array) or (bl as Array).size() < 2:
@@ -1066,23 +1066,25 @@ func _build_beach() -> void:
 		_place("beach_palm", p)
 	if not xf.is_empty():
 		CityProps.multimesh(self, coconut_mesh(), xf, 500.0).name = "BeachPalms"
-	# six kayaks pulled up on the sand, bows to the water
-	var step: int = maxi(2, samples.size() / 8)
+	# six kayaks pulled up on the sand in two groups of three, side by side, bows to the water
 	var placed_k: int = 0
-	var k2: int = samples.size() / 2 - step * 3
-	while placed_k < 6 and k2 < samples.size() - 1:
-		if k2 >= 1:
-			var s: Array = samples[k2]
-			var nn: Vector2 = s[1]
-			var p: Vector2 = Vector2(s[0]) + nn * minf(4.0 + float(placed_k % 2) * 1.5, float(s[2]) - 1.0)
-			if float(s[2]) > 4.0:
-				var basis := Basis.looking_at(Vector3(-nn.x, 0.0, -nn.y), Vector3.UP).rotated(Vector3.UP, 0.25 * float(placed_k % 3 - 1))
-				var cc := Vector3(p.x, 0.2, p.y)
-				g.ellipsoid(cc, Vector3(0.36, 0.17, 2.1), KAYAK_COLS[placed_k], basis, 3, 8)
-				g.ellipsoid(cc + Vector3(0.0, 0.14, 0.0), Vector3(0.22, 0.05, 0.45), Color("#26262A"), basis, 2, 6)
-				_place("kayak", p)
-				placed_k += 1
-		k2 += step
+	for frac: float in [0.38, 0.62]:
+		var k2: int = int(frac * float(samples.size() - 1))
+		while k2 < samples.size() - 1 and float(samples[k2][2]) < 6.0:
+			k2 += 1
+		if k2 < 1 or k2 >= samples.size() - 1:
+			continue
+		var s: Array = samples[k2]
+		var nn: Vector2 = s[1]
+		var along: Vector2 = (Vector2(samples[k2 + 1][0]) - Vector2(samples[k2 - 1][0])).normalized()
+		for j: int in range(3):
+			var p: Vector2 = Vector2(s[0]) + nn * (4.0 + 0.4 * float(j % 2)) + along * 1.25 * float(j - 1)
+			var basis := Basis.looking_at(Vector3(-nn.x, 0.0, -nn.y), Vector3.UP).rotated(Vector3.UP, 0.08 * float(j - 1))
+			var cc := Vector3(p.x, 0.2, p.y)
+			g.ellipsoid(cc, Vector3(0.36, 0.17, 2.1), KAYAK_COLS[placed_k], basis, 3, 8)
+			g.ellipsoid(cc + Vector3(0.0, 0.14, 0.0), Vector3(0.22, 0.05, 0.45), Color("#26262A"), basis, 2, 6)
+			_place("kayak", p)
+			placed_k += 1
 	_mesh_node("Beach", [[sand, material("sand")], [g, material("vc")]], 500.0, false)
 
 

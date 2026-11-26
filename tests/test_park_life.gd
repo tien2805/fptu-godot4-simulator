@@ -190,7 +190,16 @@ func _part_d() -> void:
 	if lens.size() == 1:
 		print("  D: beach %.0f m, %d palms, %d kayaks" % [float(lens[0]), _pts("beach_palm").size(), _pts("kayak").size()])
 		_check(float(lens[0]) >= 100.0 and float(lens[0]) <= 320.0, "beach length 100 to 320 m (%.0f)" % float(lens[0]))
-	_check(_pts("kayak").size() == 6, "six kayaks (got %d)" % _pts("kayak").size())
+	var kayaks: Array = _pts("kayak")
+	_check(kayaks.size() == 6, "six kayaks (got %d)" % kayaks.size())
+	if kayaks.size() == 6:
+		for grp: int in range(2):
+			for j: int in range(1, 3):
+				var gap: float = _xz(kayaks[grp * 3 + j]).distance_to(_xz(kayaks[grp * 3]))
+				_check(gap < 4.0, "kayak group %d: side by side (%.1f m)" % [grp, gap])
+		_check(_xz(kayaks[0]).distance_to(_xz(kayaks[3])) > 20.0, "two kayak groups apart")
+		for p: Variant in kayaks:
+			_check(pl.road_gap(_xz(p)) > 0.0, "kayak off every road")
 	_check(_pts("beach_palm").size() >= 12, "coconut palms behind the beach (got %d)" % _pts("beach_palm").size())
 	_check(md.landmark("footbridge") == null, "no footbridge in the data (skipped, reported)")
 	_all_free("beach_palm", 1.0)
