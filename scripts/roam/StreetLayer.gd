@@ -226,6 +226,7 @@ static func attach(roam: Node3D) -> Node:
 ## Builds the whole layer for `m` (no scene tree needed; the test calls it headless). `extra_keep`: more
 ## [Vector2 centre, float radius] discs to keep clear (the story anchors).
 static func build(m: MapData, extra_keep: Array = []) -> StreetLayer:
+	register_look_row()
 	var s := StreetLayer.new()
 	s.name = "StreetLayer"
 	s.md = m

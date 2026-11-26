@@ -353,7 +353,6 @@ static func attach(_roam: Node3D) -> Node:
 	var m: MapData = MapData.load_default()
 	if m == null or not (m.landmark("light_trees") is Array):
 		return null
-	register_look_row()
 	var n := ParkLife.new()
 	n.name = "ParkLife"
 	n.build(m)
@@ -443,6 +442,7 @@ static func material(key: String) -> StandardMaterial3D:
 
 ## Builds every cluster from `m`'s landmarks under this node.
 func build(m: MapData) -> void:
+	register_look_row()
 	var t0: int = Time.get_ticks_usec()
 	md = m
 	_index()

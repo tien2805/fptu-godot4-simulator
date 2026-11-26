@@ -260,7 +260,7 @@ func _check_bike_at_light_park() -> void:
 	StreetLayer.register_look_row()
 	ParkLife.register_look_row()
 	_check(LookSwitch.row_keys() == ["toa", "street", "tree"], "[Shift+F10] rows: tòa, phố, cây đèn (%s)" % str(LookSwitch.row_keys()))
-	_check(LookSwitch.extra_set("tree") == ParkLife.TREE_DEFAULT and ParkLife.tree_set == ParkLife.TREE_DEFAULT, "cây đèn starts at B")
+	_check(LookSwitch.pick("tree", "B", false) and ParkLife.tree_set == "B", "a pick on the cây đèn row reaches ParkLife")
 	var br := BikeRoam.new()
 	root.add_child(br)
 	var ls: LookSwitch = LookSwitch.attach(br) as LookSwitch
