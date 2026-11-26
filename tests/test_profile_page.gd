@@ -156,6 +156,10 @@ static func register_static() -> void:
 	StoryClasses.ensure()   # Wave 9: the class group "Lớp học" (five classes x five levels)
 	for cid: String in StoryClasses.ORDER:
 		Progress.set_level("class." + cid, StoryClasses.MAX_LEVEL)
+	StoryAllies.register_groups()   # Wave 9: the ally group "Bạn bè" (four friends x three ranks)
+	for aid: String in StoryAllies.IDS:
+		for r: int in StoryAllies.MAX_RANK:
+			Progress.mark(StoryAllies.GROUP, AllyScenes.key(aid, r + 1))
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned

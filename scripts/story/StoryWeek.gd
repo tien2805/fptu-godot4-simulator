@@ -145,7 +145,7 @@ static func class_name_of(id: String) -> String:
 
 
 ## The friends a hangout names (stream allies may add theirs here).
-const ALLY_NAMES: Dictionary = {"phuc": "Phúc", "linh": "Linh", "duy": "Anh Duy", "chu_bay": "Chú Bảy"}
+const ALLY_NAMES: Dictionary = {"phuc": "Phúc", "linh": "Linh", "duy": "Anh Duy", "bay": "Chú Bảy"}   # StoryAllies.IDS
 
 
 static func ally_name(id: String) -> String:

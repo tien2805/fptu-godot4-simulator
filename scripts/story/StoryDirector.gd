@@ -531,6 +531,7 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 	var rank: String = String(result.get("rank", ""))
 	var won: bool = String(result.get("result", "")) == "win" and StoryWeek.POINTS.has(rank)
 	var slot: bool = bool(ctx.get("slot", false)) and active and in_free_beat() and not slot_used()
+	var retake: bool = won and not slot and bool(ctx.get("slot", false)) and StoryAllies.retake_open(self, id)   # integrator line (w9-allies): Kèm cặp
 	result["class"] = id
 	var info: Dictionary = {"id": id, "level": lv, "rank": rank, "won": won, "pay": 0, "reward": "", "slot": slot,
 		"first": false, "story": active, "shell": bool(result.get("shell", false))}
@@ -550,6 +551,8 @@ func on_class_result(stage_id: int, result: Dictionary) -> void:
 			if day in STUDY_TEXT_DAYS and not bool(flags.get("study_text_%d" % day, false)):
 				flags["study_text_%d" % day] = true
 				add_text("Số lạ", T_STUDY_TEXT % days_left())
+		elif retake and StoryAllies.retake(self, id, {"level": lv, "rank": rank}):   # integrator line (w9-allies)
+			info["retake"] = true
 		if active:
 			if ctx.get("win_xf") is Transform3D:
 				spawn = ctx["win_xf"]
@@ -594,7 +597,8 @@ func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
 		out.append({"key": "V", "label": more, "fn": leave_class})
 	else:
 		out.append({"key": "Enter", "label": more, "fn": leave_class})
-	out.append({"key": "R", "label": T_REPLAY, "fn": class_retry, "retry": true})
+	var rl: String = StoryAllies.T_RETAKE if StoryAllies.retake_open(self, String(info.get("id", ""))) else T_REPLAY   # integrator line (w9-allies)
+	out.append({"key": "R", "label": rl, "fn": class_retry, "retry": true})
 	return out
 
 
