@@ -24,6 +24,19 @@ class FakeRoam extends Node3D:
 	var tod_preset: String = "night"
 
 
+## A free roam with the owner on the bike: roam_position() is the bike, the walking `player` stays hidden where he
+## mounted (FreeRoam.roam_position, phố thật parks S1).
+class BikeRoam extends FakeRoam:
+	var bike_pos := Vector3.ZERO
+	var player := Node3D.new()
+
+	func _init() -> void:
+		add_child(player)
+
+	func roam_position() -> Vector3:
+		return bike_pos
+
+
 var fails: int = 0
 var done: bool = false
 
@@ -139,6 +152,7 @@ func _process(_d: float) -> bool:
 		pn.free()
 	host.free()
 
+	_check_bike_at_light_park()
 	# put the state back
 	LookSwitch.pick("night", LookSwitch.NIGHT_DEFAULT, false)
 	LookSwitch.pick("ground", MapBuilder.GROUND_SET_DEFAULT, false)
@@ -240,8 +254,40 @@ func _check_load_path() -> void:
 	LookSwitch.pick("ground", MapBuilder.GROUND_SET_DEFAULT, false)
 
 
-func _f10() -> InputEventKey:
+## The "cây đèn" row (ParkLife.register_look_row through LookSwitch.add_row): [Shift+F10] reaches it after tòa and phố,
+## then [F10] cycles the super-tree sets wherever the owner is, on the bike too; the city night set stays.
+func _check_bike_at_light_park() -> void:
+	StreetLayer.register_look_row()
+	ParkLife.register_look_row()
+	_check(LookSwitch.row_keys() == ["toa", "street", "tree"], "[Shift+F10] rows: tòa, phố, cây đèn (%s)" % str(LookSwitch.row_keys()))
+	_check(LookSwitch.extra_set("tree") == ParkLife.TREE_DEFAULT and ParkLife.tree_set == ParkLife.TREE_DEFAULT, "cây đèn starts at B")
+	var br := BikeRoam.new()
+	root.add_child(br)
+	var ls: LookSwitch = LookSwitch.attach(br) as LookSwitch
+	if _check(ls != null, "attach gives a node for the bike roam"):
+		br.add_child(ls)
+		LookSwitch.pick("night", "B", false)
+		LookSwitch.drive = LookSwitch.DRIVE_AUTO
+		var guard: int = 0
+		while LookSwitch.drive != "tree" and guard < 6:
+			ls._unhandled_input(_f10(true))
+			guard += 1
+		_check(LookSwitch.drive == "tree" and guard == 3 and ls.label.text.contains("cây đèn"), "[Shift+F10] three times: cây đèn (%s)" % ls.label.text)
+		ls._unhandled_input(_f10())
+		_check(ParkLife.tree_set == "C" and LookSwitch.night_set == "B" and ls.label.text == "LOOK · cây đèn C · 3,2",
+				"F10 on the cây đèn row: tree B -> C, night kept (%s)" % ls.label.text)
+		_check(not LookSwitch.pick("tree", "Z", false) and ParkLife.tree_set == "C", "an unknown cây đèn set is refused")
+		ls._unhandled_input(_f10(true))
+		ls._unhandled_input(_f10())
+		_check(LookSwitch.drive == LookSwitch.DRIVE_AUTO and LookSwitch.night_set == "C", "back on tự động: F10 at night is the city night set again")
+	br.queue_free()
+	LookSwitch.pick("tree", ParkLife.TREE_DEFAULT, false)
+	LookSwitch.drive = LookSwitch.DRIVE_AUTO
+
+
+func _f10(shift: bool = false) -> InputEventKey:
 	var ev := InputEventKey.new()
 	ev.pressed = true
+	ev.shift_pressed = shift
 	ev.physical_keycode = KEY_F10
 	return ev
