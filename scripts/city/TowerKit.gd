@@ -1,0 +1,744 @@
+# File: res://scripts/city/TowerKit.gd
+# One kit for every skinned building of the wave "phố thật" (brief 2026-11-19-real-streets-brief.md, stream towers;
+# plan docs/superpowers/plans/2026-11-19-rs-towers.md). MapBuilder.build_building delegates here (its first three
+# lines) for a building whose data has a "skin" (TowerSkins.SKINS) at lod 0 or 1; lod 2 keeps the plain boxes of
+# MapBuilder._build_buildings. Microsoft footprints are never skinned. Static only, no autoload names.
+#
+# ATLAS CONTRACT (assets/textures/city_skin_<skin>.png, 512 x 768, drawn by generate_city_textures.py; enforced by
+#   tests/test_tower_kit.gd and tests/test_city_textures.py):
+#   - nine rows of 85.3 px, one storey each: row 0 the crown storey, rows 1-6 body storeys, rows 7-8 the podium.
+#     The storey -> row rule is TowerSkins.row_for (podium rows, the skin's "low" rows, its body "cycle", its "top"
+#     rows); short faces and east faces may take the skin's "short_row" / "east_row"; extra geometry (mall pleats, the
+#     Opus frame, the Ginza cornice and dormers) samples the skin's "swatch" row. v of row r = [r / 9, (r + 1) / 9]
+#     inset half a texel.
+#   - rows 0-6: u = metres along the facade / TowerSkins.TILE_M (18 m, six 3 m bays), growing to the viewer's right,
+#     0 at the viewer's left end of every run (a run = the wall between two sharp corners: every edge of a plain ring,
+#     the straight edges plus the arcs between them round a rounded corner, so the facade is continuous round it).
+#   - rows 7-8: eight shopfront cells of one bay (an edge of length L holds max(1, round(L / 3)) bays) and two storeys:
+#     row 8 the ground storey, row 7 the storey above (the sign above the 4.0 m canopy). On a FRONT edge (a carriageway
+#     within FRONT_REACH_M in front of it) each bay shows the cell PodiumPlan.cell_of(PodiumPlan.bay_kind(id, edge,
+#     bay), PodiumPlan.mix(id, edge, bay)) on both storeys, never mirrored; a podium of one storey shows rows 7-8 squashed
+#     into it. Every other podium wall shows row 8 of a hashed cell on every podium storey (no sign on back walls).
+#     Ginza ("arcade_m"): its tall ground storey (TowerSkins "ground_h") shows rows 7-8 as one continuous arcade strip,
+#     u = metres / arcade_m.
+#   - UV2 (the night emission map city_skin_<skin>_e.png, 256 x 256, an 8 x 8 grid of one-bay one-storey cells):
+#     x = (bay + building shift + edge shift) / 8, y = the cell row of the storey kind: 0 the top storey (dark but the
+#     lumiere LED and the mall pleat lines), 1-6 the other storeys ((storey + shifts) mod 6 + 1), 7 the front podium (the
+#     shop cell's column, both podium storeys stretched over the row). Lumière keeps both x shifts at 0 so column 0 (the
+#     LED corner line) is always the left end of a run. ViceStyle lights it at sign_energy (TowerSkins.material carries
+#     meta facade_style "skin_<skin>").
+#   - three surfaces per building, in this order: "walls" (TowerSkins.material(skin)), "roof" (MapBuilder roof),
+#     "parapet" (TowerSkins.trim_material(): vertex colours; parapets, crowns, canopies, the plant room, entrances,
+#     hoarding). Collider: the plain footprint prism (every ring's walls up to the parapet top, the roof) as one
+#     trimesh, as an unskinned building has; every other shape of the kit is visual only. Node name and meta building_id as
+#     MapBuilder (+ meta "skin"); the floating name label as MapBuilder, never on a "skyline" building.
+# BE6 is skinned but keeps its footprint: no podium (data podium 0), no canopy, no rounded corners (its podium, lobby
+# and site are Wave 10's; the baked BE6 cinematic stages must not change).
+class_name TowerKit
+extends RefCounted
+
+const FRONT_REACH_M: float = 25.0
+const FRONT_MIN_M: float = 4.0
+const CANOPY_Y: float = 4.0
+const CANOPY_DEPTH: float = 1.6
+const CANOPY_T: float = 0.2
+const ENTRANCE_CODES: Array[String] = ["BE1", "BE2", "BE3", "BE5", "BE7"]
+const BE6_ID: int = 1308943355
+const PARAPET_H: Dictionary = {"beverly": 1.5, "glory": 2.0, "mall": 2.0, "ginza": 0.6, "opus": 0.3}
+const PARAPET_DEFAULT: float = 1.0
+const PARAPET_T: float = 0.3
+const DOOR_GLASS: Color = Color("#2A333C")
+const PLANT_ROOM: Color = Color("#C9C6BF")
+
+## Wall vertices of one building, indexed (walls need their own UV2, so they skip MapBuilder.Batch; a wall quad is
+## 4 vertices + 6 indices written in one call: the kit's build time is mostly these quads).
+class Walls:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var idx := PackedInt32Array()
+
+	## One vertical wall quad a -> c from y0 to y1 facing `out`: atlas u ua (at a) .. uc, v vt (top) .. vb (bottom);
+	## UV2 x xa .. xc, y e0 (top) .. e1. Wound clockwise seen from `out` (Godot front faces, as MapBuilder._tri).
+	func wall(a: Vector2, c: Vector2, y0: float, y1: float, ua: float, uc: float, vt: float, vb: float, xa: float, xc: float, e0: float, e1: float, out: Vector2) -> void:
+		var n0: int = verts.size()
+		verts.append(Vector3(a.x, y0, a.y))
+		verts.append(Vector3(c.x, y0, c.y))
+		verts.append(Vector3(c.x, y1, c.y))
+		verts.append(Vector3(a.x, y1, a.y))
+		var nn := Vector3(out.x, 0.0, out.y)
+		norms.append(nn)
+		norms.append(nn)
+		norms.append(nn)
+		norms.append(nn)
+		uvs.append(Vector2(ua, vb))
+		uvs.append(Vector2(uc, vb))
+		uvs.append(Vector2(uc, vt))
+		uvs.append(Vector2(ua, vt))
+		uv2s.append(Vector2(xa, e1))
+		uv2s.append(Vector2(xc, e1))
+		uv2s.append(Vector2(xc, e0))
+		uv2s.append(Vector2(xa, e0))
+		# (c0 - a0) x (c1 - a0) = (-dz, 0, dx) * h: along `out` -> swap the order (MapBuilder._tri)
+		if (c.x - a.x) * out.y - (c.y - a.y) * out.x > 0.0:
+			idx.append_array([n0, n0 + 2, n0 + 1, n0, n0 + 3, n0 + 2])
+		else:
+			idx.append_array([n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3])
+
+	## One triangle whose front faces `want` (flat normal), for the shapes that are not wall quads.
+	func tri(p0: Vector3, p1: Vector3, p2: Vector3, t0: Vector2, t1: Vector2, t2: Vector2, s0: Vector2, s1: Vector2, s2: Vector2, want: Vector3) -> void:
+		var nrm: Vector3 = (p1 - p0).cross(p2 - p0)
+		var l2: float = nrm.length_squared()
+		if l2 < 1e-10:
+			return
+		var n0: int = verts.size()
+		nrm = nrm / sqrt(l2)
+		if nrm.dot(want) < 0.0:
+			nrm = -nrm
+			idx.append_array([n0, n0 + 1, n0 + 2])
+		else:
+			idx.append_array([n0, n0 + 2, n0 + 1])
+		verts.append_array([p0, p1, p2])
+		norms.append_array([nrm, nrm, nrm])
+		uvs.append_array([t0, t1, t2])
+		uv2s.append_array([s0, s1, s2])
+
+	func arrays() -> Array:
+		var a: Array = []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = verts
+		a[Mesh.ARRAY_NORMAL] = norms
+		a[Mesh.ARRAY_TEX_UV] = uvs
+		a[Mesh.ARRAY_TEX_UV2] = uv2s
+		a[Mesh.ARRAY_INDEX] = idx
+		return a
+
+
+# ===========================================================================
+# PUBLIC API
+# ===========================================================================
+
+## True when the kit builds `b`: a known skin, not a Microsoft footprint, at lod 0 or 1.
+static func handles(b: Dictionary, o: Dictionary) -> bool:
+	if not b.has("skin") or not TowerSkins.has(str(b["skin"])):
+		return false
+	if MapBuilder.is_msft(b):
+		return false
+	return int(o.get("lod", 0)) < 2
+
+
+## Builds one skinned building under `parent` (header). Returns the MeshInstance3D (null for a broken outline).
+static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3D:
+	var o: Dictionary = MapBuilder._defaults(opts)
+	var skin: String = str(b["skin"])
+	var s: Dictionary = TowerSkins.SKINS[skin]
+	var bid: int = int(b.get("id", 0))
+	var levels: int = MapBuilder._building_levels(b)
+	var height: float = MapBuilder._building_height(b)
+	var outer: PackedVector2Array = MapBuilder._open(MapData.poly(b.get("outer", [])))
+	if outer.size() < 3:
+		return null
+	var inners: Array = []
+	for ring: Variant in b.get("inner", []):
+		var r: PackedVector2Array = MapBuilder._open(MapData.poly(ring))
+		if r.size() >= 3:
+			inners.append(r)
+	var name: String = MapBuilder.building_node_name(b)
+	var podium: int = clampi(int(b.get("podium", 0)), 0, maxi(0, levels - 1))
+	if bid == BE6_ID:
+		podium = 0
+	var ctx: Dictionary = {"skin": skin, "s": s, "bid": bid, "levels": levels, "height": height, "podium": podium,
+		"crown": str(b.get("crown", "flat")), "name": name, "ys": _storey_ys(s, levels, height),
+		"xs": 0 if skin == "lumiere" else int(MapBuilder._hash01(bid, 7) * 8.0) % 8,
+		"ys_shift": int(MapBuilder._hash01(bid, 8) * 6.0) % 6}
+	var W := Walls.new()
+	var rb := MapBuilder.Batch.new()
+	var pb := MapBuilder.Batch.new()
+	pb.col_on = true
+	var base: Dictionary = _ring_data(outer, false)
+	var longest: float = 0.0
+	for sg: Dictionary in base["segs"]:
+		longest = maxf(longest, float(sg["len"]))
+	ctx["longest"] = longest
+	var rings: Array = [base]
+	for ri: int in range(inners.size()):
+		var rd: Dictionary = _ring_data(inners[ri], true)
+		for sg: Dictionary in rd["segs"]:
+			sg["edge"] = int(sg["edge"]) + 64 * (ri + 1)
+			sg["front"] = false
+		rings.append(rd)
+	# walls, storey by storey
+	for rd: Dictionary in rings:
+		_emit_ring(W, ctx, rd)
+	# roof, parapet, plant room
+	var top_ring: PackedVector2Array = base["ring"]
+	var n0: int = rb.n
+	for piece: PackedVector2Array in MapBuilder._subtract([top_ring], inners):
+		MapBuilder._emit_polygon(rb, piece, height, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
+	if rb.n == n0:
+		MapBuilder._emit_polygon(rb, top_ring, height, Vector3.UP, 1.0 / MapBuilder.ROOF_TILE_M)
+	var ph: float = float(PARAPET_H.get(skin, PARAPET_DEFAULT))
+	pb.col = TowerSkins.color(skin, "crown")
+	MapBuilder._emit_parapet(pb, top_ring, height, ph, PARAPET_T, false)
+	for r: PackedVector2Array in inners:
+		MapBuilder._emit_parapet(pb, r, height, ph, PARAPET_T, true)
+	if levels >= 10 and inners.is_empty():
+		var c: Vector2 = MapBuilder._centroid(top_ring)
+		if Geometry2D.is_point_in_polygon(c, top_ring):
+			pb.col = PLANT_ROOM
+			MapBuilder._emit_box(pb, Vector3(c.x, height + 1.3, c.y), Vector3(6.0, 2.6, 4.0))
+			if MapBuilder._roof_lights != null:
+				(MapBuilder._roof_lights as Array).append(Vector3(c.x + 2.6, height + 2.6 + MapBuilder.ROOF_LIGHT_SIZE * 0.5, c.y + 1.6))
+	# podium canopies and the BE entrance
+	_emit_canopies(pb, ctx, base)
+	var entrance: Dictionary = {}
+	if name in ENTRANCE_CODES and podium > 0:
+		entrance = _emit_entrance(pb, ctx, base)
+	# the mesh: walls, roof, parapet (header)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, W.arrays())
+	mesh.surface_set_name(0, "walls")
+	mesh.surface_set_material(0, TowerSkins.material(skin))
+	rb.st.commit(mesh)
+	mesh.surface_set_name(1, "roof")
+	mesh.surface_set_material(1, MapBuilder.materials()["roof"])
+	pb.st.commit(mesh)
+	mesh.surface_set_name(2, "parapet")
+	mesh.surface_set_material(2, TowerSkins.trim_material())
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.name = name
+	mi.set_meta("building_id", bid)
+	mi.set_meta("skin", skin)
+	parent.add_child(mi)
+	if bool(o["colliders"]):
+		_add_footprint_collider(mi, rings, height + ph)
+	if bool(o["labels"]) and int(o["lod"]) == 0:
+		if not entrance.is_empty():
+			_add_plaque(mi, name, entrance)
+		if not bool(b.get("skyline", false)):
+			_add_name_label(mi, b, outer, height + ph)
+	return mi
+
+
+# ===========================================================================
+# WALLS
+# ===========================================================================
+
+## Bottom y of every storey (and the roof at the end): even storeys, or a tall ground storey (TowerSkins "ground_h").
+static func _storey_ys(s: Dictionary, levels: int, height: float) -> PackedFloat32Array:
+	var ys := PackedFloat32Array()
+	var gh: float = float(s.get("ground_h", 0.0))
+	if gh > 0.0 and levels > 1 and gh < height * 0.6:
+		ys.append(0.0)
+		var rest: float = (height - gh) / float(levels - 1)
+		for k: int in range(1, levels + 1):
+			ys.append(gh + rest * float(k - 1))
+	else:
+		for k: int in range(levels + 1):
+			ys.append(height * float(k) / float(levels))
+	return ys
+
+
+## A ring with its wall segments: [{a, c, len, out (outward), ua, uc (atlas u at a and c), edge}], u per run (header).
+## `sharp` flags the vertices where a run starts (null = every vertex), `src` the source edge of every segment.
+static func _ring_data(ring: PackedVector2Array, inward: bool, sharp: PackedByteArray = PackedByteArray(), src: PackedInt32Array = PackedInt32Array()) -> Dictionary:
+	var n: int = ring.size()
+	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
+	var segs: Array = []
+	for i: int in range(n):
+		var a: Vector2 = ring[i]
+		var c: Vector2 = ring[(i + 1) % n]
+		var d: Vector2 = c - a
+		var len: float = d.length()
+		if len < 0.01:
+			continue
+		var outward: Vector2 = -Vector2(-d.y, d.x) / len * sgn
+		if inward:
+			outward = -outward
+		segs.append({"a": a, "c": c, "len": len, "out": outward, "i": i, "edge": src[i] if src.size() == n else i,
+			"flip": d.dot(Vector2(outward.y, -outward.x)) < 0.0})
+	# runs: from a sharp vertex to the next one (every vertex sharp without flags; vertex 0 if none is)
+	var m: int = segs.size()
+	if m == 0:
+		return {"ring": ring, "segs": segs}
+	var starts: Array = []
+	for j: int in range(m):
+		var vi: int = int(segs[j]["i"])
+		if sharp.size() != n or sharp[vi] != 0:
+			starts.append(j)
+	if starts.is_empty():
+		starts.append(0)
+	for si: int in range(starts.size()):
+		var j0: int = starts[si]
+		var j1: int = starts[(si + 1) % starts.size()]
+		var run: Array = []
+		var j: int = j0
+		while true:
+			run.append(j)
+			j = (j + 1) % m
+			if j == j1:
+				break
+		var total: float = 0.0
+		for jj: int in run:
+			total += float(segs[jj]["len"])
+		var acc: float = 0.0
+		for jj: int in run:
+			var sg: Dictionary = segs[jj]
+			var l: float = float(sg["len"])
+			if bool(sg["flip"]):
+				sg["ua"] = (total - acc) / TowerSkins.TILE_M
+				sg["uc"] = (total - acc - l) / TowerSkins.TILE_M
+			else:
+				sg["ua"] = acc / TowerSkins.TILE_M
+				sg["uc"] = (acc + l) / TowerSkins.TILE_M
+			acc += l
+	return {"ring": ring, "segs": segs}
+
+
+## The walls of every storey on every segment of a ring (segment by segment: the hot loop of the kit, so everything
+## per segment and per storey is looked up once).
+static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary) -> void:
+	var skin: String = ctx["skin"]
+	var s: Dictionary = ctx["s"]
+	var levels: int = ctx["levels"]
+	var podium: int = ctx["podium"]
+	var ys: PackedFloat32Array = ctx["ys"]
+	var xs: float = float(ctx["xs"])
+	var ys_shift: int = ctx["ys_shift"]
+	var arcade: bool = float(s["arcade_m"]) > 0.0
+	var east_row: int = int(s["east_row"])
+	var short_row: int = int(s["short_row"])
+	var short_len: float = minf(20.0, float(ctx["longest"]) * 0.5)
+	var lumi: bool = skin == "lumiere"
+	var rows := PackedInt32Array()
+	var shifts := PackedFloat32Array()
+	for k: int in range(levels):
+		rows.append(TowerSkins.row_for(skin, k, levels, podium))
+		shifts.append(TowerSkins.u_shift(skin, k, podium, levels))
+	var rv0 := PackedFloat32Array()
+	var rv1 := PackedFloat32Array()
+	for r: int in range(TowerSkins.ROWS):
+		rv0.append(_row_v0(r))
+		rv1.append(_row_v1(r))
+	var ev0 := PackedFloat32Array()
+	var ev1 := PackedFloat32Array()
+	for r: int in range(8):
+		ev0.append(_erow_v0(r))
+		ev1.append(_erow_v1(r))
+	for sg: Dictionary in rd["segs"]:
+		var edge: int = int(sg["edge"])
+		var es_x: int = 0 if lumi else (edge * 3) % 8
+		var es_y: int = (edge * 5) % 6
+		var a: Vector2 = sg["a"]
+		var c: Vector2 = sg["c"]
+		var out: Vector2 = sg["out"]
+		var ua0: float = sg["ua"]
+		var uc0: float = sg["uc"]
+		var east: bool = east_row >= 0 and out.x > 0.7
+		var short: bool = short_row >= 0 and float(sg["len"]) < short_len
+		var xa: float = (ua0 * 6.0 + xs + float(es_x)) / 8.0
+		var xc: float = (uc0 * 6.0 + xs + float(es_x)) / 8.0
+		for k: int in range(levels):
+			var erow: int = 0 if k == levels - 1 else 1 + (k + ys_shift + es_y) % 6
+			if k < podium:
+				_emit_podium_storey(W, ctx, sg, k, ys[k], ys[k + 1], erow)
+				continue
+			if k == 0 and arcade:
+				_emit_arcade(W, ctx, sg, ys[k], ys[k + 1])
+				continue
+			var row: int = rows[k]
+			if east and k > 0:
+				row = east_row
+			elif short and row != 0:
+				row = short_row
+			var sh: float = shifts[k]
+			W.wall(a, c, ys[k], ys[k + 1], ua0 + sh, uc0 + sh, rv0[row], rv1[row], xa, xc, ev0[erow], ev1[erow], out)
+
+
+static func _row_v0(row: int) -> float:
+	return float(row) / float(TowerSkins.ROWS) + 0.5 / TowerSkins.ATLAS_PX.y
+
+
+static func _row_v1(row: int) -> float:
+	return float(row + 1) / float(TowerSkins.ROWS) - 0.5 / TowerSkins.ATLAS_PX.y
+
+
+static func _erow_v0(row: int) -> float:
+	return float(row) / 8.0 + 0.5 / 256.0
+
+
+static func _erow_v1(row: int) -> float:
+	return float(row + 1) / 8.0 - 0.5 / 256.0
+
+
+## A podium storey on one segment (header rows 7-8): a front segment bay by bay (the PodiumPlan cell of every bay,
+## cached on the segment for both storeys); any other podium wall as one quad of row 8 with u = metres / 24 (the eight
+## shopfronts in a row, shifted per edge) and the body emission cells.
+static func _emit_podium_storey(W: Walls, ctx: Dictionary, sg: Dictionary, k: int, y0: float, y1: float, erow: int) -> void:
+	var podium: int = ctx["podium"]
+	var out: Vector2 = sg["out"]
+	var edge: int = sg["edge"]
+	if not _is_front(sg):
+		var ks: float = TowerSkins.TILE_M / (TowerSkins.BAY_M * float(TowerSkins.PODIUM_CELLS))
+		var off: float = float(PodiumPlan.mix(int(ctx["bid"]), edge + 101, 0) % TowerSkins.PODIUM_CELLS) / 8.0
+		var ua: float = float(sg["ua"])
+		var uc: float = float(sg["uc"])
+		var xo: float = float((edge * 3 + int(ctx["xs"])) % 8)
+		W.wall(sg["a"], sg["c"], y0, y1, ua * ks + off, uc * ks + off, _row_v0(8), _row_v1(8),
+			(ua * 6.0 + xo) / 8.0, (uc * 6.0 + xo) / 8.0, _erow_v0(erow), _erow_v1(erow), out)
+		return
+	var a: Vector2 = sg["a"]
+	var c: Vector2 = sg["c"]
+	var cells: PackedInt32Array = _front_cells(ctx, sg)
+	var bays: int = cells.size()
+	var flip: bool = sg["flip"]
+	var iu: float = 0.5 / TowerSkins.ATLAS_PX.x
+	var vt: float
+	var vb: float
+	if podium == 1:
+		vt = _row_v0(7)
+		vb = _row_v1(8)
+	else:
+		vt = _row_v0(8 if k == 0 else 7)
+		vb = _row_v1(8 if k == 0 else 7)
+	# both podium storeys stretched over emission row 7, the top storey on the upper part
+	var e0: float = 7.0 / 8.0 + float(podium - 1 - k) / float(podium) / 8.0 + 0.5 / 256.0
+	var e1: float = 7.0 / 8.0 + float(podium - k) / float(podium) / 8.0 - 0.5 / 256.0
+	var pa: Vector2 = a
+	for j: int in range(bays):
+		var pc: Vector2 = a.lerp(c, float(j + 1) / float(bays))
+		var f: int = cells[j]
+		var ul: float = float(f) / 8.0 + iu
+		var ur: float = float(f + 1) / 8.0 - iu
+		var xl: float = float(f) / 8.0
+		var xr: float = float(f + 1) / 8.0
+		# u grows to the viewer's right: on a flipped segment a -> c runs to the viewer's left
+		if flip:
+			W.wall(pa, pc, y0, y1, ur, ul, vt, vb, xr, xl, e0, e1, out)
+		else:
+			W.wall(pa, pc, y0, y1, ul, ur, vt, vb, xl, xr, e0, e1, out)
+		pa = pc
+
+
+## The PodiumPlan cell of every bay of a front segment (max(1, round(len / 3)) bays), cached on the segment.
+static func _front_cells(ctx: Dictionary, sg: Dictionary) -> PackedInt32Array:
+	if sg.has("cells"):
+		return sg["cells"]
+	var bid: int = ctx["bid"]
+	var edge: int = sg["edge"]
+	var bays: int = maxi(1, roundi(float(sg["len"]) / TowerSkins.BAY_M))
+	var cells := PackedInt32Array()
+	for j: int in range(bays):
+		cells.append(PodiumPlan.cell_of(PodiumPlan.bay_kind(bid, edge, j), PodiumPlan.mix(bid, edge, j)))
+	sg["cells"] = cells
+	return cells
+
+
+## Ginza's tall ground storey: rows 7-8 as one arcade strip, u = metres / arcade_m (header).
+static func _emit_arcade(W: Walls, ctx: Dictionary, sg: Dictionary, y0: float, y1: float) -> void:
+	var s: Dictionary = ctx["s"]
+	var k_m: float = TowerSkins.TILE_M / float(s["arcade_m"])
+	var ua: float = float(sg["ua"]) * k_m
+	var uc: float = float(sg["uc"]) * k_m
+	var xa: float = float(sg["ua"]) * 6.0 / 8.0
+	var xc: float = float(sg["uc"]) * 6.0 / 8.0
+	W.wall(sg["a"], sg["c"], y0, y1, ua, uc, _row_v0(7), _row_v1(8), xa, xc, _erow_v0(7), _erow_v1(7), sg["out"])
+
+
+## Front edge: a carriageway within about FRONT_REACH_M in front of the middle (and the quarters of long edges). Without a
+## road index every edge of FRONT_MIN_M or more is a front. Cached on the segment.
+static func _is_front(sg: Dictionary) -> bool:
+	if sg.has("front"):
+		return bool(sg["front"])
+	var len: float = sg["len"]
+	var res: bool = false
+	if len >= FRONT_MIN_M:
+		if MapBuilder._carriageways.is_empty():
+			res = true
+		else:
+			var a: Vector2 = sg["a"]
+			var c: Vector2 = sg["c"]
+			var out: Vector2 = sg["out"]
+			# one probe 12 m out with an 11 m margin: a carriageway edge 1..23 m in front (the road index query is the
+			# expensive part of the kit, so the quarters of long edges are asked only when the middle finds none)
+			for t: float in ([0.5] if len < 24.0 else [0.5, 0.25, 0.75]):
+				if MapBuilder._near_carriageway(a.lerp(c, t) + out * 12.0, FRONT_REACH_M - 14.0):
+					res = true
+					break
+	sg["front"] = res
+	return res
+
+
+## Distance class of the nearest carriageway in front of a segment's middle (smaller = nearer), INF if none.
+static func _front_distance(sg: Dictionary) -> float:
+	var mid: Vector2 = (sg["a"] as Vector2).lerp(sg["c"], 0.5)
+	var out: Vector2 = sg["out"]
+	for d: float in [3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0]:
+		if MapBuilder._near_carriageway(mid + out * d, 1.5):
+			return d
+	return INF
+
+
+# ===========================================================================
+# PODIUM CANOPY, ENTRANCE
+# ===========================================================================
+
+## A 1.6 m canopy slab at CANOPY_Y along every front segment of the podium (parapet surface).
+static func _emit_canopies(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> void:
+	if int(ctx["podium"]) <= 0:
+		return
+	pb.col = TowerSkins.color(ctx["skin"], "canopy")
+	var y: float = minf(CANOPY_Y, float((ctx["ys"] as PackedFloat32Array)[int(ctx["podium"])]) - 0.3)
+	for sg: Dictionary in rd["segs"]:
+		if not _is_front(sg):
+			continue
+		var a: Vector2 = sg["a"]
+		var c: Vector2 = sg["c"]
+		var d: Vector2 = (c - a).normalized()
+		_slab(pb, a + d * 0.3, c - d * 0.3, sg["out"], 0.0, CANOPY_DEPTH, y - CANOPY_T, y)
+
+
+## A box hugging a wall: from `a` to `c` (on the wall line), from `off` to `off + depth` along `out`, y0 .. y1.
+static func _slab(pb: MapBuilder.Batch, a: Vector2, c: Vector2, out: Vector2, off: float, depth: float, y0: float, y1: float) -> void:
+	var a0: Vector2 = a + out * off
+	var c0: Vector2 = c + out * off
+	var a1: Vector2 = a + out * (off + depth)
+	var c1: Vector2 = c + out * (off + depth)
+	var o3 := Vector3(out.x, 0.0, out.y)
+	var d: Vector2 = (c - a).normalized()
+	var d3 := Vector3(d.x, 0.0, d.y)
+	var uv := Vector2.ZERO
+	MapBuilder._quad(pb, Vector3(a0.x, y1, a0.y), Vector3(c0.x, y1, c0.y), Vector3(c1.x, y1, c1.y), Vector3(a1.x, y1, a1.y), uv, uv, uv, uv, Vector3.UP)
+	MapBuilder._quad(pb, Vector3(a0.x, y0, a0.y), Vector3(c0.x, y0, c0.y), Vector3(c1.x, y0, c1.y), Vector3(a1.x, y0, a1.y), uv, uv, uv, uv, Vector3.DOWN)
+	MapBuilder._quad(pb, Vector3(a1.x, y0, a1.y), Vector3(c1.x, y0, c1.y), Vector3(c1.x, y1, c1.y), Vector3(a1.x, y1, a1.y), uv, uv, uv, uv, o3)
+	MapBuilder._quad(pb, Vector3(a0.x, y0, a0.y), Vector3(a1.x, y0, a1.y), Vector3(a1.x, y1, a1.y), Vector3(a0.x, y1, a0.y), uv, uv, uv, uv, -d3)
+	MapBuilder._quad(pb, Vector3(c0.x, y0, c0.y), Vector3(c1.x, y0, c1.y), Vector3(c1.x, y1, c1.y), Vector3(c0.x, y1, c0.y), uv, uv, uv, uv, d3)
+	if off > 0.0:
+		MapBuilder._quad(pb, Vector3(a0.x, y0, a0.y), Vector3(c0.x, y0, c0.y), Vector3(c0.x, y1, c0.y), Vector3(a0.x, y1, a0.y), uv, uv, uv, uv, -o3)
+
+
+## The lower-detail entrance of spec 13.1 on BE1, BE2, BE3, BE5, BE7: on the front segment nearest its road, a 6 m
+## canopy 8 m wide on two posts, a glass door, and (labels on) a plaque with the tower code. Returns the canopy frame.
+static func _emit_entrance(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d: float = INF
+	for sg: Dictionary in rd["segs"]:
+		if float(sg["len"]) < 10.0 or not _is_front(sg):
+			continue
+		var d: float = _front_distance(sg) - float(sg["len"]) * 0.01
+		if d < best_d:
+			best_d = d
+			best = sg
+	if best.is_empty():
+		return {}
+	var a: Vector2 = best["a"]
+	var c: Vector2 = best["c"]
+	var out: Vector2 = best["out"]
+	var mid: Vector2 = a.lerp(c, 0.5)
+	var dir: Vector2 = (c - a).normalized()
+	var y: float = 4.6
+	pb.col = TowerSkins.color(ctx["skin"], "accent")
+	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, 0.0, 6.0, y - 0.35, y)
+	pb.col = TowerSkins.color(ctx["skin"], "band")
+	_slab(pb, mid - dir * 4.0, mid + dir * 4.0, out, 5.9, 0.12, y - 0.6, y - 0.35)
+	pb.col = TowerSkins.color(ctx["skin"], "canopy")
+	for sd: float in [-3.7, 3.7]:
+		var p: Vector2 = mid + dir * sd
+		_slab(pb, p - dir * 0.15, p + dir * 0.15, out, 5.5, 0.3, 0.0, y - 0.35)
+	pb.col = DOOR_GLASS
+	_slab(pb, mid - dir * 1.6, mid + dir * 1.6, out, 0.0, 0.06, 0.0, 3.0)
+	return {"mid": mid, "out": out, "y": y}
+
+
+static func _add_plaque(mi: MeshInstance3D, code: String, e: Dictionary) -> void:
+	var out: Vector2 = e["out"]
+	var mid: Vector2 = e["mid"]
+	var l := Label3D.new()
+	l.name = "Plaque"
+	l.text = code
+	l.font_size = 64
+	l.pixel_size = 0.008
+	l.outline_size = 6
+	l.modulate = Color("#E3C27A")
+	l.outline_modulate = Color(0.1, 0.1, 0.12, 0.9)
+	l.double_sided = false
+	var p: Vector2 = mid + out * 6.08
+	l.position = Vector3(p.x, float(e["y"]) - 0.47, p.y)
+	l.basis = Basis.looking_at(Vector3(-out.x, 0.0, -out.y), Vector3.UP)
+	l.visibility_range_end = 60.0
+	l.visibility_range_end_margin = 8.0
+	l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	MapBuilder.as_world_label(l)
+	mi.add_child(l)
+
+
+# ===========================================================================
+# COLLIDER, LABEL
+# ===========================================================================
+
+## The plain footprint prism as one trimesh, as every unskinned building has (walls of every ring up to the parapet
+## top, the roof): written straight into the shape's faces from the ring data and the rendered roof surface (a second
+## pass through MapBuilder._emit_building and SurfaceTool cost a third of the kit's build time). The kit's shapes
+## (canopies, the plant room, the Opus cranes have their own) stay visual. Faces wind as the render triangles.
+static func _add_footprint_collider(mi: MeshInstance3D, rings: Array, top: float) -> void:
+	var faces := PackedVector3Array()
+	for rd: Dictionary in rings:
+		for sg: Dictionary in rd["segs"]:
+			var a: Vector2 = sg["a"]
+			var c: Vector2 = sg["c"]
+			var out: Vector2 = sg["out"]
+			var a0 := Vector3(a.x, 0.0, a.y)
+			var c0 := Vector3(c.x, 0.0, c.y)
+			var c1 := Vector3(c.x, top, c.y)
+			var a1 := Vector3(a.x, top, a.y)
+			if (c.x - a.x) * out.y - (c.y - a.y) * out.x > 0.0:
+				faces.append_array([a0, c1, c0, a0, a1, c1])
+			else:
+				faces.append_array([a0, c0, c1, a0, c1, a1])
+	var roof: Array = (mi.mesh as ArrayMesh).surface_get_arrays(1)
+	faces.append_array(roof[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var sb := StaticBody3D.new()
+	sb.name = "Col"
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	sb.add_child(cs)
+	mi.add_child(sb)
+
+
+## The floating name label, as MapBuilder.build_building (never on a skyline building).
+static func _add_name_label(mi: MeshInstance3D, b: Dictionary, outer: PackedVector2Array, top: float) -> void:
+	var text: String = str(b.get("display", ""))
+	if text == "":
+		text = str(b.get("name", ""))
+	if text == "":
+		return
+	var c: Vector2 = MapBuilder._centroid(outer)
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 48
+	l.pixel_size = MapBuilder.LABEL_PX
+	l.outline_size = 10
+	l.modulate = Color(0.12, 0.10, 0.22)
+	l.outline_modulate = Color(1.0, 1.0, 1.0, 0.9)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.position = Vector3(c.x, top + 2.5, c.y)
+	l.visibility_range_begin = MapBuilder.LABEL_NEAR_M
+	l.visibility_range_begin_margin = MapBuilder.LABEL_NEAR_FADE_M
+	l.visibility_range_end = MapBuilder.LABEL_FAR_M
+	l.visibility_range_end_margin = MapBuilder.LABEL_FADE_M
+	l.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	MapBuilder.as_world_label(l)
+	mi.add_child(l)
+
+
+# ===========================================================================
+# CONTRACT CHECK (tests/test_tower_kit.gd, tests/test_mapbuilder.gd)
+# ===========================================================================
+
+## Problems of a built skinned building against the header contract (empty = fine): three surfaces walls / roof /
+## parapet with the skin and trim materials, UV2 on every wall vertex, flat wall normals, wall triangles of storey
+## walls inside one atlas row (or rows 7-8) and never mirrored, roof triangles facing up, one footprint collider, no
+## label on a skyline building.
+static func contract_problems(mi: MeshInstance3D, b: Dictionary) -> Array[String]:
+	var p: Array[String] = []
+	var mesh: ArrayMesh = mi.mesh as ArrayMesh
+	if mesh == null or mesh.get_surface_count() != 3:
+		p.append("expected 3 surfaces")
+		return p
+	var names: Array = [mesh.surface_get_name(0), mesh.surface_get_name(1), mesh.surface_get_name(2)]
+	if names != ["walls", "roof", "parapet"]:
+		p.append("surfaces %s, expected walls, roof, parapet" % str(names))
+	var skin: String = str(b.get("skin", ""))
+	if mesh.surface_get_material(0) != TowerSkins.material(skin) or mesh.surface_get_material(2) != TowerSkins.trim_material():
+		p.append("walls must use the %s skin material and parapet the trim material" % skin)
+	var arr: Array = unindexed(mesh.surface_get_arrays(0))
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2] if arr[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
+	if uv2.size() != v.size() or v.is_empty():
+		p.append("walls carry no UV2 (%d of %d)" % [uv2.size(), v.size()])
+		return p
+	var swatch: int = int((TowerSkins.SKINS.get(skin, {}) as Dictionary).get("swatch", -1))
+	var bad_n: int = 0
+	var bad_row: int = 0
+	var mirrored: int = 0
+	for t: int in range(0, v.size(), 3):
+		var geo: Vector3 = -(v[t + 1] - v[t]).cross(v[t + 2] - v[t])
+		if geo.length_squared() < 1e-10:
+			continue
+		geo = geo.normalized()
+		if geo.dot(n[t]) < 0.9:
+			bad_n += 1
+		var lo: float = minf(uv[t].y, minf(uv[t + 1].y, uv[t + 2].y))
+		var hi: float = maxf(uv[t].y, maxf(uv[t + 1].y, uv[t + 2].y))
+		var r0: int = int(floor(lo * TowerSkins.ROWS + 0.001))
+		var r1: int = int(floor(hi * TowerSkins.ROWS - 0.001))
+		if r0 != r1 and not (r0 == 7 and r1 == 8):
+			bad_row += 1
+		if absf(geo.y) < 0.3 and r0 != swatch and _tri_mirrored(v, uv, t, geo):
+			mirrored += 1
+	if bad_n > 0:
+		p.append("%d wall triangles whose normal is not the face normal" % bad_n)
+	if bad_row > 0:
+		p.append("%d wall triangles span more than one atlas row" % bad_row)
+	if mirrored > 0:
+		p.append("%d wall triangles with a mirrored facade (u must grow to the viewer's right)" % mirrored)
+	var roof: Array = unindexed(mesh.surface_get_arrays(1))
+	var rv: PackedVector3Array = roof[Mesh.ARRAY_VERTEX]
+	var rbad: int = 0
+	for t: int in range(0, rv.size(), 3):
+		if -(rv[t + 1] - rv[t]).cross(rv[t + 2] - rv[t]).y <= 0.0:
+			rbad += 1
+	if rbad > 0 or rv.is_empty():
+		p.append("%d roof triangles facing down (%d)" % [rbad, rv.size() / 3])
+	var labels: int = 0
+	for ch: Node in mi.get_children():
+		if ch is Label3D and ch.name != "Plaque":
+			labels += 1
+	if bool(b.get("skyline", false)) and labels > 0:
+		p.append("a skyline building carries a name label")
+	return p
+
+
+## A surface's arrays with every triangle corner its own vertex (vertex, normal, uv, uv2), index slot cleared.
+static func unindexed(arr: Array) -> Array:
+	var ix: Variant = arr[Mesh.ARRAY_INDEX]
+	if not (ix is PackedInt32Array) or (ix as PackedInt32Array).is_empty():
+		return arr
+	var out: Array = arr.duplicate()
+	for slot: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL]:
+		if arr[slot] == null:
+			continue
+		var src: PackedVector3Array = arr[slot]
+		var dst := PackedVector3Array()
+		dst.resize(ix.size())
+		for i: int in range(ix.size()):
+			dst[i] = src[ix[i]]
+		out[slot] = dst
+	for slot: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		if arr[slot] == null:
+			continue
+		var src2: PackedVector2Array = arr[slot]
+		var dst2 := PackedVector2Array()
+		dst2.resize(ix.size())
+		for i: int in range(ix.size()):
+			dst2[i] = src2[ix[i]]
+		out[slot] = dst2
+	out[Mesh.ARRAY_INDEX] = null
+	return out
+
+
+static func _tri_mirrored(v: PackedVector3Array, uv: PackedVector2Array, t: int, geo: Vector3) -> bool:
+	var right := Vector3(geo.z, 0.0, -geo.x)
+	for pair: Array in [[t, t + 1], [t + 1, t + 2], [t, t + 2]]:
+		var a: int = pair[0]
+		var b: int = pair[1]
+		var d: Vector3 = v[b] - v[a]
+		if absf(d.y) < 0.001 and Vector2(d.x, d.z).length() > 0.1:
+			return (uv[b].x - uv[a].x) * d.dot(right) < 0.0
+	return false

@@ -1,0 +1,249 @@
+# File: res://tests/test_tower_kit.gd
+# Headless test for TowerKit + TowerSkins (wave "phố thật", stream towers; plan docs/superpowers/plans/
+# 2026-11-19-rs-towers.md): builds every skinned building of assets/data/mapdata.json through
+# MapBuilder.build_building (the delegate) and checks the TowerKit header contract (TowerKit.contract_problems: three
+# surfaces, UV2, flat normals, one atlas row per triangle, never mirrored, roofs up, no label on a skyline building),
+# the storey -> row rule (TowerSkins.row_for), the podium (rows 7-8 only below the podium top, a front edge with the
+# PodiumPlan cells, a canopy), BE6 (no podium, no canopy, its footprint kept), the BE entrances (a plaque), one
+# footprint collider per building, the skins' night material (ViceStyle "skin_" emission on UV2 at sign_energy), that
+# Microsoft footprints and lod 2 are never skinned, and the build time. Every check goes through _check().
+# Run:  bash tools/gdtest.sh tests/test_tower_kit.gd
+extends SceneTree
+
+const BE6_ID: int = 1308943355
+const MAX_BUILD_MS: int = 1500        # all 74 skinned buildings at lod 0 (the brief allows +150 ms over the old build)
+
+var _done: bool = false
+var _frames: int = 0
+var _problems: int = 0
+
+
+func _initialize() -> void:
+	var summary: String = _run()
+	_done = true
+	if _problems > 0 or summary == "":
+		print("FAILED: %d problem(s)" % maxi(1, _problems))
+		quit(1)
+		return
+	print("✅ SUCCESS: TOWER KIT OK " + summary)
+	quit(0)
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		_problems += 1
+		print("FAILED: " + msg)
+	return ok
+
+
+func _run() -> String:
+	var md: MapData = MapData.load_default()
+	if not _check(md != null, "mapdata.json must load"):
+		return ""
+	MapBuilder._prepare_road_index(md)
+	var world := Node3D.new()
+	root.add_child(world)
+	var skinned: Array = []
+	var seen: Dictionary = {}
+	for b: Dictionary in md.buildings():
+		var id: int = int(b.get("id", 0))
+		if seen.has(id):
+			continue
+		seen[id] = true
+		if MapBuilder.is_msft(b):
+			if b.has("skin"):
+				_check(not TowerKit.handles(b, {}), "msft %d must never be skinned" % id)
+			continue
+		if b.has("skin"):
+			skinned.append(b)
+	_check(skinned.size() >= 70, "at least 70 skinned buildings in the data (got %d)" % skinned.size())
+	for skin: String in TowerSkins.SKINS.keys():
+		var any: bool = false
+		for b: Dictionary in skinned:
+			if str(b["skin"]) == skin:
+				any = true
+				break
+		_check(any, "skin %s is used by at least one building" % skin)
+	var fake := {"id": 1, "skin": "rainbow", "source": "msft", "outer": []}
+	_check(not TowerKit.handles(fake, {}), "a msft footprint is never skinned")
+	_check(not TowerKit.handles({"id": 2, "skin": "rainbow"}, {"lod": 2}), "lod 2 keeps the plain boxes")
+	_check(not TowerKit.handles({"id": 3, "skin": "nope"}, {}), "an unknown skin is not handled")
+
+	var t0: int = Time.get_ticks_msec()
+	var built: Array = []
+	for b: Dictionary in skinned:
+		built.append(MapBuilder.build_building(world, b, {}))
+	var ms: int = Time.get_ticks_msec() - t0
+	_check(ms <= MAX_BUILD_MS, "build time of the skinned buildings %d ms <= %d" % [ms, MAX_BUILD_MS])
+
+	var fronts: int = 0
+	var canopies: int = 0
+	var tris: int = 0
+	for i: int in range(skinned.size()):
+		var b: Dictionary = skinned[i]
+		var mi: MeshInstance3D = built[i] as MeshInstance3D
+		var tag: String = "%s (%d, %s)" % [MapBuilder.building_node_name(b), int(b["id"]), str(b["skin"])]
+		if not _check(mi != null, "%s: built" % tag):
+			continue
+		_check(mi.has_meta("skin") and str(mi.get_meta("skin")) == str(b["skin"]), "%s: meta skin" % tag)
+		_check(int(mi.get_meta("building_id", 0)) == int(b["id"]), "%s: meta building_id" % tag)
+		# one parent for every region here: a name used twice (TowerC) gets a generated name the second time
+		_check(str(mi.name) == MapBuilder.building_node_name(b) or str(mi.name).begins_with("@"), "%s: node name as MapBuilder (got %s)" % [tag, mi.name])
+		for p: String in TowerKit.contract_problems(mi, b):
+			_check(false, "%s: %s" % [tag, p])
+		_check_collider(mi, tag)
+		_check_label(mi, b, tag)
+		var r: Dictionary = _check_rows(mi, b, tag)
+		fronts += int(r["front"])
+		canopies += int(r["canopy"])
+		tris += int(r["tris"])
+	_check(fronts >= 20, "at least 20 skinned podiums show shop cells on a front edge (got %d)" % fronts)
+	_check(canopies >= 20, "at least 20 podium canopies (got %d)" % canopies)
+
+	_check_be(world)
+	_check_night()
+	return "skinned=%d build=%dms wall_tris=%d fronts=%d canopies=%d" % [skinned.size(), ms, tris, fronts, canopies]
+
+
+func _check_collider(mi: MeshInstance3D, tag: String) -> void:
+	var bodies: int = 0
+	var concave: int = 0
+	for c: Node in mi.get_children():
+		if c is StaticBody3D:
+			bodies += 1
+			for cs: Node in c.get_children():
+				if cs is CollisionShape3D and (cs as CollisionShape3D).shape is ConcavePolygonShape3D:
+					concave += 1
+	_check(bodies == 1 and concave == 1, "%s: one StaticBody3D with one ConcavePolygonShape3D (got %d / %d)" % [tag, bodies, concave])
+
+
+func _check_label(mi: MeshInstance3D, b: Dictionary, tag: String) -> void:
+	var labels: int = 0
+	for c: Node in mi.get_children():
+		if c is Label3D and c.name != "Plaque":
+			labels += 1
+	var named: bool = str(b.get("display", "")) != "" or str(b.get("name", "")) != ""
+	if bool(b.get("skyline", false)):
+		_check(labels == 0, "%s: a skyline building has no floating label" % tag)
+	elif named:
+		_check(labels == 1, "%s: one floating name label (got %d)" % [tag, labels])
+
+
+## Atlas rows of the wall triangles against TowerSkins.row_for storey by storey; podium rows only below the podium top.
+func _check_rows(mi: MeshInstance3D, b: Dictionary, tag: String) -> Dictionary:
+	var res: Dictionary = {"front": 0, "canopy": 0, "tris": 0}
+	var mesh: ArrayMesh = mi.mesh as ArrayMesh
+	if mesh == null or mesh.get_surface_count() != 3:
+		return res
+	var skin: String = str(b["skin"])
+	var s: Dictionary = TowerSkins.SKINS[skin]
+	var levels: int = MapBuilder._building_levels(b)
+	var height: float = MapBuilder._building_height(b)
+	var podium: int = clampi(int(b.get("podium", 0)), 0, maxi(0, levels - 1))
+	if int(b["id"]) == BE6_ID:
+		podium = 0
+	var ys: PackedFloat32Array = TowerKit._storey_ys(s, levels, height)
+	var allowed: Dictionary = {}   # storey -> rows
+	for k: int in range(levels):
+		var rows: Dictionary = {TowerSkins.row_for(skin, k, levels, podium): true}
+		if k < podium:
+			rows[7] = true
+			rows[8] = true
+		if int(s["short_row"]) >= 0:
+			rows[int(s["short_row"])] = true
+		if int(s["east_row"]) >= 0:
+			rows[int(s["east_row"])] = true
+		if int(s["swatch"]) >= 0:
+			rows[int(s["swatch"])] = true
+		if k == 0 and float(s["arcade_m"]) > 0.0:
+			rows[7] = true
+		allowed[k] = rows
+	var arr: Array = TowerKit.unindexed(mesh.surface_get_arrays(0))
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var off: int = 0
+	var podium_rows_high: int = 0
+	var row7: int = 0
+	for t: int in range(0, v.size(), 3):
+		var cy: float = (v[t].y + v[t + 1].y + v[t + 2].y) / 3.0
+		var k: int = levels - 1
+		for j: int in range(levels):
+			if cy < ys[j + 1]:
+				k = j
+				break
+		var lo: float = minf(uv[t].y, minf(uv[t + 1].y, uv[t + 2].y))
+		var row: int = int(floor(lo * TowerSkins.ROWS + 0.001))
+		if not (allowed[k] as Dictionary).has(row):
+			off += 1
+		if row >= 7 and k >= podium and not (k == 0 and float(s["arcade_m"]) > 0.0):
+			podium_rows_high += 1
+		if row == 7 and k < podium:
+			row7 += 1
+	res["tris"] = v.size() / 3
+	_check(off == 0, "%s: %d wall triangles on an atlas row the storey does not use" % [tag, off])
+	_check(podium_rows_high == 0, "%s: %d podium-row triangles above the podium" % [tag, podium_rows_high])
+	if podium > 0 and row7 > 0:
+		res["front"] = 1
+	# canopy: parapet-surface triangles at TowerKit.CANOPY_Y, outside the footprint
+	var outer: PackedVector2Array = MapData.poly(b["outer"])
+	var pa: Array = TowerKit.unindexed(mesh.surface_get_arrays(2))
+	var pv: PackedVector3Array = pa[Mesh.ARRAY_VERTEX]
+	var outside_low: int = 0
+	for t: int in range(0, pv.size(), 3):
+		var c: Vector3 = (pv[t] + pv[t + 1] + pv[t + 2]) / 3.0
+		if c.y < height - 0.5 and not Geometry2D.is_point_in_polygon(Vector2(c.x, c.z), outer):
+			outside_low += 1
+	if podium > 0 and outside_low > 0:
+		res["canopy"] = 1
+	if podium == 0:
+		_check(outside_low == 0, "%s: no podium, so no canopy (%d low trim triangles outside the footprint)" % [tag, outside_low])
+	return res
+
+
+## BE6 (no podium, no canopy, no plaque) and the BE entrances (a plaque with the code facing out).
+func _check_be(world: Node3D) -> void:
+	var be6: MeshInstance3D = world.find_child("BE6", false, false) as MeshInstance3D
+	if _check(be6 != null and be6.has_meta("skin"), "BE6 is skinned"):
+		_check(be6.get_node_or_null("Plaque") == null, "BE6 has no entrance plaque")
+		var h: float = be6.mesh.get_aabb().size.y
+		_check(h >= 90.0 and h <= 100.0, "BE6 height 90..100 (got %.1f)" % h)
+	for code: String in TowerKit.ENTRANCE_CODES:
+		var mi: MeshInstance3D = world.find_child(code, false, false) as MeshInstance3D
+		if not _check(mi != null, "%s is built" % code):
+			continue
+		var pl: Label3D = mi.get_node_or_null("Plaque") as Label3D
+		if _check(pl != null, "%s carries the entrance plaque" % code):
+			_check(pl.text == code, "%s plaque reads its code (got %s)" % [code, pl.text])
+			_check(pl.is_in_group(MapBuilder.LABEL_GROUP), "%s plaque is a world label" % code)
+
+
+## The skin materials at night: ViceStyle lights the "skin_" emission map on UV2 at sign_energy.
+func _check_night() -> void:
+	for skin: String in TowerSkins.SKINS.keys():
+		var m: StandardMaterial3D = TowerSkins.material(skin)
+		_check(m.albedo_texture != null, "skin %s: atlas loads" % skin)
+		_check(str(m.get_meta(ViceStyle.FACADE_META, "")) == "skin_" + skin, "skin %s: meta facade_style" % skin)
+		_check(ViceStyle.window_emission_texture("skin_" + skin) != null, "skin %s: emission map loads" % skin)
+		ViceStyle._window_light(m, 1.0)
+		_check(m.emission_enabled and m.emission_on_uv2, "skin %s: night emission on UV2" % skin)
+		_check(absf(m.emission_energy_multiplier - ViceStyle.sign_energy) < 0.001, "skin %s: lit at sign_energy" % skin)
+		ViceStyle._window_light(m, 0.0)
+		_check(not m.emission_enabled, "skin %s: no emission by day" % skin)
+	# LookSwitch "tòa" B tints, A restores
+	TowerSkins.set_look("B")
+	var mb: StandardMaterial3D = TowerSkins.material("rainbow")
+	_check(mb.detail_enabled and mb.albedo_color.r < 0.99, "look B tints the skins")
+	TowerSkins.set_look("A")
+	_check(not mb.detail_enabled and mb.albedo_color == Color.WHITE, "look A is the table as drawn")
+
+
+## Watchdog: if _initialize aborts before quit(), do not idle forever.
+func _process(_delta: float) -> bool:
+	if _done:
+		return true
+	_frames += 1
+	if _frames > 3:
+		print("FAILED: test aborted before completion (see errors above)")
+		quit(2)
+		return true
+	return false
