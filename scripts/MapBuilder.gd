@@ -202,6 +202,24 @@ const MAX_PALMS_PER_REGION: int = 1500
 ## PALM_CINE_KEEP_M of a baked cinematic stage, where the palms the stage was baked with stay.
 const NO_PALM_VERGES: Array[String] = ["broadleaf", "shade", "none"]
 const PALM_CINE_KEEP_M: float = 60.0
+# Phố thật roads (header "ROAD PROFILES")
+const WALK_KINDS: Array[String] = ["tiles", "tiles2", "forecourt", "brick", "grass"]
+const WALK_MATERIAL: Dictionary = {"tiles": "sidewalk", "tiles2": "walk_tiles2", "forecourt": "walk_forecourt", "brick": "walk_brick", "grass": "park"}
+const KERB_PAINT_M: float = 6.0          # red / white kerb paint this far from a junction disc on VGP roads
+const KERB_PAINT_STEP_M: float = 1.0
+const TREE_PIT_M: float = 1.2
+const TACTILE_W: float = 0.4
+const TACTILE_IN: float = 0.8            # the yellow tactile line starts this far behind the kerb
+const MARK_LIFT: float = 0.004
+const TACTILE_ROADS: Dictionary = {"Đường Hải Đăng": "north", "Đường Cầu Vồng 5": "both"}
+const RUMBLE_ROADS: Array[String] = ["Đường Cầu Vồng 5"]
+const RUMBLE_W: float = 0.35
+const RUMBLE_GAP: float = 1.0            # between bars (edge to edge)
+const RUMBLE_COUNT: int = 6
+const RUMBLE_BEFORE_M: float = 15.0      # the last bar this far before the junction disc
+const VIADUCT_PIER_EVERY_M: float = 38.0
+const VIADUCT_PIER_SIZE: Vector2 = Vector2(2.4, 1.6)   # across the deck, along it
+const VIADUCT_PARAPET_H: float = 1.1
 
 static var _mats: Dictionary = {}
 ## The ground set in use (GROUND_SETS key) and the FreeRoam ground materials handed out (WeakRef), retinted on a change.
@@ -597,6 +615,15 @@ static func materials() -> Dictionary:
 	m["pole"] = _plain(Color(0.35, 0.37, 0.4), 0.45)
 	m["sign_blue"] = _plain(Color(0.12, 0.38, 0.78), 0.5)
 	m["box"] = _plain(Color(0.84, 0.80, 0.78), 0.9)
+	# phố thật roads (header "ROAD PROFILES"): the apron kinds, kerb paint, yellow road marks, the viaduct concrete
+	m["walk_tiles2"] = _tex_mat("road_tiles2.png", Color("#C8BEA6"), false, 1.0, 0.9)
+	var fc: StandardMaterial3D = _tex_mat("road_forecourt.png", Color("#B5B0A6"), false, 1.0, 0.95)
+	fc.uv1_scale = Vector3(0.5, 0.5, 1.0)   # apron UVs run 1 per 2 m, the forecourt texture spans 4 m
+	m["walk_forecourt"] = fc
+	m["walk_brick"] = _tex_mat("road_brick.png", Color("#B9715E"), false, 1.0, 0.9)
+	m["kerb_paint"] = _tex_mat("road_kerb_rw.png", Color("#C8302C"), false, 1.0, 0.8)
+	m["road_marks"] = _plain(Color("#F2C200"), 0.7)
+	m["viaduct"] = _plain(Color("#B9BBB8"), 0.85)
 	var tank: StandardMaterial3D = _plain(Color(0.80, 0.81, 0.83), 0.3)   # brushed stainless steel water tank
 	tank.metallic = 0.8
 	tank.cull_mode = BaseMaterial3D.CULL_DISABLED   # one-quad leg plates seen from both sides (_emit_roof_tank)
@@ -746,12 +773,18 @@ static func _build_water(root: Node3D, md: MapData, region: String, m: Dictionar
 static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionary, o: Dictionary) -> void:
 	var by_class: Dictionary = {}
 	var kerbs := Batch.new()
+	var paint := Batch.new()
+	var marks := Batch.new()
 	var overlay := Batch.new()
 	var foot := Batch.new()
 	var bridge_parts := Batch.new()
-	var apron := Batch.new()
+	var viaduct := Batch.new()
+	var aprons: Dictionary = {}
+	for k: String in WALK_KINDS:
+		aprons[k] = Batch.new()
 	var lod: int = int(o["lod"])
 	_prepare_water_hash(md)
+	var pairs: Dictionary = _pair_points(md)
 	for r: Dictionary in md.roads(region):
 		var pts2: PackedVector2Array = MapData.poly(r.get("points", []))
 		if pts2.size() < 2:
@@ -765,7 +798,8 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 			_emit_skirts(foot, fp, w, GROUND_Y - 0.05)
 			continue
 		var bridge: bool = bool(r.get("bridge", false))
-		var pts3: PackedVector3Array = _road_profile(pts2, bridge, ROAD_Y)
+		var deck_h: float = float(r.get("deck_h", BRIDGE_H))
+		var pts3: PackedVector3Array = _road_profile(pts2, bridge, ROAD_Y, deck_h)
 		var cls: String = str(r.get("class", "residential"))
 		cls = str(CLASS_ALIAS.get(cls, cls))
 		if not by_class.has(cls):
@@ -774,12 +808,24 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 		if lod >= 2:
 			continue
 		if bridge:
-			_emit_bridge_parts(bridge_parts, pts3, width)
+			if r.has("deck_h"):
+				_emit_bridge_parts(viaduct, pts3, width, VIADUCT_PIER_EVERY_M, VIADUCT_PARAPET_H, true)
+			else:
+				_emit_bridge_parts(bridge_parts, pts3, width)
 		elif width >= KERB_MIN_ROAD_W:
-			_emit_kerbs(kerbs, pts3, width)
-			_emit_apron(apron, pts3, width)
+			var pair_pts: PackedVector2Array = pairs.get(int(r.get("pair", -1)), PackedVector2Array()) if r.has("median") else PackedVector2Array()
+			_emit_kerbs(kerbs, pts3, width, paint if (is_vgp_road(r) or pair_pts.size() >= 2) else null, is_vgp_road(r), pair_pts)
+			var kind: String = walk_kind(r)
+			var sides: Array = [aprons[kind], aprons[kind]]
+			if str(r.get("verge", "")) == "shade":
+				sides[_east_side_index(pts2)] = aprons["grass"]
+			_emit_apron(aprons[kind], pts3, width, float(r.get("walk", APRON_W)), sides, marks, _tactile_mask(r, pts2))
+			if str(r.get("name", "")) in RUMBLE_ROADS:
+				_emit_rumble_bars(marks, pts3, width)
 		if width >= KERB_MIN_ROAD_W and cls != "service":
 			_emit_overlay(overlay, pts3, width, bool(r.get("oneway", false)))
+	if lod < 2:
+		_emit_tree_pits(aprons["grass"], md, region)
 	var colliders: bool = bool(o["colliders"])
 	for cls: String in by_class.keys():
 		var mi: MeshInstance3D = _commit(by_class[cls], m["asphalt"], "Roads_" + cls)
@@ -798,10 +844,35 @@ static func _build_roads(root: Node3D, md: MapData, region: String, m: Dictionar
 	if omi:
 		omi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(omi)
-	var ami: MeshInstance3D = _commit(apron, m["sidewalk"], "Aprons")
-	if ami:
+	var pmi: MeshInstance3D = _commit(paint, m["kerb_paint"], "KerbPaint")
+	if pmi:
+		root.add_child(pmi)
+		if colliders:
+			_add_trimesh_collider(pmi)
+	var mmi: MeshInstance3D = _commit(marks, m["road_marks"], "RoadMarks")
+	if mmi:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi)
+	var amesh := ArrayMesh.new()
+	for k: String in WALK_KINDS:
+		var ab: Batch = aprons[k]
+		if ab.n == 0:
+			continue
+		ab.st.commit(amesh)
+		var si: int = amesh.get_surface_count() - 1
+		amesh.surface_set_name(si, k)
+		amesh.surface_set_material(si, m[WALK_MATERIAL[k]])
+	if amesh.get_surface_count() > 0:
+		var ami := MeshInstance3D.new()
+		ami.name = "Aprons"
+		ami.mesh = amesh
 		ami.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(ami)
+	var vmi: MeshInstance3D = _commit(viaduct, m["viaduct"], "ViaductParts")
+	if vmi:
+		root.add_child(vmi)
+		if colliders:
+			_add_trimesh_collider(vmi)
 	var fmi: MeshInstance3D = _commit(foot, m["sidewalk"], "Footways")
 	if fmi:
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1938,7 +2009,7 @@ static func _grown_outers(poly: PackedVector2Array, dist: float) -> Array:
 # ===========================================================================
 
 ## Resamples the polyline (<= RIBBON_STEP_M) and assigns y: `y` on the ground, plus the bridge ramp profile.
-static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float) -> PackedVector3Array:
+static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float, deck_h: float = BRIDGE_H) -> PackedVector3Array:
 	var rs: PackedVector2Array = _resample(pts2, RIBBON_STEP_M)
 	var out := PackedVector3Array()
 	out.resize(rs.size())
@@ -1951,7 +2022,7 @@ static func _road_profile(pts2: PackedVector2Array, bridge: bool, y: float) -> P
 			s += rs[i - 1].distance_to(rs[i])
 		var h: float = 0.0
 		if bridge:
-			h = BRIDGE_H * clampf(minf(s, total - s) / BRIDGE_RAMP_M, 0.0, 1.0)
+			h = deck_h * clampf(minf(s, total - s) / BRIDGE_RAMP_M, 0.0, 1.0)
 		out[i] = Vector3(rs[i].x, y + h, rs[i].y)
 	return out
 
@@ -2044,15 +2115,22 @@ static func _emit_skirts(b: Batch, pts: PackedVector3Array, width: float, y_bott
 ## The paved apron of a kerbed carriageway (header "GROUND"): APRON_W wide just outside the kerbs on both sides, flat at
 ## APRON_Y, over the same runs as the kerbs (outside the junction discs), in pieces of at most APRON_PIECE_M; a piece
 ## with a corner over water, or its centre on a carriageway, is left out.
-static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Phố thật roads: `walk` is the apron width (the road's field, default APRON_W), `sides` the batch of the side -1 and
+## the side +1 apron (empty = both in `b`), `marks` + `tactile` (bit 0 = side -1, bit 1 = side +1) the yellow tactile
+## line TACTILE_W wide, TACTILE_IN behind the kerb.
+static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float, walk: float = APRON_W, sides: Array = [], marks: Batch = null, tactile: int = 0) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var r0: float = half + KERB_W
-	var r1: float = r0 + APRON_W
+	var r1: float = r0 + maxf(0.5, walk)
+	var t0r: float = r0 + TACTILE_IN
+	var t1r: float = t0r + TACTILE_W
 	for side: float in [-1.0, 1.0]:
+		var sb: Batch = b if sides.size() < 2 else sides[0 if side < 0.0 else 1]
+		var tact: bool = marks != null and (tactile & (1 if side < 0.0 else 2)) != 0 and t1r < r1
 		for i: int in range(n - 1):
 			var a := Vector2(pts[i].x, pts[i].z)
 			var c := Vector2(pts[i + 1].x, pts[i + 1].z)
@@ -2078,8 +2156,16 @@ static func _emit_apron(b: Batch, pts: PackedVector3Array, width: float) -> void
 						continue
 					if _near_carriageway((q0 + q2) * 0.5, 0.0):
 						continue   # under a crossing or parallel carriageway: never seen
-					_quad(b, Vector3(q0.x, APRON_Y, q0.y), Vector3(q1.x, APRON_Y, q1.y), Vector3(q2.x, APRON_Y, q2.y), Vector3(q3.x, APRON_Y, q3.y),
+					_quad(sb, Vector3(q0.x, APRON_Y, q0.y), Vector3(q1.x, APRON_Y, q1.y), Vector3(q2.x, APRON_Y, q2.y), Vector3(q3.x, APRON_Y, q3.y),
 						q0 * 0.5, q1 * 0.5, q2 * 0.5, q3 * 0.5, Vector3.UP)
+					if tact:
+						var y: float = APRON_Y + MARK_LIFT
+						var m0: Vector2 = pa + na * t0r
+						var m1: Vector2 = pb + nb * t0r
+						var m2: Vector2 = pb + nb * t1r
+						var m3: Vector2 = pa + na * t1r
+						_quad(marks, Vector3(m0.x, y, m0.y), Vector3(m1.x, y, m1.y), Vector3(m2.x, y, m2.y), Vector3(m3.x, y, m3.y),
+							Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP)
 
 
 ## Water polygons of the map by HASH_CELL cell (bounding boxes), built once per MapData.
@@ -2184,14 +2270,23 @@ static func _apply_ground_style(m: Dictionary) -> void:
 
 ## Kerb boxes (KERB_W wide, top at road y + KERB_ABOVE_ROAD) along both edges, with the runs inside junction
 ## discs left out and end caps where a run starts or stops.
-static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Phố thật roads (header "ROAD PROFILES"): with a `paint` batch, the kerb pieces within KERB_PAINT_M of a junction disc
+## (when `near_discs`) and the whole kerb on the median side of a pair (the side facing `pair_pts`) go to `paint` (the
+## red / white striped material, u = 1 per 2 m) instead of `b`.
+static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float, paint: Batch = null, near_discs: bool = false, pair_pts: PackedVector2Array = PackedVector2Array()) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var y_bottom: float = GROUND_Y - 0.05
+	var median_side: float = 0.0
+	if paint != null and pair_pts.size() >= 2:
+		median_side = _side_towards(pts, offs, pair_pts)
 	for side: float in [-1.0, 1.0]:
+		if paint != null and (near_discs or side == median_side):
+			_emit_kerb_side_painted(b, paint, pts, offs, half, side, side == median_side)
+			continue
 		var prev_open: bool = false
 		for i: int in range(n - 1):
 			var a: Vector3 = pts[i]
@@ -2234,6 +2329,213 @@ static func _emit_kerbs(b: Batch, pts: PackedVector3Array, width: float) -> void
 			prev_open = last_t1 >= 0.999
 
 
+## One side of _emit_kerbs with the paint split: each free run is cut into KERB_PAINT_STEP_M pieces classified painted
+## (all of it on the median side, else within KERB_PAINT_M of a junction disc edge), consecutive pieces of one class
+## merged; the end caps go to the plain batch.
+static func _emit_kerb_side_painted(b: Batch, paint: Batch, pts: PackedVector3Array, offs: PackedVector2Array, half: float, side: float, all_painted: bool) -> void:
+	var n: int = pts.size()
+	var y_bottom: float = GROUND_Y - 0.05
+	var prev_open: bool = false
+	for i: int in range(n - 1):
+		var a: Vector3 = pts[i]
+		var c: Vector3 = pts[i + 1]
+		var oa := Vector3(offs[i].x, 0.0, offs[i].y) * side
+		var oc := Vector3(offs[i + 1].x, 0.0, offs[i + 1].y) * side
+		var ia: Vector3 = a + oa * half
+		var ic: Vector3 = c + oc * half
+		var xa: Vector3 = a + oa * (half + KERB_W)
+		var xc: Vector3 = c + oc * (half + KERB_W)
+		var runs: Array = _free_runs(Vector2(ia.x, ia.z), Vector2(ic.x, ic.z))
+		var dir: Vector3 = c - a
+		var seg: float = dir.length()
+		var last_t1: float = -1.0
+		for run: Array in runs:
+			var t0: float = run[0]
+			var t1: float = run[1]
+			# split into classified pieces
+			var pieces: Array = []
+			var steps: int = maxi(1, ceili((t1 - t0) * seg / KERB_PAINT_STEP_M))
+			for k: int in range(steps):
+				var ta: float = lerpf(t0, t1, float(k) / float(steps))
+				var tb: float = lerpf(t0, t1, float(k + 1) / float(steps))
+				var mid: Vector3 = ia.lerp(ic, (ta + tb) * 0.5)
+				var painted: bool = all_painted or _disc_edge_dist(Vector2(mid.x, mid.z)) < KERB_PAINT_M
+				if not pieces.is_empty() and bool((pieces[-1] as Array)[2]) == painted:
+					(pieces[-1] as Array)[1] = tb
+				else:
+					pieces.append([ta, tb, painted])
+			for pc: Array in pieces:
+				var pa: float = pc[0]
+				var pb: float = pc[1]
+				var tgt: Batch = paint if bool(pc[2]) else b
+				var i0: Vector3 = ia.lerp(ic, pa)
+				var i1: Vector3 = ia.lerp(ic, pb)
+				var x0: Vector3 = xa.lerp(xc, pa)
+				var x1: Vector3 = xa.lerp(xc, pb)
+				var ti0 := Vector3(i0.x, i0.y + KERB_ABOVE_ROAD, i0.z)
+				var ti1 := Vector3(i1.x, i1.y + KERB_ABOVE_ROAD, i1.z)
+				var tx0 := Vector3(x0.x, x0.y + KERB_ABOVE_ROAD, x0.z)
+				var tx1 := Vector3(x1.x, x1.y + KERB_ABOVE_ROAD, x1.z)
+				var bx0 := Vector3(x0.x, y_bottom, x0.z)
+				var bx1 := Vector3(x1.x, y_bottom, x1.z)
+				var u0: float = pa * seg * 0.5
+				var u1: float = pb * seg * 0.5
+				_quad(tgt, ti0, ti1, tx1, tx0, Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.3), Vector2(u0, 0.3), Vector3.UP)
+				_quad(tgt, i0, i1, ti1, ti0, Vector2(u0, 0.5), Vector2(u1, 0.5), Vector2(u1, 0.4), Vector2(u0, 0.4), -oa)
+				_quad(tgt, bx0, bx1, tx1, tx0, Vector2(u0, 0.8), Vector2(u1, 0.8), Vector2(u1, 0.6), Vector2(u0, 0.6), oa)
+			var i0r: Vector3 = ia.lerp(ic, t0)
+			var i1r: Vector3 = ia.lerp(ic, t1)
+			var x0r: Vector3 = xa.lerp(xc, t0)
+			var x1r: Vector3 = xa.lerp(xc, t1)
+			if t0 > 0.001 or i == 0 or not prev_open:
+				_quad(b, Vector3(i0r.x, y_bottom, i0r.z), Vector3(x0r.x, y_bottom, x0r.z), Vector3(x0r.x, x0r.y + KERB_ABOVE_ROAD, x0r.z), Vector3(i0r.x, i0r.y + KERB_ABOVE_ROAD, i0r.z), Vector2(0, 1), Vector2(0.3, 1), Vector2(0.3, 0.8), Vector2(0, 0.8), -dir)
+			if t1 < 0.999 or i == n - 2:
+				_quad(b, Vector3(i1r.x, y_bottom, i1r.z), Vector3(x1r.x, y_bottom, x1r.z), Vector3(x1r.x, x1r.y + KERB_ABOVE_ROAD, x1r.z), Vector3(i1r.x, i1r.y + KERB_ABOVE_ROAD, i1r.z), Vector2(0, 1), Vector2(0.3, 1), Vector2(0.3, 0.8), Vector2(0, 0.8), dir)
+			last_t1 = t1
+		prev_open = last_t1 >= 0.999
+
+
+## Distance from `p` to the edge of the nearest junction disc (INF when none is within a hash cell).
+static func _disc_edge_dist(p: Vector2) -> float:
+	var best: float = INF
+	var cell: Vector2i = _cell(p)
+	for dx: int in [-1, 0, 1]:
+		for dy: int in [-1, 0, 1]:
+			for di: int in _disc_hash.get(Vector2i(cell.x + dx, cell.y + dy), []):
+				best = minf(best, p.distance_to(_discs[di][0]) - float(_discs[di][1]))
+	return best
+
+
+## The side (-1 / +1, as _emit_kerbs offsets) of the polyline that faces `other` (majority over the segment midpoints).
+static func _side_towards(pts: PackedVector3Array, offs: PackedVector2Array, other: PackedVector2Array) -> float:
+	var vote: float = 0.0
+	for i: int in range(pts.size() - 1):
+		var mid := Vector2((pts[i].x + pts[i + 1].x) * 0.5, (pts[i].z + pts[i + 1].z) * 0.5)
+		var o: Vector2 = ((offs[i] + offs[i + 1]) * 0.5).normalized()
+		var dp: float = _dist_polyline2(mid + o * 2.0, other)
+		var dm: float = _dist_polyline2(mid - o * 2.0, other)
+		vote += 1.0 if dp < dm else -1.0
+	return 1.0 if vote >= 0.0 else -1.0
+
+
+static func _dist_polyline2(p: Vector2, pts: PackedVector2Array) -> float:
+	var best: float = INF
+	for i: int in range(pts.size() - 1):
+		best = minf(best, _dist_point_segment(p, pts[i], pts[i + 1]))
+	return best
+
+
+## Road id -> points of every way that is the `pair` of a median way (header "ROAD PROFILES"), all regions.
+static func _pair_points(md: MapData) -> Dictionary:
+	var want: Dictionary = {}
+	for r: Dictionary in md.roads():
+		if r.has("median") and r.has("pair"):
+			want[int(r["pair"])] = true
+	var out: Dictionary = {}
+	for r: Dictionary in md.roads():
+		var id: int = int(r.get("id", 0))
+		if want.has(id):
+			out[id] = MapData.poly(r.get("points", []))
+	return out
+
+
+## A VGP street of the road table (a profiled residential way): kerb paint at its junctions, LED lamps, street trees.
+static func is_vgp_road(r: Dictionary) -> bool:
+	return r.has("walk_kind") and str(CLASS_ALIAS.get(str(r.get("class", "")), str(r.get("class", "")))) == "residential"
+
+
+## The apron kind of a road (header "ROAD PROFILES"): its walk_kind, an unknown or absent kind -> tiles.
+static func walk_kind(r: Dictionary) -> String:
+	var k: String = str(r.get("walk_kind", "tiles"))
+	return k if k in WALK_KINDS and k != "grass" else "tiles"
+
+
+## 0 when the side -1 apron of the polyline lies east (+x) on average, else 1 (index into the `sides` of _emit_apron).
+static func _east_side_index(pts2: PackedVector2Array) -> int:
+	var sx: float = 0.0
+	for i: int in range(pts2.size() - 1):
+		var d: Vector2 = (pts2[i + 1] - pts2[i]).normalized()
+		sx += -d.y   # the left normal (-d.y, d.x) is the +1 side in _mitre_offsets
+	return 1 if sx > 0.0 else 0
+
+
+## The tactile line sides of a road (TACTILE_ROADS: "both", or "north" = the side whose normal points to -z).
+static func _tactile_mask(r: Dictionary, pts2: PackedVector2Array) -> int:
+	var rule: String = str(TACTILE_ROADS.get(str(r.get("name", "")), ""))
+	if rule == "both":
+		return 3
+	if rule != "north":
+		return 0
+	var sz: float = 0.0
+	for i: int in range(pts2.size() - 1):
+		var d: Vector2 = (pts2[i + 1] - pts2[i]).normalized()
+		sz += d.x   # z of the +1 side normal (-d.y, d.x)
+	return 2 if sz < 0.0 else 1
+
+
+## RUMBLE_COUNT yellow bars across the carriageway, RUMBLE_W deep and RUMBLE_GAP apart, the nearest RUMBLE_BEFORE_M
+## before each junction disc on the way (both approaches), in the RoadMarks batch.
+static func _emit_rumble_bars(b: Batch, pts: PackedVector3Array, width: float) -> void:
+	var n: int = pts.size()
+	if n < 2:
+		return
+	var cum := PackedFloat32Array([0.0])
+	for i: int in range(1, n):
+		cum.append(cum[i - 1] + Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length())
+	var total: float = cum[n - 1]
+	var half: float = width * 0.5
+	var stations := PackedFloat32Array()
+	for di: int in range(_discs.size()):
+		var dc: Vector2 = _discs[di][0]
+		var dr: float = _discs[di][1]
+		var best: float = INF
+		var at: float = 0.0
+		for i: int in range(n - 1):
+			var a := Vector2(pts[i].x, pts[i].z)
+			var c := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(dc, a, c)
+			var d: float = q.distance_to(dc)
+			if d < best:
+				best = d
+				at = cum[i] + a.distance_to(q)
+		if best > 0.7:
+			continue
+		for sgn: float in [-1.0, 1.0]:
+			for k: int in range(RUMBLE_COUNT):
+				var s: float = at + sgn * (dr + RUMBLE_BEFORE_M + float(k) * (RUMBLE_W + RUMBLE_GAP))
+				if s > RUMBLE_W and s < total - RUMBLE_W:
+					stations.append(s)
+	for s: float in stations:
+		var i: int = 0
+		while i < n - 2 and cum[i + 1] < s:
+			i += 1
+		var a := Vector2(pts[i].x, pts[i].z)
+		var c := Vector2(pts[i + 1].x, pts[i + 1].z)
+		var d: Vector2 = (c - a).normalized()
+		var nrm := Vector2(-d.y, d.x)
+		var p: Vector2 = a + d * (s - cum[i])
+		var y: float = lerpf(pts[i].y, pts[i + 1].y, clampf((s - cum[i]) / maxf(0.01, cum[i + 1] - cum[i]), 0.0, 1.0)) + OVERLAY_LIFT * 2.0
+		var f: Vector2 = d * RUMBLE_W * 0.5
+		var w: Vector2 = nrm * (half - 0.3)
+		var q0: Vector2 = p - f - w
+		var q1: Vector2 = p + f - w
+		var q2: Vector2 = p + f + w
+		var q3: Vector2 = p - f + w
+		_quad(b, Vector3(q0.x, y, q0.y), Vector3(q1.x, y, q1.y), Vector3(q2.x, y, q2.y), Vector3(q3.x, y, q3.y), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP)
+
+
+## The 1.2 m grass squares under the region's street trees (RoadDress.street_trees, the same points RoadDress plants).
+static func _emit_tree_pits(b: Batch, md: MapData, region: String) -> void:
+	var h: float = TREE_PIT_M * 0.5
+	var y: float = APRON_Y + 0.002
+	for t: Array in RoadDress.street_trees(md):
+		if String(t[3]) != region:
+			continue
+		var p: Vector3 = t[0]
+		_quad(b, Vector3(p.x - h, y, p.z - h), Vector3(p.x + h, y, p.z - h), Vector3(p.x + h, y, p.z + h), Vector3(p.x - h, y, p.z + h),
+			Vector2(p.x - h, p.z - h) * 0.5, Vector2(p.x + h, p.z - h) * 0.5, Vector2(p.x + h, p.z + h) * 0.5, Vector2(p.x - h, p.z + h) * 0.5, Vector3.UP)
+
+
 ## Lane overlay strip (city_road_overlay.png: 4 m along u x one carriageway across v) lifted OVERLAY_LIFT above
 ## the ribbon, cut inside junction discs. Two-way: full tile (edge lines + yellow centre dashes); oneway: the two
 ## edge bands only (v 0..0.45 and 0.55..1), so no centre line.
@@ -2272,15 +2574,17 @@ static func _emit_overlay(b: Batch, pts: PackedVector3Array, width: float, onewa
 		u += seg_len
 
 
-## Bridge extras: side barriers where the deck is up, deck underside, pillars every PILLAR_EVERY_M.
-static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) -> void:
+## Bridge extras: side barriers where the deck is up, deck underside, pillars every PILLAR_EVERY_M. The Ring Road 3
+## viaduct (header "ROAD PROFILES") passes its own pier spacing and parapet height and oval = true: single oval piers
+## VIADUCT_PIER_SIZE (long axis across the deck) instead of the square pillars.
+static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float, pier_every: float = PILLAR_EVERY_M, barrier_h: float = BARRIER_H, oval: bool = false) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
 	var offs: PackedVector2Array = _mitre_offsets(pts)
 	var half: float = width * 0.5
 	var s: float = 0.0
-	var next_pillar: float = PILLAR_EVERY_M * 0.5
+	var next_pillar: float = pier_every * 0.5
 	for i: int in range(n - 1):
 		var a: Vector3 = pts[i]
 		var c: Vector3 = pts[i + 1]
@@ -2297,7 +2601,7 @@ static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) 
 				var ic: Vector3 = c + oc * half * side
 				var xa: Vector3 = a + oa * (half + BARRIER_W) * side
 				var xc: Vector3 = c + oc * (half + BARRIER_W) * side
-				var h := Vector3(0.0, BARRIER_H, 0.0)
+				var h := Vector3(0.0, barrier_h, 0.0)
 				var want: Vector3 = oa * side
 				_quad(b, ia, ic, ic + h, ia + h, Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), -want)
 				_quad(b, ia + h, ic + h, xc + h, xa + h, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector3.UP)
@@ -2310,9 +2614,28 @@ static func _emit_bridge_parts(b: Batch, pts: PackedVector3Array, width: float) 
 			if p.y > ROAD_Y + 2.5:
 				var top: float = p.y - DECK_T + 0.05
 				var bottom: float = GROUND_Y - 0.5
-				_emit_box(b, Vector3(p.x, (top + bottom) * 0.5, p.z), Vector3(1.4, top - bottom, 1.4))
-			next_pillar += PILLAR_EVERY_M
+				if oval:
+					_emit_oval_pier(b, Vector2(p.x, p.z), Vector2(c.x - a.x, c.z - a.z).normalized(), bottom, top)
+				else:
+					_emit_box(b, Vector3(p.x, (top + bottom) * 0.5, p.z), Vector3(1.4, top - bottom, 1.4))
+			next_pillar += pier_every
 		s = s_end
+
+
+## One oval pier (VIADUCT_PIER_SIZE, 12 sides) from `bottom` to `top`, its long axis across `along`.
+static func _emit_oval_pier(b: Batch, c: Vector2, along: Vector2, bottom: float, top: float) -> void:
+	var across := Vector2(-along.y, along.x)
+	var sides: int = 12
+	var ring := PackedVector2Array()
+	for k: int in range(sides):
+		var a: float = TAU * float(k) / float(sides)
+		ring.append(c + across * cos(a) * VIADUCT_PIER_SIZE.x * 0.5 + along * sin(a) * VIADUCT_PIER_SIZE.y * 0.5)
+	for k: int in range(sides):
+		var p0: Vector2 = ring[k]
+		var p1: Vector2 = ring[(k + 1) % sides]
+		var mid: Vector2 = (p0 + p1) * 0.5 - c
+		_quad(b, Vector3(p0.x, bottom, p0.y), Vector3(p1.x, bottom, p1.y), Vector3(p1.x, top, p1.y), Vector3(p0.x, top, p0.y),
+			Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector3(mid.x, 0.0, mid.y))
 
 
 # ===========================================================================
