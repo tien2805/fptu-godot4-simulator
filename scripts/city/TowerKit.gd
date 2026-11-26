@@ -1371,25 +1371,52 @@ static func _emit_canopies(pb: MapBuilder.Batch, ctx: Dictionary, rd: Dictionary
 			_slab(pb, a + d * 0.3, c - d * 0.3, sg["out"], 0.0, depth, y - CANOPY_T, y)
 
 
-## How far out from wall point `p` (along `out`) stays CANOPY_CLEAR_M clear of every carriageway, up to `want`.
-static func _free_depth(p: Vector2, out: Vector2, want: float) -> float:
+## How far out from wall point `p` (along `out`) stays CANOPY_CLEAR_M clear of every carriageway, up to `want`
+## (`near`: the carriageway pieces round the wall, _carriageways_near).
+static func _free_depth(p: Vector2, out: Vector2, want: float, near: Array) -> float:
 	var t: float = 0.5
 	while t <= want + 0.6:
-		if MapBuilder._near_carriageway(p + out * t, CANOPY_CLEAR_M + 0.1):
+		if _hits(near, p + out * t, CANOPY_CLEAR_M + 0.1):
 			return maxf(0.0, t - 0.6)
 		t += 0.5
 	return want
 
 
-## The smallest free depth along a wall run a .. c (probes at both ends and every 4 m between).
+## The smallest free depth along a wall run a .. c (probes at both ends and every 4 m between). The road index is
+## asked once per run (MapBuilder._segments_near gathers nine 64 m cells, the expensive part); the probes then test
+## the few carriageway pieces near the run.
 static func _free_depth_span(a: Vector2, c: Vector2, out: Vector2, want: float) -> float:
+	var mid: Vector2 = a.lerp(c, 0.5)
+	var near: Array = _carriageways_near(mid, a.distance_to(c) * 0.5 + want + CANOPY_CLEAR_M + 1.0)
+	if near.is_empty():
+		return want
 	var n: int = maxi(1, ceili(a.distance_to(c) / 4.0))
 	var res: float = want
 	for i: int in range(n + 1):
-		res = minf(res, _free_depth(a.lerp(c, float(i) / float(n)), out, res))
+		res = minf(res, _free_depth(a.lerp(c, float(i) / float(n)), out, res, near))
 		if res <= 0.0:
 			break
 	return res
+
+
+## The carriageway pieces [a, b, half width] within `r` of `p` (their ribbon edge).
+static func _carriageways_near(p: Vector2, r: float) -> Array:
+	var res: Array = []
+	for sv: Vector2i in MapBuilder._segments_near(p):
+		var cw: Array = MapBuilder._carriageways[sv.x]
+		var pts: PackedVector2Array = cw[0]
+		var hw: float = float(cw[1]) * 0.5
+		if Geometry2D.get_closest_point_to_segment(p, pts[sv.y], pts[sv.y + 1]).distance_to(p) <= hw + r:
+			res.append([pts[sv.y], pts[sv.y + 1], hw])
+	return res
+
+
+## `p` within `margin` of one of the pieces' ribbons (as MapBuilder._near_carriageway).
+static func _hits(near: Array, p: Vector2, margin: float) -> bool:
+	for e: Array in near:
+		if Geometry2D.get_closest_point_to_segment(p, e[0], e[1]).distance_to(p) <= float(e[2]) + margin:
+			return true
+	return false
 
 
 ## A box hugging a wall: from `a` to `c` (on the wall line), from `off` to `off + depth` along `out`, y0 .. y1.
