@@ -19,6 +19,7 @@
 extends SceneTree
 
 const World: Script = preload("res://tests/support/mayhem_world.gd")
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 const BRANDS: Array[String] = ["YAMAHA", "HONDA", "SIRIUS", "JUPITER", "EXCITER", "SUZUKI", "WAVE"]
 
 var fails: Array[String] = []
@@ -325,6 +326,7 @@ func _part_profiles() -> void:
 	_check(rb != null and is_equal_approx(rb.max_speed_ms, 33.3) and is_equal_approx(rb.slipstream_max_ms, 36.1), "FreeRoam's bike (free roam, story roam) uses the owner profile")
 	_check(rb != null and rb.strobe_color == 0 and not rb.headlight.visible, "FreeRoam's parked bike has its strobe and headlight off")
 	fr.free()
+	_part_garage()
 	# the Phase C chase caps the player while it runs and gives the profile back (start / stop, then freed mid-chase)
 	var ch: BikeChase = _chase()
 	ch.start()
@@ -338,6 +340,67 @@ func _part_profiles() -> void:
 	ch2.free()
 	_check(capped2 and is_equal_approx(bike.max_speed_ms, 33.3) and is_equal_approx(bike.slipstream_max_ms, 36.1), "a chase freed mid-run (no stop()) gives the owner profile back")
 	_reset(bike, Vector3(0.0, -0.12, 200.0))
+
+
+## W9 shops (spec 12.2): tier 3 of every garage line on FreeRoam's bike with Perks on (a TmpUser profile), the profile
+## keys a chase or a duel swaps out and gives back, and the looks (paint, underglow, a bought horn).
+func _part_garage() -> void:
+	Progress.path = TmpUser.file("owner_bike_profile.cfg")
+	Progress.reset_for_test()
+	for line: String in ["po", "nitro", "lop"]:
+		for n: int in [1, 2, 3]:
+			Progress.unlock("bike.%s_%d" % [line, n], true)
+	Perks.enabled = true
+	var fr := Node3D.new()
+	fr.name = "FakeRoamGarage"
+	arena.add_child(fr)
+	fr.set_script(load("res://scripts/FreeRoam.gd"))
+	fr.call("_build_bike")
+	var ub: PlayerBike = fr.get("bike") as PlayerBike
+	_check(ub != null and absf(ub.max_speed_ms - 33.3 * 1.06) < 0.01 and absf(ub.slipstream_max_ms - 36.1 * 1.06) < 0.01,
+		"Pô độ cấp 3: the free-roam bike's top speed +7.5 %% (%.2f m/s)" % (ub.max_speed_ms if ub else 0.0))
+	_check(ub != null and absf(ub.nitro_time_mult - 1.45) < 0.001 and absf(ub.grip_mult - 1.45) < 0.001,
+		"Bình nitro cấp 3 and Lốp bám cấp 3: x1.45 on the burn and on drift charge")
+	if ub == null:
+		fr.free()
+		return
+	var prof: Dictionary = ub.speed_profile()
+	ub.apply_speed_profile(PlayerBike.STAGE_PROFILE)
+	var swapped: bool = is_equal_approx(ub.max_speed_ms, 22.5) and ub.nitro_time_mult == 1.0 and ub.grip_mult == 1.0
+	ub.apply_speed_profile(prof)
+	_check(swapped and absf(ub.nitro_time_mult - 1.45) < 0.001 and absf(ub.max_speed_ms - 33.3 * 1.06) < 0.01,
+		"a mission profile drops the upgrades, the saved profile gives them back")
+	ub.parked = false
+	ub.is_controls_locked = false
+	ub.drift_charge = 100.0
+	_check(ub.fire_nitro() and absf(ub.nitro_len - PlayerBike.NITRO_FULL_S * 1.45) < 0.001, "a full charge burns 1.45 x as long")
+	var red := Color("#C0392B")
+	ub.set_paint(red)
+	var meshes: Array = ub.bike_parts.get("paint_meshes", [])
+	var painted: bool = meshes.size() >= 4
+	for mi: Variant in meshes:
+		var m: StandardMaterial3D = (mi as MeshInstance3D).material_override as StandardMaterial3D
+		if m == null or not m.albedo_color.is_equal_approx(red):
+			painted = false
+	_check(painted and ub.paint_color() == red, "the garage paint colours the body panels (%d meshes)" % meshes.size())
+	ub.set_paint(OwnerBikeBuilder.SILVER)
+	ub.set_underglow(Color("#3FF2FF"), true)
+	var ug: Node = ub.underglow
+	_check(ug != null and ug.get_node_or_null("StripL") != null and ug.get_node_or_null("UnderglowLight") is OmniLight3D,
+		"the underglow: two strips and a small light under the bike")
+	ub.set_underglow(Color.WHITE, false)
+	_check(ub.underglow == null, "the underglow comes off")
+	var stock: AudioStream = ub.horn_player.stream if ub.horn_player else null
+	var truck: AudioStream = ShopSfx.stream("horn_truck")
+	ub.set_horn(truck)
+	ub.horn_tap()
+	_check(ub.horn_player != null and ub.horn_player.stream == truck and not ub.horn_melody_playing(), "a bought horn plays instead of the stock horn")
+	ub.set_horn(null)
+	_check(ub.horn_player.stream == stock, "taking the bought horn off gives the stock horn back")
+	fr.free()
+	Perks.enabled = false
+	Perks.reset()
+	TmpUser.cleanup()
 
 
 func _chase() -> BikeChase:

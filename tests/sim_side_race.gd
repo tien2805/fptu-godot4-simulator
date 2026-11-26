@@ -11,6 +11,9 @@
 # Run (fast, no real-time sync):
 #   godot --headless --path . --fixed-fps 60 --script tests/sim_side_race.gd -- normal 1 4 dua_vong
 #   (difficulty normal | easy, first seed, races, route dua_cau | dua_vong | dua_gp | all)
+#   a fifth argument "tier3" (W9 shops, spec 12.2): tier 3 of every garage line on the free-roam bike (Pô độ, Bình nitro,
+#   Lốp bám unlocked in a TmpUser profile, Perks on); the races rank against the same par, so the summary shows how much
+#   easier S gets. Without it Perks stays off (the baseline of every sim).
 extends SceneTree
 
 const WRONG_P: float = 0.15
@@ -22,6 +25,7 @@ var diff: String = "normal"
 var seed0: int = 1
 var races: int = 4
 var route: String = "all"
+var tier3: bool = false
 var fr: Node
 var bike: PlayerBike
 var race: SideRace
@@ -50,6 +54,16 @@ func _initialize() -> void:
 		races = int(a[2])
 	if a.size() >= 4:
 		route = a[3]
+	if a.size() >= 5:
+		tier3 = a[4] == "tier3"
+	Perks.enabled = false
+	if tier3:
+		Progress.path = (load("res://tests/support/tmp_user.gd") as Script).call("file", "sim_side_race_profile.cfg")
+		Progress.reset_for_test()
+		for line: String in ["po", "nitro", "lop"]:
+			for n: int in [1, 2, 3]:
+				Progress.unlock("bike.%s_%d" % [line, n], true)
+		Perks.enabled = true
 	PlayerBike.sfx_dir = OS.get_cache_dir().replace("\\", "/").trim_suffix("/") + "/fptu_sim_race_no_sfx/"
 	_run.call_deferred()
 
@@ -69,6 +83,8 @@ func _run() -> void:
 	if fr.has_method("set_time_of_day"):
 		fr.call("set_time_of_day", "night")
 	bike = fr.get("bike")
+	print("  bike: top %.2f m/s, nitro x%.2f, drift charge x%.2f (%s)" % [bike.max_speed_ms, bike.nitro_time_mult, bike.grip_mult,
+		"tier 3 of every garage line" if tier3 else "no upgrades"])
 	var ids: Array[String] = SideRace.ORDER if route == "all" else ([route] as Array[String])
 	for rid: String in ids:
 		for m: int in races:
@@ -76,6 +92,8 @@ func _run() -> void:
 	_summary()
 	_release()
 	Difficulty.set_easy(false)
+	if tier3:
+		(load("res://tests/support/tmp_user.gd") as Script).call("cleanup")
 	quit(0)
 
 
@@ -280,5 +298,13 @@ func _summary() -> void:
 	for p: int in places:
 		avg_p += float(p)
 	avg_p /= maxf(float(places.size()), 1.0)
+	var ranks: Dictionary = {}
+	var ratio: Array[float] = []
+	for r2: Dictionary in results:
+		ranks[str(r2.get("rank", "-"))] = int(ranks.get(str(r2.get("rank", "-")), 0)) + 1
+		var pt: float = SideRace.par(SideRace.route_course(String(r2["route"])), String(r2["route"]))
+		if r2.has("time") and pt > 0.0:
+			ratio.append(float(r2["time"]) / pt)
+	print("SUMMARY ranks %s, scored time / par %s%s" % [str(ranks), str(ratio), " (tier 3)" if tier3 else ""])
 	print("SUMMARY side races %s: %d races, places %s (avg %.2f); rivals farthest %.1f m, most ahead %.1f m, at least one on screen >= %.0f %% of every race, the next rival out of the frame while ahead at most %.1f s; cost avg <= %.3f ms, max %.3f ms" % [
 		diff, results.size(), str(places), avg_p, gm, lm, 100.0 * onm, hm, ca, cm])

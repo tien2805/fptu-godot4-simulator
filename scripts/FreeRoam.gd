@@ -646,6 +646,9 @@ func _build_bike() -> void:
 	bike.lane_clamp_enabled = false
 	bike.fallback_fall_y = -5.0
 	bike.apply_speed_profile(PlayerBike.OWNER_PROFILE)   # owner's bike: 120 km/h in free roam and story roam (OB-D2)
+	bike.max_speed_ms *= Perks.mul("bike_top_speed"); bike.slipstream_max_ms *= Perks.mul("bike_top_speed")   # W9 shops: Pô độ
+	bike.nitro_time_mult = 1.0 + Perks.add("nitro_time")   # W9 shops: Bình nitro (spec 12.2; missions swap their own profile)
+	bike.grip_mult = 1.0 + Perks.add("drift_charge")       # W9 shops: Lốp bám
 	# xe đang đỗ (PROCESS_MODE_DISABLED) vẫn là vật cản: không bị gỡ khỏi không gian vật lý
 	bike.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
 	add_child(bike)
@@ -1334,6 +1337,9 @@ func _sync_map_hotspots() -> void:
 	elif classes != null and is_instance_valid(classes):
 		pts.append_array(classes.map_pins())   # Wave 9: the class markers (cyan)
 	pts.append_array(side_map_pins())
+	var sh: Node = get_node_or_null(^"ShopHost")   # integrator line (w9-shops): the stalls, Cóc Mart and the garages
+	if sh:
+		pts.append_array(sh.call("map_pins"))
 	map_overlay.set_hotspots(pts)
 
 

@@ -594,6 +594,15 @@ func _run() -> void:
 	_check(not Perks.enabled, "headless: Perks.enabled is false by default")
 	_shipped_table()
 	_reads()
+	# w9-shops: the food buffs and the top-speed tiers are multipliers within 10 % each (spec 12.1, 12.2)
+	var shop_ok: bool = true
+	for src: Variant in Perks.TABLE.keys():
+		if String(src).begins_with("buff.") or String(src).begins_with("bike.po_"):
+			for key: Variant in (Perks.TABLE[src] as Dictionary).keys():
+				var v: Variant = Perks.TABLE[src][key]
+				if (v is float) and key != "max_hp" and absf(float(v) - 1.0) > 0.1 + 1e-6:
+					shop_ok = false
+	_check(shop_ok, "the food and top-speed multipliers are within 10 %")
 	Perks.table = {}   # the mechanism on an empty table, as in Wave 8
 	_neutral("off")
 	Perks.enabled = true

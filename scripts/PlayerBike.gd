@@ -86,6 +86,7 @@ const NITRO_FOV_PUNCH: float = 6.0       # extra FOV at ignition, decaying over 
 const NITRO_PUNCH_S: float = 0.5
 const DRIFT_CHARGE_RATE: float = 25.0    # per second of drifting
 const NEAR_MISS_CHARGE: float = 8.0
+const PERK_READ_S: float = 0.25          # the food buff on the nitro charge is read 4 times a second (no per-frame call)
 const NITRO_COAST_DECEL: float = 6.0     # m/s per second the extra speed fades after a burn
 ## The muffler tip of OwnerBikeBuilder (visual pivot space) and the way the flame points.
 const EXHAUST_TIP: Vector3 = Vector3(0.2, 0.456, 0.81)
@@ -179,6 +180,7 @@ var near_miss_area: Area3D
 # Hệ thống Âm thanh Vòm 3D
 var engine_player: AudioStreamPlayer3D
 var horn_player: AudioStreamPlayer3D
+var _stock_horn: AudioStream = null
 var skid_player: AudioStreamPlayer3D
 var drift_player: AudioStreamPlayer3D
 var bump_player: AudioStreamPlayer3D
@@ -220,6 +222,20 @@ var nitro_enabled: bool = false
 var drift_charge: float = 0.0
 ## A drift zone owner (chase, duel) sets 1.5 while the bike is inside a zone.
 var drift_charge_mult: float = 1.0
+## W9 shops (spec 12.2): the garage's lines on the free-roam bike, as profile keys "nitro_time_mult" / "grip_mult" (Bình
+## nitro: the burn of a full charge x this; Lốp bám: drift charges x this). apply_speed_profile puts both back to 1 for a
+## profile without them (BikeChase, DriftDuel, Màn 1, the tower), and speed_profile hands them back, so no mission sees
+## them. FreeRoam._build_bike sets them from Perks after the owner profile.
+var nitro_time_mult: float = 1.0
+var grip_mult: float = 1.0
+## The food buff "Tỉnh táo" (Perks.mul("nitro_charge"), spec 7.4): drift and near-miss charge x this, read at PERK_READ_S.
+var charge_buff: float = 1.0
+var _perk_t: float = 0.0
+## W9 shops: a bought horn (Còi hơi xe tải, Còi vịt cao su, Còi tàu hỏa) plays instead of the stock horn and the owner's
+## melody; null = as before.
+var horn_override: AudioStream = null
+## W9 shops: the underglow (OwnerBikeBuilder.build_underglow), null when none.
+var underglow: Node3D = null
 var nitro_left: float = 0.0
 var nitro_len: float = 0.0
 var nitro_count: int = 0
@@ -327,6 +343,7 @@ func _setup_audio_system() -> void:
 	var horn_stream := _load_wav_stream("res://assets/audio/bike_horn.wav", false)
 	if horn_stream:
 		horn_player.stream = horn_stream
+	_stock_horn = horn_player.stream
 	melody_player = AudioStreamPlayer3D.new()
 	melody_player.name = "HornMelody"
 	melody_player.unit_size = 14.0
@@ -722,6 +739,10 @@ func tail_energy() -> float:
 
 ## Strobe, tail, owner sounds and the horn melody: every physics frame the bike runs (also while locked).
 func _tick_extras(delta: float) -> void:
+	_perk_t -= delta
+	if _perk_t <= 0.0:
+		_perk_t = PERK_READ_S
+		charge_buff = Perks.mul("nitro_charge")
 	if _owner_pending:
 		_poll_owner_sfx()
 	strobe_t = fposmod(strobe_t + delta, STROBE_CYCLE)
@@ -759,6 +780,8 @@ func _exit_tree() -> void:
 ## Sets the profile's numbers; its "steer_curve" (or none: the old turn rate) replaces the current one.
 func apply_speed_profile(p: Dictionary) -> void:
 	steer_curve = PackedVector2Array()
+	nitro_time_mult = 1.0                  # W9 shops: the garage's lines only ride along in a profile that carries them
+	grip_mult = 1.0
 	for k: String in p.keys():
 		if k == "steer_curve":
 			steer_curve = PackedVector2Array(p[k])
@@ -771,6 +794,10 @@ func speed_profile() -> Dictionary:
 	var d: Dictionary = {"max_speed_ms": max_speed_ms, "slipstream_max_ms": slipstream_max_ms, "engine_accel": engine_accel, "air_drag": air_drag}
 	if not steer_curve.is_empty():
 		d["steer_curve"] = steer_curve
+	if nitro_time_mult != 1.0:
+		d["nitro_time_mult"] = nitro_time_mult
+	if grip_mult != 1.0:
+		d["grip_mult"] = grip_mult
 	return d
 
 
@@ -871,7 +898,7 @@ func fire_nitro() -> bool:
 			nitro_refusals += 1
 		return false
 	_ensure_nitro_nodes()
-	nitro_len = NITRO_FULL_S * drift_charge / 100.0
+	nitro_len = NITRO_FULL_S * nitro_time_mult * drift_charge / 100.0
 	nitro_left = nitro_len
 	drift_charge = 0.0
 	nitro_count += 1
@@ -1199,6 +1226,11 @@ static func exhaust_db(gas: float) -> float:
 ## The horn key: with the owner's melody a tap plays it from the start and a tap while it plays stops it (0.15 s fade);
 ## without it the short wav horn plays as before.
 func horn_tap() -> void:
+	if horn_override != null and horn_player:
+		stop_horn_melody(false)
+		horn_player.stream = horn_override
+		horn_player.play()
+		return
 	if melody_stream == null and owner_sfx_state(SFX_HORN) == 2:
 		melody_stream = owner_sfx(SFX_HORN, false)   # still loading: never wait on the main thread, the wav horn plays
 	if melody_stream:
@@ -1208,7 +1240,37 @@ func horn_tap() -> void:
 			_start_melody()
 		return
 	if horn_player and horn_player.stream:
+		if horn_player.stream != _stock_horn and _stock_horn != null:
+			horn_player.stream = _stock_horn   # a bought horn was taken off
 		horn_player.play()
+
+
+## W9 shops: a bought horn (null = the stock horn and the owner's melody again).
+func set_horn(stream: AudioStream) -> void:
+	horn_override = stream
+	if stream == null and horn_player and _stock_horn != null:
+		horn_player.stream = _stock_horn
+
+
+## W9 shops (spec 12.2): repaints the body panels (OwnerBikeBuilder.repaint).
+func set_paint(col: Color) -> void:
+	if not bike_parts.is_empty():
+		OwnerBikeBuilder.repaint(bike_parts, col)
+
+
+func paint_color() -> Color:
+	return bike_parts.get("paint", OwnerBikeBuilder.SILVER) if not bike_parts.is_empty() else OwnerBikeBuilder.SILVER
+
+
+## W9 shops (spec 12.2): the underglow in `col` (the rivals' recipe), or none when on is false.
+func set_underglow(col: Color, on: bool = true) -> void:
+	if underglow != null and is_instance_valid(underglow):
+		underglow.queue_free()
+		if underglow.get_parent():
+			underglow.get_parent().remove_child(underglow)
+	underglow = null
+	if on and visual_pivot:
+		underglow = OwnerBikeBuilder.build_underglow(visual_pivot, col)
 
 
 func horn_melody_playing() -> bool:
@@ -1419,7 +1481,7 @@ func _physics_process(delta: float) -> void:
 	if is_drifting:
 		drift_time += delta
 		if nitro_enabled:
-			drift_charge = minf(100.0, drift_charge + DRIFT_CHARGE_RATE * drift_charge_mult * delta)
+			drift_charge = minf(100.0, drift_charge + DRIFT_CHARGE_RATE * drift_charge_mult * grip_mult * charge_buff * delta)
 
 	var steer_mult: float = (drift_steer_mult if is_drifting else 1.0) * rain_factor * (DUCK_STEER if ducking else 1.0)
 	if is_drifting and rain_factor < 1.0:
@@ -1535,7 +1597,7 @@ func _on_near_body_exited(body: Node3D) -> void:
 	near_miss_chain = (near_miss_chain + 1) if near_miss_chain_timer > 0.0 else 1
 	near_miss_chain_timer = NEAR_MISS_CHAIN_WINDOW
 	if nitro_enabled:
-		add_drift_charge(NEAR_MISS_CHARGE)
+		add_drift_charge(NEAR_MISS_CHARGE * charge_buff)
 	longest_near_miss_chain = maxi(longest_near_miss_chain, near_miss_chain)
 	add_camera_shake(0.08 + 0.03 * float(mini(near_miss_chain, 4)))
 	var fx: Node = get_node_or_null("/root/GameFX")

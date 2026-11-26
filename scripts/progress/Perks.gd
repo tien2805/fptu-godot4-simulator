@@ -89,6 +89,52 @@ const TABLE: Dictionary = {
 		"name": "Chó Lu", "from": "Chú Bảy bậc 2", "line": "vòng nghịch có Còi gọi Lu: Lu theo bạn 90 giây và húc người đuổi đầu tiên"},
 	"ally.bay_3": {"bike_summon": true, "garage_price": 0.85,
 		"name": "Đồ nghề của chú", "from": "Chú Bảy bậc 3", "line": "giữ [F] một giây là chú Bảy đem xe tới; tiệm sửa xe rẻ hơn 15 %"},
+	# --- W9 shops (spec 12.1, 12.2), one block to lift into allies' TABLE. Allies' row format: the keys, then "name",
+	# "from" and "line" (Perks.META; describe() prints "name (from): line"). The garage lines are unlocks
+	# "bike.<line>_<tier>", each tier adds its step; the food buffs are runtime sources "buff.<id>", held by Buffs while
+	# they last (+10 % at most, spec 12.1). Exceptions to the 15 % rule like choice_time: nitro_time and drift_charge are
+	# additive, +0.15 a tier (+45 % stacked), on the free-roam bike only (spec 12.2; the races swap the profile out).
+	# Keys for allies' test_perks: MUL_KEYS bike_top_speed, nitro_charge, stamina_regen, regen_rate, melee_dmg, dmg_taken
+	# (focus_refill, sprint_time already there); EXEMPT_ADD nitro_time, drift_charge; ADD_KEYS max_hp (10 of 100).
+	"bike.po_1": {"bike_top_speed": 1.02,
+		"name": "Pô độ cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +2 %"},
+	"bike.po_2": {"bike_top_speed": 1.04 / 1.02,
+		"name": "Pô độ cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +4 % (cả hai cấp)"},
+	"bike.po_3": {"bike_top_speed": 1.06 / 1.04,
+		"name": "Pô độ cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "tốc độ tối đa của xe +6 % (cả ba cấp)"},
+	"bike.nitro_1": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 15 %"},
+	"bike.nitro_2": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 30 % (cả hai cấp)"},
+	"bike.nitro_3": {"nitro_time": 0.15,
+		"name": "Bình nitro cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "nitro cháy lâu hơn 45 % (cả ba cấp)"},
+	"bike.lop_1": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 1", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 15 %"},
+	"bike.lop_2": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 2", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 30 % (cả hai cấp)"},
+	"bike.lop_3": {"drift_charge": 0.15,
+		"name": "Lốp bám cấp 3", "from": "Tiệm Sửa Xe Tư Lốp", "line": "drift nạp nitro nhanh hơn 45 % (cả ba cấp)"},
+	"buff.mat_nguoi": {"stamina_regen": 1.1,
+		"name": "Mát người", "from": "Nước mía", "line": "thể lực hồi nhanh hơn 10 %"},
+	"buff.tinh_tao": {"nitro_charge": 1.1,
+		"name": "Tỉnh táo", "from": "Cà phê sữa đá", "line": "nitro nạp nhanh hơn 10 %"},
+	"buff.no_bung": {"regen_rate": 1.1,
+		"name": "No bụng", "from": "Bánh mì", "line": "máu hồi nhanh hơn 10 % ngoài trận"},
+	"buff.chich_dien": {"focus_refill": 1.1,
+		"name": "Chích điện", "from": "Chích Dâu", "line": "thanh tập trung đầy nhanh hơn 10 %"},
+	"buff.hang_mau": {"melee_dmg": 1.1,
+		"name": "Hăng máu", "from": "Quái Thú", "line": "đòn tay chân mạnh hơn 10 %"},
+	"buff.tang_dong": {"sprint_time": 1.1,
+		"name": "Tăng động", "from": "Trà sữa", "line": "chạy nước rút lâu hơn 10 %"},
+	"buff.suon_bi_cha": {"max_hp": 10.0,
+		"name": "Sườn bì chả", "from": "Cơm tấm", "line": "máu tối đa +10"},
+	"buff.chac_bung": {"dmg_taken": 0.9,
+		"name": "Chắc bụng", "from": "Bún bò", "line": "bị đánh đau ít hơn 10 %"},
+	"buff.giai_khat": {"stamina_regen": 1.05,
+		"name": "Giải khát", "from": "Trà đá, Chè", "line": "thể lực hồi nhanh hơn 5 %"},
+	"buff.lot_da": {"regen_rate": 1.05,
+		"name": "Lót dạ", "from": "Cá viên chiên, Bánh bao, Mì trộn", "line": "máu hồi nhanh hơn 5 % ngoài trận"},
+	# --- end W9 shops
 }
 ## The metadata fields of a row (strings, never read as a key).
 const META: Array[String] = ["name", "from", "line"]
