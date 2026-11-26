@@ -171,6 +171,8 @@ func _check_rows(mi: MeshInstance3D, b: Dictionary, tag: String) -> Dictionary:
 	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var off: int = 0
 	var podium_rows_high: int = 0
+	var bay_off: int = 0
+	var bays: Array = PodiumPlan.bays(b)
 	var row7: int = 0
 	for t: int in range(0, v.size(), 3):
 		var cy: float = (v[t].y + v[t + 1].y + v[t + 2].y) / 3.0
@@ -187,9 +189,26 @@ func _check_rows(mi: MeshInstance3D, b: Dictionary, tag: String) -> Dictionary:
 			podium_rows_high += 1
 		if row == 7 and k < podium:
 			row7 += 1
+			# PodiumPlan counting (review rs-data S6): the shop drawn in a bay is cell_for(id, data edge, bay)
+			var cmid: Vector3 = (v[t] + v[t + 1] + v[t + 2]) / 3.0
+			var p2 := Vector2(cmid.x, cmid.z)
+			var cell: int = int(floor((uv[t].x + uv[t + 1].x + uv[t + 2].x) / 3.0 * 8.0))
+			var hit: bool = false
+			for e: Dictionary in bays:
+				var ea: Vector2 = e["a"]
+				var eb: Vector2 = e["b"]
+				var d: Vector2 = (eb - ea).normalized()
+				var tt: float = d.dot(p2 - ea)
+				if int(e["count"]) > 0 and absf(d.cross(p2 - ea)) < 0.3 and tt >= 0.0 and tt <= ea.distance_to(eb):
+					var j: int = mini(int(e["count"]) - 1, int(floor(tt / float(e["width"]))))
+					hit = cell == PodiumPlan.cell_for(int(b["id"]), int(e["edge"]), j)
+					break
+			if not hit:
+				bay_off += 1
 	res["tris"] = v.size() / 3
 	_check(off == 0, "%s: %d wall triangles on an atlas row the storey does not use" % [tag, off])
 	_check(podium_rows_high == 0, "%s: %d podium-row triangles above the podium" % [tag, podium_rows_high])
+	_check(bay_off == 0, "%s: %d shop-sign triangles off their PodiumPlan bay cell" % [tag, bay_off])
 	if podium > 0 and row7 > 0:
 		res["front"] = 1
 	# canopy: parapet-surface triangles at TowerKit.CANOPY_Y, outside the footprint

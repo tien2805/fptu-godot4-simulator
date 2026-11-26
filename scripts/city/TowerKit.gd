@@ -14,10 +14,10 @@
 #   - rows 0-6: u = metres along the facade / TowerSkins.TILE_M (18 m, six 3 m bays), growing to the viewer's right,
 #     0 at the viewer's left end of every run (a run = the wall between two sharp corners: every edge of a plain ring,
 #     the straight edges plus the arcs between them round a rounded corner, so the facade is continuous round it).
-#   - rows 7-8: eight shopfront cells of one bay (an edge of length L holds max(1, round(L / 3)) bays) and two storeys:
-#     row 8 the ground storey, row 7 the storey above (the sign above the 4.0 m canopy). On a FRONT edge (a carriageway
-#     within FRONT_REACH_M in front of it) each bay shows the cell PodiumPlan.cell_of(PodiumPlan.bay_kind(id, edge,
-#     bay), PodiumPlan.mix(id, edge, bay)) on both storeys, never mirrored; a podium of one storey shows rows 7-8 squashed
+#   - rows 7-8: eight shopfront cells of one bay and two storeys: row 8 the ground storey, row 7 the storey above (the
+#     sign above the 4.0 m canopy). On a FRONT edge (a carriageway within FRONT_REACH_M in front of it) each bay shows the
+#     cell PodiumPlan.cell_for(id, edge, bay) on both storeys, never mirrored, with PodiumPlan's counting (the edges and
+#     bays of the data `outer` ring, looked up by id, whatever outline is drawn); a podium of one storey shows rows 7-8 squashed
 #     into it. Every other podium wall shows row 8 of a hashed cell on every podium storey (no sign on back walls).
 #     Ginza ("arcade_m"): its tall ground storey (TowerSkins "ground_h") shows rows 7-8 as one continuous arcade strip,
 #     u = metres / arcade_m.
@@ -40,6 +40,8 @@ extends RefCounted
 static var _opus_first: int = -1
 static var _section_mesh: ArrayMesh = null
 static var _crane_mat: StandardMaterial3D = null
+static var _by_id_md: MapData = null
+static var _by_id: Dictionary = {}
 
 const FRONT_REACH_M: float = 30.0
 const FRONT_MIN_M: float = 4.0
@@ -190,7 +192,7 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	var ctx: Dictionary = {"skin": skin, "s": s, "bid": bid, "levels": levels, "height": height, "podium": podium,
 		"crown": str(b.get("crown", "flat")), "name": name, "ys": _storey_ys(s, levels, height),
 		"xs": 0 if skin == "lumiere" else int(MapBuilder._hash01(bid, 7) * 8.0) % 8,
-		"ys_shift": int(MapBuilder._hash01(bid, 8) * 6.0) % 6}
+		"ys_shift": int(MapBuilder._hash01(bid, 8) * 6.0) % 6, "b": b}
 	var W := Walls.new()
 	var rb := MapBuilder.Batch.new()
 	var pb := MapBuilder.Batch.new()
@@ -460,7 +462,7 @@ static func _emit_podium_storey(W: Walls, ctx: Dictionary, sg: Dictionary, k: in
 	var podium: int = ctx["podium"]
 	var out: Vector2 = sg["out"]
 	var edge: int = sg["edge"]
-	if not _is_front(sg):
+	if not _is_front(sg) or _data_edge(ctx, sg).is_empty():
 		var ks: float = TowerSkins.TILE_M / (TowerSkins.BAY_M * float(TowerSkins.PODIUM_CELLS))
 		var off: float = float(PodiumPlan.mix(int(ctx["bid"]), edge + 101, 0) % TowerSkins.PODIUM_CELLS) / 8.0
 		var ua: float = float(sg["ua"])
@@ -469,11 +471,7 @@ static func _emit_podium_storey(W: Walls, ctx: Dictionary, sg: Dictionary, k: in
 		W.wall(sg["a"], sg["c"], y0, y1, ua * ks + off, uc * ks + off, _row_v0(8), _row_v1(8),
 			(ua * 6.0 + xo) / 8.0, (uc * 6.0 + xo) / 8.0, _erow_v0(erow), _erow_v1(erow), out)
 		return
-	var a: Vector2 = sg["a"]
-	var c: Vector2 = sg["c"]
-	var cells: PackedInt32Array = _front_cells(ctx, sg)
-	var bays: int = cells.size()
-	var flip: bool = sg["flip"]
+	var de: Dictionary = _data_edge(ctx, sg)
 	var iu: float = 0.5 / TowerSkins.ATLAS_PX.x
 	var vt: float
 	var vb: float
@@ -486,34 +484,81 @@ static func _emit_podium_storey(W: Walls, ctx: Dictionary, sg: Dictionary, k: in
 	# both podium storeys stretched over emission row 7, the top storey on the upper part
 	var e0: float = 7.0 / 8.0 + float(podium - 1 - k) / float(podium) / 8.0 + 0.5 / 256.0
 	var e1: float = 7.0 / 8.0 + float(podium - k) / float(podium) / 8.0 - 0.5 / 256.0
-	var pa: Vector2 = a
-	for j: int in range(bays):
-		var pc: Vector2 = a.lerp(c, float(j + 1) / float(bays))
-		var f: int = cells[j]
-		var ul: float = float(f) / 8.0 + iu
-		var ur: float = float(f + 1) / 8.0 - iu
-		var xl: float = float(f) / 8.0
-		var xr: float = float(f + 1) / 8.0
-		# u grows to the viewer's right: on a flipped segment a -> c runs to the viewer's left
-		if flip:
-			W.wall(pa, pc, y0, y1, ur, ul, vt, vb, xr, xl, e0, e1, out)
-		else:
-			W.wall(pa, pc, y0, y1, ul, ur, vt, vb, xl, xr, e0, e1, out)
-		pa = pc
+	# PodiumPlan counting: bays of the data edge (from its first point), this segment covers [t_lo, t_hi] of it
+	var da: Vector2 = de["a"]
+	var dd: Vector2 = de["d"]
+	var w: float = de["width"]
+	var cells: PackedInt32Array = de["cells"]
+	var t_lo: float = de["t_lo"]
+	var t_hi: float = de["t_hi"]
+	# u grows to the viewer's right: along the data edge when it runs to the viewer's right
+	var right: bool = dd.dot(Vector2(out.y, -out.x)) >= 0.0
+	for j: int in range(maxi(0, floori(t_lo / w)), mini(cells.size(), ceili(t_hi / w))):
+		var b0: float = maxf(t_lo, float(j) * w)
+		var b1: float = minf(t_hi, float(j + 1) * w)
+		if b1 - b0 < 0.01:
+			continue
+		var f0: float = (b0 - float(j) * w) / w
+		var f1: float = (b1 - float(j) * w) / w
+		if not right:
+			f0 = 1.0 - f0
+			f1 = 1.0 - f1
+		var cell: float = float(cells[j])
+		var cw: float = 1.0 / 8.0 - 2.0 * iu
+		W.wall(da + dd * b0, da + dd * b1, y0, y1, cell / 8.0 + iu + f0 * cw, cell / 8.0 + iu + f1 * cw, vt, vb,
+			(cell + f0) / 8.0, (cell + f1) / 8.0, e0, e1, out)
 
 
-## The PodiumPlan cell of every bay of a front segment (max(1, round(len / 3)) bays), cached on the segment.
-static func _front_cells(ctx: Dictionary, sg: Dictionary) -> PackedInt32Array:
-	if sg.has("cells"):
-		return sg["cells"]
-	var bid: int = ctx["bid"]
-	var edge: int = sg["edge"]
-	var bays: int = maxi(1, roundi(float(sg["len"]) / TowerSkins.BAY_M))
-	var cells := PackedInt32Array()
-	for j: int in range(bays):
-		cells.append(PodiumPlan.cell_of(PodiumPlan.bay_kind(bid, edge, j), PodiumPlan.mix(bid, edge, j)))
-	sg["cells"] = cells
-	return cells
+## The data edge under a front segment (PodiumPlan counting, review rs-data S6: the edges and bays of the building's
+## `outer` ring as stored in mapdata.json, looked up by id, so a rounded, inset or dilated outline shows the same shop in
+## the same bay as stream street's café sets): {a, d (unit), width, cells, t_lo, t_hi (the segment's span along it)}.
+## Empty when the segment lies on no data edge with bays (an arc, a chamfer): the segment is then a back wall. Cached.
+static func _data_edge(ctx: Dictionary, sg: Dictionary) -> Dictionary:
+	if sg.has("data_edge"):
+		return sg["data_edge"]
+	var res: Dictionary = {}
+	var a: Vector2 = sg["a"]
+	var c: Vector2 = sg["c"]
+	var sd: Vector2 = (c - a) / float(sg["len"])
+	var mid: Vector2 = a.lerp(c, 0.5)
+	for e: Dictionary in _data_bays(ctx):
+		var n: int = e["count"]
+		if n <= 0:
+			continue
+		var ea: Vector2 = e["a"]
+		var eb: Vector2 = e["b"]
+		var len: float = ea.distance_to(eb)
+		var d: Vector2 = (eb - ea) / len
+		if absf(d.cross(sd)) > 0.05 or absf(d.cross(mid - ea)) > 0.3:
+			continue
+		var ta: float = clampf(d.dot(a - ea), 0.0, len)
+		var tc: float = clampf(d.dot(c - ea), 0.0, len)
+		if absf(tc - ta) < 0.5:
+			continue
+		var cells := PackedInt32Array()
+		for j: int in range(n):
+			cells.append(PodiumPlan.cell_for(int(ctx["bid"]), int(e["edge"]), j))
+		res = {"a": ea, "d": d, "width": float(e["width"]), "cells": cells, "t_lo": minf(ta, tc), "t_hi": maxf(ta, tc)}
+		break
+	sg["data_edge"] = res
+	return res
+
+
+## PodiumPlan.bays of the building as stored in the map data (by id; the given dictionary when it is not there).
+static func _data_bays(ctx: Dictionary) -> Array:
+	if ctx.has("data_bays"):
+		return ctx["data_bays"]
+	var md: MapData = MapData.load_default()
+	var src: Dictionary = ctx["b"]
+	if md != null:
+		if _by_id_md != md:
+			_by_id_md = md
+			_by_id = {}
+			for x: Dictionary in md.buildings():
+				_by_id[int(x.get("id", 0))] = x
+		src = _by_id.get(int(ctx["bid"]), src)
+	ctx["data_bays"] = PodiumPlan.bays(src)
+	return ctx["data_bays"]
 
 
 ## Ginza's tall ground storey: rows 7-8 as one arcade strip, u = metres / arcade_m (header).
