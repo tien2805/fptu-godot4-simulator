@@ -93,11 +93,14 @@ const TABLE: Dictionary = {
 ## The metadata fields of a row (strings, never read as a key).
 const META: Array[String] = ["name", "from", "line"]
 
-static var enabled: bool = DisplayServer.get_name() != "headless"
+## w9-allies: PERKS_ALL=1 in the environment (the sims' "every perk on" pass, spec 2.2) turns Perks on headless with every
+## row of TABLE held, as if the profile owned all of them. Never set by the game.
+const ALL_ENV: String = "PERKS_ALL"
+static var enabled: bool = DisplayServer.get_name() != "headless" or OS.get_environment(ALL_ENV) == "1"
 ## The table in use (TABLE; tests swap in their own).
 static var table: Dictionary = TABLE
 ## Runtime sources: source id -> {key: value} (the values given to hold, or TABLE's row when none were given).
-static var held: Dictionary = {}
+static var held: Dictionary = TABLE.duplicate(true) if OS.get_environment(ALL_ENV) == "1" else {}
 
 static var _cache: Dictionary = {}
 static var _cache_rev: int = -1
