@@ -36,6 +36,7 @@ const MAX_SHAPES: int = 30
 const LED_PITCH_M: float = 0.35         # one LED dot per 0.35 m on the super trees
 const CELL_M: float = 32.0
 const SMALL_RANGE_M: float = 400.0      # small props (the bedding tufts) are seen to this distance
+const BUILDING_REACH_M: float = 400.0   # no building is this wide (the widest is 160 m): one far corner puts it out
 const MAX_MARGIN_M: float = 12.0        # spot_free() margins up to this use the grid; above it every road is scanned
 const BOUNDS: Rect2 = Rect2(3250.0, -400.0, 1500.0, 1250.0)
 
@@ -163,10 +164,15 @@ class Geo:
 		uv.append(ua)
 		uv.append(ub)
 		uv.append(ud)
-		for _i: int in range(3):
-			n.append(nn)
-			c.append(col)
-			uv2.append(glow2)
+		n.append(nn)
+		n.append(nn)
+		n.append(nn)
+		c.append(col)
+		c.append(col)
+		c.append(col)
+		uv2.append(glow2)
+		uv2.append(glow2)
+		uv2.append(glow2)
 
 	func quad(a: Vector3, b: Vector3, d: Vector3, e: Vector3, col: Color, inside: Vector3, ua: Vector2 = Vector2.ZERO,
 			ub: Vector2 = Vector2.ZERO, ud: Vector2 = Vector2.ZERO, ue: Vector2 = Vector2.ZERO) -> void:
@@ -552,8 +558,14 @@ func _index() -> void:
 					var arr: PackedInt32Array = _grid[key]
 					arr.append(k)
 					_grid[key] = arr
+	var near_area: Rect2 = area.grow(BUILDING_REACH_M)
 	for b: Dictionary in md.buildings():
-		_add_poly(b.get("outer", []), "building", area)
+		var outer: Variant = b.get("outer", [])
+		if outer is Array and not (outer as Array).is_empty():
+			var p0: Variant = (outer as Array)[0]
+			if p0 is Array and not near_area.has_point(Vector2(float(p0[0]), float(p0[1]))):
+				continue   # a building is far smaller than BUILDING_REACH_M: its first corner decides, no conversion
+		_add_poly(outer, "building", area)
 	for w: Dictionary in md.water():
 		if w.has("outer"):
 			_add_poly(w["outer"], "water", area)
