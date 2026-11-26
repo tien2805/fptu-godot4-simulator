@@ -237,7 +237,9 @@ func _check_rows(mi: MeshInstance3D, b: Dictionary, tag: String) -> Dictionary:
 				break
 		var lo: float = minf(uv[t].y, minf(uv[t + 1].y, uv[t + 2].y))
 		var row: int = int(floor(lo * TowerSkins.ROWS + 0.001))
-		if not (allowed[k] as Dictionary).has(row):
+		var hi: float = maxf(uv[t].y, maxf(uv[t + 1].y, uv[t + 2].y))
+		var white: bool = skin == "beverly" and hi <= TowerKit.WHITE_V1 + 1e-4
+		if not (allowed[k] as Dictionary).has(row) and not white:
 			off += 1
 		if row >= 7 and k >= podium and not (k == 0 and float(s["arcade_m"]) > 0.0):
 			podium_rows_high += 1
@@ -305,7 +307,7 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 	var rr: Array = TowerKit._round_corners(sq)
 	var ring: PackedVector2Array = rr[0]
 	var sharp: PackedByteArray = rr[1]
-	_check(ring.size() == 4 * (TowerKit.CORNER_SEGS + 1) and sharp.count(1) == 0, "a 20 m square rounds all four corners (%d points, %d sharp)" % [ring.size(), sharp.count(1)])
+	_check(ring.size() == 4 * (TowerKit.CORNER_SEGS + 1) and sharp.count(1) == 4, "a 20 m square rounds all four corners, a run starting at each arc (%d points, %d sharp)" % [ring.size(), sharp.count(1)])
 	_check(absf(absf(MapBuilder._signed_area(ring)) - 400.0) < 10.0, "rounding keeps the footprint (area %.1f)" % absf(MapBuilder._signed_area(ring)))
 	var steps: int = 0
 	var rounded: int = 0
@@ -367,6 +369,8 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 			for v: Vector3 in pv:
 				raised = raised or v.y > h + TowerKit.MALL_RAISED_H - 0.01
 			_check(raised, "%s: the raised parapet over the middle of the longest face" % tag)
+		if skin == "beverly":
+			_check_beverly_strips(mi, b, tag)
 		if skin == "lumiere":
 			lumi += 1
 			_check_lumi(mi, b, tag)
@@ -383,6 +387,42 @@ func _check_shapes(skinned: Array, built: Array) -> void:
 	_check(dormers == 1, "the Ginza block has dormers (got %d)" % dormers)
 	_check(lumi >= 4, "the Lumière towers are skinned (got %d)" % lumi)
 	print("shapes: step3=%d rounded=%d ginza=%d" % [steps, rounded, dormers])
+
+
+## S4: Beverly's white corner frames (the white band of row 0) only at the main corners, and on every one.
+func _check_beverly_strips(mi: MeshInstance3D, b: Dictionary, tag: String) -> void:
+	var outer: PackedVector2Array = MapBuilder._open(MapData.poly(b["outer"]))
+	var flags: PackedByteArray = TowerKit._corner_flags(outer)
+	var corners: Array = []
+	for i: int in range(outer.size()):
+		if flags[i] == 1:
+			corners.append(outer[i])
+	var wa: Array = TowerKit.unindexed((mi.mesh as ArrayMesh).surface_get_arrays(0))
+	var wv: PackedVector3Array = wa[Mesh.ARRAY_VERTEX]
+	var wuv: PackedVector2Array = wa[Mesh.ARRAY_TEX_UV]
+	var far: int = 0
+	var n: int = 0
+	var hit: Dictionary = {}
+	var reach: float = TowerKit.BEVERLY_STRIP_M if int(b["id"]) == BE6_ID else TowerKit.CORNER_R
+	for t: int in range(0, wv.size(), 3):
+		if maxf(wuv[t].y, maxf(wuv[t + 1].y, wuv[t + 2].y)) > TowerKit.WHITE_V1 + 1e-4:
+			continue
+		n += 1
+		var c3: Vector3 = (wv[t] + wv[t + 1] + wv[t + 2]) / 3.0
+		var c2 := Vector2(c3.x, c3.z)
+		var best: int = -1
+		var bd: float = INF
+		for ci: int in range(corners.size()):
+			var d: float = c2.distance_to(corners[ci])
+			if d < bd:
+				bd = d
+				best = ci
+		if bd > reach + 0.05:
+			far += 1
+		else:
+			hit[best] = true
+	_check(n > 0 and far == 0, "%s: white corner frames only at the main corners (%d of %d farther than %.1f m)" % [tag, far, n, reach])
+	_check(hit.size() == corners.size(), "%s: a white frame on every main corner (%d of %d)" % [tag, hit.size(), corners.size()])
 
 
 ## S2: the LED corner line (emission column 0) only on the first metres from a main corner, and on every main corner.

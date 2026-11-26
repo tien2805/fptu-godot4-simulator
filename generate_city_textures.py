@@ -945,7 +945,8 @@ def draw_skin_rows(A):
     body, glass, band, acc = c["body"], c["glass"], c["band"], c["accent"]
     if s == "beverly":
         # SV1: charcoal, dark glass with glass rails, gold slab bands every 2 floors stepped one floor between the two
-        # 3-bay groups, white corner strips, a white band every 4 floors (cycle 1 2 1 3), a lighter top
+        # 3-bay groups, a white band every 4 floors (cycle 1 2 1 3), a lighter top (the white corner strips are TowerKit
+        # geometry on the white band of row 0, so they sit on the corners only)
         for r in range(0, 7):
             A.fill_row(r, body)
             A.windows(r)
@@ -956,9 +957,7 @@ def draw_skin_rows(A):
         A.rect(4, 0, 18, 0.86, 1.0, acc)
         A.rect(5, 0, 18, 0.95, 1.0, acc)
         A.rect(6, 0, 9, 0.92, 1.0, band)
-        A.rect(0, 0, 18, 0.0, 0.32, acc)
-        for r in range(0, 7):
-            A.rect(r, -0.5, 0.5, 0.0, 1.0, acc)          # the white frame round the corner (u = 0 at each corner)
+        A.rect(0, 0, 18, 0.0, 0.32, acc)                  # also the white corner frames (TowerKit WHITE_V0..V1)
         A.probe("body", 2, 3.12, 0.5)
         A.probe("glass", 2, 3.6, 0.3)
         A.probe("band", 1, 4.5, 0.96)

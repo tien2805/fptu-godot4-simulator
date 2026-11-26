@@ -14,6 +14,9 @@
 #   - rows 0-6: u = metres along the facade / TowerSkins.TILE_M (18 m, six 3 m bays), growing to the viewer's right,
 #     0 at the viewer's left end of every run (a run = the wall between two sharp corners: every edge of a plain ring,
 #     the straight edges plus the arcs between them round a rounded corner, so the facade is continuous round it).
+#     Beverly's white corner frames (SV1): its rounded arcs, and on BE6 (sharp corners; its runs start at the main
+#     corners) the first and last BEVERLY_STRIP_M of every run, sample the white band at the top of row 0 (UV2 on the
+#     dark top cell row), so they sit on the corners and nowhere else.
 #   - rows 7-8: eight shopfront cells of one bay and two storeys: row 8 the ground storey, row 7 the storey above (the
 #     sign above the 4.0 m canopy). On a FRONT edge (a carriageway within FRONT_REACH_M in front of it) each bay shows the
 #     cell PodiumPlan.cell_for(id, edge, bay) on both storeys, never mirrored, with PodiumPlan's counting (the edges and
@@ -66,6 +69,11 @@ const PLANT_ROOM: Color = Color("#C9C6BF")
 ## Màn 1 have square joins, so their chamfered corners stay sharp).
 const CORNER_R: float = 3.0
 const CORNER_SEGS: int = 3
+## Beverly's white corner frame: the white band at the top of atlas row 0 (generate_city_textures.py, v 0..0.32 of the
+## row), inset; BE6's straight strips are BEVERLY_STRIP_M wide on each face of a corner
+const WHITE_V0: float = 0.04 / 9.0
+const WHITE_V1: float = 0.28 / 9.0
+const BEVERLY_STRIP_M: float = 0.5
 const CORNER_MIN_EDGE_M: float = 8.0
 const CORNER_TOL_DEG: float = 20.0
 ## Lumière LED corner line: the first LUMI_CORNER_M of a run from a main corner use emission column 0, the rest
@@ -214,15 +222,24 @@ static func build(parent: Node3D, b: Dictionary, opts: Dictionary = {}) -> Node3
 	var pb := MapBuilder.Batch.new()
 	pb.col_on = true
 	var sharp := PackedByteArray()
+	var arc := PackedByteArray()
 	if skin == "beverly" and bid != BE6_ID:
 		var rr: Array = _round_corners(outer)
 		outer = rr[0]
 		sharp = rr[1]
+		arc = rr[2]
+	elif skin == "beverly":
+		# BE6: runs from main corner to main corner, a white strip at both ends of each (_emit_ring)
+		sharp = _corner_flags(outer)
+		ctx["corner_strips"] = true
 	elif skin == "lumiere":
 		# the LED corner lines: runs start only at the main corners (UV2 column 0 there, _emit_ring)
 		sharp = _corner_flags(outer)
 		ctx["lumi_corners"] = sharp.count(1) > 0
 	var base: Dictionary = _ring_data(outer, false, sharp)
+	if arc.size() == outer.size():
+		for sg: Dictionary in base["segs"]:
+			sg["white"] = arc[int(sg["i"])] == 1
 	var longest: float = 0.0
 	for sg: Dictionary in base["segs"]:
 		longest = maxf(longest, float(sg["len"]))
@@ -390,6 +407,7 @@ static func _ring_data(ring: PackedVector2Array, inward: bool, sharp: PackedByte
 		var acc: float = 0.0
 		for jj: int in run:
 			var sg: Dictionary = segs[jj]
+			sg["run_len"] = total
 			var l: float = float(sg["len"])
 			if bool(sg["flip"]):
 				sg["ua"] = (total - acc) / TowerSkins.TILE_M
@@ -445,6 +463,8 @@ static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int, k
 		var xa: float = (ua0 * 6.0 + xs + float(es_x)) / 8.0
 		var xc: float = (uc0 * 6.0 + xs + float(es_x)) / 8.0
 		var pieces: Array = _lumi_pieces(sg, bool(ctx.get("lumi_corners", false))) if lumi else []
+		var white: bool = bool(sg.get("white", false))
+		var strips: Array = _strip_pieces(sg) if ctx.has("corner_strips") else []
 		for k: int in range(k_from, k_to):
 			var erow: int = 0 if k == levels - 1 else 1 + (k + ys_shift + es_y) % 6
 			if k < podium:
@@ -461,6 +481,16 @@ static func _emit_ring(W: Walls, ctx: Dictionary, rd: Dictionary, k_from: int, k
 			var sh: float = shifts[k]
 			if lumi:
 				_lumi_wall(W, sg, pieces, ys[k], ys[k + 1], rv0[row], rv1[row], ev0[erow], ev1[erow])
+				continue
+			if white:
+				W.wall(a, c, ys[k], ys[k + 1], ua0, uc0, WHITE_V0, WHITE_V1, 0.02, 0.1, ev0[0], ev1[0], out)
+				continue
+			if not strips.is_empty():
+				for pc: Array in strips:
+					if bool(pc[4]):
+						W.wall(pc[0], pc[1], ys[k], ys[k + 1], pc[2], pc[3], WHITE_V0, WHITE_V1, 0.02, 0.1, ev0[0], ev1[0], out)
+					else:
+						W.wall(pc[0], pc[1], ys[k], ys[k + 1], float(pc[2]) + sh, float(pc[3]) + sh, rv0[row], rv1[row], (float(pc[2]) * 6.0 + xs + float(es_x)) / 8.0, (float(pc[3]) * 6.0 + xs + float(es_x)) / 8.0, ev0[erow], ev1[erow], out)
 				continue
 			W.wall(a, c, ys[k], ys[k + 1], ua0 + sh, uc0 + sh, rv0[row], rv1[row], xa, xc, ev0[erow], ev1[erow], out)
 
@@ -501,6 +531,31 @@ static func _lumi_pieces(sg: Dictionary, corners: bool) -> Array:
 		var t0: float = (m0 - off - ma) / (mc - ma)
 		var t1: float = (m1 - off - ma) / (mc - ma)
 		res.append([a.lerp(c, t0), a.lerp(c, t1), (m0 - off) / TowerSkins.TILE_M, (m1 - off) / TowerSkins.TILE_M, x0, x1])
+	return res
+
+
+## BE6's corner strips: the segment cut BEVERLY_STRIP_M from both ends of its run; [a, c, ua, uc, white] pieces.
+static func _strip_pieces(sg: Dictionary) -> Array:
+	var ma: float = float(sg["ua"]) * TowerSkins.TILE_M
+	var mc: float = float(sg["uc"]) * TowerSkins.TILE_M
+	var total: float = float(sg.get("run_len", 0.0))
+	var lo: float = minf(ma, mc)
+	var hi: float = maxf(ma, mc)
+	var cuts: Array = [lo]
+	for b: float in [BEVERLY_STRIP_M, total - BEVERLY_STRIP_M]:
+		if b > lo + 0.01 and b < hi - 0.01:
+			cuts.append(b)
+	cuts.append(hi)
+	cuts.sort()
+	var res: Array = []
+	var a: Vector2 = sg["a"]
+	var c: Vector2 = sg["c"]
+	for i: int in range(cuts.size() - 1):
+		var m0: float = cuts[i]
+		var m1: float = cuts[i + 1]
+		var mid: float = (m0 + m1) * 0.5
+		res.append([a.lerp(c, (m0 - ma) / (mc - ma)), a.lerp(c, (m1 - ma) / (mc - ma)), m0 / TowerSkins.TILE_M, m1 / TowerSkins.TILE_M,
+			mid < BEVERLY_STRIP_M or mid > total - BEVERLY_STRIP_M])
 	return res
 
 
@@ -1086,14 +1141,16 @@ static func _is_main_corner(ring: PackedVector2Array, i: int, sgn: float, cos_to
 	return absf(d1.dot(d2)) < cos_tol and d1.cross(d2) * sgn > 0.0
 
 
-## [ring, sharp flags]: every convex corner of about 90 degrees between two long edges replaced by a CORNER_R arc
-## (CORNER_SEGS segments, a quadratic curve through the corner's tangent points); arc vertices are not sharp, so the facade
-## u runs on round the corner (header). Other vertices stay sharp.
+## [ring, sharp flags, arc flags]: every convex corner of about 90 degrees between two long edges replaced by a CORNER_R
+## arc (CORNER_SEGS segments, a quadratic curve through the corner's tangent points). A run starts at the first arc
+## point (sharp), so u = 0 there and runs on round the arc (header); the other arc points are not sharp. Arc flag 1 = the
+## segment from that vertex is an arc segment (the white corner frame). Other vertices stay sharp.
 static func _round_corners(ring: PackedVector2Array) -> Array:
 	var n: int = ring.size()
 	var sgn: float = 1.0 if MapBuilder._signed_area(ring) > 0.0 else -1.0
 	var out := PackedVector2Array()
 	var sharp := PackedByteArray()
+	var arc := PackedByteArray()
 	var cos_tol: float = sin(deg_to_rad(CORNER_TOL_DEG))
 	for i: int in range(n):
 		var p: Vector2 = ring[(i - 1 + n) % n]
@@ -1106,14 +1163,16 @@ static func _round_corners(ring: PackedVector2Array) -> Array:
 		if not _is_main_corner(ring, i, sgn, cos_tol):
 			out.append(v)
 			sharp.append(1)
+			arc.append(0)
 			continue
 		var t1: Vector2 = v - e1 / l1 * CORNER_R
 		var t2: Vector2 = v + e2 / l2 * CORNER_R
 		for j: int in range(CORNER_SEGS + 1):
 			var t: float = float(j) / float(CORNER_SEGS)
 			out.append(t1.lerp(v, t).lerp(v.lerp(t2, t), t))
-			sharp.append(0)
-	return [out, sharp]
+			sharp.append(1 if j == 0 else 0)
+			arc.append(1 if j < CORNER_SEGS else 0)
+	return [out, sharp, arc]
 
 
 ## The Origami steps: [[ring data, k_from, k_to] x 3], two long edges moved in STEP_M, 2 STEP_M, 3 STEP_M (each
