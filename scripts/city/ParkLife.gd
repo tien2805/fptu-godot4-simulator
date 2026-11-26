@@ -403,6 +403,7 @@ func build(m: MapData) -> void:
 	body.name = "ParkBody"
 	add_child(body)
 	_build_light_park()
+	_build_lawn()
 	glow = _mesh_node("ParkGlow", [[_glow_geo, glow_material()]], 900.0, false)
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
@@ -488,7 +489,7 @@ func _index() -> void:
 			if not bb.intersects(area):
 				continue
 			var k: int = _segs.size()
-			_segs.append([a, b, clear])
+			_segs.append([a, b, clear, float(r.get("width", 6.0)) * 0.5 if int(r.get("lanes", 0)) > 0 else -1.0])
 			for cx: int in range(floori(bb.position.x / CELL_M), floori(bb.end.x / CELL_M) + 1):
 				for cz: int in range(floori(bb.position.y / CELL_M), floori(bb.end.y / CELL_M) + 1):
 					var key := Vector2i(cx, cz)
@@ -561,6 +562,17 @@ func road_gap(p: Vector2) -> float:
 	for s: Array in _segs:
 		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
 		best = minf(best, p.distance_to(q) - float(s[2]))
+	return best
+
+
+## The distance from p to the nearest carriageway edge (the painted road only, no kerb or apron), INF when none is near.
+func carriage_gap(p: Vector2) -> float:
+	var best: float = INF
+	for s: Array in _segs:
+		if float(s[3]) < 0.0:
+			continue
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
+		best = minf(best, p.distance_to(q) - float(s[3]))
 	return best
 
 
@@ -733,6 +745,134 @@ func _lantern_tree(g: Geo, p: Vector2, i: int) -> void:
 	_glow_geo.sphere(b + Vector3(0.0, h, 0.0), 2.86, Color.WHITE, 4, 9, 0.8, 0.55)
 	_glow_geo.prism(b + Vector3(0.0, 0.4, 0.0), h - 2.0, 0.3, 0.2, 6, Color.WHITE, false, false, 0.45)
 	_place("lantern", p)
+
+
+# --- the central lawn (brief parks item 3, SV5.1) ---------------------------------------------------------------------
+
+const TENT_R: float = 18.0
+const TENT_H: float = 14.0
+const TENT_ROAD_CLEAR: float = 25.0
+const TENT_WHITE: Color = Color("#F2F2F0")
+const TENT_GREY: Color = Color("#9DA1A6")
+const MAST_GREY: Color = Color("#9DA1A6")
+
+## A 4 m grey path ring round the lawn, 37 date palms on a ring outside it (CityProps), four 20 m floodlight masts with a
+## ring of 8 lamps, the white and grey striped big top (36 m across, 14 m tall) south of the lawn and 25 m clear of every
+## carriageway, a red and white striped carousel tent of 6 m radius beside it and a white teepee.
+func _build_lawn() -> void:
+	var lw: Variant = md.landmark("central_lawn")
+	if not (lw is Array) or (lw as Array).size() < 3:
+		return
+	var c := Vector2(float(lw[0]), float(lw[1]))
+	var r: float = float(lw[2])
+	var g := Geo.new()
+	var paving := Geo.new()
+	paving.annulus(Vector3(c.x, 0.027, c.y), r, r + 4.0, 72, Color.WHITE, PAVING_TILE_M)
+	var palm_r: float = r + 8.0
+	# the big top: due south of the lawn, moved further from D2A when it would come closer than TENT_ROAD_CLEAR
+	var tent := c + Vector2(0.0, palm_r + 4.0 + TENT_R)
+	while carriage_gap(tent) < TENT_ROAD_CLEAR + TENT_R and tent.y > c.y + r + TENT_R:
+		tent.y -= 1.0
+	if spot_free(tent, TENT_R):
+		_big_top(g, tent)
+	# palms on the ring (none under the big top)
+	var xf: Array = []
+	for k: int in range(37):
+		var a: float = TAU * float(k) / 37.0
+		var p: Vector2 = c + Vector2.from_angle(a) * palm_r
+		if p.distance_to(tent) < TENT_R + 2.0 or not spot_free(p, 1.0):
+			continue
+		var s: float = 0.9 + 0.25 * fmod(float(k) * 0.618, 1.0)
+		xf.append(Transform3D(Basis(Vector3.UP, a * 3.1).scaled(Vector3(s, s, s)), Vector3(p.x, 0.0, p.y)))
+		_place("lawn_palm", p)
+	if not xf.is_empty():
+		CityProps.multimesh(self, CityProps.date_palm_mesh(5.0), xf, 450.0).name = "LawnPalms"
+	# floodlight masts on the diagonals
+	for k: int in range(4):
+		var p: Vector2 = c + Vector2.from_angle(PI * 0.25 + PI * 0.5 * float(k)) * (r + 12.0)
+		if spot_free(p, 1.0):
+			_flood_mast(g, p, c)
+	# the carousel and the teepee beside the big top
+	var car: Vector2 = tent + Vector2(TENT_R + 12.0, 4.0)
+	if spot_free(car, 6.5):
+		_striped_tent(g, car, 6.0, 2.6, 6.5, Color("#D7263D"), TENT_WHITE, 16)
+		_place("carousel", car)
+	var tee: Vector2 = tent + Vector2(-TENT_R - 9.0, 2.0)
+	if spot_free(tee, 3.0):
+		_teepee(g, tee)
+	_mesh_node("Lawn", [[g, material("vc")], [paving, material("paving")]], 600.0, true)
+
+
+func _big_top(g: Geo, p: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	_striped_tent(g, p, TENT_R, 4.5, TENT_H, TENT_WHITE, TENT_GREY, 28)
+	g.prism(b + Vector3(0.0, TENT_H - 0.4, 0.0), 2.6, 0.12, 0.08, 6, Color("#D8D8D4"), true)
+	g.quad(b + Vector3(0.0, TENT_H + 1.4, 0.0), b + Vector3(0.0, TENT_H + 2.2, 0.0), b + Vector3(1.4, TENT_H + 1.9, 0.0),
+			b + Vector3(1.4, TENT_H + 1.7, 0.0), Color("#D7263D"), b + Vector3(0.7, TENT_H + 1.8, 1.0))
+	# the entrance on the south side, under a small awning
+	var e: Vector3 = b + Vector3(0.0, 0.0, TENT_R + 0.06)
+	g.quad(e + Vector3(-2.2, 0.0, 0.0), e + Vector3(2.2, 0.0, 0.0), e + Vector3(2.2, 3.4, 0.0), e + Vector3(-2.2, 3.4, 0.0),
+			Color("#3A2E2A"), b)
+	g.box(e + Vector3(0.0, 3.7, 1.0), Vector3(5.4, 0.15, 2.2), TENT_GREY)
+	# a ring of warm bulbs along the eave at night
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	for k: int in range(28):
+		var a: float = TAU * (float(k) + 0.5) / 28.0
+		_glow_geo.sphere(b + Vector3(cos(a) * (TENT_R + 0.15), 4.55, sin(a) * (TENT_R + 0.15)), 0.14, GLOBE_WARM, 2, 6)
+	_col_cyl(b, TENT_R, TENT_H)
+	_place("big_top", p)
+
+
+## A circus-style tent: a striped wall of height `wall_h`, a sagging striped roof up to `h` (stripes alternate per segment).
+func _striped_tent(g: Geo, p: Vector2, r: float, wall_h: float, h: float, c0: Color, c1: Color, segs: int) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	var rings: Array = [[r, wall_h], [r * 0.72, wall_h + (h - wall_h) * 0.38], [r * 0.4, wall_h + (h - wall_h) * 0.72], [r * 0.05, h]]
+	for s: int in range(segs):
+		var col: Color = c0 if s % 2 == 0 else c1
+		var a0: float = TAU * float(s) / segs
+		var a1: float = TAU * float(s + 1) / segs
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var axis: Vector3 = b + Vector3(0.0, wall_h * 0.5, 0.0)
+		g.quad(b + d0 * r, b + d1 * r, b + d1 * r + Vector3(0.0, wall_h, 0.0), b + d0 * r + Vector3(0.0, wall_h, 0.0), col, axis)
+		for k: int in range(rings.size() - 1):
+			var ra: float = rings[k][0]
+			var ya: float = rings[k][1]
+			var rb: float = rings[k + 1][0]
+			var yb: float = rings[k + 1][1]
+			g.quad(b + d0 * ra + Vector3(0.0, ya, 0.0), b + d1 * ra + Vector3(0.0, ya, 0.0), b + d1 * rb + Vector3(0.0, yb, 0.0),
+					b + d0 * rb + Vector3(0.0, yb, 0.0), col, b + Vector3(0.0, (ya + yb) * 0.5 - 2.0, 0.0))
+	g.sphere(b + Vector3(0.0, h + 0.2, 0.0), maxf(0.25, r * 0.03), Color("#E0B43C"), 3, 8)
+
+
+func _teepee(g: Geo, p: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	g.prism(b, 5.0, 2.6, 0.15, 9, Color("#F4F1EA"), false, false)
+	for k: int in range(5):
+		var a: float = TAU * float(k) / 5.0
+		var top: Vector3 = b + Vector3(cos(a) * 0.35, 6.0, sin(a) * 0.35)
+		var foot: Vector3 = b + Vector3(cos(a) * 0.1, 4.6, sin(a) * 0.1)
+		g.box((top + foot) * 0.5, Vector3(0.08, 0.08, top.distance_to(foot)), Color("#8B6A48"), Basis.looking_at(top - foot, Vector3.FORWARD))
+	g.quad(b + Vector3(-0.6, 0.0, 2.45), b + Vector3(0.6, 0.0, 2.45), b + Vector3(0.0, 2.0, 1.45), b + Vector3(0.0, 2.0, 1.45),
+			Color("#3A2E2A"), b)
+	_place("teepee", p)
+
+
+## A 20 m floodlight mast with a ring of 8 lamp heads at the top, the heads facing the lawn lit at night.
+func _flood_mast(g: Geo, p: Vector2, look: Vector2) -> void:
+	var b := Vector3(p.x, 0.0, p.y)
+	g.prism(b, 0.6, 0.55, 0.5, 8, Color("#B9B6AE"), true)
+	g.prism(b, 19.4, 0.28, 0.16, 8, MAST_GREY, true)
+	g.ring(b + Vector3(0.0, 19.2, 0.0), 0.9, 1.3, 0.12, 12, MAST_GREY)
+	_glow_geo.glow2 = Vector2(0.0, 1.0)
+	for k: int in range(8):
+		var a: float = TAU * float(k) / 8.0
+		var hp: Vector3 = b + Vector3(cos(a) * 1.1, 19.6, sin(a) * 1.1)
+		var face := Basis.looking_at(Vector3(look.x, 0.0, look.y) - hp, Vector3.UP)
+		g.box(hp, Vector3(0.55, 0.4, 0.25), Color("#3A3C40"), face)
+		_glow_geo.box(hp - face.z * 0.14, Vector3(0.48, 0.33, 0.04), Color("#F4F7FF"), face)
+	_col_cyl(b, 0.3, 20.0)
+	_place("mast", p)
 
 
 ## One super tree on its bed: kerb ring (lit blue at night), soil and plants, the six-sided lattice trunk, a white core,

@@ -37,6 +37,7 @@ func _initialize() -> void:
 	print("  build %.1f ms, %d shapes, kinds %s" % [pl.build_ms, pl.shapes, str(pl.placed.keys())])
 	_part_a()
 	_part_b()
+	_part_c()
 	_part_g()
 	if fails.is_empty():
 		print("SUCCESS: park life: super trees, glow overlay, sets, clearances and budgets")
@@ -113,6 +114,27 @@ func _part_b() -> void:
 	for p: Variant in _pts("statue") + _pts("lamp"):
 		for b: Array in beds:
 			_check(_xz(p).distance_to(Vector2(float(b[0]), float(b[1]))) > float(b[2]) + 0.5, "lamp / statue off a bed")
+
+
+func _part_c() -> void:
+	var lw: Array = md.landmark("central_lawn")
+	var c := Vector2(float(lw[0]), float(lw[1]))
+	var palms: int = _pts("lawn_palm").size()
+	_check(palms >= 30 and palms <= 37, "about 37 lawn palms (got %d)" % palms)
+	_check(_pts("mast").size() == 4, "4 floodlight masts (got %d)" % _pts("mast").size())
+	_check(_pts("big_top").size() == 1, "the big top")
+	_check(_pts("carousel").size() == 1 and _pts("teepee").size() == 1, "carousel and teepee")
+	for p: Variant in _pts("big_top"):
+		var q: Vector2 = _xz(p)
+		_check(q.y > c.y + float(lw[2]), "big top south of the lawn")
+		_check(pl.carriage_gap(q) >= ParkLife.TENT_ROAD_CLEAR + ParkLife.TENT_R,
+				"big top 25 m clear of every carriageway (edge gap %.1f m)" % (pl.carriage_gap(q) - ParkLife.TENT_R))
+		_check(pl.spot_free(q, ParkLife.TENT_R), "big top footprint clear")
+	for k: String in ["lawn_palm", "mast", "carousel", "teepee"]:
+		_all_free(k, 0.5)
+	var lawn: Node = pl.get_node_or_null("Lawn")
+	_check(lawn is MeshInstance3D and (lawn as MeshInstance3D).mesh.get_surface_count() <= 3, "Lawn mesh, <= 3 surfaces")
+	_check(pl.get_node_or_null("LawnPalms") is MultiMeshInstance3D, "lawn palms as one MultiMesh")
 
 
 func _part_g() -> void:
