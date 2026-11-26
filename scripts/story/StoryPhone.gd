@@ -127,8 +127,12 @@ func scroll_to_end() -> void:
 		_scroll_end.call_deferred()
 
 
+## Waits one frame: the list lays the new bubble or card out first, or the bar's max_value is still the old one.
 func _scroll_end() -> void:
-	if scroll != null and is_instance_valid(scroll):
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if scroll != null and is_instance_valid(scroll) and scroll.is_inside_tree():
 		var bar: VScrollBar = scroll.get_v_scroll_bar()
 		scroll.scroll_vertical = int(bar.max_value) if bar else 1000000
 
