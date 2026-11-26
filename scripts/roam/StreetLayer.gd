@@ -68,6 +68,8 @@ const KEEPOUT_SCRIPTS: Array[String] = ["res://scripts/home/BE6Home.gd", "res://
 const SKIP_BUILDING_IDS: Array = [13698121, 605379726, 605379727, 605379728]
 const MAX_COLLIDERS: int = 80
 const PROP_KINDS: Array[String] = ["bike", "set", "stool", "cart", "bin", "pot", "aboard", "box", "tyres"]
+## Wave 10 (plan task 7): the ground kinds a fight can end on, by the kind finisher_spots() reports.
+const FINISHER_KINDS: Dictionary = {"bin": "bin", "cart": "cart", "stool": "stools", "set": "stools", "bike": "bike"}
 ## A nose-in motorbike's footprint radius (1.9 m long): its tail must stay off the carriageway.
 const BIKE_R: float = 0.95
 ## A bike row's collider splits where two parked bikes are this far apart or more (two empty 0.8 m slots; one empty
@@ -403,6 +405,56 @@ static func set_density(set_id: String) -> bool:
 			keep.append(w)
 	_live = keep
 	return true
+
+
+## Wave 10 (plan task 7): the ground props a fight can end on within r m of the map point p, nearest first, read from the
+## built data of every live layer: {"kind": "bin" | "cart" | "stools" | "bike", "xform": Transform3D (the instance's: on
+## the ground, local +Z its front), "mesh": Mesh (its prop mesh, vertex colours)}. Only what the density set shows (phố
+## thưa: the base instances); a café set with people on it and the courier's bike are taken (no throw into a sitter).
+static func finisher_spots(p: Vector2, r: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if r <= 0.0:
+		return out
+	var dense: bool = density_set != "thưa"
+	var found: Array = []
+	var c0 := Vector2i(floori((p.x - r) / GROUND_CELL_M), floori((p.y - r) / GROUND_CELL_M))
+	var c1 := Vector2i(floori((p.x + r) / GROUND_CELL_M), floori((p.y + r) / GROUND_CELL_M))
+	for w: WeakRef in _live:
+		var s: StreetLayer = w.get_ref() as StreetLayer
+		if s == null or not s._built:
+			continue
+		var seated: Array = []   # [Vector2, bool sleeper] of the people within reach
+		for cx: int in range(c0.x, c1.x + 1):
+			for cz: int in range(c0.y, c1.y + 1):
+				for it: Array in s._sit.get("%d|%d" % [cx, cz], []):
+					if dense or bool(it[2]):
+						var o: Vector3 = (it[1] as Transform3D).origin
+						seated.append([Vector2(o.x, o.z), int(it[0]) == SeatedPeople.SLEEPER])
+		for cx: int in range(c0.x, c1.x + 1):
+			for cz: int in range(c0.y, c1.y + 1):
+				for kind: String in FINISHER_KINDS.keys():
+					var e: Variant = s._ground.get("%s|%d|%d" % [kind, cx, cz])
+					if e == null:
+						continue
+					var xs: Array = ((e as Array)[0] as Array) + (((e as Array)[2] as Array) if dense else [])
+					for xf: Transform3D in xs:
+						var q := Vector2(xf.origin.x, xf.origin.z)
+						var d: float = q.distance_to(p)
+						if d > r or (kind in ["set", "bike"] and _taken(q, kind == "bike", seated)):
+							continue
+						found.append([d, {"kind": String(FINISHER_KINDS[kind]), "xform": xf, "mesh": _prop_mesh(kind)}])
+	found.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+	for f: Array in found:
+		out.append(f[1])
+	return out
+
+
+## A café set with someone on its stools (0.65 m out) or the bike the courier sleeps on.
+static func _taken(q: Vector2, bike: bool, seated: Array) -> bool:
+	for e: Array in seated:
+		if bool(e[1]) == bike and (e[0] as Vector2).distance_to(q) < (0.1 if bike else 0.8):
+			return true
+	return false
 
 
 ## This layer's ground MultiMeshes and the night market extras for the current density set.

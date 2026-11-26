@@ -114,6 +114,74 @@ func _sitters_ok(layer: StreetLayer) -> void:
 	_check(prep_ms < 40.0, "one seated look bakes and flattens cold in %.1f ms (< 40)" % prep_ms)
 
 
+## Wave 10 task 7: finisher_spots() reads the live layer: the bánh mì cart found at its spot; one of each kind found where
+## it was placed; every entry a known kind with its prop mesh, within r, nearest first; none in the BE6 disc; nothing at
+## r 0; the café sets with people on them and the courier's bike left out; phố thưa only the base instances.
+func _finishers_ok(layer: StreetLayer) -> void:
+	StreetLayer.set_density("đông")
+	var bm: PackedStringArray = String(layer.stats.get("nx_banhmi_at", "0 0")).split(" ")
+	var bp := Vector2(float(bm[0]), float(bm[1]))
+	var near: Array[Dictionary] = StreetLayer.finisher_spots(bp, 3.0)
+	_check(not near.is_empty() and String(near[0]["kind"]) == "cart" and _flat_d((near[0]["xform"] as Transform3D).origin, bp) < 0.6,
+		"finisher_spots: the bánh mì cart first at its spot (%s)" % str(near.map(func(f: Dictionary) -> String: return String(f["kind"]))))
+	var meshes: Array = []
+	for k: String in StreetLayer.FINISHER_KINDS.keys():
+		meshes.append(StreetLayer._prop_mesh(k))
+	var missing: Array = []
+	for k: String in StreetLayer.FINISHER_KINDS.keys():
+		var found_kind: bool = false
+		var tried: int = 0
+		for e: Array in layer.placed:
+			if String(e[1]) != k or tried >= 6:
+				continue
+			tried += 1
+			for f: Dictionary in StreetLayer.finisher_spots(e[0], 1.5):
+				if String(f["kind"]) == String(StreetLayer.FINISHER_KINDS[k]) and _flat_d((f["xform"] as Transform3D).origin, e[0]) < 0.05:
+					found_kind = true
+			if found_kind:
+				break
+		if not found_kind:
+			missing.append(k)
+	_check(missing.is_empty(), "finisher_spots finds each kind where it was placed (missing %s)" % str(missing))
+	var centre: Vector2 = layer.placed[int(layer.placed.size() / 2.0)][0]
+	var t0: int = Time.get_ticks_usec()
+	var wide: Array[Dictionary] = StreetLayer.finisher_spots(centre, 250.0)
+	var wide_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	var bad: int = 0
+	var last: float = -1.0
+	for f: Dictionary in wide:
+		var d: float = _flat_d((f["xform"] as Transform3D).origin, centre)
+		if not (String(f["kind"]) in ["bin", "cart", "stools", "bike"]) or not (f["mesh"] in meshes) or d > 250.0 or d < last - 0.001:
+			bad += 1
+		last = d
+	_check(wide.size() > 20 and bad == 0, "finisher_spots: known kinds with their prop mesh, within r, nearest first (%d of %d bad)" % [bad, wide.size()])
+	var be6: Vector3 = BE6Site.center()
+	_check(StreetLayer.finisher_spots(Vector2(be6.x, be6.z), 50.0).is_empty(), "no finisher spot in the BE6 disc")
+	_check(StreetLayer.finisher_spots(centre, 0.0).is_empty(), "finisher_spots at r 0: nothing")
+	var taken: int = 0
+	for key: String in layer._sit.keys():
+		for it: Array in layer._sit[key]:
+			var o: Vector3 = (it[1] as Transform3D).origin
+			for f: Dictionary in StreetLayer.finisher_spots(Vector2(o.x, o.z), 1.0):
+				var fo: Vector3 = (f["xform"] as Transform3D).origin
+				if (String(f["kind"]) == "stools" and _flat_d(fo, Vector2(o.x, o.z)) < 0.8 and (StreetLayer._prop_mesh("set") == f["mesh"])) \
+						or (String(f["kind"]) == "bike" and int(it[0]) == SeatedPeople.SLEEPER and _flat_d(fo, Vector2(o.x, o.z)) < 0.1):
+					taken += 1
+	_check(taken == 0, "finisher_spots leaves out the café sets with people and the courier's bike (%d found)" % taken)
+	StreetLayer.set_density("thưa")
+	var thin: Array[Dictionary] = StreetLayer.finisher_spots(centre, 250.0)
+	StreetLayer.set_density("đông")
+	_check(thin.size() < wide.size() and thin.size() > 0, "phố thưa: fewer finisher spots (%d of %d)" % [thin.size(), wide.size()])
+	var per_kind: Dictionary = {}
+	for f: Dictionary in wide:
+		per_kind[f["kind"]] = int(per_kind.get(f["kind"], 0)) + 1
+	print("  finisher spots: 250 m around %s: %s (%.2f ms), phố thưa %d" % [str(centre), str(per_kind), wide_ms, thin.size()])
+
+
+static func _flat_d(a: Vector3, b: Vector2) -> float:
+	return Vector2(a.x - b.x, a.z - b.y).length()
+
+
 func _check(ok: bool, msg: String) -> bool:
 	if not ok:
 		fails.append(msg)
@@ -179,6 +247,7 @@ func _initialize() -> void:
 	_check(racks >= 20 and racks * 2 <= int(s.get("set", 0)), "trà đá racks at about a quarter of the stool sets (%d racks, %d sets)" % [racks, int(s.get("set", 0))])
 	_check(int(s.get("nx_cart_mia", 0)) == 1 and int(s.get("nx_cart_cv", 0)) == 1, "the nước mía and cá viên carts beside the bánh mì cart")
 	_sitters_ok(layer)
+	_finishers_ok(layer)
 	var sv_want: Dictionary = {"sv_coconut": 1, "sv_shed": 2, "sv_hotpot": 1, "sv_gate": 1, "sv_hotpot_tree": 1}
 	for k: String in sv_want.keys():
 		_check(int(s.get(k, 0)) == int(sv_want[k]), "SV item %s: %d (want %d)" % [k, int(s.get(k, 0)), int(sv_want[k])])
