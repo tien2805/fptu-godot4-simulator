@@ -11,14 +11,14 @@ Worktree `.claude/worktrees/rs-landmarks`, branch `rs-landmarks`, from 2a069af (
 ## Files this stream owns
 
 New `scripts/city/Landmarks.gd` (attached through `RoamExtras`; step 0 added its path), new
-`tools/generate_landmark_textures.py` (under tools/, coordinator) and its `assets/textures/landmark_*` (with `.png.import` stubs `importer="keep"`), new
+`generate_landmark_textures.py` (repo root, the project convention) and its `assets/textures/landmark_*` (with `.png.import` stubs `importer="keep"`), new
 `tests/test_landmarks.gd`. Nothing else is edited (no `FreeRoam.gd`, no `RoadManager.gd`, no shot rows: the step 0 rows
 are reused; local close-up rows used only for looking are not committed).
 
 ## How to resume
 
 - `git log --oneline 2a069af..rs-landmarks` lists the tasks done (task id in the subject).
-- `python tools/generate_landmark_textures.py` rewrites the atlas and its emission map (deterministic).
+- `python generate_landmark_textures.py` rewrites the atlas and its emission map (deterministic).
 - Godot: `bash tools/gdtest.sh --import <log>` once (new class_name); then `--check`, `tests/smoke_all_stages.gd`,
   `tests/test_landmarks.gd` and the named tests, logs in `.claude/logs/rs-landmarks/` (main checkout). One Godot at a time.
 - Shots: `SHOTS_OUT=<main>/docs/shots/rs-landmarks bash tools/shots/run.sh rs`. The bike rows of `rs` only work for the

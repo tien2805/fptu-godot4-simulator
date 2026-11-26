@@ -7,7 +7,7 @@
 #      texts, every mesh with a visibility range, the night overlays in group vice_neon and hidden at build, nothing
 #      processing (no script ticks), shader animation on TIME only, the plain texts.
 #   C. Per landmark: the gate (24 m span, 7.7 m under the beam, pylons clear of footprints) ...
-#   D. The atlas contract: Landmarks.ATLAS_CELLS equals CELLS of tools/generate_landmark_textures.py; the textures exist at
+#   D. The atlas contract: Landmarks.ATLAS_CELLS equals CELLS of generate_landmark_textures.py; the textures exist at
 #      1024 and 512 px.
 # Run:  bash tools/gdtest.sh tests/test_landmarks.gd
 extends SceneTree
@@ -229,6 +229,16 @@ func _arch(md: MapData) -> void:
 	print("  arch at (%.1f, %.1f), slid %.0f m" % [at.x, at.y, slid])
 	_check(at.distance_to(Vector2(float(a[0]), float(a[1]))) <= 12.0, "the arch within 12 m of d2a_arch")
 	_check(slid >= 0.0, "both arch posts found clear ground")
+	var mall: Node3D = lm.get_node_or_null("MallFront")
+	if mall != null:
+		var dz: float = float(mall.get_meta("canopy_depth_m", 0.0))
+		var near: float = INF
+		for k: int in range(4):
+			var x: float = lerpf(-Landmarks.MALL_CANOPY_W * 0.5 + 1.5, Landmarks.MALL_CANOPY_W * 0.5 - 1.5, float(k) / 3.0)
+			var col: Vector2 = Landmarks.map_point(mall, Vector3(x, 0, -dz + 0.6))
+			for sx: float in [-Landmarks.ARCH_HALF, Landmarks.ARCH_HALF]:
+				near = minf(near, col.distance_to(Landmarks.map_point(f, Vector3(sx, 0, 0))))
+		_check(near >= 3.0, "the arch posts stand clear of the mall canopy columns (%.1f m)" % near)
 	var h: Node3D = lm.get_node_or_null("D2AHoarding")
 	if h != null:
 		print("  hoarding: %d runs, %.0f m" % [int(h.get_meta("runs", 0)), float(h.get_meta("metres", 0.0))])
@@ -321,7 +331,7 @@ func _rainbow() -> void:
 
 # ---------------------------------------------------------------------------------------------------------------- D
 func _atlas() -> void:
-	var src: String = FileAccess.get_file_as_string("res://tools/generate_landmark_textures.py")
+	var src: String = FileAccess.get_file_as_string("res://generate_landmark_textures.py")
 	var re := RegEx.new()
 	re.compile("\"(\\w+)\": \\((\\d+), (\\d+), (\\d+), (\\d+)\\)")
 	var py: Dictionary = {}

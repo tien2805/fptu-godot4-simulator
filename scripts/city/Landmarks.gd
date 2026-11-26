@@ -6,7 +6,7 @@
 #
 # One child Node3D per landmark, in a local frame (origin on the ground, -Z along the key's yaw), holding at most:
 #   Body       one merged vertex-colour mesh (flat normals, one shared material), shadows on
-#   Atlas      quads on landmark_atlas.png (tools/generate_landmark_textures.py; ATLAS_CELLS = its CELLS), one shared material
+#   Atlas      quads on landmark_atlas.png (generate_landmark_textures.py; ATLAS_CELLS = its CELLS), one shared material
 #   Glow*      night overlays in group "vice_neon" (ViceStyle shows them at night only; hidden at build), additive unshaded
 #              shaders at ViceStyle.sign_energy: vertex colour (Glow), the emission atlas (GlowAtlas), a TextMesh copy
 #   Water      the shader-only water (fountain jets, waterfall sheets) and the seven-colour strips
@@ -28,7 +28,7 @@ extends Node3D
 const TEX_ATLAS: String = "landmark_atlas.png"
 const TEX_ATLAS_E: String = "landmark_atlas_e.png"
 const ATLAS_PX: float = 1024.0
-## Pixel rects (x, y, w, h) on the 1024 atlas: the contract with tools/generate_landmark_textures.py CELLS.
+## Pixel rects (x, y, w, h) on the 1024 atlas: the contract with generate_landmark_textures.py CELLS.
 const ATLAS_CELLS: Dictionary = {
 	"poster0": [0, 0, 384, 256], "poster1": [384, 0, 384, 256], "poster2": [0, 256, 384, 256],
 	"poster3": [384, 256, 384, 256], "pink_tower": [768, 0, 128, 512], "pharmacy": [0, 512, 512, 256],
@@ -879,16 +879,24 @@ func _build_mall() -> void:
 	if not (e is Array and (e as Array).size() >= 3):
 		return
 	var f: Node3D = _frame("MallFront", Vector2(float(e[0]), float(e[1])), deg_to_rad(float(e[2])))
-	# the plaza runs out from the wall, each 1 m column as far as the road's apron allows (up to 25 m); the canopy stops
-	# a metre short of the shallowest column under it
-	var half: int = int(MALL_PLAZA.x * 0.5)
+	# the plaza (mall_plaza: 40 m wide, its usable depth) runs out from the wall, each 1 m column as far as the road's
+	# apron allows; the canopy stops a metre short of the shallowest column under it
+	var size: Vector2 = MALL_PLAZA
+	var mp: Variant = md.landmark("mall_plaza")
+	if mp is Array and (mp as Array).size() >= 5:
+		size = Vector2(float(mp[3]), float(mp[4]))
+	var half: int = int(size.x * 0.5)
 	var cols: Array[int] = []
-	for i: int in range(-half, half):
+	var probe: Array[int] = []          # the depth at every 2 m edge (x = -half, -half + 2, ..., half)
+	for i: int in range(-half, half + 1, 2):
 		var dj: int = 0
-		while dj < int(MALL_PLAZA.y) and _plaza_ok(f, float(i) + 0.5, -float(dj) - 1.0):
+		while dj < int(size.y) and _plaza_ok(f, float(i), -float(dj) - 1.0):
 			dj += 1
-		cols.append(dj)
-	var under: int = int(MALL_PLAZA.y)
+		probe.append(dj)
+	for i: int in range(-half, half):
+		var pe: int = (i + half) / 2
+		cols.append(mini(probe[pe], probe[mini(pe + 1, probe.size() - 1)]))
+	var under: int = int(size.y)
 	for i: int in range(-int(MALL_CANOPY_W * 0.5), int(MALL_CANOPY_W * 0.5)):
 		under = mini(under, cols[i + half])
 	var dz: float = clampf(float(under) - 1.0, 4.0, MALL_CANOPY_D)
@@ -1694,8 +1702,8 @@ func _depot_fence(ring: PackedVector2Array, stop: Vector2) -> void:
 		var q: Vector2 = at[0]
 		var inward: Vector2 = (cen - q).normalized()
 		var got: Variant = null
-		for k: int in range(0, 24):
-			var c: Vector2 = q + inward * (1.0 + float(k) * 0.5)
+		for k: int in range(0, 12):
+			var c: Vector2 = q + inward * (1.0 + float(k))
 			if road_gap(c, 3.0) >= 0.5 and building_gap(c, 3.0) >= 0.5:
 				got = c
 				break
@@ -1922,9 +1930,9 @@ func _fall_wall(node_name: String, q: Vector2, yaw: float) -> void:
 func _gym_plaza(park: PackedVector2Array, pond: PackedVector2Array, near: Vector2) -> void:
 	var best := Vector2(INF, INF)
 	var size: float = 20.0
-	for sz: float in [20.0, 16.0, 12.0]:
+	for sz: float in [16.0, 12.0]:          # 20 m does not fit between the pond, the park drives and the towers
 		var rad: float = 0.0
-		while rad <= 70.0 and best.x == INF:          # rings out from the first waterfall, nearest first
+		while rad <= 60.0 and best.x == INF:          # rings out from the first waterfall, nearest first
 			var cnt: int = maxi(1, int(TAU * rad / 4.0))
 			for k: int in range(cnt):
 				var a: float = TAU * float(k) / float(cnt)

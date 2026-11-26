@@ -15,7 +15,7 @@ from scripts/roam/StreetNames.gd; no chain name, no copy of a real logo.
 CELLS is the contract with Landmarks.ATLAS_CELLS (pixel rects x, y, w, h on the 1024 atlas); tests/test_landmarks.gd
 checks the two tables agree. Each file gets a .import stub with importer="keep" (the project loads images through
 FileAccess, FPTUCampusBuilder.load_texture).
-Run:  python tools/generate_landmark_textures.py
+Run:  python generate_landmark_textures.py
 """
 import os
 import random
@@ -23,7 +23,7 @@ import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "textures")
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "textures")
 os.makedirs(OUT_DIR, exist_ok=True)
 SIZE = 1024
 
