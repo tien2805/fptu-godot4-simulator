@@ -98,18 +98,60 @@ func _initialize() -> void:
 				print("  collider in a keep-clear disc at ", shape.transform.origin, " size ", box.size)
 	_check(n_boxes > 20 and col_road == 0, "no collider box touches a carriageway (%d of %d)" % [col_road, n_boxes])
 	_check(col_keep == 0, "no collider box in a keep-clear disc (%d of %d)" % [col_keep, n_boxes])
-	# overhead geometry clear of the cinematic stages
+	# every mesh vertex of the layer (cells, infill, market) clear of the cinematic stages; no low (< 2.4 m) overhead
+	# triangle 0.3 m inside a carriageway (you would ride through it)
 	var near_cine: int = 0
+	var low_on_road: int = 0
 	var meshes: Array = []
 	_collect(layer, meshes)
 	for n: Node in meshes:
-		if n is MeshInstance3D and n.name.begins_with("Cell_"):
-			var v: PackedVector3Array = (n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-			for i: int in range(0, v.size(), 3):
-				var q := Vector2(v[i].x, v[i].z)
-				for c: Vector2 in cine:
-					if q.distance_to(c) < 45.0:
-						near_cine += 1
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var xf: Transform3D = _world_xf(mi, layer)
+			for si: int in range(mi.mesh.get_surface_count()):
+				var v: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var idx: PackedInt32Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] if mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				for i: int in range(v.size()):
+					var w: Vector3 = xf * v[i]
+					for c: Vector2 in cine:
+						if Vector2(w.x, w.z).distance_to(c) < 45.0:
+							near_cine += 1
+				if n.name.begins_with("Cell_") and idx.is_empty():
+					for i: int in range(0, v.size() - 2, 3):
+						var ct: Vector3 = xf * ((v[i] + v[i + 1] + v[i + 2]) / 3.0)
+						if ct.y < 2.4 and MapBuilder._near_carriageway(Vector2(ct.x, ct.z), -0.3):
+							low_on_road += 1
+							if low_on_road <= 5:
+								print("  low triangle on a carriageway at ", ct)
+	_check(low_on_road == 0, "no low overhead triangle on a carriageway (%d)" % low_on_road)
+	# POI sign labels: 45 m from every stage; the post-mounted boards (label below 3 m) off the carriageways and outside
+	# every map building
+	var lab_cine: int = 0
+	var post_bad: int = 0
+	var posts: int = 0
+	var all_b: Array = []
+	for b: Dictionary in md.buildings():
+		var o: PackedVector2Array = MapBuilder._open(MapData.poly(b.get("outer", [])))
+		if o.size() >= 3:
+			all_b.append([MapBuilder._bbox(o).grow(0.01), o])
+	for n: Node in meshes:
+		if n is Label3D:
+			var lp: Vector3 = (n as Label3D).position
+			var q := Vector2(lp.x, lp.z)
+			for c: Vector2 in cine:
+				if q.distance_to(c) < 45.0:
+					lab_cine += 1
+			if lp.y < 3.0:
+				posts += 1
+				var bad: bool = MapBuilder._near_carriageway(q, 0.3)
+				for e: Array in all_b:
+					if (e[0] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, e[1]):
+						bad = true
+				if bad:
+					post_bad += 1
+					print("  post-mounted POI board on a road or in a building: ", (n as Label3D).text, " ", q)
+	_check(lab_cine == 0, "no POI label within 45 m of a cinematic stage (%d)" % lab_cine)
+	_check(post_bad == 0, "post-mounted POI boards on clear ground (%d of %d)" % [post_bad, posts])
 	_check(near_cine == 0, "no overhead vertex within 45 m of a cinematic stage (%d)" % near_cine)
 	# visibility ranges
 	var no_range: int = 0
@@ -218,6 +260,17 @@ func _box_points(xf: Transform3D, size: Vector3) -> Array:
 			var wp: Vector3 = xf * Vector3(size.x * (float(i) / float(nx) - 0.5), 0.0, size.z * (float(k) / float(nz) - 0.5))
 			out.append(Vector2(wp.x, wp.z))
 	return out
+
+
+## A node's transform relative to the layer (the layer sits at the origin).
+func _world_xf(n: Node3D, layer: Node3D) -> Transform3D:
+	var xf: Transform3D = n.transform
+	var p: Node = n.get_parent()
+	while p != null and p != layer:
+		if p is Node3D:
+			xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	return xf
 
 
 func _collect(n: Node, out: Array) -> void:

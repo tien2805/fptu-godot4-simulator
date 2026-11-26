@@ -53,6 +53,10 @@ const BIKE_GAP_M: float = 2.0
 ## Every collider footprint point stays this far off every carriageway.
 const COL_ROAD_M: float = 0.3
 const POI_FRONT_M: float = 25.0
+## owns_poi's clearance from a baked cinematic stage (CINE_CLEAR + POI_FRONT_M + 3 m).
+const POI_CINE_M: float = CINE_CLEAR + POI_FRONT_M + 3.0
+## A post-mounted POI board (no front within POI_FRONT_M) searches this far from the POI point for clear ground.
+const POI_POST_SEARCH_M: float = 15.0
 ## The density sets (LookSwitch's SET_TABLE row "street" shows "phố đông" / "phố thưa"): id -> name.
 const DENSITY_SETS: Dictionary = {"đông": "đủ quán xá", "thưa": "bớt quán xá"}
 const DENSITY_ORDER: Array[String] = ["đông", "thưa"]
@@ -228,7 +232,8 @@ static func in_scope(p: Vector2, m: MapData = null) -> bool:
 
 
 ## True when the street layer puts this POI's name on a sign (MapBuilder._build_pois then builds no floating label):
-## a shop kind, in scope, not within CINE_CLEAR of a baked cinematic stage.
+## a shop kind, in scope, not within POI_CINE_M of a baked cinematic stage (the board can stand up to POI_FRONT_M + 3 m
+## from the POI point, so neither it nor its label ever enters CINE_CLEAR).
 static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
 	if not SHOP_KINDS.has(str(p.get("kind", ""))):
 		return false
@@ -238,7 +243,7 @@ static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
 	if not in_scope(q, m):
 		return false
 	for c: Vector2 in _cine_pts:
-		if q.distance_to(c) < CINE_CLEAR:
+		if q.distance_to(c) < POI_CINE_M:
 			return false
 	return true
 
@@ -452,14 +457,30 @@ func _prep_buildings() -> void:
 		var raw: Array = b.get("outer", [])
 		if raw.is_empty():
 			continue
-		var p0 := Vector2(float(raw[0][0]), float(raw[0][1]))
-		if p0.distance_to(_vin_c) > _vin_r + 120.0 and _scope_idx.dist(p0) > 90.0:
+		# quick reject on the raw bounding box (a tower's first corner can be 60 m from the part that is in scope)
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for pt: Array in raw:
+			var v := Vector2(float(pt[0]), float(pt[1]))
+			lo = lo.min(v)
+			hi = hi.max(v)
+		var bb := Rect2(lo, hi - lo)
+		var near: bool = false
+		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
+			if c.distance_to(_vin_c) <= _vin_r + 120.0 or _scope_idx.dist(c) <= 90.0:
+				near = true
+				break
+		if not near:
 			continue
 		var o: PackedVector2Array = MapBuilder._open(MapData.poly(raw))
 		if o.size() < 3:
 			continue
-		var bb: Rect2 = MapBuilder._bbox(o)
-		if not in_scope(bb.get_center(), md) and not in_scope(bb.position, md) and not in_scope(bb.end, md):
+		var inside: bool = false
+		for c: Vector2 in [bb.get_center(), lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
+			if in_scope(c, md):
+				inside = true
+				break
+		if not inside:
 			continue
 		var id: int = int(b.get("id", 0))
 		_bld_by_id[id] = b
@@ -2045,6 +2066,27 @@ func _build_poi_signs() -> void:
 			sw = SW_GREEN
 		elif kind in ["convenience", "supermarket"]:
 			sw = SW_ORANGE
+		var post: Vector2 = Vector2.INF
+		var post_n := Vector2.ZERO
+		if best.is_empty():
+			# a board on two posts: the first clear spot (no carriageway, building, water or keep-clear within 1.4 m)
+			# on the line through the POI point toward its street, nearest first; else the nearest front at any distance
+			post_n = _ray_any(q)[0]
+			var t: float = 0.0
+			while t <= POI_POST_SEARCH_M and post == Vector2.INF:
+				for sg: float in [1.0, -1.0]:
+					var c2: Vector2 = q + post_n * t * sg
+					if _ground_ok(c2, 1.4) and _cine_clear(c2, CINE_CLEAR + 3.0):
+						post = c2
+						break
+				t += 0.5
+			if post == Vector2.INF:
+				var bd2: float = INF
+				for f: Dictionary in _fronts:
+					var cp3: Vector2 = Geometry2D.get_closest_point_to_segment(q, f["a"], f["c"])
+					if cp3.distance_to(q) < bd2 and float(f["len"]) >= 3.0 and _cine_clear(cp3, CINE_CLEAR + 3.0):
+						bd2 = cp3.distance_to(q)
+						best = f
 		var pos: Vector3
 		var nrm: Vector2
 		var hw: float
@@ -2061,15 +2103,15 @@ func _build_poi_signs() -> void:
 			g = _g(cp2)
 			g.obox(_v3(cp2 + nrm * 0.14), _v3(nrm), hw, 0.05, y0, y0 + 0.9, _sw(sw), _sw(SW_DGREY))
 		else:
-			var rd: Array = _ray_any(q)
-			nrm = rd[0]
+			nrm = post_n
 			hw = 1.3
 			y0 = 2.0
-			pos = _v3(q + nrm * 0.07, y0)
-			g = _g(q)
-			g.obox(_v3(q), _v3(nrm), hw, 0.05, y0, y0 + 0.9, _sw(sw), _sw(SW_DGREY))
+			pos = _v3(post + nrm * 0.07, y0)
+			g = _g(post)
+			g.obox(_v3(post), _v3(nrm), hw, 0.05, y0, y0 + 0.9, _sw(sw), _sw(SW_DGREY))
 			for s: float in [-1.1, 1.1]:
-				g.obox(_v3(q + Vector2(nrm.y, -nrm.x) * s), _v3(nrm), 0.04, 0.04, 0.0, y0, _sw(SW_LGREY), _sw(SW_LGREY))
+				g.obox(_v3(post + Vector2(nrm.y, -nrm.x) * s), _v3(nrm), 0.04, 0.04, 0.0, y0, _sw(SW_LGREY), _sw(SW_LGREY))
+			stats["poi_posts"] = int(stats.get("poi_posts", 0)) + 1
 		_labels.append([text, hw, nrm, pos])
 		n += 1
 	stats["poi_signs"] = n
@@ -2126,6 +2168,14 @@ func _commit_labels() -> void:
 
 
 ## The facing of a freestanding POI board: towards the nearest carriageway (or south).
+## True when p is at least `m` from every baked cinematic stage.
+static func _cine_clear(p: Vector2, m: float) -> bool:
+	for c: Vector2 in _cine_pts:
+		if p.distance_to(c) < m:
+			return false
+	return true
+
+
 func _ray_any(q: Vector2) -> Array:
 	var best: float = INF
 	var nrm := Vector2(0.0, 1.0)
