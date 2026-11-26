@@ -72,11 +72,15 @@ func _run() -> void:
 	_check(StageShell.free_misses() == 1 and StageShell.late(), "free_misses and late read the context")
 	sm.set("story_context", {})
 	_check(StageShell.free_misses() == 0 and not StageShell.late(), "no context: no free miss, not late")
+	# the rewards come from stream week's StoryClasses (one table); without it there is no reward at all
+	var has_classes: bool = ResourceLoader.exists(StageShell.CLASSES_PATH)
 	var rw: Dictionary = StageShell.reward("vovinam", 3)
-	_check(String(rw.get("id", "")) == "perk.vovinam_3" and String(rw.get("kind", "")) == "perk" and String(rw.get("name", "")) == "Phản đòn chuẩn", "reward vovinam 3 = perk Phản đòn chuẩn")
-	_check(String(StageShell.reward("can_tin", 4).get("kind", "")) == "item" and StageShell.reward("can_tin", 6).is_empty() and StageShell.reward("x", 1).is_empty(), "items on 2 and 4, nothing out of range")
-	for cid: String in StageShell.CLASS_STAGE.keys():
-		_check((StageShell.REWARDS[cid] as Array).size() == 5, "%s has five rewards" % cid)
+	if has_classes:
+		_check(String(rw.get("id", "")) == "perk.vovinam_3" and String(rw.get("kind", "")) == "perk" and String(rw.get("name", "")) == "Phản đòn chuẩn", "reward vovinam 3 = perk Phản đòn chuẩn (StoryClasses)")
+		_check(String(StageShell.reward("can_tin", 4).get("kind", "")) == "item" and StageShell.reward("can_tin", 6).is_empty(), "items on 2 and 4, nothing out of range")
+	else:
+		_check(rw.is_empty(), "no StoryClasses: no reward")
+	_check(StageShell.reward("", 1).is_empty(), "no class: no reward")
 	_check(StageShell.grade_points("A") == 3.5 and StageShell.num_vi(3.5) == "3,5", "grade points and the decimal comma")
 	_check(Difficulty.easy == StageShell.easy(), "easy() = Difficulty.easy")
 
@@ -112,6 +116,7 @@ func _run() -> void:
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "an actions card shows the mouse")
 	_check((card2.get_node("Dim") as Control).mouse_filter == Control.MOUSE_FILTER_STOP, "an actions card takes the clicks outside its buttons")
 	_check(card2.run_action("R") and int(host2.get("retries")) == 1, "[R] calls the host's shell_retry (no reload)")
+	_check(StageShell.retry_in_place() and int(host2.get("retries")) == 2, "retry_in_place(): the last host restarts in place")
 	if captured_ok:
 		_check(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "closing the card restores the captured mouse")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -120,6 +125,15 @@ func _run() -> void:
 	_check(String(StageShell.last["headline"]) == "PRESENT!" and card3.texts().has("PRESENT!"), "info headline replaces the headline outside the story")
 	card3.skip()
 	host2.queue_free()
+	await process_frame
+	var plain := Node3D.new()
+	root.add_child(plain)
+	StageShell.finish(3, {"won": true, "score": 1, "rank": "C", "host": plain, "lines": []})
+	await process_frame
+	_check(not StageShell.retry_in_place(), "retry_in_place(): false for a stage without shell_retry")
+	if is_instance_valid(StageShell.last_card):
+		StageShell.last_card.skip()
+	plain.queue_free()
 	await process_frame
 	# ---- free mode: a fail, then caught
 	var retried: Array = [0]
@@ -163,7 +177,7 @@ func _run() -> void:
 	card = StageShell.finish(4, {"won": true, "rank": "A", "score": 500, "host": st, "lines": [["Đòn trúng", "9/10", "10/10"]]})
 	await process_frame
 	var ex: Array = StageShell.last["extra"]
-	_check(String(StageShell.last["mode"]) == "class" and ex.has("Lên cấp 3") and ex.has("MỞ NĂNG LỰC: Phản đòn chuẩn") and ex.has("Điểm buổi học: A (3,5)"), "class pass lines (%s)" % str(ex))
+	_check(String(StageShell.last["mode"]) == "class" and ex.has("Lên cấp 3") and (ex.has("MỞ NĂNG LỰC: Phản đòn chuẩn") or not has_classes) and ex.has("Điểm buổi học: A (3,5)"), "class pass lines (%s)" % str(ex))
 	_check(card.title_text == "Võ đường Vovinam · cấp 3/5", "class title (%s)" % card.title_text)
 	_check(StageShell.last["actions"] == ["[Enter] VỀ", "[R] CHƠI LẠI"], "class pass actions (%s)" % str(StageShell.last["actions"]))
 	_check(Progress.level("class.vovinam") == 2, "the shell never raises the level itself")

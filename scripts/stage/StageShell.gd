@@ -33,7 +33,12 @@
 #       Retry is instant from the card ([Enter] on a fail, [R] on a pass).
 #   StageShell.impact(node, tier, opts := {}) -> Dictionary   the story's Impact recipe (light / heavy / finisher) on a
 #                                       stage node (opts go to Impact.hit: "pos", "no_sound", ...)
-#   StageShell.reward(class_id, level) -> Dictionary   {"kind": "perk" | "item", "id", "name"} of spec 7.2 ({} = none)
+#   StageShell.reward(class_id, level) -> Dictionary   {"kind": "perk" | "item", "id", "name"} of spec 7.2 ({} = none),
+#                                       read from stream week's StoryClasses.reward_id / reward_name (the one reward table);
+#                                       {} when that script is not there
+#   StageShell.retry_in_place() -> bool  the stage of the last finish (or the current scene) starts again in place through
+#                                       its shell_retry() (Màn 3: start_session()); the open card closes. false when the
+#                                       stage cannot (the caller reloads the scene). Stream week's story retry keys call it.
 #   StageShell.grade_points(rank) -> float   S 4.0, A 3.5, B 2.5, C 1.5 (the GPA points of spec 5.3; StoryWeek owns the
 #                                       week's GPA, this is only the line on the card)
 #   StageShell.last: Dictionary          the last finish (tests): the result plus "mode", "headline", "extra", "actions"
@@ -51,24 +56,9 @@ const MAX_LEVEL: int = 5
 const CLASS_STAGE: Dictionary = {"vovinam": 4, "lop_hoc": 3, "do_an": 6, "can_tin": 5, "coi_thi": 7}
 const CLASS_NAME: Dictionary = {"vovinam": "Võ đường Vovinam", "lop_hoc": "Lớp học", "do_an": "Đồ án Capstone",
 	"can_tin": "Ca phụ căn tin", "coi_thi": "Trợ giảng coi thi"}
-## Spec 7.2: levels 1, 3, 5 give a perk (spec 7.3 source ids), levels 2 and 4 an item for the room (Progress "decor.*").
-const REWARDS: Dictionary = {
-	"vovinam": [["perk", "perk.vovinam_1", "Lên đai"], ["item", "decor.poster_dai_vang", "poster \"Đai vàng\""],
-		["perk", "perk.vovinam_3", "Phản đòn chuẩn"], ["item", "decor.bao_cat", "bao cát treo phòng"],
-		["perk", "perk.vovinam_5", "Đòn chân số 21"]],
-	"lop_hoc": [["perk", "perk.lop_hoc_1", "Chuyên cần"], ["item", "decor.bang_ten_lop_truong", "bảng tên lớp trưởng"],
-		["perk", "perk.lop_hoc_3", "Tỉnh ngủ"], ["item", "decor.dong_ho_bao_thuc", "đồng hồ báo thức 6 cái"],
-		["perk", "perk.lop_hoc_5", "Mắt cú vọ"]],
-	"do_an": [["perk", "perk.do_an_1", "Gõ mười ngón"], ["item", "decor.ban_phim_co", "bàn phím cơ"],
-		["perk", "perk.do_an_3", "Chạy deadline"], ["item", "decor.man_hinh_2", "màn hình thứ hai"],
-		["perk", "perk.do_an_5", "Senior"]],
-	"can_tin": [["perk", "perk.can_tin_1", "Khách quen căn tin"], ["item", "decor.tap_de_can_tin", "tạp dề căn tin"],
-		["perk", "perk.can_tin_3", "No lâu"], ["item", "decor.tu_lanh_mini", "tủ lạnh mini"],
-		["perk", "perk.can_tin_5", "Bụng thép"]],
-	"coi_thi": [["perk", "perk.coi_thi_1", "Tay máy vững"], ["item", "decor.the_giam_thi", "thẻ giám thị"],
-		["perk", "perk.coi_thi_3", "Biên bản gọn"], ["item", "decor.camera_gia", "camera giả gắn trần"],
-		["perk", "perk.coi_thi_5", "Uy tín phòng thi"]],
-}
+## Spec 7.2 rewards: ONE table, stream week's StoryClasses (reward_id / reward_name), read by path so this branch runs
+## without it (no reward line then).
+const CLASSES_PATH: String = "res://scripts/story/StoryClasses.gd"
 const POINTS: Dictionary = {"S": 4.0, "A": 3.5, "B": 2.5, "C": 1.5}
 
 const T_LEVEL_UP: String = "Lên cấp %d"
@@ -95,6 +85,8 @@ static var force_level: int = 0
 static var last: Dictionary = {}
 static var last_card: StoryRankCard = null
 static var class_lines_fn: Callable = Callable()
+## The host of the last finish (retry_in_place).
+static var last_host: WeakRef = null
 
 
 static func _sm() -> Node:
@@ -141,11 +133,23 @@ static func late() -> bool:
 
 
 static func reward(cid: String, lvl: int) -> Dictionary:
-	var rows: Array = REWARDS.get(cid, [])
-	if lvl < 1 or lvl > rows.size():
+	if cid == "" or lvl < 1 or lvl > MAX_LEVEL or not ResourceLoader.exists(CLASSES_PATH):
 		return {}
-	var r: Array = rows[lvl - 1]
-	return {"kind": String(r[0]), "id": String(r[1]), "name": String(r[2])}
+	var scr: Script = load(CLASSES_PATH) as Script
+	if scr == null or not _has_static(scr, "reward_id"):
+		return {}
+	var id: String = String(scr.call("reward_id", cid, lvl))
+	var nm: String = String(scr.call("reward_name", cid, lvl)) if _has_static(scr, "reward_name") else ""
+	if id == "" or nm == "":
+		return {}
+	return {"kind": "perk" if id.begins_with("perk.") else "item", "id": id, "name": nm}
+
+
+static func _has_static(scr: Script, fn: String) -> bool:
+	for m: Dictionary in scr.get_script_method_list():
+		if String(m.get("name", "")) == fn:
+			return true
+	return false
 
 
 static func grade_points(rank: String) -> float:
@@ -294,7 +298,26 @@ static func finish(stage_id: int, info: Dictionary) -> StoryRankCard:
 	last["actions"] = labels
 	last["texts"] = card.texts()
 	last_card = card
+	last_host = weakref(host) if host != null else null
 	return card
+
+
+## The stage again in place, without a scene reload: the host of the last finish (else the current scene) when it has
+## shell_retry(). Closes the open card. false when there is no such stage (the caller reloads the scene).
+static func retry_in_place() -> bool:
+	var host: Node = (last_host.get_ref() as Node) if last_host != null else null
+	if host == null or not is_instance_valid(host) or not host.has_method("shell_retry"):
+		var ml: MainLoop = Engine.get_main_loop()
+		host = (ml as SceneTree).current_scene if ml is SceneTree else null
+	if host == null or not is_instance_valid(host) or not host.has_method("shell_retry"):
+		return false
+	if is_instance_valid(last_card):
+		if last_card.is_open:
+			last_card.skip()
+		else:
+			last_card.queue_free()
+	host.call("shell_retry")
+	return true
 
 
 ## The card's actions: [{"key": "Enter" | "R" | "V", "label", "fn": Callable}].
