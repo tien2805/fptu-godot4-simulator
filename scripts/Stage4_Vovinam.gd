@@ -83,6 +83,8 @@ const LEVELS: Array[Dictionary] = [
 		"calls": ["punch3", "punch3", "kick", "punch3", "kick", "kick", "finish", "finish"]},
 	{"name": "Đỡ rồi phản", "bpm": 104.0, "pass": 8, "pass_id": {"counter": 5},
 		"calls": ["counter", "counter", "counter", "punch3", "counter", "kick", "counter", "finish", "counter", "punch3"]},
+	{"name": "Đòn đỏ thì né", "bpm": 104.0, "pass": 7,
+		"calls": ["dodge", "counter", "dodge", "punch3", "counter", "dodge", "counter", "punch3", "dodge", "counter"]},
 ]
 
 @onready var dummy: Node3D = $Arena/TrainingDummy
