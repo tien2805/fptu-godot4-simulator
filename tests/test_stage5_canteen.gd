@@ -4,6 +4,11 @@
 # Kỳ vọng: không lỗi script, kết thúc THẮNG.
 # Wave 9 fix round: the same bot then plays levels 3, 4 and 5 (3 / 3 / 4 tickets in 52 / 48 / 44 s): each must be won
 # (reachability), and the rank thresholds rise with the tickets.
+# The bot walks on paths, not straight lines: at each level it builds a walk grid of the hall from the physics world (a
+# 0.42 m capsule query per 0.3 m cell: tables, stools, the standing crowds, the campus columns and walls) and walks a BFS
+# path to the counter, the table and Cóc Mart; a stall marks the cell ahead blocked and plans again. Every goal must be
+# reachable on that grid (a player can always get there). The stage is stepped by hand, one fixed step per physics tick
+# (its own _process is off), with the global RNG seeded per level, so the run does not depend on the machine's load.
 # Chạy:  godot --headless --path . --script tests/test_stage5_canteen.gd
 extends SceneTree
 
@@ -13,12 +18,23 @@ var started: bool = false
 var keys_down: Dictionary = {}
 var last_pos: Vector3 = Vector3.ZERO
 var stall_frames: int = 0
-var sidestep_frames: int = 0
-var sidestep_dir: int = 1
-var side_tries: int = 0
-var free_frames: int = 0
 var shop_started: bool = false
 const MAX_FRAMES: int = 60 * 60 * 5
+# the walk grid (hall coordinates; the hall sits at the origin, as the stage's own distance checks assume)
+const CELL: float = 0.3
+const GX0: float = -14.4
+const GZ0: float = -10.8
+const BOT_R: float = 0.42
+var gw: int = 0
+var gh: int = 0
+var blocked: PackedByteArray = PackedByteArray()
+var grid_wait: int = 2                 # physics ticks before the grid is built (the bodies are in the space)
+var path: PackedVector3Array = PackedVector3Array()
+var path_i: int = 0
+var path_goal: Vector3 = Vector3(INF, 0.0, INF)
+var replans: int = 0
+var wanted_move: bool = false          # the bot held a direction last tick (a stall only counts then)
+var unreachable: String = ""
 
 func _initialize() -> void:
 	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
@@ -28,8 +44,10 @@ func _initialize() -> void:
 			n.name = pair[0]
 			root.add_child(n)
 	var packed: PackedScene = load("res://scenes/Stage5_Canteen.tscn")
+	seed(5501)
 	stage = packed.instantiate()
 	root.add_child(stage)
+	stage.set_process(false)                # stepped by _physics_process, one fixed step a tick
 	# Wave 9 interim levels (spec 8.5): tickets 2/2/3/3/4, 60/56/52/48/44 s, Dễ +25 %; free play is level 1
 	var lv_ok: bool = int(stage.call("tickets")) == 2 and is_equal_approx(float(stage.call("serve_time")), 60.0)   # the orders themselves: "Giao đơn: 2/2" on the card
 	StageShell.force_level = 5
@@ -57,41 +75,126 @@ func _set_key(code: int, down: bool) -> void:
 	ev.keycode = code
 	ev.pressed = down
 	Input.parse_input_event(ev)
+	Input.flush_buffered_events()           # the stage reads Input.is_key_pressed in the same tick
 
 func _release_all() -> void:
 	for code: int in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE]:
 		_set_key(code, false)
 
-func _walk_towards(target: Vector3) -> float:
+## The walk grid from the physics world: a cell is blocked when a BOT_R capsule (0.2 to 1.6 m high, above the floor)
+## there touches a static body other than the player.
+func _build_grid() -> void:
+	gw = int(round(-GX0 * 2.0 / CELL)) + 1
+	gh = int(round(-GZ0 * 2.0 / CELL)) + 1
+	blocked = PackedByteArray()
+	blocked.resize(gw * gh)
+	var space: PhysicsDirectSpaceState3D = stage.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = BOT_R
+	cap.height = 1.4
+	q.shape = cap
+	q.collide_with_areas = false
+	q.exclude = [(stage.get("player") as CharacterBody3D).get_rid()]
+	var n_blocked: int = 0
+	for z: int in gh:
+		for x: int in gw:
+			q.transform = Transform3D(Basis.IDENTITY, Vector3(GX0 + x * CELL, 0.9, GZ0 + z * CELL))
+			var hit: bool = not space.intersect_shape(q, 1).is_empty()
+			blocked[z * gw + x] = 1 if hit else 0
+			n_blocked += 1 if hit else 0
+	print("  walk grid %dx%d, %d of %d cells blocked" % [gw, gh, n_blocked, gw * gh])
+
+
+func _cell_of(p: Vector3) -> int:
+	var x: int = clampi(int(round((p.x - GX0) / CELL)), 0, gw - 1)
+	var z: int = clampi(int(round((p.z - GZ0) / CELL)), 0, gh - 1)
+	return z * gw + x
+
+
+func _cell_pos(c: int) -> Vector3:
+	return Vector3(GX0 + float(c % gw) * CELL, 0.0, GZ0 + float(c / gw) * CELL)
+
+
+## BFS on the 8-connected grid (no corner cutting) from `from` to the nearest cell within `radius` of `goal`.
+func _plan(from: Vector3, goal: Vector3, radius: float) -> PackedVector3Array:
+	var start: int = _cell_of(from)
+	var prev := PackedInt32Array()
+	prev.resize(gw * gh)
+	prev.fill(-1)
+	prev[start] = start
+	var queue := PackedInt32Array([start])
+	var head: int = 0
+	var found: int = -1
+	var g2 := Vector2(goal.x, goal.z)
+	while head < queue.size():
+		var c: int = queue[head]
+		head += 1
+		var cp: Vector3 = _cell_pos(c)
+		if Vector2(cp.x, cp.z).distance_to(g2) <= radius and blocked[c] == 0:
+			found = c
+			break
+		var cx: int = c % gw
+		var cz: int = c / gw
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+			var nx: int = cx + d.x
+			var nz: int = cz + d.y
+			if nx < 0 or nz < 0 or nx >= gw or nz >= gh:
+				continue
+			var nc: int = nz * gw + nx
+			if prev[nc] != -1 or blocked[nc] != 0:
+				continue
+			if d.x != 0 and d.y != 0 and (blocked[cz * gw + nx] != 0 or blocked[nz * gw + cx] != 0):
+				continue
+			prev[nc] = c
+			queue.append(nc)
+	var out := PackedVector3Array()
+	if found < 0:
+		return out
+	var c2: int = found
+	while c2 != start:
+		out.append(_cell_pos(c2))
+		c2 = prev[c2]
+	out.reverse()
+	return out
+
+
+## Walks the planned path towards a goal area (a circle of `radius` around `goal`); returns the distance to `goal`.
+func _walk_to(goal: Vector3, radius: float) -> float:
 	var player: CharacterBody3D = stage.get("player")
-	var to: Vector3 = target - player.global_position
-	to.y = 0.0
-	var dist: float = to.length()
-	# Chống kẹt: nếu đứng yên quá lâu thì đi ngang 25 frame
-	if player.global_position.distance_to(last_pos) < 0.02:
+	var pp: Vector3 = player.global_position
+	var dist: float = Vector2(goal.x - pp.x, goal.z - pp.z).length()
+	if wanted_move and pp.distance_to(last_pos) < 0.01:
 		stall_frames += 1
-		free_frames = 0
 	else:
 		stall_frames = 0
-		free_frames += 1
-		if free_frames > 240:
-			side_tries = 0           # moving freely again: the next block starts with a short sidestep
-	last_pos = player.global_position
-	if stall_frames > 25 and sidestep_frames <= 0:
-		# Wave 9: a growing sidestep, alternating sides (a column or a standing crowd needs more than 0.7 m)
-		side_tries += 1
-		sidestep_frames = 60 * side_tries
-		sidestep_dir = -sidestep_dir
+	last_pos = pp
+	if stall_frames > 30 and path_i < path.size():
+		# the grid let a corner through that the capsule cannot pass: block the cell ahead and plan again
+		blocked[_cell_of(path[path_i])] = 1
+		path = PackedVector3Array()
 		stall_frames = 0
+		replans += 1
+	if path.is_empty() or not goal.is_equal_approx(path_goal):
+		path = _plan(pp, goal, radius)
+		path_i = 0
+		path_goal = goal
+		if path.is_empty() and dist > radius:
+			unreachable = "no path from (%.1f, %.1f) to (%.1f, %.1f)" % [pp.x, pp.z, goal.x, goal.z]
+	while path_i < path.size() - 1 and Vector2(path[path_i].x - pp.x, path[path_i].z - pp.z).length() < 0.22:
+		path_i += 1
+	var target: Vector3 = path[path_i] if path_i < path.size() else goal
+	var to := Vector3(target.x - pp.x, 0.0, target.z - pp.z)
+	if path_i >= path.size() - 1 and to.length() < 0.12:
+		to = Vector3.ZERO
 	var dir: Vector3 = to.normalized()
-	if sidestep_frames > 0:
-		sidestep_frames -= 1
-		dir = Vector3(-dir.z, 0.0, dir.x) * float(sidestep_dir)
-	_set_key(KEY_W, dir.z < -0.3)
-	_set_key(KEY_S, dir.z > 0.3)
-	_set_key(KEY_A, dir.x < -0.3)
-	_set_key(KEY_D, dir.x > 0.3)
+	wanted_move = dir != Vector3.ZERO
+	_set_key(KEY_W, dir.z < -0.38)
+	_set_key(KEY_S, dir.z > 0.38)
+	_set_key(KEY_A, dir.x < -0.38)
+	_set_key(KEY_D, dir.x > 0.38)
 	return dist
+
 
 func _bot_serve() -> void:
 	var has_tray: bool = stage.get("has_tray")
@@ -100,34 +203,21 @@ func _bot_serve() -> void:
 		# Dừng lại cân khay
 		_set_key(KEY_W, false); _set_key(KEY_S, false); _set_key(KEY_A, false); _set_key(KEY_D, false)
 		_set_key(KEY_SPACE, true)
+		wanted_move = false
 		return
 	_set_key(KEY_SPACE, false)
 	if not has_tray:
-		var d: float = _walk_towards(Vector3(-8.0, 0.0, -4.6))
-		if d < 1.2:
+		# the stage takes the tray within 2.8 m of COUNTER_FRONT
+		if _walk_to(stage.get("COUNTER_FRONT"), 2.3) < 2.6:
 			stage.call("_interact")
 	else:
-		var table: Vector3 = stage.call("_current_table")
-		# Giao khay từ phía gần (mặt nam bàn) – game chấp nhận trong 2.4 m quanh tâm bàn; bạn bè vẫy ở mặt bắc
-		# Wave 9: the back-row tables (z 10, levels 3 to 5) are reached like a player does: along the outer lane beside
-		# the rows (x = table.x -/+ 3, between the outer and the inner tables), then in from the side
-		var goal: Vector3 = table + Vector3(0.0, 0.0, -2.1)
-		var at_table: bool = true
-		if table.z >= 9.0:
-			var player: CharacterBody3D = stage.get("player")
-			var pp: Vector3 = player.global_position
-			var lane_x: float = table.x + (-3.0 if table.x < 0.0 else 3.0)
-			goal = Vector3(table.x + (-1.9 if table.x < 0.0 else 1.9), 0.0, table.z)
-			if pp.z < 9.0:
-				at_table = false
-				goal = Vector3(lane_x, 0.0, pp.z if absf(pp.x - lane_x) > 0.7 else table.z)
-		var d: float = _walk_towards(goal)
-		if d < (0.5 if table.z >= 9.0 else 1.0) and at_table:
+		# the stage takes the delivery within 2.4 m of the table's centre (any side the bot can stand on)
+		if _walk_to(stage.call("_current_table"), 2.0) < 2.25:
 			stage.call("_interact")
 
 func _bot_to_shop() -> void:
-	var d: float = _walk_towards(Vector3(8.0, 0.0, -4.4))
-	if d < 1.2:
+	# the stage opens Cóc Mart within 3.0 m of SHOP_FRONT
+	if _walk_to(stage.get("SHOP_FRONT"), 2.4) < 2.8:
 		stage.call("_interact")
 
 func _bot_shop() -> void:
@@ -188,8 +278,23 @@ func _shop_move_to(target: int) -> void:
 		else:
 			_tap_key(KEY_LEFT)
 
-func _process(_delta: float) -> bool:
+func _physics_process(delta: float) -> bool:
 	if not started or stage == null:
+		return false
+	if grid_wait > 0:
+		grid_wait -= 1
+		if grid_wait == 0:
+			_build_grid()
+			# every goal of the level must be reachable from the start (a player can always get there)
+			var start: Vector3 = (stage.get("player") as CharacterBody3D).global_position
+			var goals: Array = [[stage.get("COUNTER_FRONT"), 2.3], [stage.get("SHOP_FRONT"), 2.4]]
+			for o: Dictionary in stage.get("orders"):
+				goals.append([(stage.get("table_spots") as Dictionary).get(o["table"], o["table"]), 2.0])
+			for gl: Array in goals:
+				if _plan(start, gl[0], gl[1]).is_empty():
+					print("❌ FAILED: level %d: %s cannot be reached" % [maxi(1, StageShell.force_level), str(gl[0])])
+					quit(1)
+					return true
 		return false
 	frames += 1
 	var phase: int = stage.get("phase")
@@ -197,16 +302,21 @@ func _process(_delta: float) -> bool:
 		0: _bot_serve()
 		1: _bot_to_shop()
 		2: _bot_shop()
+	if unreachable != "":
+		print("❌ FAILED: level %d: %s" % [maxi(1, StageShell.force_level), unreachable])
+		quit(1)
+		return true
+	stage.call("_process", delta)
 	if frames % 300 == 0:
 		var player: CharacterBody3D = stage.get("player")
-		print("  frame %d: phase %d, time_left %.1f, pos (%.1f, %.1f), tray=%s tilt=%.0f orders=%d spills=%d bumps=%d" % [
-			frames, phase, stage.get("time_left"), player.global_position.x, player.global_position.z, str(stage.get("has_tray")), stage.get("tilt"), stage.get("orders_done"), stage.get("spills"), stage.get("bumps")])
+		print("  tick %d: phase %d, time_left %.1f, pos (%.1f, %.1f), tray=%s tilt=%.0f orders=%d spills=%d bumps=%d replans=%d" % [
+			frames, phase, stage.get("time_left"), player.global_position.x, player.global_position.z, str(stage.get("has_tray")), stage.get("tilt"), stage.get("orders_done"), stage.get("spills"), stage.get("bumps"), replans])
 	if stage.get("is_stage_ended"):
 		_release_all()
 		var title: String = String(StageShell.last.get("headline", ""))   # Wave 9: the shell's card
 		var texts: String = " | ".join(PackedStringArray(StageShell.last.get("texts", [])))
 		print("  shell card: %s" % texts)
-		print("  Kết thúc sau %d frame: %s" % [frames, title])
+		print("  Kết thúc sau %d tick: %s" % [frames, title])
 		var sm: Node = root.get_node_or_null("StageManager")
 		var monsters: int = int(sm.call("item_count", "monster")) if sm else -1
 		print("  orders=%d spills=%d bumps=%d monster_in_inventory=%d" % [stage.get("orders_done"), stage.get("spills"), stage.get("bumps"), monsters])
@@ -240,13 +350,18 @@ var levels_left: Array = [3, 4, 5]
 func _next_level(lv: int) -> void:
 	stage.queue_free()
 	StageShell.force_level = lv
+	_release_all()
 	keys_down.clear()
 	stall_frames = 0
-	sidestep_frames = 0
-	side_tries = 0
-	free_frames = 0
+	wanted_move = false
 	shop_started = false
 	frames = 0
+	path = PackedVector3Array()
+	path_goal = Vector3(INF, 0.0, INF)
+	replans = 0
+	grid_wait = 2
+	seed(5501 + lv * 97)
 	stage = (load("res://scenes/Stage5_Canteen.tscn") as PackedScene).instantiate()
 	root.add_child(stage)
+	stage.set_process(false)
 	last_pos = Vector3.ZERO
