@@ -6,8 +6,11 @@
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
 #   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
-# [Shift+F10] picks what [F10] drives: "tự động" (the two rows above, by the time of day) or one row of SET_TABLE
-# (wave "phố thật": "tòa", the tower skins A đúng màu / B nắng chiều, TowerSkins.set_look; both art styles).
+# [Shift+F10] picks what [F10] drives, in the order tự động -> tòa -> phố -> cây đèn -> tự động: "tự động" (the two
+# rows above, by the time of day) or one look row (wave "phố thật"; both art styles). The rows are open: a module
+# registers its own with LookSwitch.add_row(key, label, sets, apply_fn, default_id, show_id) (street: "street" phố,
+# parks: "tree" cây đèn); "tòa" (the tower skins A đúng màu / B nắng chiều, TowerSkins.set_look) is built in. Each
+# row's pick is saved under look/<key> (look/toa, look/street, look/tree).
 # Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
 # when SaveFile.user_files_ok() (never headless, never in a test). It applies everywhere: ViceStyle._night_layers and
@@ -30,23 +33,25 @@ const NOTE_CLASSIC: String = "LOOK · chỉ có ở Xavalo City"
 const CINE_PREVIEW: String = "res://scripts/cine/CinePreview.gd"
 const LABEL_S: float = 2.0
 const KEY: Key = KEY_F10
-## Extra look rows ([Shift+F10] makes [F10] cycle one of them): kind -> label, the set ids in order with their names, the
-## default, and the static method that applies a set id (called through load(target), so a row adds no class
-## dependency). Saved in user://look.cfg under its kind.
-const SET_TABLE: Dictionary = {
-	"toa": {"label": "tòa", "sets": {"A": "đúng màu", "B": "nắng chiều"}, "default": "A",
-		"target": "res://scripts/city/TowerSkins.gd", "method": "set_look"},
-}
-## What [F10] drives: DRIVE_AUTO (night or ground by the time of day) or a SET_TABLE kind.
+## The order of the known look rows after "tự động" ([Shift+F10]); rows of other keys follow in the order they were added.
+const ROW_ORDER: Array[String] = ["toa", "street", "tree"]
+## The built-in row "tòa" (applied through load(), so LookSwitch adds no class dependency on the tower kit).
+const TOA_TARGET: String = "res://scripts/city/TowerSkins.gd"
+## What [F10] drives: DRIVE_AUTO (night or ground by the time of day) or a look row key.
 const DRIVE_AUTO: String = "auto"
 
 ## The night set in use (NIGHT_SETS key). The ground set lives in MapBuilder.ground_set.
 static var night_set: String = NIGHT_DEFAULT
-## The pick of every SET_TABLE row (kind -> set id).
+## The pick of every look row (key -> set id).
 static var extra: Dictionary = {}
-## What [F10] cycles now (DRIVE_AUTO or a SET_TABLE kind); not saved.
+## What [F10] cycles now (DRIVE_AUTO or a row key); not saved.
 static var drive: String = DRIVE_AUTO
 static var _loaded: bool = false
+## The look rows: key -> {label, sets, default, apply (Callable), show_id, seq} (add_row).
+static var _rows: Dictionary = {}
+static var _seq: int = 0
+## Every look/<key> value read from the file, rows registered later included (kept on save).
+static var _saved: Dictionary = {}
 ## The file. Tests set a temp path (and clear _loaded to read it again).
 static var cfg_path: String = CFG_PATH
 
@@ -57,6 +62,7 @@ var _timer: Timer = null
 
 ## Reads the saved pick once (when user files may be used) and applies it. Safe to call often.
 static func ensure_loaded() -> void:
+	_builtin_rows()
 	if _loaded:
 		return
 	_loaded = true
@@ -68,11 +74,82 @@ static func ensure_loaded() -> void:
 			night_set = n if NIGHT_SETS.has(n) else NIGHT_DEFAULT
 			var g: String = String(cfg.get_value("look", "ground", MapBuilder.GROUND_SET_DEFAULT))
 			MapBuilder.ground_set = g if MapBuilder.GROUND_SETS.has(g) else MapBuilder.GROUND_SET_DEFAULT
-			for kind: String in SET_TABLE.keys():
-				var e: String = String(cfg.get_value("look", kind, SET_TABLE[kind]["default"]))
-				if (SET_TABLE[kind]["sets"] as Dictionary).has(e):
-					extra[kind] = e
+			if cfg.has_section("look"):
+				for key: String in cfg.get_section_keys("look"):
+					if key != "night" and key != "ground":
+						_saved[key] = String(cfg.get_value("look", key))
+			for key: String in _rows.keys():
+				_take_saved(key)
 	_apply()
+
+
+## Registers a look row (or replaces the one of that key, keeping its pick): [Shift+F10] can then make [F10] cycle it.
+##   key         saved as look/<key> in user://look.cfg; the known keys keep the order of ROW_ORDER
+##   label       the row's name on the label ("phố", "cây đèn")
+##   sets        set id -> name, in cycling order ({"A": "1,6", "B": "2,4"})
+##   apply_fn    Callable(set_id: String) that applies a set: called with the saved pick (or the default) when the row is
+##               added after the file was read, on every pick, and on ensure_loaded
+##   default_id  the set before any pick: pass the module's own default ("" = the first set)
+##   show_id     false: the label shows only the set's name ("LOOK · phố đông"), else "LOOK · <label> <id> · <name>"
+## pick() refuses unknown ids. Call it from the row's own file (a static init or attach); safe to repeat.
+static func add_row(key: String, label: String, sets: Dictionary, apply_fn: Callable, default_id: String = "", show_id: bool = true) -> void:
+	if key == "" or key == DRIVE_AUTO or key == "night" or key == "ground" or sets.is_empty():
+		push_warning("LookSwitch.add_row: bad row %s" % key)
+		return
+	var seq: int = int((_rows[key] as Dictionary)["seq"]) if _rows.has(key) else _next_seq()
+	_rows[key] = {"label": label, "sets": sets, "default": default_id if sets.has(default_id) else String(sets.keys()[0]),
+		"apply": apply_fn, "show_id": show_id, "seq": seq}
+	if extra.has(key) and not sets.has(extra[key]):
+		extra.erase(key)
+	_take_saved(key)
+	if _loaded and apply_fn.is_valid():
+		apply_fn.call(extra_set(key))
+
+
+## Removes a look row (tests; a module that goes away). Its saved pick stays in the file.
+static func remove_row(key: String) -> void:
+	_rows.erase(key)
+	extra.erase(key)
+	if drive == key:
+		drive = DRIVE_AUTO
+
+
+## The row keys in [Shift+F10] order (after "tự động").
+static func row_keys() -> Array:
+	_builtin_rows()
+	var keys: Array = _rows.keys()
+	keys.sort_custom(func(x: String, y: String) -> bool: return _row_rank(x) < _row_rank(y))
+	return keys
+
+
+static func has_row(key: String) -> bool:
+	_builtin_rows()
+	return _rows.has(key)
+
+
+static func _row_rank(key: String) -> int:
+	var i: int = ROW_ORDER.find(key)
+	return i if i >= 0 else ROW_ORDER.size() + int((_rows[key] as Dictionary)["seq"])
+
+
+static func _next_seq() -> int:
+	_seq += 1
+	return _seq
+
+
+static func _take_saved(key: String) -> void:
+	if extra.has(key) or not _saved.has(key):
+		return
+	if ((_rows[key] as Dictionary)["sets"] as Dictionary).has(_saved[key]):
+		extra[key] = _saved[key]
+
+
+static func _builtin_rows() -> void:
+	if _rows.has("toa"):
+		return
+	var target: Script = load(TOA_TARGET) as Script
+	if target != null:
+		add_row("toa", "tòa", {"A": "đúng màu", "B": "nắng chiều"}, func(id: String) -> void: target.call("set_look", id), "A")
 
 
 ## Picks a set: kind "night" (NIGHT_SETS) or "ground" (MapBuilder.GROUND_SETS). Applies it at once; `save` keeps it in
@@ -89,7 +166,7 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 				return false
 			MapBuilder.ground_set = set_id
 		_:
-			if not SET_TABLE.has(kind) or not (SET_TABLE[kind]["sets"] as Dictionary).has(set_id):
+			if not has_row(kind) or not ((_rows[kind] as Dictionary)["sets"] as Dictionary).has(set_id):
 				return false
 			extra[kind] = set_id
 	_apply()
@@ -98,11 +175,16 @@ static func pick(kind: String, set_id: String, save: bool = true) -> bool:
 	return true
 
 
-## The label text of the current pick of `kind` ("LOOK · đêm B · cửa sổ 0,8 · biển 1,6", "LOOK · nền A · ô liu bụi").
+## The label text of the current pick of `kind` ("LOOK · đêm B · cửa sổ 0,8 · biển 1,6", "LOOK · nền A · ô liu bụi",
+## "LOOK · tòa A · đúng màu", "LOOK · phố đông").
 static func describe(kind: String) -> String:
-	if SET_TABLE.has(kind):
+	if has_row(kind):
+		var row: Dictionary = _rows[kind]
 		var id: String = extra_set(kind)
-		return "LOOK · %s %s · %s" % [String(SET_TABLE[kind]["label"]), id, String(SET_TABLE[kind]["sets"][id])]
+		var set_name: String = String((row["sets"] as Dictionary)[id])
+		if not bool(row["show_id"]):
+			return "LOOK · %s" % set_name
+		return "LOOK · %s %s · %s" % [String(row["label"]), id, set_name]
 	if kind == DRIVE_AUTO:
 		return "LOOK · F10 đổi: tự động (đêm / nền)"
 	if kind == "night":
@@ -112,14 +194,16 @@ static func describe(kind: String) -> String:
 	return "LOOK · nền %s · %s" % [MapBuilder.ground_set, String(g["name"])]
 
 
-## The pick of a SET_TABLE row (its default when none was made).
+## The pick of a look row (its default when none was made; "" for an unknown row).
 static func extra_set(kind: String) -> String:
-	return String(extra.get(kind, SET_TABLE[kind]["default"]))
+	if not has_row(kind):
+		return ""
+	return String(extra.get(kind, (_rows[kind] as Dictionary)["default"]))
 
 
-## [Shift+F10]: the next thing [F10] drives (DRIVE_AUTO, then every SET_TABLE kind); returns it.
+## [Shift+F10]: the next thing [F10] drives (DRIVE_AUTO, then every row in row_keys() order); returns it.
 static func next_drive() -> String:
-	var order: Array = [DRIVE_AUTO] + SET_TABLE.keys()
+	var order: Array = [DRIVE_AUTO] + row_keys()
 	drive = String(order[(order.find(drive) + 1) % order.size()])
 	return drive
 
@@ -132,11 +216,10 @@ static func _apply() -> void:
 	var s: Dictionary = NIGHT_SETS[night_set]
 	ViceStyle.set_night_energies(float(s["windows"]), float(s["signs"]))
 	MapBuilder.set_ground_set(MapBuilder.ground_set)
-	for kind: String in SET_TABLE.keys():
-		var row: Dictionary = SET_TABLE[kind]
-		var target: Script = load(String(row["target"])) as Script
-		if target != null:
-			target.call(String(row["method"]), extra_set(kind))
+	for key: String in row_keys():
+		var fn: Callable = (_rows[key] as Dictionary)["apply"]
+		if fn.is_valid():
+			fn.call(extra_set(key))
 
 
 static func _save() -> void:
@@ -145,8 +228,11 @@ static func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "night", night_set)
 	cfg.set_value("look", "ground", MapBuilder.ground_set)
-	for kind: String in SET_TABLE.keys():
-		cfg.set_value("look", kind, extra_set(kind))
+	for key: String in _saved.keys():
+		cfg.set_value("look", key, _saved[key])
+	for key: String in row_keys():
+		cfg.set_value("look", key, extra_set(key))
+		_saved[key] = extra_set(key)
 	SaveFile.write(cfg, cfg_path)
 
 
@@ -195,12 +281,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## One press of [F10]: the next set of the SET_TABLE row it drives ([Shift+F10]); otherwise the next night set at night, the next ground set by day (Xavalo City art style only, classic
-## shows NOTE_CLASSIC); shows the label.
+## One press of [F10]: the next set of the look row it drives ([Shift+F10]); otherwise ("tự động") the next night set
+## at night, the next ground set by day (Xavalo City art style only, classic shows NOTE_CLASSIC); shows the label.
 func cycle() -> void:
 	var text: String
-	if SET_TABLE.has(drive):
-		var ids: Array = (SET_TABLE[drive]["sets"] as Dictionary).keys()
+	if has_row(drive):
+		var ids: Array = ((_rows[drive] as Dictionary)["sets"] as Dictionary).keys()
 		pick(drive, String(ids[(ids.find(extra_set(drive)) + 1) % ids.size()]))
 		text = describe(drive)
 	elif not MapBuilder.vice_ground():
