@@ -171,6 +171,35 @@ func _availability() -> void:
 	d.set("active", false)
 	_check(StoryAllies.available("phuc", d) == StoryAllies.T_NOT_STORY, "no story: refused")
 	d.set("active", true)
+	# review S6: a side job holding the screen, the story roam busy
+	var rs := GDScript.new()
+	rs.source_code = "extends Node
+var busy: bool = false
+"
+	rs.reload()
+	var hs := GDScript.new()
+	hs.source_code = "extends Node3D
+var story_roam: Node = null
+var mounted: bool = false
+"
+	hs.reload()
+	var sr := Node.new()
+	sr.set_script(rs)
+	var host := Node3D.new()
+	host.set_script(hs)
+	host.set("story_roam", sr)
+	root.add_child(host)
+	host.add_child(sr)
+	_check(StoryAllies.available("phuc", d, host) == "", "a free roam: open")
+	sr.set("busy", true)
+	_check(StoryAllies.available("phuc", d, host) == StoryAllies.T_BUSY, "the story roam busy: refused")
+	sr.set("busy", false)
+	HudSlots.hold(sr)
+	_check(StoryAllies.available("phuc", d, host) == StoryAllies.T_BUSY and StoryAllies.available("phuc", d) == StoryAllies.T_BUSY, "a side job holding the screen (HudSlots.quiet): refused")
+	HudSlots.drop(sr)
+	_check(StoryAllies.available("phuc", d, host) == "", "open again")
+	_check(StoryAllies.page_blocked(null) == "", "no TodayPage, no phone: page_blocked is empty")
+	host.queue_free()
 	d.set("day", 0)
 	(d.get("flags") as Dictionary)["free_days"] = 2
 	(d.get("choices") as Dictionary)["phuc"] = "report"

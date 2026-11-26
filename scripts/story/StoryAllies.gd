@@ -138,10 +138,20 @@ static func slot_used(director: Object) -> bool:
 	return String(v) != ""
 
 
-## The roam's refusals (the same as a story marker's start): wanted, riding, a mission, a cinematic. "" = free.
-static func busy_reason(roam: Object) -> String:
+## The roam's refusals (the same as a story marker's start): wanted, riding, a mission, a cinematic, a side job holding
+## the screen (HudSlots.quiet), the story roam's busy flag (review S6); with a phone, stream week's own rule
+## (TodayPage.blocked) first when that page exists. "" = free.
+static func busy_reason(roam: Object, phone: Object = null) -> String:
+	var pb: String = page_blocked(phone)
+	if pb != "":
+		return pb
+	if HudSlots.quiet():
+		return T_BUSY
 	if roam == null or not is_instance_valid(roam):
 		return ""
+	var sr: Variant = roam.get("story_roam") if "story_roam" in roam else null
+	if sr is Object and is_instance_valid(sr) and "busy" in sr and bool((sr as Object).get("busy")):
+		return T_BUSY
 	var w: Variant = roam.get("wanted")
 	if w is Object and is_instance_valid(w) and (String((w as Object).get("state")) != "free" or int((w as Object).get("stars")) > 0):
 		return T_WANTED
@@ -154,8 +164,23 @@ static func busy_reason(roam: Object) -> String:
 	return ""
 
 
+## Stream week's "Hôm nay" rule, TodayPage.blocked(phone), when that page is in the build (guarded: this branch alone
+## has none). "" = not blocked.
+static func page_blocked(phone: Object) -> String:
+	const PAGE: String = "res://scripts/story/TodayPage.gd"
+	if phone == null or not is_instance_valid(phone) or not ResourceLoader.exists(PAGE):
+		return ""
+	var s: Script = load(PAGE) as Script
+	if s == null:
+		return ""
+	for m: Dictionary in s.get_script_method_list():
+		if String(m.get("name", "")) == "blocked":
+			return String(s.call("blocked", phone))
+	return ""
+
+
 ## "" when a hangout with `id` can start now, else the reason (for the button and the row).
-static func available(id: String, director: Object, roam: Object = null) -> String:
+static func available(id: String, director: Object, roam: Object = null, phone: Object = null) -> String:
 	if director == null or not bool(director.get("active")):
 		return T_NOT_STORY
 	var r: String = ally_reason(id, director)
@@ -165,7 +190,7 @@ static func available(id: String, director: Object, roam: Object = null) -> Stri
 		return T_NOT_FREE
 	if slot_used(director):
 		return T_USED
-	return busy_reason(roam)
+	return busy_reason(roam, phone)
 
 
 ## The allies this run has already hung out with (week.hangouts, else flags["ally_hangouts"]).
@@ -183,8 +208,8 @@ static func hangouts(director: Object) -> Array:
 
 ## Commits a hangout and returns what PhoneChat plays (see the header). Nothing is changed when it is refused. force (the
 ## screenshot tool only) skips the availability rules, never the rank cap.
-static func start(id: String, director: Object, roam: Object = null, force: bool = false) -> Dictionary:
-	var why: String = available(id, director, roam) if not force or director == null else (T_MAX if rank(id) >= MAX_RANK else "")
+static func start(id: String, director: Object, roam: Object = null, force: bool = false, phone: Object = null) -> Dictionary:
+	var why: String = available(id, director, roam, phone) if not force or director == null else (T_MAX if rank(id) >= MAX_RANK else "")
 	if why != "":
 		return {"ok": false, "reason": why, "id": id}
 	var before: int = rank(id)
@@ -270,7 +295,7 @@ static func build_today_row(list: VBoxContainer, phone: StoryPhone) -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 14)
 		b.add_theme_color_override("font_color", StoryPhone.SENDER_COLORS.get(name_of(id), Color.WHITE))
-		var why: String = available(id, director, roam)
+		var why: String = available(id, director, roam, phone)
 		b.disabled = why != ""
 		b.tooltip_text = why
 		if why == "":

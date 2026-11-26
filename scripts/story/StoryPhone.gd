@@ -97,7 +97,7 @@ func _on_step(_id: String) -> void:
 func start_hangout(id: String, opts: Dictionary = {}) -> bool:
 	if chat != null and is_instance_valid(chat):
 		return false
-	var res: Dictionary = StoryAllies.start(id, director, roam, bool(opts.get("force", false)))
+	var res: Dictionary = StoryAllies.start(id, director, roam, bool(opts.get("force", false)), self)
 	if not bool(res.get("ok", false)):
 		refusal = String(res.get("reason", ""))
 		select_thread(StoryAllies.name_of(id))
@@ -522,7 +522,7 @@ func _fill_ally_end() -> void:
 	var id: String = StoryAllies.id_of(thread)
 	if id == "" or director == null:
 		return
-	var why: String = StoryAllies.available(id, director, roam)
+	var why: String = StoryAllies.available(id, director, roam, self)
 	if refusal != "":
 		why = refusal
 		refusal = ""
