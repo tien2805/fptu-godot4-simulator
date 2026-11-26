@@ -115,8 +115,10 @@ static func min_s() -> float:
 	return float(Difficulty.pick(42.0, 60.0))
 
 
+## Wave 8 fix round (review B1): Thường 12 -> 10.5 m (the spec's 12 % step; 1.00 fails a run over 16 seeds with the
+## courtyard checkpoint).
 static func leash_m() -> float:
-	return float(Difficulty.pick(12.0, 26.0))
+	return float(Difficulty.pick(10.5, 26.0))
 
 
 static func leash_grace() -> float:
