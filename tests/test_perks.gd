@@ -340,6 +340,15 @@ func _read_player_combat() -> void:
 	hc._take_damage(10.0, null, false, true)
 	_check(is_equal_approx(hc.hp, 105.0) and is_equal_approx(hc.effective_hp(), 115.0), "PlayerCombat._take_damage: 115 HP with x0.85 still soaks only 115 (%.1f, %.1f effective)" % [hc.hp, hc.effective_hp()])
 	Perks.release("buff.test_bun_bo")
+	# MissionBossDark: two missed dodges put him down on Thường, one does not, with every survival combination
+	for combo: Array in [["", 1.0], ["", 0.9], ["perk.can_tin_5", 1.0], ["perk.can_tin_5", 0.85]]:
+		_own(String(combo[0]))
+		if float(combo[1]) < 1.0:
+			Perks.hold("buff.test_bun_bo", {"dmg_taken": float(combo[1])})
+		hc.revive()
+		var hit: float = MissionBossDark.hit_damage(hc, false) * hc.dmg_factor()
+		_check(hit < hc.max_hp and hit * 2.0 >= hc.max_hp - 1e-3, "MissionBossDark: two hits down, not one (%s x%.2f: %.1f a hit of %.0f HP)" % [combo[0], float(combo[1]), hit, hc.max_hp])
+		Perks.release("buff.test_bun_bo")
 	hc.queue_free()
 	pl.queue_free()
 	# review S5: a max_hp change outside a fight applies at once (the frame sees Perks.revision move)

@@ -367,11 +367,18 @@ func _stagger() -> void:
 	_go("stagger")
 
 
+## The lunge's damage on combat `c`: HIT_DMG (Dễ HIT_DMG_EASY, Giảm hù dọa HIT_DMG_GENTLE) scaled by c's effective HP
+## (w9-allies, review S1: Bụng thép or Bún bò never turn "two missed dodges" into three).
+static func hit_damage(c: Object, gentle: bool) -> float:
+	var k: float = float(c.call("effective_hp")) / CombatData.PLAYER_HP if c != null and c.has_method("effective_hp") else 1.0
+	return (HIT_DMG_GENTLE if gentle else float(Difficulty.pick(HIT_DMG, HIT_DMG_EASY))) * k
+
+
 func _hit() -> void:
 	hits += 1
 	var c: Object = roam.get("combat") if roam else null
 	if c and c.has_method("receive_attack"):
-		c.call("receive_attack", lo, {"damage": HIT_DMG_GENTLE if gentle else float(Difficulty.pick(HIT_DMG, HIT_DMG_EASY)), "heavy": true})
+		c.call("receive_attack", lo, {"damage": hit_damage(c, gentle), "heavy": true})
 	play_cue("impact_heavy", -4.0)
 	_vanish()
 
