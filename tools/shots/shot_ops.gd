@@ -1258,6 +1258,25 @@ func op_perf(s: Dictionary) -> void:
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
 
+	# PERF_BARE (review rs-data S8): the same view with the moving life hidden (traffic, pedestrians and their
+	# impostors, the player and the bike), so two runs of the same map give the same numbers and a map change shows
+	# up without the traffic noise. Measured after the picture is taken, so the picture keeps its traffic.
+	var hid: Array[Node3D] = []
+	if roam:
+		for k: String in ["traffic", "pedestrians", "bike", "player"]:
+			var n: Variant = roam.get(k)
+			if n is Node3D and (n as Node3D).visible:
+				(n as Node3D).visible = false
+				hid.append(n)
+	await t.frames(3)
+	print("  PERF_BARE %s draw_calls %d objects %d primitives %d" % [String(s.get("id", "")),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
+	for n: Node3D in hid:
+		if is_instance_valid(n):
+			n.visible = true
+
 
 ## W8 city: picks a look-switch set ("night", "A" | "B" | "C") or ("ground", "A" | "B") through LookSwitch.pick, loaded
 ## by path so the tool still compiles in a checkout without it. Never saved (the shots run in memory only).
