@@ -187,8 +187,10 @@ func _radio() -> void:
 	_check(md.slot == "radio:side_drift" and md.players[md.cur].playing and md.current_stream() == MusicDirector.test_streams["side_drift"],
 		"MusicDirector plays the station's song (%s)" % md.slot)
 	_check(r._static.playing and r._static_t.time_left > 0.0 and r._static_t.time_left <= BikeRadio.STATIC_S + 0.01, "a 0.3 s static burst on the change")
-	_check(r.dj_visible() and r.last_dj.begins_with("Tốc Độ FM · "), "the DJ line types under the station's name (%s)" % r.last_dj)
-	_check(played0 >= 0, "")
+	_check(r.dj_visible() and r.last_dj.contains("Tốc Độ FM") and r.last_dj.find("Tốc Độ FM") == r.last_dj.rfind("Tốc Độ FM"),
+		"the DJ line names the station once (%s)" % r.last_dj)
+	_check(r._static.stream == StoryAudio.stream("static_burst") and StoryAudio.is_cached("static_burst") and played0 >= 0,
+		"the static is the story's static_burst cue (warmed at the radio's start)")
 	# the tension filter on a radio slot, from the stars
 	r.tick()
 	_check(is_equal_approx(md.tension, BikeRadio.TENSION_BIKE), "calm riding: tension %.2f" % md.tension)
@@ -240,6 +242,7 @@ func _radio() -> void:
 	md.play("stage1_race", 0.0)
 	_check(md.players[md.cur].get_playback_position() < 1.0, "a mission's song starts at 0:00 though the radio played it")
 	roam.call("roam_music")
+	await _b1(roam, r, song)
 	# off
 	r._unhandled_input(ev)
 	_check(r.station == -1 and r.current == "" and md.slot == "roam_day" and r.last_dj == RadioData.T_OFF, "[N] once more: off, today's roam track (%s)" % md.slot)
@@ -254,7 +257,61 @@ func _radio() -> void:
 	await process_frame
 	await process_frame
 	_check(MusicDirector.radio == null and MusicDirector.roam_slot("night", true) == "roam_night", "freed: the plain roam slots again")
-	_check(md.park_target == 0.0 and not md.duck_requests.has(BikeRadio.PARK_KEY) or float((md.duck_requests.get(BikeRadio.PARK_KEY, [0.0]) as Array)[0]) == 0.0,
-		"freed: no muffle or duck left behind")
+	_check(md.park_target == 0.0 and _no_park_duck(), "freed: no muffle or duck left behind")
 	roam.queue_free()
 	await process_frame
+
+
+func _no_park_duck() -> bool:
+	return not md.duck_requests.has(BikeRadio.PARK_KEY) or float((md.duck_requests[BikeRadio.PARK_KEY] as Array)[0]) == 0.0
+
+
+## B1: getting off at a story marker whose cinematic or mission starts in the same call: the park ends at once, with no
+## roam_music hand-over, and the park muffle never lands on the cinematic's or the mission's music.
+func _b1(roam: Node3D, r: BikeRadio, song: String) -> void:
+	roam.set("mounted", true)
+	roam.call("roam_music")
+	_check(md.slot == song, "B1 setup: the radio's song on the bike (%s)" % md.slot)
+	# a cinematic
+	r.test_now_ms = 40000
+	roam.set("mounted", false)
+	roam.call("roam_music")                 # dismount_bike() at the marker
+	_check(r.parked(), "B1: getting off parks the radio's song")
+	roam.set("cine_player", Node.new())     # the marker's intro cinematic starts in the same call
+	md.stop()
+	var calls0: int = int(roam.get("music_calls"))
+	r.tick()
+	_check(not r.parked() and md.park_target == 0.0 and _no_park_duck(), "B1: a cinematic ends the park at once (no muffle, no duck)")
+	r.test_now_ms = 40000 + int(BikeRadio.PARK_S * 1000.0) + 3000
+	r.tick()
+	_check(int(roam.get("music_calls")) == calls0 and md.slot != "roam_day" and md.target_gain == 0.0,
+		"B1: no roam_music over the cinematic after 2 s (slot %s, gain %.1f)" % [md.slot, md.target_gain])
+	var c0: float = md.filter_cutoff()
+	md.park = 1.0
+	_check(is_equal_approx(md.filter_cutoff(), c0) and c0 > 2000.0, "B1: a park muffle never filters a stopped bed (the cinematic's song shares MusicBed)")
+	md.park = 0.0
+	(roam.get("cine_player") as Node).free()
+	roam.set("cine_player", null)
+	# a mission with its own track
+	roam.set("mounted", true)
+	roam.call("roam_music")
+	r.test_now_ms = 60000
+	roam.set("mounted", false)
+	roam.call("roam_music")
+	_check(r.parked(), "B1: parked again")
+	roam.set("mission", true)
+	md.play("stage1_race", 0.0)             # the mission's own track
+	calls0 = int(roam.get("music_calls"))
+	r.tick()
+	r.test_now_ms = 60000 + int(BikeRadio.PARK_S * 1000.0) + 3000
+	r.tick()
+	_check(md.slot == "stage1_race" and int(roam.get("music_calls")) == calls0 and not r.parked(),
+		"B1: the mission's track stays, no hand-over (%s)" % md.slot)
+	var c1: float = md.filter_cutoff()
+	md.park = 1.0
+	_check(is_equal_approx(md.filter_cutoff(), c1) and c1 > 2000.0, "B1: a park muffle never filters a mission's track (%.0f Hz)" % md.filter_cutoff())
+	md.park = 0.0
+	_check(r.slot_for("morning", false) == "" and not r.parked(), "B1: no park starts inside a mission")
+	roam.set("mission", false)
+	roam.set("mounted", true)
+	roam.call("roam_music")

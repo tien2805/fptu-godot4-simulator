@@ -49,6 +49,7 @@ var test_now_ms: int = -1
 var test_beats: Variant = null
 var test_endings: Variant = null
 var _cache_beats: Array = []
+var _playable: Dictionary = {}          # station id -> Array[String] of playable songs (refresh())
 var _cache_ends: Array = []
 var _riding: bool = false
 var _park_until: int = -1
@@ -75,6 +76,7 @@ static func attach(r: Node3D) -> Node:
 
 func _ready() -> void:
 	_rng.randomize()
+	StoryAudio.warm(["static_burst"])   # the first [N]'s static, built on a worker
 	MusicDirector.radio = self
 	_static = AudioStreamPlayer.new()
 	_static.name = "Static"
@@ -160,7 +162,8 @@ func in_mission() -> bool:
 func blocked() -> bool:
 	if not _valid_roam():
 		return true
-	return roam.get(&"cine_player") != null or in_mission() or bool(roam.get_meta(&"in_room", false))
+	# HudSlots holds: a story mission or a side activity (races, deliveries) owns the screen and its own music
+	return roam.get(&"cine_player") != null or in_mission() or bool(roam.get_meta(&"in_room", false)) or HudSlots.quiet()
 
 
 func stars() -> int:
@@ -187,6 +190,11 @@ func refresh() -> void:
 		current = ""
 	_cache_beats = beats
 	_cache_ends = ends
+	# the playable songs per station, read from disk here only ([N], the radio's start, getting on the bike): the owner
+	# adds files between sessions, not during a ride
+	_playable.clear()
+	for st: Dictionary in on_air:
+		_playable[String(st["id"])] = RadioData.playable(String(st["id"]), beats, ends)
 
 
 
@@ -198,9 +206,12 @@ func station_name() -> String:
 	return String(on_air[station]["name"]) if station >= 0 and station < on_air.size() else ""
 
 
-## The playable songs of the current station.
+## The playable songs of the current station (the list refresh() made: no folder listing or file check per tick).
 func songs() -> Array[String]:
-	return RadioData.playable(station_id(), _cache_beats, _cache_ends) if station >= 0 else ([] as Array[String])
+	if station < 0:
+		return [] as Array[String]
+	var l: Variant = _playable.get(station_id(), null)
+	return l if l is Array[String] else ([] as Array[String])
 
 
 ## The radio slot of the station's current song, or SILENT_SLOT when it has none.
@@ -237,7 +248,7 @@ func cycle() -> bool:
 		var line: String = String(dj[_rng.randi() % dj.size()])
 		if current == SILENT_SLOT:
 			line += " " + RadioData.T_NO_SONG
-		show_dj(station_name() + " · ", line)
+		show_dj("", line)   # every DJ line names its station
 	else:
 		show_dj("", RadioData.T_OFF)
 	if roam.has_method(&"roam_music"):
@@ -289,10 +300,16 @@ func _process(dt: float) -> void:
 # MusicDirector.roam_slot asks this ("" = the plain roam track)
 # ---------------------------------------------------------------------------
 func slot_for(_tod: String, is_mounted: bool) -> String:
-	if not _valid_roam() or in_mission():
+	if not _valid_roam() or blocked():
+		_riding = false
+		_end_park(false)
 		return ""
 	if is_mounted:
 		_end_park(false)
+		if not _riding:
+			refresh()   # getting on: the station lists re-read once (not per tick)
+			if station >= 0 and current != "" and current != SILENT_SLOT and not songs().has(current.trim_prefix(MusicDirector.RADIO_PREFIX)):
+				current = _song_slot()
 		_riding = true
 		if stars() >= WANTED_STARS and RadioData.has_file(WANTED_SLOT):
 			_wanted_on = true
@@ -340,10 +357,13 @@ func _end_park(hand_over: bool) -> void:
 func tick() -> void:
 	if not _valid_roam():
 		return
-	if _park_until >= 0 and _now() >= _park_until:
-		_end_park(true)
 	var md: MusicDirector = _md()
-	if md == null or in_mission():
+	var stop: bool = blocked()
+	# the parked bike: a cinematic or a mission started by the dismount ends it at once, with no hand-over; the hand-over
+	# only while the parked song is still the director's slot (nothing else took the music meanwhile)
+	if _park_until >= 0 and (stop or _now() >= _park_until):
+		_end_park(not stop and md != null and md.slot == current)
+	if md == null or stop:
 		return
 	var s: int = stars()
 	var ride: bool = mounted()

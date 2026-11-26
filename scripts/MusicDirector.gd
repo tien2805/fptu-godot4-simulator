@@ -470,7 +470,10 @@ func filter_cutoff() -> float:
 	# tension slot must not filter a cinematic's song)
 	var live: bool = not players.is_empty() and players[cur].playing and gains[cur] * duck_gain > 0.0
 	var c: float = tension_cutoff(_tension_cur) if live and tension_slot(player_slots[cur]) else CUTOFF_OPEN
-	var mu: float = maxf(muffle, park)
+	# Wave 10: the parked bike's muffle only over the radio / roam bed itself, never a cinematic's or a mission's music
+	var ps: String = player_slots[cur] if not players.is_empty() else ""
+	var park_live: bool = live and target_gain > 0.0 and (is_radio(ps) or ps.begins_with("roam_"))
+	var mu: float = maxf(muffle, park if park_live else 0.0)
 	return c * pow(MUFFLE_CUTOFF / c, mu) if mu > 0.0 else c
 
 
