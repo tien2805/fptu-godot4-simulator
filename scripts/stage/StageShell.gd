@@ -223,7 +223,9 @@ static func class_lines(stage_id: int, result: Dictionary, info: Dictionary, pre
 	var lvl: int = int(result.get("level", 1))
 	var won: bool = String(result.get("result", "")) == "win"
 	if not won:
-		out.append(T_CLASS_FAIL % lvl)
+		var sdf: Node = _sd()   # integrator line (w9-week): the week's fail line follows the slot rules
+		var fl: String = String(sdf.call("class_fail_line")) if sdf != null and sdf.has_method("class_fail_line") else ""
+		out.append(fl if fl != "" else T_CLASS_FAIL % lvl)
 		return out
 	if lvl > prev_level:
 		out.append(T_LEVEL_UP % lvl)

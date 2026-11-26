@@ -580,6 +580,8 @@ func _class_night_text() -> String:
 ## show_class_result.
 func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
 	var info: Dictionary = class_result
+	if info.is_empty():
+		return []   # no class result from this director (launch_class clears it): StageShell keeps its own keys
 	var story: bool = bool(info.get("story", false))
 	var out: Array = []
 	if not bool(info.get("won", false)):
