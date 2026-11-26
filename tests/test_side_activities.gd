@@ -117,6 +117,8 @@ func _part_a() -> void:
 	_check(String(b.get("rank", "")) == "S" and int(b.get("runs", 0)) == 5 and SideRecords.s_count() == 1, "best S, 5 runs, 1 S (%s)" % str(b))
 	_check(SideRecords.record("x_score", {"rank": "A", "score": 5}) and SideRecords.record("x_score", {"rank": "A", "score": 7})
 		and not SideRecords.record("x_score", {"rank": "A", "score": 6}), "score activities: higher is better")
+	_check(FileAccess.get_file_as_string(TMP_U).begins_with(SaveFile.HEAD), "records save through SaveFile.write (its head and checksum lines)")
+	_locked_record()
 	# w5-side T1: rivals as data
 	_check(SideRace.capped_rank("S", 1) == "S" and SideRace.capped_rank("S", 2) == "A" and SideRace.capped_rank("B", 2) == "B"
 		and SideRace.capped_rank("S", 3) == "B" and SideRace.capped_rank("A", 4) == "C", "the rank is capped by the place")
@@ -135,6 +137,35 @@ func _part_a() -> void:
 	for l2: String in [SideRace.T_PLACE % [2, 4], SideRace.T_PODIUM, SideRace.T_NOT_IN]:
 		_check(_clean(l2), "race text plain (%s)" % l2)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP_U))
+
+
+## w8-world fix S2: a record while the unlock file is held by another program writes nothing and is not a best.
+func _locked_record() -> void:
+	if OS.get_name() != "Windows":
+		return
+	var text0: String = FileAccess.get_file_as_string(TMP_U)
+	var ps: String = "$f=[System.IO.File]::Open('%s','Open','ReadWrite','None'); Start-Sleep -Seconds 20; $f.Close()" % ProjectSettings.globalize_path(TMP_U).replace("/", "\\")
+	var pid: int = OS.create_process("powershell.exe", ["-NoProfile", "-Command", ps])
+	var t0: int = Time.get_ticks_msec()
+	var held: bool = false
+	while Time.get_ticks_msec() - t0 < 10000:
+		var f: FileAccess = FileAccess.open(TMP_U, FileAccess.READ)
+		if f == null:
+			held = true
+			break
+		f.close()
+		OS.delay_msec(50)
+	if not held:
+		OS.kill(pid)
+		print("  (no exclusive file lock on this system: the locked record check is skipped)")
+		return
+	var nb: bool = SideRecords.record("vo_hem", {"rank": "S", "score": 9})
+	OS.kill(pid)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000 and FileAccess.open(TMP_U, FileAccess.READ) == null:
+		OS.delay_msec(50)
+	_check(not nb and FileAccess.get_file_as_string(TMP_U) == text0 and SideRecords.best("vo_hem").is_empty()
+		and String(SideRecords.best("dua_cau").get("rank", "")) == "S", "a record while the unlock file is locked writes nothing (the ranks stay)")
 
 
 func _next(p: int) -> void:

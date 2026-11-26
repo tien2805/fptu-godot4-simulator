@@ -5,7 +5,8 @@
 # Two AudioStreamPlayers crossfade (CROSSFADE s) on the bus "MusicBed" (send -> "Music", so the settings volume applies),
 # which carries one low-pass filter. Tension 0..1 maps to volume (tension_db) for every slot and, only for TENSION_SLOTS
 # (stage 1 speed and near-miss chain, the capstone boss HP), to the low-pass cutoff (tension_cutoff); it never changes the
-# notes. SLOT_DB: fixed per-slot trims (mission_canteen -6 dB so Dolly's hum stays audible). duck(on): a replay with its
+# notes. Wave 8: every slot plays at CineAudio.slot_gain_db (the levelling table to -14 LUFS plus SLOT_DB, the trims
+# meant on purpose: mission_canteen -6 dB so Dolly's hum stays audible, the coffin dance and night_escape +3). duck(on): a replay with its
 # own track fades the bed out (players keep running) and back in. RESUME_SLOTS (free roam) continue where they stopped.
 # focus_muffle(on) (bullet time, plan 2026-10-30-w3-shared.md): the low-pass slides to MUFFLE_CUTOFF over MUFFLE_TIME real
 # seconds and back to the tension cutoff on release (BulletTime reaches it as GameFX.music, guarded).
@@ -49,8 +50,9 @@ const REPLAY_SLOTS: Array[String] = ["seg_d0_race", "seg_d0_exam", "seg_d1_chase
 	"seg_d7_floors", "seg_d7_phase1"]   # Day 7 (w4-day7)
 ## Slots whose tension also drives the low-pass (the others play with the filter open).
 const TENSION_SLOTS: Array[String] = ["stage1_race", "stage6_capstone"]
-## Fixed per-slot trims in dB.
-const SLOT_DB: Dictionary = {"mission_canteen": -6.0}
+## Fixed per-slot trims in dB, on top of the levelling gain (CineAudio.slot_gain_db adds them): Dolly's hum stays audible
+## over the canteen track; the coffin dance and the Night Building escape are loud on purpose (spec 15.2, the jokes).
+const SLOT_DB: Dictionary = {"mission_canteen": -6.0, "meme_coffin_dance": 3.0, "night_escape": 3.0}
 ## Slots that resume where they stopped instead of restarting from 0:00.
 const RESUME_SLOTS: Array[String] = ["roam_day", "roam_night"]
 const TENSION_DB_MIN: float = -4.5
@@ -61,6 +63,12 @@ const CACHE_MAX: int = 8
 ## Bullet time (W-1): focus_muffle(true) pulls the bed's low-pass down to this cutoff over MUFFLE_TIME real seconds.
 const MUFFLE_CUTOFF: float = 900.0
 const MUFFLE_TIME: float = 0.15
+## Wave 8 (spec 15.8): the voice side-chain on MusicBed (a gentle dip under the blips).
+const VOICE_BUS: String = "Voice"
+const SIDECHAIN_THRESHOLD_DB: float = -26.0
+const SIDECHAIN_RATIO: float = 2.0
+const SIDECHAIN_ATTACK_US: float = 2000.0
+const SIDECHAIN_RELEASE_MS: float = 300.0
 
 ## Tests only: slot -> AudioStream used instead of the owner's file (no cache; also read by CineAudio.load_music).
 static var test_streams: Dictionary = {}
@@ -89,6 +97,8 @@ var _filter: AudioEffectLowPassFilter
 var _cutoff_set: float = -1.0
 var muffle: float = 0.0          # 0 = the tension cutoff, 1 = MUFFLE_CUTOFF (bullet time)
 var muffle_target: float = 0.0
+## Wave 8: duck_request owners -> [target dB, current dB, dB per real second], applied as GameFX music ducks.
+var duck_requests: Dictionary = {}
 
 
 # ---------------------------------------------------------------------------
@@ -224,19 +234,38 @@ static func tension_cutoff(t: float) -> float:
 	return CUTOFF_MIN * pow(CUTOFF_OPEN / CUTOFF_MIN, u)
 
 
-## The bus every bed track plays on (created on first use, sends to "Music" or "Master").
+## The bus every bed track plays on (created on first use, sends to "Music" or "Master"). Wave 8: once the "Voice" bus
+## exists (GameFX), a compressor side-chained to it sits after the low-pass, so a voice line dips the music a little.
 static func ensure_bus() -> int:
 	var idx: int = AudioServer.get_bus_index(BUS)
-	if idx >= 0:
-		return idx
-	idx = AudioServer.bus_count
-	AudioServer.add_bus(idx)
-	AudioServer.set_bus_name(idx, BUS)
-	AudioServer.set_bus_send(idx, "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master")
-	var lp := AudioEffectLowPassFilter.new()
-	lp.cutoff_hz = CUTOFF_OPEN
-	AudioServer.add_bus_effect(idx, lp)
+	if idx < 0:
+		idx = AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, BUS)
+		AudioServer.set_bus_send(idx, "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master")
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = CUTOFF_OPEN
+		AudioServer.add_bus_effect(idx, lp)
+	if AudioServer.get_bus_index(VOICE_BUS) >= 0:
+		var has_comp: bool = false
+		for i: int in AudioServer.get_bus_effect_count(idx):
+			has_comp = has_comp or AudioServer.get_bus_effect(idx, i) is AudioEffectCompressor
+		if not has_comp:
+			var c := AudioEffectCompressor.new()
+			c.threshold = SIDECHAIN_THRESHOLD_DB
+			c.ratio = SIDECHAIN_RATIO
+			c.attack_us = SIDECHAIN_ATTACK_US
+			c.release_ms = SIDECHAIN_RELEASE_MS
+			c.sidechain = StringName(VOICE_BUS)
+			AudioServer.add_bus_effect(idx, c)
 	return idx
+
+
+## Wave 8 (spec 15.8): the bus for ANY music player (the bed, a cinematic, a replay, a clip, the Night Building tracks):
+## MusicBed, so the Music slider, the ducks, the bullet-time muffle and the voice side-chain reach all music alike.
+static func bed_bus() -> StringName:
+	ensure_bus()
+	return StringName(BUS)
 
 
 # ---------------------------------------------------------------------------
@@ -338,6 +367,45 @@ func duck(on: bool, time: float = DUCK_TIME) -> void:
 
 
 
+## Wave 8 (spec 15.8), the one duck API: `owner` asks the Music bus (every music player) down to `db` (<= 0), faded over
+## `fade` real seconds; the deepest request wins (with GameFX.set_music_duck's own owners, which it goes through). The old
+## duck(on) (the bed alone, for a replay's own track) and GameFX.set_music_duck (instant) stay as they were.
+func duck_request(owner_key: String, db: float, fade: float = DUCK_TIME) -> void:
+	var cur_db: float = float((duck_requests[owner_key] as Array)[1]) if duck_requests.has(owner_key) else 0.0
+	var goal: float = minf(db, 0.0)
+	duck_requests[owner_key] = [goal, cur_db, absf(goal - cur_db) / fade if fade > 0.0 else INF]
+	_step_ducks(0.0)
+
+
+## Releases `owner`'s duck, faded over `fade` real seconds (nothing when it holds none).
+func duck_release(owner_key: String, fade: float = DUCK_TIME) -> void:
+	if duck_requests.has(owner_key):
+		duck_request(owner_key, 0.0, fade)
+
+
+## The current (faded) dB of `owner`'s request (0 when it holds none).
+func duck_db(owner_key: String) -> float:
+	return float((duck_requests[owner_key] as Array)[1]) if duck_requests.has(owner_key) else 0.0
+
+
+func _step_ducks(real_dt: float) -> void:
+	if duck_requests.is_empty():
+		return
+	var fx: Node = get_parent() if get_parent() != null and get_parent().has_method(&"set_music_duck") else null
+	if fx == null and is_inside_tree():
+		fx = get_tree().root.get_node_or_null(^"GameFX")
+	for k: String in duck_requests.keys():
+		var d: Array = duck_requests[k]
+		if not is_finite(float(d[2])):
+			d[1] = float(d[0])   # fade 0: at once
+		elif real_dt > 0.0:
+			d[1] = move_toward(float(d[1]), float(d[0]), float(d[2]) * real_dt)
+		if fx != null and fx.has_method(&"set_music_duck"):
+			fx.call(&"set_music_duck", "md:" + k, float(d[1]))
+		if float(d[0]) >= 0.0 and float(d[1]) >= -0.001:
+			duck_requests.erase(k)
+
+
 ## Bullet time (W-1): a low-pass override on the bed. On: the cutoff slides to MUFFLE_CUTOFF over MUFFLE_TIME real
 ## seconds; off: back to the slot's tension cutoff. Idempotent (a repeated call changes nothing).
 func focus_muffle(on: bool) -> void:
@@ -346,7 +414,10 @@ func focus_muffle(on: bool) -> void:
 
 ## The cutoff the bed filter is driven to right now (Hz): the tension cutoff, pulled toward MUFFLE_CUTOFF by the muffle.
 func filter_cutoff() -> float:
-	var c: float = tension_cutoff(_tension_cur) if TENSION_SLOTS.has(player_slots[cur]) else CUTOFF_OPEN
+	# Wave 8: the tension filter only while the bed itself sounds (other music shares MusicBed: a stopped or ducked
+	# tension slot must not filter a cinematic's song)
+	var live: bool = not players.is_empty() and players[cur].playing and gains[cur] * duck_gain > 0.0
+	var c: float = tension_cutoff(_tension_cur) if live and TENSION_SLOTS.has(player_slots[cur]) else CUTOFF_OPEN
 	return c * pow(MUFFLE_CUTOFF / c, muffle) if muffle > 0.0 else c
 
 
@@ -366,6 +437,7 @@ func _process(delta: float) -> void:
 	_tension_cur = lerpf(_tension_cur, tension, minf(1.0, delta * 1.5))
 	var rate: float = delta / fade_time if fade_time > 0.0 else 1.0
 	duck_gain = move_toward(duck_gain, duck_target, delta / _duck_time if _duck_time > 0.0 else 1.0)
+	_step_ducks(delta / maxf(Engine.time_scale, 0.01))   # Wave 8: the duck_request fades, in real time
 	if muffle != muffle_target:   # real time: the dive runs at 0.35x and the muffle must land in 0.15 real s
 		muffle = move_toward(muffle, muffle_target, delta / maxf(Engine.time_scale, 0.01) / MUFFLE_TIME)
 	for i: int in 2:
@@ -388,7 +460,7 @@ func _halt(i: int) -> void:
 
 
 func _slot_db(i: int) -> float:
-	return float(SLOT_DB.get(player_slots[i], 0.0)) + tension_db(_tension_cur)
+	return CineAudio.slot_gain_db(player_slots[i]) + tension_db(_tension_cur)   # Wave 8: levelling gain + SLOT_DB
 
 
 func _apply_volumes() -> void:

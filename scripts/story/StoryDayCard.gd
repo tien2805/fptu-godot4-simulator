@@ -16,6 +16,10 @@ const RED := Color("#E8202E")
 var player: Node = null
 var days: int = 1
 var left: int = 7
+## Wave 9 (spec 7.5): the report of the day before under the page ("Hôm qua: Vovinam cấp 2 · hạng A" and
+## "Buổi học: 2/4 · GPA 3,0", StoryWeek.day_report); "" shows nothing.
+var report: String = ""
+var report_label: Label
 var page: PanelContainer
 var page_label: Label
 var digit_label: Label
@@ -81,6 +85,9 @@ func _build() -> void:
 	page_label.name = "PageText"
 	page_label.add_theme_font_override("font", GameFXScript.vice_font(0.7, 0.18))
 	v.add_child(page_label)
+	report_label = _lbl(report, 18, Color("#3A2950"))
+	report_label.name = "Report"
+	v.add_child(report_label)
 	_apply_text()
 
 
@@ -100,6 +107,8 @@ func _apply_text() -> void:
 	if page_label:
 		page_label.text = "NGÀY %d · CÒN %d NGÀY" % [days, left]
 		digit_label.text = str(days)
+		report_label.text = report
+		report_label.visible = report != ""
 
 
 func update(r: float) -> void:

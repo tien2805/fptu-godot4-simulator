@@ -8,7 +8,7 @@
 # Plain custom-drawn Controls (no PanelContainer), vice italic font in vice style (GameFX.vice_font through preload), FPT
 # orange accent in classic. FreeRoam hides it on the bike, in cinematics and while the map is open.
 # Q2: hit_marker(ko) draws an X at the screen centre (aimed or not): white for a hit, red and bigger for a knockout,
-# fading over MARK_S / MARK_KO_S.
+# fading over MARK_S / MARK_KO_S. Wave 8: a headshot adds T_HEAD under the X (as long as a knockout's marker).
 class_name WeaponHUD
 extends CanvasLayer
 
@@ -37,6 +37,10 @@ var marker: Control
 var marker_left: float = 0.0
 var marker_ko: bool = false
 var markers_shown: int = 0
+const T_HEAD: String = "TRÚNG ĐẦU"
+const HEAD_COLOR := Color("#FFD23F")
+var marker_head: bool = false
+var heads_shown: int = 0
 
 
 func _ready() -> void:
@@ -127,11 +131,14 @@ func show_toast(text: String) -> void:
 	_toast_left = TOAST_S
 
 
-## A hit on a person: the X at the centre (red, bigger and longer for a knockout).
-func hit_marker(ko: bool) -> void:
+## A hit on a person: the X at the centre (red, bigger and longer for a knockout); head: T_HEAD under it.
+func hit_marker(ko: bool, head: bool = false) -> void:
 	marker_ko = ko
-	marker_left = MARK_KO_S if ko else MARK_S
+	marker_head = head
+	marker_left = MARK_KO_S if ko or head else MARK_S
 	markers_shown += 1
+	if head:
+		heads_shown += 1
 	if marker:
 		marker.visible = true
 		marker.modulate.a = 1.0
@@ -190,6 +197,11 @@ class HitMarker extends Control:
 			var n: Vector2 = d.normalized()
 			draw_line(c + n * g, c + n * (g + l), WeaponHUD.INK, 5.0)
 			draw_line(c + n * g, c + n * (g + l), col, 2.5 if ko else 2.0)
+		if hud.marker_head:
+			var f: Font = hud.font()
+			var at: Vector2 = Vector2(c.x - 90.0, c.y + g + l + 22.0)
+			draw_string_outline(f, at, WeaponHUD.T_HEAD, HORIZONTAL_ALIGNMENT_CENTER, 180.0, 18, 5, WeaponHUD.INK)
+			draw_string(f, at, WeaponHUD.T_HEAD, HORIZONTAL_ALIGNMENT_CENTER, 180.0, 18, WeaponHUD.HEAD_COLOR)
 
 
 class Crosshair extends Control:

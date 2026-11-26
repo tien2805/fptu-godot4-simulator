@@ -292,7 +292,7 @@ func _story_save() -> void:
 	_walk_to("d1_corridor")   # this build's own save, and an older autosave as its .bak
 	var older_autosave: String = _text(save + ".bak")
 	var future: Dictionary = (sd.call("to_dict") as Dictionary).duplicate(true)
-	future["step"] = "d1_free"            # a Wave 8 beat
+	future["step"] = "d1_newer_build"     # a beat of a newer build (Wave 9 made d1_free real)
 	future["day"] = 1
 	future["wave8_field"] = {"allies": ["Linh"]}
 	_foreign_save(save, future)
@@ -310,12 +310,12 @@ func _story_save() -> void:
 	sd.call("take_save_notice")
 
 	# another save version: the same
-	_foreign_save(save, {"step": "d0_wake", "from_the_future": true}, 2)
+	_foreign_save(save, {"step": "d0_wake", "from_the_future": true}, 3)   # Wave 9: this build writes version 2
 	var v2_text: String = _text(save)
 	before = _snapshot(dir, "story_save")
 	none = sd.call("read_save", save)
 	note = String(sd.call("take_save_notice"))
-	_check(none.is_empty() and note.contains("phiên bản game khác") and note.contains("v2") and _snapshot(dir, "story_save") == before, "another save version: refused, said so, untouched (%s)" % note.replace("\n", " | "))
+	_check(none.is_empty() and note.contains("phiên bản game khác") and note.contains("v3") and _snapshot(dir, "story_save") == before, "another save version: refused, said so, untouched (%s)" % note.replace("\n", " | "))
 
 	# a new story here replaces it: only then is it set aside, never lost
 	sd.call("new_story", P)
@@ -488,7 +488,7 @@ func _menu() -> void:
 	for name: String in (fx.get("OPTIONS") as Dictionary).keys():
 		fx.call("set_option", name, (fx.get("OPTIONS") as Dictionary)[name][2], false)
 	# a save of a newer build: no TIẾP TỤC, the notice says another version, the file stays
-	state["step"] = "d1_free"
+	state["step"] = "d1_newer_build"
 	_foreign_save(save, state)
 	var newer_text: String = _text(save)
 	menu.call("_refresh_story_buttons")
@@ -765,7 +765,7 @@ func _guards() -> void:
 	c.set_value("roam", "wallet", 999)
 	c.save(real_progress)
 	c = ConfigFile.new()
-	c.set_value("unlocks", "beats", ["d0_wake", "d0_race"])
+	c.set_value("unlocks", "beats", ["d0_cold", "d0_wake", "d0_race"])
 	c.set_value("unlocks", "cines", [])
 	c.save(StoryChapters.UNLOCKS_PATH)
 	sd.set("save_path", real_save)
@@ -787,7 +787,7 @@ func _guards() -> void:
 		sm.call("load_progress")
 		var got: Dictionary = sd.call("read_save", real_save)
 		var beats: int = StoryChapters.unlocked_beats().size()
-		_check((int(fx.get("frame_cap")) == 144) == allowed and (int(sm.get("wallet")) == 999) == allowed and (not got.is_empty()) == allowed and (beats == 2) == allowed and bool(sd.call("has_save")) == allowed,
+		_check((int(fx.get("frame_cap")) == 144) == allowed and (int(sm.get("wallet")) == 999) == allowed and (not got.is_empty()) == allowed and (beats == 3) == allowed and bool(sd.call("has_save")) == allowed,
 			"%s, reads (cap %d, wallet %d, save %s, %d beats)" % [what, int(fx.get("frame_cap")), int(sm.get("wallet")), str(not got.is_empty()), beats])
 		if allowed:
 			continue

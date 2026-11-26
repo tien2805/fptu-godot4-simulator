@@ -62,6 +62,17 @@ const PED_LINES: Dictionary = {
 	"bump": ["Ê, nhìn đường chứ bạn!", "Đi đứng kiểu gì vậy trời...", "Từ từ thôi, trễ học hả?", "Xin lỗi một tiếng coi!"],
 	"sprint": ["Chạy deadline hả em?!", "Ối giời ơi, đụng người ta rồi!", "Thanh niên gì mà hấp tấp vậy!", "Điểm danh trễ cũng đâu cần chạy vậy!"],
 	"bike": ["Trời đất ơi, chạy xe kiểu gì vậy!", "Có bằng lái không đó?!", "Đi chậm lại giùm cái!", "Gọi bảo vệ bây giờ!"],
+	# w8-world (spec 10.1): the comment pools of Reactions, by what the player is doing near the speaker
+	"c_footway": ["Vỉa hè của người đi bộ mà!", "Chạy xuống đường giùm cái!", "Bộ đường hết chỗ hả?", "Ê ê ê, chỗ này đi bộ!", "Tui mách bảo vệ à nghen!"],
+	"c_durian": ["Trời ơi mùi gì vậy?", "Sầu riêng hả? Cho xin miếng.", "Đừng có ném nha con!", "Thơm... mà đứng xa xa giùm.", "Cấm mang sầu riêng vô thang máy đó!"],
+	"c_loa": ["Đừng mở, tui xin!", "Bolero đi con!", "Hát bài gì buồn buồn đi.", "Karaoke giờ này hả trời.", "Mở nhỏ thôi nghe!"],
+	"c_sprint": ["Trễ điểm danh hả?", "Chạy đi em, 7 giờ 29 rồi!", "Lại thêm đứa ngủ quên.", "Thầy T đang đứng ở cửa đó!", "Chạy vậy chứ vô lớp cũng ngủ à."],
+	"c_night": ["Khuya rồi còn lang thang.", "Giờ này chưa ngủ hả con?", "Đi nhẹ thôi, người ta ngủ.", "Lại mấy đứa sinh viên.", "Coi chừng ma tầng 13 đó."],
+	"c_speed": ["Chạy từ từ thôi!", "Bộ đi đầu thai hả?", "Đường của ba mày hả?", "Trời ơi hú hồn!", "Thằng này chạy ẩu ghê!"],
+	"c_snitch": ["Bảo vệ ơi, nó kìa!", "Thằng áo cam chạy hướng này nè!", "Tui thấy nó rồi!", "Nó núp ở đây nè chú ơi!", "Bắt nó đi, nó ném dép tui!"],
+	"c_amb_campus": ["Deadline tối nay á?", "Mày làm bài nhóm chưa?"],
+	"c_amb_res": ["Nay trời nóng ghê.", "Phí quản lý lại tăng."],
+	"c_amb_road": ["Kẹt xe hoài.", "Ghé làm ly trà đá không?"],
 }
 
 var graph: PedWalkGraph
@@ -567,6 +578,16 @@ func _dancing(delta: float) -> void:
 	CharacterBuilder.set_speed(model, 0.0)
 	if _t >= DANCE_TIME:
 		flee_from(_flee_src, FLEE_HIT_TIME)
+
+
+## w8-world (spec 10.1, Reactions): a bystander films a knockout instead of fleeing: a flight stops, then the "film"
+## reaction (react_emote). false when it cannot (down, stinking, dancing, already reacting).
+func film(from: Vector3, secs: float) -> bool:
+	if state == State.FLEE:
+		state = State.WALK
+		velocity.x = 0.0
+		velocity.z = 0.0
+	return react_emote("film", from, secs)
 
 
 ## Can react to an emote: walking or standing only (not fleeing, down, stinking, dancing or already reacting).

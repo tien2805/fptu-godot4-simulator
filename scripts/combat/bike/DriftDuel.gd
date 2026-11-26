@@ -186,6 +186,8 @@ var _pos_label: Label
 var _gap_label: Label
 var _popup: Label
 var _popup_left: float = 0.0
+## Wave 8 (spec 16.2): near-miss popups shown ("SÁT NÚT xN", the free-roam text; no pay, no boost).
+var near_popups: int = 0
 var _prompt: Label
 var _sub_label: Label
 var _warn_l: Label
@@ -786,6 +788,10 @@ func _set_hooks(on: bool) -> void:
 		return
 	_hooks = on
 	if bike and is_instance_valid(bike):
+		if on and not bike.near_miss.is_connected(_on_near_miss):
+			bike.near_miss.connect(_on_near_miss)
+		elif not on and bike.near_miss.is_connected(_on_near_miss):
+			bike.near_miss.disconnect(_on_near_miss)
 		if on:
 			_bike_profile = bike.speed_profile()
 			bike.apply_speed_profile(DUEL_PROFILE)
@@ -867,6 +873,13 @@ func _tick_fade(rdt: float) -> void:
 	if _fade_rect:
 		_fade_rect.color.a = _fade
 		_fade_rect.visible = _fade > 0.001
+
+
+## Spec 16.2: a near miss shows the free-roam popup, unless a duel popup (count, lap) is still up.
+func _on_near_miss(chain: int) -> void:
+	if _popup_left <= 0.0:
+		_popup_show(RideFeel.popup_text(chain), RideFeel.COL_POP if chain < 3 else RideFeel.COL_HOT, 0.6)
+		near_popups += 1
 
 
 func _popup_show(text: String, col: Color, secs: float) -> void:

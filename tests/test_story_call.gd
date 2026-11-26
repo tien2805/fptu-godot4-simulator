@@ -95,8 +95,10 @@ func _run() -> void:
 	_check(not c.shake_used and not c.flash_used and c.flash_rect.color.a == 0.0, "Giảm hù dọa: no shake, no flash")
 	c.free()
 	# 4. hold-Esc skip, generic N
-	c = _make(3, {"manual": true, "reduce": false})
+	c = _make(3, {"manual": true, "reduce": false, "again": false})
 	_check(c.full_line() == "...Mày... còn... 3 ngày...", "generic in N")
+	_check(StoryVariants.call_line(3, true) == "Lại là mày à? ...Mày... còn... 3 ngày..." and StoryVariants.call_line(3, false) == "...Mày... còn... 3 ngày...",
+		"w9-hearing: a second playthrough opens with Lại là mày à?")
 	_run_until(c, 1.5)
 	c.force_skip_hold = true
 	var n: int = _run_until(c, 2.0)

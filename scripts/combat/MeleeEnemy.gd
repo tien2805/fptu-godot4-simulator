@@ -173,6 +173,7 @@ func setup(arch: String, opts: Dictionary = {}) -> void:
 	body = bf.call(look) if bf.is_valid() else CharacterBuilder.build(look)
 	body.name = "Body"
 	add_child(body)
+	AnimLibrary.ensure(body)                 # Wave 8: the same baked reactions as the player (hit, fall, getting up)
 	pose = CombatPose.attach(body)
 	if pose == null:                         # a body without a skeleton: a layer that writes nothing
 		pose = CombatPose.new()
@@ -679,6 +680,43 @@ func force_block(secs: float) -> void:
 	_enter(St.BLOCK, secs)
 
 
+## Wave 9 (dojo, Drill): dazed now, the stagger meter full ([E] finishes him). Not while down or held.
+func force_daze() -> void:
+	if not is_hostile() or st == St.KNOCKDOWN or st == St.HELD:
+		return
+	stagger = stagger_max
+	_daze()
+
+
+## Wave 9 (dojo, Drill): reeling for secs (a throw can grab him). Not while dazed, down or held.
+func force_stagger(secs: float) -> void:
+	if not is_hostile() or st == St.DAZE or st == St.KNOCKDOWN or st == St.HELD:
+		return
+	_stagger_for(secs)
+
+
+## Wave 9 (dojo, Drill): back on his spot between two calls (hits push him away), facing the player, standing in guard.
+## Not while down, held, knocked out or fled (the caller waits for the get-up).
+func place(at: Vector3) -> void:
+	if st == St.KNOCKDOWN or st == St.HELD or st == St.KO or st == St.FLED or st == St.FLEE or tumbling or thrown:
+		return
+	global_position = at
+	velocity = Vector3.ZERO
+	push_v = Vector3.ZERO
+	home = at
+	_stuck_t = 0.0
+	var p: Node3D = combat.player if combat else null
+	if p:
+		var d := Vector3(p.global_position.x - at.x, 0.0, p.global_position.z - at.z)
+		if d.length() > 0.05:
+			set_yaw(atan2(-d.x, -d.z))
+
+
+## Down, held, flying or knocked out: place() would not move him now.
+func is_busy() -> bool:
+	return st == St.KNOCKDOWN or st == St.HELD or st == St.KO or tumbling or thrown
+
+
 func _start_attack() -> void:
 	var p: Node3D = combat.player if combat else null
 	_enter(St.ATTACK)
@@ -712,8 +750,10 @@ func _strike() -> void:
 		var l: float = d.length()
 		if l <= float(stats["reach"]) + 0.45 and (l < 0.05 or facing_dir().dot(d / l) >= cos(deg_to_rad(75.0))) and _clear_to(p):
 			var heavy: bool = attack_kind == "heavy"
-			r = combat.receive_attack(self, {"damage": float(stats["heavy_dmg"] if heavy else stats["light_dmg"]), "heavy": heavy,
-				"kind": attack_kind})
+			var dmg: float = float(stats["heavy_dmg"] if heavy else stats["light_dmg"])
+			if heavy and bool(stats.get("heavy_in_hits", false)):
+				dmg *= combat.effective_hp() / CombatData.PLAYER_HP   # wave8: counted in hits (MissionFight.HEAVY_IN_HITS)
+			r = combat.receive_attack(self, {"damage": dmg, "heavy": heavy, "kind": attack_kind})
 	results.append(r)
 	if results.size() > 32:
 		results.pop_front()

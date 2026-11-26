@@ -6,6 +6,9 @@
 #   - a hit on a gunman: he jolts away from the shot, the HUD hit marker shows with its tick; a knockout: the red marker
 #     and the knockout tick, a finisher-tier impact, his mask flies off (up, then lying on the floor);
 #   - GunFight: the last gunman's knockout gets the slow-motion orbit; a hit on the player flashes the screen edge.
+#   - Wave 8 (spec 16.4): the pistol bloom (a held trigger widens the spread and the crosshair gap, taps stay accurate, it
+#     settles); headshots (a level shot at a standing gunman's head knocks him out at once with the higher tick and
+#     "TRÚNG ĐẦU", a body shot does 25, a shield guard's pallet still stops a head-high bullet) and the rank card's line.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_gun_feel.gd
 extends SceneTree
@@ -39,6 +42,14 @@ class FightStub:
 		pass
 
 
+class RankHost:
+	extends Node3D
+	var player: ThirdPersonController = null
+	var combat: Object = null
+	var weapons: WeaponDirector = null
+	var mounted: bool = false
+
+
 func _check(ok: bool, msg: String) -> void:
 	if not ok:
 		fails.append(msg)
@@ -59,6 +70,21 @@ func _initialize() -> void:
 func _frames(n: int) -> void:
 	for i: int in n:
 		await physics_frame
+
+
+## Wave 8: the first pitch of a sweep whose straight shot (spread 0, cast as _hitscan casts it) hits gunman gm between lo
+## and hi metres over his root; INF = none (the older checks aim at the body: a level shot at a standing gunman is a headshot).
+func _pitch_for(gm: Gunman, lo: float, hi: float) -> float:
+	for pt: float in [0.08, 0.05, 0.02, 0.0, -0.02, -0.04, -0.06, -0.08, -0.1, -0.12, -0.15, -0.18]:
+		player.pitch = pt
+		await _frames(3)
+		var o: Vector3 = dir.aim_origin() + dir.aim_dir() * (player.camera.position.z + 0.3)
+		var hh: Dictionary = dir.first_hit(o, dir.aim_dir(), 80.0)
+		if String(hh["kind"]) == "soft" and hh["node"] == gm:
+			var rel: float = (hh["pos"] as Vector3).y - gm.global_position.y
+			if rel > lo and rel < hi:
+				return pt
+	return INF
 
 
 func _gunman(at: Vector3, mask: String, stub: FightStub) -> Gunman:
@@ -103,6 +129,58 @@ func _run() -> void:
 	await physics_frame
 	await physics_frame
 	_check(not fx.muzzle_light.visible, "the muzzle light is off after ~50 ms (%d frames)" % WeaponFX.MUZZLE_LIGHT_FRAMES)
+	# ----- Wave 8 (spec 16.5 batch 1): the pistol stance of the library (AnimLibrary.GunLayer) -----
+	var gl: AnimLibrary.GunLayer = dir.gun_layer
+	_check(gl != null, "Wave 8: the pistol gives the player's body the library's gun stance")
+	if gl != null:
+		_check(gl.shots >= 1, "the wall shot played the recoil (%d)" % gl.shots)
+		await _frames(50)
+		_check(gl.aim_w < 0.05 and gl.idle_w > 0.5, "standing with the gun out: the ready stance, not the aim (aim %.2f, idle %.2f)" % [gl.aim_w, gl.idle_w])
+		dir.aim_override = true
+		await _frames(20)
+		_check(gl.aim_w > 0.95 and gl.writes > 0, "aiming: the aim stance (w %.2f)" % gl.aim_w)
+		dir.aim_override = null
+		var am: PackedInt32Array = dir.ammo
+		am[WeaponData.Slot.PISTOL] = 1
+		dir.ammo = am
+		dir.start_reload()
+		await _frames(30)
+		_check(gl.reload_w > 0.9 and gl.reload_u > 0.0 and gl.reload_u < 1.0, "a reload plays Pistol_Reload over the reload time (u %.2f)" % gl.reload_u)
+		await _frames(90)
+		_check(gl.reload_u < 0.0 and dir.reload_left <= 0.0, "the reload ends with the stance back")
+		dir.equip(WeaponData.Slot.UNARMED)
+		await _frames(40)
+		_check(not gl.active(), "fists: the stance eases out")
+		dir.equip(WeaponData.Slot.PISTOL)
+		await _frames(5)
+	# ----- Wave 8 (spec 16.4): the pistol bloom (spread_scale is 0 here: the bloom is counted, the shots stay straight) -----
+	await _frames(60)
+	dir.aim_override = true
+	await _frames(5)
+	var gap0: float = dir.hud.spread_px
+	_check(is_zero_approx(dir.bloom_deg) and is_equal_approx(gap0, 4.0), "Wave 8: no bloom at rest, the aimed crosshair gap 4 (%.2f, %.1f)" % [dir.bloom_deg, gap0])
+	for k: int in 6:                         # a held trigger: a shot every 0.25 s (15 frames)
+		dir.cooldown = 0.0
+		dir.try_fire()
+		if k < 5:
+			await _frames(15)
+	var held_b: float = dir.bloom_deg
+	_check(held_b > 0.6 and held_b < 1.0, "a held trigger blooms (6 shots: %.2f degrees, about 0.4 + 5 x 0.1)" % held_b)
+	await _frames(2)
+	_check(dir.hud.spread_px > gap0 + held_b * WeaponDirector.BLOOM_PX * 0.8, "the crosshair gap opens with it (%.1f px)" % dir.hud.spread_px)
+	await _frames(45)
+	_check(is_zero_approx(dir.bloom_deg) and is_equal_approx(dir.hud.spread_px, gap0), "it settles back within a second (%.2f, %.1f px)" % [dir.bloom_deg, dir.hud.spread_px])
+	for k2: int in 3:                        # taps half a second apart: each starts from no bloom
+		dir.cooldown = 0.0
+		dir.try_fire()
+		if k2 < 2:
+			await _frames(30)
+	_check(absf(dir.bloom_deg - WeaponDirector.BLOOM_SHOT_DEG) < 0.01, "taps half a second apart stay accurate (%.2f)" % dir.bloom_deg)
+	dir.aim_override = null
+	var am2: PackedInt32Array = dir.ammo
+	am2[WeaponData.Slot.PISTOL] = WeaponData.mag_of(WeaponData.Slot.PISTOL)
+	dir.ammo = am2
+	await _frames(45)
 	for i: int in WeaponFX.DECAL_MAX + 6:
 		fx.decal(Vector3(float(i) * 0.1, 1.5, -11.84), Vector3(0.0, 0.0, 1.0))
 	_check(fx.decal_count() == WeaponFX.DECAL_MAX, "bullet holes are pooled (%d, max %d)" % [fx.decal_count(), WeaponFX.DECAL_MAX])
@@ -124,6 +202,10 @@ func _run() -> void:
 	var g: Gunman = _gunman(Vector3(0.0, 0.0, -6.0), "wolf", stub)
 	await _frames(5)
 	var clock: Impact = Impact.clock(dir)
+	var bp: float = await _pitch_for(g, 0.6, 1.3)   # Wave 8: aim at his body
+	_check(bp != INF, "test setup: a pitch that hits his body (%.2f)" % bp)
+	player.pitch = bp if bp != INF else -0.08
+	await _frames(3)
 	var hp0: float = g.hp
 	var m0: int = dir.hud.markers_shown
 	dir.try_fire()
@@ -148,9 +230,56 @@ func _run() -> void:
 	_check(Readability.rimmed_count(g.body) == 0 and Readability.rimmed_count(mask) == 0, "integration: the knockout drops the Q3 rim, the flying mask carries none")
 	_check(String(clock.last_hit.get("tier", "")) == "finisher", "a gunshot knockout is a finisher-tier impact")
 	_check(g.flying_hat == mask and top > 2.0 and absf(mask.global_position.y - 0.06) < 0.05, "the mask flies off (%.1f m up) and lies on the floor" % top)
+	# ----- Wave 8 (spec 16.4): headshots -----
+	var am3: PackedInt32Array = dir.ammo
+	am3[WeaponData.Slot.PISTOL] = WeaponData.mag_of(WeaponData.Slot.PISTOL)
+	dir.ammo = am3
+	dir.reload_left = 0.0
+	var gh: Gunman = _gunman(Vector3(0.0, 0.0, -8.0), "none", stub)
+	await _frames(5)
+	var gp: Vector3 = gh.global_position
+	_check(gh.is_head_point(gp + Vector3(0.0, 1.6, 0.0)) and not gh.is_head_point(gp + Vector3(0.0, 1.3, 0.0)), "Wave 8: the head is the hit capsule above %.2f m" % GunData.HEAD_Y)
+	var hp_pitch: float = await _pitch_for(gh, 1.5, 1.78)
+	var bd_pitch: float = await _pitch_for(gh, 0.6, 1.3)
+	_check(hp_pitch != INF and bd_pitch != INF, "test setup: a pitch for his head (%.2f) and one for his body (%.2f)" % [hp_pitch, bd_pitch])
+	var extra: Array[Node] = [gh]
+	if hp_pitch != INF and bd_pitch != INF:
+		var hs0: int = dir.headshots
+		var hm0: int = dir.hud.heads_shown
+		player.pitch = hp_pitch
+		await _frames(3)
+		dir.cooldown = 0.0
+		dir.try_fire()
+		await physics_frame
+		_check(gh.st == Gunman.St.KO and gh.headshots_taken == 1 and dir.headshots == hs0 + 1, "one pistol headshot knocks out a 60 HP gunman (hp %.0f)" % gh.hp)
+		_check(dir.hud.heads_shown == hm0 + 1 and dir.hud.marker_head and dir.hud.marker_ko and clock.cue_log.has("counter_tick"), "the headshot: the higher tick and TRÚNG ĐẦU under the marker")
+		var gb: Gunman = _gunman(Vector3(0.0, 0.0, -8.0), "none", stub)
+		extra.append(gb)
+		await _frames(5)
+		player.pitch = bd_pitch
+		await _frames(3)
+		dir.cooldown = 0.0
+		dir.try_fire()
+		await physics_frame
+		_check(is_equal_approx(gb.hp, GunData.GUNMAN_HP - 25.0) and gb.headshots_taken == 0 and dir.headshots == hs0 + 1 and not dir.hud.marker_head, "a body shot does 25 and is no headshot (hp %.0f)" % gb.hp)
+		var gs := Gunman.new()
+		gs.name = "ShieldGuard"
+		gs.setup({"ai": false, "kind": "shield", "mask": "none", "seed": 11, "yaw": PI})
+		gs.position = Vector3(3.0, 0.0, -8.0)
+		arena.add_child(gs)
+		gs.bind(stub)
+		targets.append(gs)
+		extra.append(gs)
+		await _frames(5)
+		var b0: int = gs.blocked_hits
+		dir._resolve_bullet({"kind": "soft", "node": gs, "pos": gs.global_position + Vector3(0.0, 1.6, 0.0)}, Vector3(0.0, 0.0, -1.0), 0.0)
+		_check(gs.shield_up and gs.blocked_hits == b0 + 1 and is_equal_approx(gs.hp, GunData.GUNMAN_HP) and dir.headshots == hs0 + 1, "a shield guard's pallet still stops a head-high bullet from the front")
+	player.pitch = 0.0
 	# ----- GunFight: the last gunman -----
 	targets.clear()
 	g.queue_free()
+	for x: Node in extra:
+		x.queue_free()
 	stub.queue_free()
 	await _frames(3)
 	var combat := PlayerCombat.new()
@@ -179,6 +308,26 @@ func _run() -> void:
 	combat.receive_attack(gs[0] as Node3D, {"damage": 10.0, "unblockable": true})   # a bullet (the fight is won: hit_player is off)
 	_check(clock.edge_flashes == e0 + 1, "a bullet on the player flashes the screen edge")
 	fight.stop()
+	# ----- Wave 8 (spec 16.4): the rank card's headshot line (a weight-0 line: the letter does not move) -----
+	var host := RankHost.new()
+	host.name = "RankHost"
+	host.weapons = dir
+	arena.add_child(host)
+	var sm := StoryMission.new()
+	sm.armed = true
+	sm.setup(host, {"id": "d3_gunfight"}, {"manual": true})
+	host.add_child(sm)
+	sm.begin()
+	dir.headshots += 2
+	sm.advance(20.0)
+	sm.finish({})
+	var hl: Array = []
+	for l: Variant in sm.rank_eval.get("lines", []):
+		if String((l as Dictionary).get("key", "")) == "headshots":
+			hl.append(l)
+	_check(hl.size() == 1 and String(hl[0]["value"]) == "2" and float(hl[0]["weight"]) == 0.0 and String(hl[0]["label"]) == StoryMission.T_HEADSHOTS
+		and int(sm.stats.get("headshots", 0)) == 2, "Wave 8: the rank card shows the run's headshots (%s)" % str(hl))
+	_check(is_equal_approx(float(sm.rank_eval.get("score", -1.0)), float(StoryRank.evaluate("d3_gunfight", sm.stats)["score"])), "the line does not move the score")
 	_finish()
 
 
@@ -188,7 +337,7 @@ func _finish() -> void:
 	if arena and is_instance_valid(arena):
 		arena.free()
 	if fails.is_empty():
-		print("SUCCESS: GUN FEEL (recoil, muzzle light, tracers, decals, jolt, hit markers, flying mask, last-enemy orbit)")
+		print("SUCCESS: GUN FEEL (recoil, muzzle light, tracers, decals, jolt, hit markers, flying mask, last-enemy orbit, bloom, headshots)")
 		quit(0)
 	else:
 		print("FAILED: %d issues" % fails.size())

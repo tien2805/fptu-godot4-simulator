@@ -31,11 +31,16 @@
 # Sói Xám on the Rạch Hầm bridge course) between d2_chase and d2_bridge; saves at d2_bridge or later are unchanged.
 # Days 0-6 are implemented (Day 6, w4-day6: the lair "canal" = StoryCanal, the day ends with "next": "d7_start"); old
 # saves at a placeholder of a day that is now playable resume at that day's first beat (migrate). Anchors are resolved by StoryRoam.
+# Wave 9 (spec 5.2, plan 2026-11-17-w9-week.md) adds kind free: the daytime slot "Ban ngày tự do" between each
+# dN_morning and the day's first mission (Days 1-6): tod (before the slot), after_tod (once the slot is used), anchor
+# (the bed marker that ends the beat), tonight / tonight_note (the night's appointment for the chip and the phone);
+# and the synthetic beat free_day (the free days after an ending, spec 5.6), built by beat() like dN_locked.
 class_name StoryMissions
 extends RefCounted
 
-const FIRST: String = "d0_wake"
-const KINDS: Array[String] = ["cine", "stage", "bed", "call", "video", "day", "locked", "mission", "fight", "horror", "lair"]
+const FIRST: String = "d0_cold"   # w9-hearing: the cold open (spec 17.3), then d0_wake
+const KINDS: Array[String] = ["cine", "stage", "bed", "call", "video", "day", "locked", "mission", "fight", "horror", "lair",
+	"free"]
 const MISSIONS: Array[String] = ["stakeout", "chase", "corridor", "canteen", "bike_chase", "bridge", "sneak", "gunfight",
 	"crates", "forklift", "drift_duel"]
 const FIGHTS: Array[String] = ["d1", "d4", "d2"]
@@ -55,6 +60,11 @@ const PLACEHOLDER_SUFFIX: String = "Về BE6 ngủ để sang ngày tiếp."
 const DAY_TITLES: Array[String] = ["Phòng 311", "Shipper bóng đêm", "Bầy Sói", "Bến container", "Cừu nhân bản", "Hầm server",
 	"Trà Sữa Lọ", "Học thật, đậu thật"]
 const SENDERS: Array[String] = ["Mr.T", "Phúc", "Linh", "Anh Duy", "Số lạ"]
+## The synthetic beat of the free days after an ending (spec 5.6): no next, no mission.
+const FREE_DAY: String = "free_day"
+const FREE_DAY_BEAT: Dictionary = {"day": 7, "title": "Ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset",
+	"anchor": "be6_bed", "next": "", "tonight": "", "tonight_note": "",
+	"objective": "Ngày tự do: lớp học, bạn bè, việc phụ. Về giường BE6 để sang ngày mới"}
 const EVIDENCE_IDS: Array[String] = ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
 const EVIDENCE: Dictionary = {
 	"E1": "Ảnh tai nghe phát sáng xanh (phòng 311)",
@@ -77,6 +87,8 @@ const MANIFEST_SIDE: Dictionary = {"id": "d3_manifest", "anchor": "yard_manifest
 	"need": "d3_all_crates", "evidence": "E4", "line": "Thùng vỡ hết, lộ ra bảng kê hàng dán dưới đáy: nơi nhận là... phòng thi!"}
 
 const BEATS: Dictionary = {
+	"d0_cold": {"day": 0, "title": "7 ngày trước", "kind": "cine", "slot": "cold_open", "at": "", "tod": "morning",
+		"next": "d0_wake", "objective": "Dậy đi {name}! Sắp trễ giờ thi EOS rồi"},   # w9-hearing: the cold open (spec 17.3)
 	"d0_wake": {"day": 0, "title": "Tôi là ai, đây là đâu?", "kind": "cine", "slot": "cine_d0_wake", "at": "be6_door",
 		"tod": "morning", "next": "d0_race", "objective": "Dậy đi {name}! Sắp trễ giờ thi EOS rồi"},
 	"d0_race": {"day": 0, "title": "Đua tới FPTU", "kind": "stage", "stage": 1, "anchor": "be6_plaza", "return": "room311",
@@ -103,13 +115,18 @@ const BEATS: Dictionary = {
 	"d1_start": {"day": 1, "title": "Ngày 1", "kind": "day", "tod": "morning", "next": "d1_morning"},
 	# day start (A2-D17): the parameterized cine_day_start with the day's first text; later days add dN_start / dN_morning
 	"d1_morning": {"day": 1, "title": "Sáng Ngày 1", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d1_stakeout", "objective": "Ngày mới... còn 7 ngày để minh oan",
+		"tod": "morning", "next": "d1_free", "objective": "Ngày mới... còn 7 ngày để minh oan",
 		"texts": [["Phúc", "Ê, tao nghe chuyện rồi... tối nay gặp ở campus nhé."]]},
 	# ----- Day 1 "Shipper bóng đêm" (B-D5), night on the real map -----
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until the evening
+	"d1_free": {"day": 1, "title": "Ban ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset", "anchor": "be6_bed",
+		"next": "d1_stakeout", "tonight": "Cổng chính FPTU", "tonight_note": "Mr.T hẹn 8 giờ ở cổng chính FPTU",
+		"objective": "Ban ngày tự do. Tối nay 8 giờ: gặp Mr.T ở cổng chính FPTU",
+		"texts": [["Mr.T", "{name}, 8 giờ tối ra cổng chính trường gặp thầy. Có vụ shipper giao tool."],
+			["Mr.T", "Hội đồng kỷ luật xem cả bảng điểm tuần này đó em. Ban ngày cứ đi học cho đàng hoàng, tối mình tính."]]},
 	"d1_stakeout": {"day": 1, "title": "Rình bãi xe", "kind": "mission", "mission": "stakeout", "anchor": "campus_gate",
 		"intro": "cine_d1_intro", "tod": "night", "next": "d1_chase",
-		"objective": "Tối nay Mr.T hẹn ở cổng chính FPTU: cột hồng trước cổng, bấm [E]",
-		"texts": [["Mr.T", "{name}, 8 giờ tối ra cổng chính trường gặp thầy. Có vụ shipper giao tool."]]},
+		"objective": "Tối nay Mr.T hẹn ở cổng chính FPTU: cột hồng trước cổng, bấm [E]"},
 	"d1_chase": {"day": 1, "title": "Đuổi theo Mũ Đỏ", "kind": "mission", "mission": "chase", "anchor": "chase_start",
 		"auto": true, "replay": "seg_d1_chase", "tod": "night", "next": "d1_brawl",
 		"objective": "Shipper Mũ Đỏ bỏ chạy! Bám theo, đừng để cách quá 25 m"},
@@ -131,14 +148,19 @@ const BEATS: Dictionary = {
 		"objective": "Điện thoại của shipper có tin nhắn lạ..."},
 	"d1_bed": {"day": 1, "title": "Về BE6 ngủ", "kind": "bed", "anchor": "be6_bed", "tod": "night", "next": "d1_call",
 		"side": [LOCKER_SIDE], "objective": "Khuya rồi. Về BE6 đi ngủ: cột hồng trước sảnh, bấm [E]",
-		"texts": [["Mr.T", "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."]]},
+		"texts": [["Mr.T", "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."],
+			["Phúc", "Ê, đêm nay ở Nguyễn Xiển có đua đó. Mở điện thoại coi mục Việc phụ đi."]]},
 	"d1_call": {"day": 1, "title": "Cuộc gọi 3 giờ sáng", "kind": "call", "days": 6, "tod": "night", "next": "d2_start",
 		"objective": "Lại là số lạ..."},
 	# ----- Day 2 "Bầy Sói" (C-D6), night on Nguyễn Xiển and under the Rạch Hầm bridge -----
 	"d2_start": {"day": 2, "title": "Ngày 2", "kind": "day", "tod": "morning", "next": "d2_morning"},
 	"d2_morning": {"day": 2, "title": "Sáng Ngày 2", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d2_chase", "objective": "Ngày mới... còn 6 ngày",
+		"tod": "morning", "next": "d2_free", "objective": "Ngày mới... còn 6 ngày",
 		"texts": [["Anh Duy", "Ok e, a là Duy bên Khảo thí, Mr.T nhờ a support. Tối nay a trace route Bầy Sói, e qua lobby BE6 sync nhé. (Dịch: Tối nay qua sảnh BE6 gặp anh.)"]]},
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until the evening
+	"d2_free": {"day": 2, "title": "Ban ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset", "anchor": "be6_bed",
+		"next": "d2_chase", "tonight": "Bầy Sói", "tonight_note": "anh Duy hẹn ở góc sảnh BE6",
+		"objective": "Ban ngày tự do. Tối nay: anh Duy hẹn ở góc sảnh BE6"},
 	"d2_chase": {"day": 2, "title": "Bầy Sói", "kind": "mission", "mission": "bike_chase", "anchor": "duy_corner",
 		"intro": "cine_d2_intro", "replay": "seg_d2_chase", "tod": "night", "next": "d2_drift",
 		"objective": "Anh Duy đợi ở góc sảnh BE6: cột hồng, bấm [E]"},
@@ -162,8 +184,12 @@ const BEATS: Dictionary = {
 	# ----- Day 3 "Bến container" (C-D7), night in the container yard by the canal (FreeRoam, LairYard) -----
 	"d3_start": {"day": 3, "title": "Ngày 3", "kind": "day", "tod": "morning", "next": "d3_morning"},
 	"d3_morning": {"day": 3, "title": "Sáng Ngày 3", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d3_sneak", "objective": "Ngày mới... còn 5 ngày",
+		"tod": "morning", "next": "d3_free", "objective": "Ngày mới... còn 5 ngày",
 		"texts": [["Anh Duy", "Morning e, a đang scan camera bến container, tối nay mình deploy. (Dịch: Tối nay đi bến container.)"]]},
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until the evening
+	"d3_free": {"day": 3, "title": "Ban ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset", "anchor": "be6_bed",
+		"next": "d3_sneak", "tonight": "Bến container", "tonight_note": "anh Duy hẹn ở bến cạnh kênh",
+		"objective": "Ban ngày tự do. Tối nay: bến container cạnh kênh"},
 	"d3_sneak": {"day": 3, "title": "Lẻn vào bến container", "kind": "mission", "mission": "sneak", "anchor": "yard_gate",
 		"intro": "cine_d3_intro", "lair": "yard", "tod": "night", "next": "d3_mannequins",
 		"objective": "Bến container bên kênh, cạnh cầu Rạch Hầm: cột hồng ở cổng bãi, bấm [E]"},
@@ -189,8 +215,12 @@ const BEATS: Dictionary = {
 	# ----- Day 4 "Cừu nhân bản" (B-D7) -----
 	"d4_start": {"day": 4, "title": "Ngày 4", "kind": "day", "tod": "morning", "next": "d4_morning"},
 	"d4_morning": {"day": 4, "title": "Sáng Ngày 4", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d4_canteen", "objective": "Ngày mới... còn 4 ngày",
+		"tod": "morning", "next": "d4_free", "objective": "Ngày mới... còn 4 ngày",
 		"texts": [["Linh", "Tao là Linh, bạn Phúc. Trưa ra căn tin nhé."]]},
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until noon
+	"d4_free": {"day": 4, "title": "Buổi sáng tự do", "kind": "free", "tod": "morning", "after_tod": "noon", "anchor": "be6_bed",
+		"next": "d4_canteen", "tonight": "Căn tin", "tonight_note": "Linh hẹn ở căn tin",
+		"objective": "Buổi sáng tự do. Trưa nay: Linh hẹn ở căn tin"},
 	"d4_canteen": {"day": 4, "title": "Nằm vùng căn tin", "kind": "mission", "mission": "canteen", "anchor": "canteen",
 		"intro": "cine_d4_intro", "tod": "noon", "next": "d4_stare",
 		"objective": "Linh đợi ở căn tin: cột hồng trước căn tin, bấm [E]"},
@@ -211,10 +241,14 @@ const BEATS: Dictionary = {
 		"objective": "Lại là số lạ..."},
 	"d5_start": {"day": 5, "title": "Ngày 5", "kind": "day", "tod": "morning", "next": "d5_morning"},
 	"d5_morning": {"day": 5, "title": "Sáng Ngày 5", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d5_stealth", "objective": "Ngày mới... còn 3 ngày",
+		"tod": "morning", "next": "d5_free", "objective": "Ngày mới... còn 3 ngày",
 		"texts": [["Mr.T", "Lịch thi hộ có rồi. Hôm nay mình tính tiếp."],
 			["Anh Duy", "USB decrypt xong r e, có IP server dưới hầm The Beverly. Tối a đợi ở lobby. (Dịch: Tối nay vào hầm server.)"]]},
 	# ----- Day 5 "Hầm server" (C-D8), night in the server basement (its own scene, StoryBasement) -----
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until the evening
+	"d5_free": {"day": 5, "title": "Ban ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset", "anchor": "be6_bed",
+		"next": "d5_stealth", "tonight": "Hầm server", "tonight_note": "anh Duy đợi ở sảnh BE6, lối xuống hầm",
+		"objective": "Ban ngày tự do. Tối nay: hầm server, anh Duy đợi ở sảnh BE6"},
 	"d5_stealth": {"day": 5, "title": "Hầm server", "kind": "lair", "lair": "basement", "task": "stealth",
 		"anchor": "duy_corner", "intro": "cine_d5_intro", "tod": "night", "next": "d5_monitors",
 		"objective": "Anh Duy đợi ở góc sảnh BE6, lối xuống hầm ngay đó: cột hồng, bấm [E]",
@@ -250,13 +284,17 @@ const BEATS: Dictionary = {
 		"objective": "Lại là số lạ..."},
 	"d6_start": {"day": 6, "title": "Ngày 6", "kind": "day", "tod": "morning", "next": "d6_morning"},
 	"d6_morning": {"day": 6, "title": "Sáng Ngày 6", "kind": "cine", "slot": "cine_day_start", "at": "be6_door",
-		"tod": "morning", "next": "d6_shop", "objective": "Ngày mới... còn 2 ngày",
+		"tod": "morning", "next": "d6_free", "objective": "Ngày mới... còn 2 ngày",
 		"texts": [["Phúc", "Tao kiếm được bộ đồ shipper Trà Sữa Lọ rồi, chờ tao nha."]]},
 	# --- Day 6 (w4-day6) ---
 	# Day 6 "Trà Sữa Lọ" (plan 2026-11-01-w4-day6.md): at night in the shop by the Rạch Hầm bridge, its own scene
 	# (StoryCanal: the shop, the back room, the pier and the canal course). The shift behind the counter (shop), the back
 	# room and the ledger (backroom, E7), the mirror and "Còn cái nịt" (caught), the speedboat chase (boat), choice 3 on the
 	# bank (bribe: take / refuse), then back in free roam the AI clip #2 (ai_reveal), the bed and the last 3 a.m. call.
+	# the daytime slot (Wave 9, spec 5.2): one class or one hangout, or sleep until the evening
+	"d6_free": {"day": 6, "title": "Ban ngày tự do", "kind": "free", "tod": "morning", "after_tod": "sunset", "anchor": "be6_bed",
+		"next": "d6_shop", "tonight": "Trà Sữa Lọ", "tonight_note": "Phúc đợi trước quán Trà Sữa Lọ",
+		"objective": "Ban ngày tự do. Tối nay: Trà Sữa Lọ"},
 	"d6_shop": {"day": 6, "title": "Shipper Trà Sữa Lọ", "kind": "lair", "lair": "canal", "task": "shop", "anchor": "lo_shop",
 		"intro": "cine_d6_intro", "tod": "night", "next": "d6_backroom",
 		"objective": "Phúc đợi trước quán Trà Sữa Lọ cạnh cầu Rạch Hầm: cột hồng, bấm [E]",
@@ -332,7 +370,8 @@ const BEATS: Dictionary = {
 }
 
 
-## Beat by id: the table above, or a locked placeholder "d<N>_locked" for N 1..7; {} for an unknown id.
+## Beat by id: the table above, the synthetic free_day, or a locked placeholder "d<N>_locked" for N 1..7; {} for an
+## unknown id.
 static func beat(id: String) -> Dictionary:
 	if BEATS.has(id):
 		var b: Dictionary = (BEATS[id] as Dictionary).duplicate(true)
@@ -340,6 +379,10 @@ static func beat(id: String) -> Dictionary:
 		if bool(b.get("placeholder", false)):
 			b["objective"] = placeholder_objective(int(b["day"]))
 		return b
+	if id == FREE_DAY:
+		var f: Dictionary = FREE_DAY_BEAT.duplicate(true)
+		f["id"] = id
+		return f
 	if id.length() == 9 and id.begins_with("d") and id.ends_with("_locked"):
 		var n: int = int(id.substr(1, 1))
 		if n >= 1 and n <= 7:
@@ -364,6 +407,16 @@ static func migrate(id: String) -> String:
 
 static func first_beat() -> String:
 	return FIRST
+
+
+## The free beat (daytime slot) of day n, "" for Day 0 and Day 7 (spec 5.2).
+static func free_beat_of(n: int) -> String:
+	var id: String = "d%d_free" % n
+	return id if BEATS.has(id) else ""
+
+
+static func is_free(id: String) -> bool:
+	return String(beat(id).get("kind", "")) == "free"
 
 
 ## Every beat id the registry knows (the table + placeholders 1-7).

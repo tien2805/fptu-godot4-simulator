@@ -104,13 +104,26 @@ static func _ring(dur: float, f: float, ratios: Array, amp: float, decay: float)
 	return CineAudio._mix(parts)
 
 
+## Wave 8 (spec 15.1, SfxVary): variant v (0..2) of staff_hit (seeds moved by SfxVary.SEED_STEP * v, start frequencies
+## and decays scaled by SfxVary.variant_k(v)); v = 0 is synth(cue).
+static func synth_variant(cue: String, v: int) -> AudioStreamWAV:
+	if cue == "staff_hit":
+		var k: Vector2 = SfxVary.variant_k(v)
+		return _staff_hit(SfxVary.SEED_STEP * v, k.x, k.y)
+	return synth(cue)
+
+
+static func _staff_hit(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.07, 0.6, 55.0 * kd, 82 + sd, 0.5), CineAudio._tone(0.14, 240.0 * kf, 120.0 * kf, 0.55, 22.0 * kd),
+		CineAudio._tone(0.05, 900.0 * kf, 700.0 * kf, 0.12, 60.0 * kd)]))
+
+
 static func synth(cue: String) -> AudioStreamWAV:
 	match cue:
 		"staff_swish":       # a wooden pole cutting the air: low, airy
 			return CineAudio._to_wav(CineAudio._noise(0.26, 0.32, 9.0, 81, 0.88))
 		"staff_hit":         # wood on a body: a dull thwack
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.07, 0.6, 55.0, 82, 0.5), CineAudio._tone(0.14, 240.0, 120.0, 0.55, 22.0),
-				CineAudio._tone(0.05, 900.0, 700.0, 0.12, 60.0)]))
+			return _staff_hit(0, 1.0, 1.0)
 		"staff_hit_heavy":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.14, 0.75, 30.0, 83, 0.55), CineAudio._tone(0.28, 170.0, 70.0, 0.75, 11.0),
 				CineAudio._tone(0.06, 700.0, 500.0, 0.15, 50.0)]))

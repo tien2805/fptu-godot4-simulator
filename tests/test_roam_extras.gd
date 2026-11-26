@@ -17,7 +17,8 @@ const SPEC_PATHS: Array[String] = [
 	"res://scripts/shops/ShopHost.gd", "res://scripts/roam/StreetLayer.gd", "res://scripts/home/BE6Home.gd",
 	"res://scripts/audio/RoamAmbience.gd", "res://scripts/audio/BikeRadio.gd", "res://scripts/roam/HideSpots.gd",
 	"res://scripts/roam/RoamEvents.gd", "res://scripts/look/SkyDome.gd", "res://scripts/look/RainNight.gd",
-	"res://scripts/roam/PhotoSpots.gd",
+	"res://scripts/roam/PhotoSpots.gd", "res://scripts/city/RoadDress.gd", "res://scripts/city/Landmarks.gd",
+	"res://scripts/city/ParkLife.gd",
 ]
 const WATCHDOG_FRAMES: int = 3000
 

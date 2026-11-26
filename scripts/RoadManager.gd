@@ -14,7 +14,7 @@
 #   - Kẹp làn theo bề rộng đường thật từng đoạn: road_half_width / road_hard_limit của PlayerBike được cập nhật
 #     theo offset (half_width_at / hard_limit_at); TrafficSpawner và RoadEvents hỏi cùng API (half_width_at,
 #     is_oneway_at, oneway_ranges, route_marks).
-#   - Thời gian: STAGE_TIME = 240 s (HUDManager đọc), vùng tên đường theo mốc thật, vạch đích trước cổng.
+#   - Thời gian: STAGE_TIME = 245 s (HUDManager đọc), vùng tên đường theo mốc thật, vạch đích trước cổng.
 class_name RoadManager
 extends Node3D
 
@@ -26,7 +26,14 @@ signal destination_reached()
 ## đổi) đã mất 246 s khi chạy hết ga không phanh; thêm cua, đèn đỏ Cầu Rạch Hầm và xe cộ, bot/người chơi trung
 ## bình cần ~270-285 s (trừ thưởng sát nút tối đa 12 s). 300 s giữ đúng tỉ lệ "ngân sách / chạy hết ga" của
 ## đường cũ (104 s / 84 s ≈ 1,24).
-const STAGE_TIME: float = 300.0
+## Wave 8 stream ride (spec 8.1): the stage rides the owner's bike (PlayerBike.OWNER_PROFILE with nitro, applied in
+## _place_player_at_start), so the old 300 s budget of the 22.5 m/s bike is scaled down. Tuned with the bots of
+## tests/test_stage1_race.gd: the plain bot rides 212 s (legs 100 / 88 / 24 s), the sloppy one about 220 s (legs 88-101
+## / 103-110 / 25 s). 245 s (Thường 240 s, the plain bot +13 %; RaceLegs.SHARES put the leg deadlines at 104 / 213 /
+## 240 s) makes the sloppy bot restart a leg now and then on Thường and almost never on Dễ (282 s). The first WARMUP_M
+## are untimed.
+const STAGE_TIME: float = 245.0
+const WARMUP_M: float = 120.0
 const SAMPLE_M: float = 8.0           # bước lấy mẫu polyline (= MapBuilder.RIBBON_STEP_M)
 const CORNER_R: float = 6.0           # bán kính bo cua tối đa
 const OVERRUN_M: float = 70.0         # đường chạy thêm sau vạch đích (dọc D1)
@@ -105,7 +112,7 @@ func _build_real_world_curve() -> void:
 		push_error("RoadManager: mapdata.json missing, falling back to a straight test road")
 		pts = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, -2000.0)])
 	pts = _fillet_corners(pts, CORNER_R)
-	_bridge_profiles = _collect_bridge_profiles()
+	_bridge_profiles = _collect_bridge_profiles(pts)
 	pts = _insert_bridge_vertices(pts)
 	pts = _resample(pts, SAMPLE_M)
 	_polyline = pts
@@ -300,7 +307,7 @@ static func _resample(pts: PackedVector2Array, step: float) -> PackedVector2Arra
 
 ## Profile cầu của MapBuilder (bridge == true, lanes > 0): polyline lấy mẫu 8 m + độ cao từng đỉnh
 ## (BRIDGE_H x dốc tuyến tính BRIDGE_RAMP_M hai đầu). Mặt cầu MapBuilder nội suy tuyến tính giữa các đỉnh này.
-func _collect_bridge_profiles() -> Array:
+func _collect_bridge_profiles(route: PackedVector2Array = PackedVector2Array()) -> Array:
 	var out: Array = []
 	if md == null:
 		return out
@@ -308,8 +315,8 @@ func _collect_bridge_profiles() -> Array:
 		if not bool(r.get("bridge", false)) or int(r.get("lanes", 0)) <= 0:
 			continue
 		var rs: PackedVector2Array = _resample(MapData.poly(r.get("points", [])), MapBuilder.RIBBON_STEP_M)
-		if rs.size() < 2:
-			continue
+		if rs.size() < 2 or (not route.is_empty() and not _route_runs_along(route, rs)):
+			continue   # rs-roads: a bridge the route only passes under (the Ring Road 3 viaduct) lifts nothing
 		var total: float = 0.0
 		for i: int in range(1, rs.size()):
 			total += rs[i - 1].distance_to(rs[i])
@@ -319,9 +326,19 @@ func _collect_bridge_profiles() -> Array:
 		for i: int in range(rs.size()):
 			if i > 0:
 				s += rs[i - 1].distance_to(rs[i])
-			h[i] = MapBuilder.BRIDGE_H * clampf(minf(s, total - s) / MapBuilder.BRIDGE_RAMP_M, 0.0, 1.0)
+			h[i] = float(r.get("deck_h", MapBuilder.BRIDGE_H)) * clampf(minf(s, total - s) / MapBuilder.BRIDGE_RAMP_M, 0.0, 1.0)
 		out.append([rs, h])
 	return out
+
+
+## rs-roads: true when some bridge vertex lies within 4.5 m of the route and runs within 30 degrees of it.
+static func _route_runs_along(route: PackedVector2Array, rs: PackedVector2Array) -> bool:
+	for i: int in range(rs.size() - 1):
+		var c: Dictionary = _closest_on_polyline(route, rs[i])
+		var seg: int = int(c["seg"])
+		if float(c["dist"]) <= 4.5 and absf((rs[i + 1] - rs[i]).normalized().dot((route[seg + 1] - route[seg]).normalized())) > 0.866:
+			return true
+	return false
 
 
 ## Chèn hình chiếu các đỉnh profile cầu vào polyline tuyến (để curve có đỉnh đúng chỗ mặt cầu gãy khúc).
@@ -588,7 +605,7 @@ func _build_world() -> void:
 		return
 	var t0: int = Time.get_ticks_msec()
 	_build_road_grid()
-	var corridor_map: Node3D = MapBuilder.build_region(scenery_root, md, "corridor", {"labels": false, "lod": 1, "palms": GameFX.art_style == "vice", "palm_verge": 7.5})
+	var corridor_map: Node3D = MapBuilder.build_region(scenery_root, md, "corridor", {"labels": false, "lod": 1, "palms": GameFX.art_style == "vice", "palm_verge": 7.5, "palm_verge_rule": false})
 	var vin_map: Node3D = MapBuilder.build_region(scenery_root, md, "vinhomes", {"lod": 2, "trees": false, "labels": false})
 	var campus_map: Node3D = MapBuilder.build_region(scenery_root, md, "campus", {"skip_building_ids": CAMPUS_SKIP_BUILDINGS, "labels": false, "areas": false})
 	_build_campus_areas(campus_map)
@@ -1105,6 +1122,9 @@ func _place_player_at_start() -> void:
 		player_bike.look_at(player_bike.global_position + fwd.normalized(), Vector3.UP)
 	player_bike.set("road_half_width", half_width_at(0.0))
 	player_bike.set("road_hard_limit", hard_limit_at(0.0))
+	if player_bike is PlayerBike:   # Wave 8: the real bike, with its nitro and its steering curve
+		(player_bike as PlayerBike).apply_speed_profile(PlayerBike.OWNER_PROFILE)
+		(player_bike as PlayerBike).set_nitro_enabled(true)
 
 
 # ===========================================================================

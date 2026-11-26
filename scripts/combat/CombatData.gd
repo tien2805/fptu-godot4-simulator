@@ -15,11 +15,19 @@ const REGEN_RATE: float = 10.0           # HP per second
 const COMBO_GRACE: float = 0.5           # next light press this long after a move ends continues the combo
 const CHAIN_AFTER_HIT: float = 0.06      # a queued light / heavy starts this long after the impact
 const LUNGE_MAX: float = 1.2             # m: an attack steps toward (and follows) a target out of reach, per move
+## Wave 8 (spec 16.6) dash-in: the opener on a locked target farther than reach + DASH_GAP_M slides at DASH_SPEED for up
+## to DASH_MAX_S (the move's clock waits, so its hit frame comes that much later); dash and lunge DASH_TOTAL_M at most.
+const DASH_GAP_M: float = 0.9
+const DASH_SPEED: float = 12.0
+const DASH_MAX_S: float = 0.2
+const DASH_TOTAL_M: float = 4.0
 const LUNGE_DECEL: float = 18.0          # = ThirdPersonController.DECEL (impulse v0 = sqrt(2 * decel * d))
+## Wave 8 (spec 16.5 batch 2): the clips are the library's jab / cross / hook (AnimLibrary.SWAP); from / hit_at are the
+## fallback pack clips' (Punch_Left, Punch_Right, Sword_Slash), the library clips fit with their own (AnimLibrary.CLIPS).
 const LIGHT: Array[Dictionary] = [
-	{"id": "jab", "clip": "punch_l", "from": 0.25, "hit_at": 0.57, "dur": 0.34, "hit": 0.18, "dmg": 8.0, "stagger": 16.0, "reach": 1.5, "half_deg": 60.0, "push": 0.25},
-	{"id": "cross", "clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.38, "hit": 0.20, "dmg": 10.0, "stagger": 20.0, "reach": 1.5, "half_deg": 60.0, "push": 0.3},
-	{"id": "elbow", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.50, "hit": 0.24, "dmg": 14.0, "stagger": 30.0, "reach": 1.4, "half_deg": 60.0, "push": 0.6},
+	{"id": "jab", "clip": "jab", "from": 0.25, "hit_at": 0.57, "dur": 0.34, "hit": 0.18, "dmg": 8.0, "stagger": 16.0, "reach": 1.5, "half_deg": 60.0, "push": 0.25},
+	{"id": "cross", "clip": "cross", "from": 0.25, "hit_at": 0.57, "dur": 0.38, "hit": 0.20, "dmg": 10.0, "stagger": 20.0, "reach": 1.5, "half_deg": 60.0, "push": 0.3},
+	{"id": "elbow", "clip": "hook", "from": 0.2, "hit_at": 0.5, "dur": 0.50, "hit": 0.24, "dmg": 14.0, "stagger": 30.0, "reach": 1.4, "half_deg": 60.0, "push": 0.6},
 ]
 ## Đá tạt: sweeping roundhouse, hits every enemy in its arc, breaks blocks.
 const HEAVY: Dictionary = {"id": "heavy", "clip": "kick", "from": 0.1, "hit_at": 0.5, "dur": 0.72, "hit": 0.36, "dmg": 18.0, "stagger": 40.0,
@@ -160,9 +168,10 @@ const T_COUNTER_KEY: String = "[Q]"      # over the attacker while the counter w
 const T_FINISHER_PROMPT: String = "[E] Hạ gục"
 const T_FINISHED: String = "HẠ GỤC"
 const T_GUARD_BREAK: String = "PHÁ THẾ THỦ"
+const T_TECH: String = "[Space] lăn dậy"   # Wave 8: once per knock-down, when the tech roll opens (key glyph: a control hint)
 const T_UNARMED_ONLY: String = "Nhiệm vụ này chỉ dùng tay không"
 ## Control hint under the HP bar during a fight (key glyphs: allowed in control hints).
-const T_CONTROLS: String = "[Chuột trái] đấm · [Chuột phải] đá tạt · [Q] đỡ · [Space] lăn né · [E] hạ gục, ném, nhặt đồ"
+const T_CONTROLS: String = "[Chuột trái] đấm · [Chuột phải] đá tạt · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném, nhặt đồ"
 ## Refusals while a fight runs (MeleeFight / FreeRoam).
 const T_FIGHT_BIKE: String = "Đang đánh nhau, chưa lấy xe được"
 const T_FIGHT_PHONE: String = "Đang đánh nhau, chưa xem điện thoại được"
@@ -173,7 +182,7 @@ const T_THROW: String = "QUẬT NGÃ"
 const T_PROP_BREAK: String = "GÃY RỒI"
 const T_PICKUP: String = "[E] Nhặt %s"
 const T_THROW_PROMPT: String = "[E] Ném"
-const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] đỡ · [Space] lăn né · [E] hạ gục, ném"
+const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
 # ----- sounds (CineAudio A1 cues, WeaponAudio Phase W cues) -----
 const CINE_CUES: Array[String] = ["impact_light", "impact_medium", "impact_heavy", "groan", "body_fall", "whoosh_down"]
@@ -200,7 +209,7 @@ static func heavy_chance(base: float) -> float:
 
 ## The perfect-block window of the current difficulty (Thường 0.3 s, Dễ 0.4 s).
 static func perfect_block_s() -> float:
-	return float(Difficulty.pick(PERFECT_BLOCK_S, PERFECT_BLOCK_EASY_S))
+	return float(Difficulty.pick(PERFECT_BLOCK_S, PERFECT_BLOCK_EASY_S)) + minf(Perks.add("counter_window"), PERFECT_BLOCK_S * Perks.CAP)   # w9-allies: Vovinam 3
 
 
 static func archetype(id: String) -> Dictionary:
@@ -216,6 +225,18 @@ static func play_clip(model: Node3D, clip: String, dur: float, from: float = 0.0
 	CharacterBuilder.play(model, clip, dur)
 	var an: Node = CharacterBuilder.get_animator(model)
 	var ap: AnimationPlayer = an.get("player") as AnimationPlayer if an else null
+	# Wave 8 (AnimLibrary): a baked library clip fits with its own start and impact (CLIPS "from" / "hit"); the move's
+	# from / hit_at belong to today's pack clip, so the hit lands at the same game time on either clip
+	var lib_e: Dictionary = AnimLibrary.entry_of(String(ap.current_animation)) if ap else {}
+	if not lib_e.is_empty():
+		var lf: float = float(lib_e.get("from", 0.0))
+		var span: float = maxf(ap.get_animation(ap.current_animation).length - lf, 0.01)
+		var lh: float = float(lib_e.get("hit", -1.0))
+		if hit_at >= 0.0 and hit_t > 0.0 and lh > lf:
+			ap.speed_scale = clampf((lh - lf) / hit_t, 0.2, 4.0)
+		elif dur > 0.0:
+			ap.speed_scale = clampf(span / dur, 0.2, 4.0)
+		return
 	var anim: String = String(CharacterBuilder.PACK_CLIP.get(clip, ""))
 	if ap == null or anim == "" or not ap.has_animation(anim):
 		return

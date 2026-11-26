@@ -284,19 +284,19 @@ func _process(_d: float) -> bool:
 		return false
 	var t: int = frames - t0
 	var ww: WeaponWheel = roam.get("weapon_wheel")
-	if t == 60 and not roam.has_meta("b1"):
+	if t >= 60 and not roam.has_meta("b1"):
 		roam.set_meta("b1", true)
 		var wd: WeaponDirector = roam.get("weapons")
 		_check(wd != null and ww != null and wd.player == roam.get("player"), "FreeRoam builds the weapons when mayhem_enabled (default)")
 		ww.manual = true
 		_check(_wheel_opens(ww), "on foot the wheel opens in FreeRoam")
 		roam.call("mount_bike")
-	elif t == 64 and not roam.has_meta("b2"):
+	elif t >= 64 and not roam.has_meta("b2"):
 		roam.set_meta("b2", true)
 		_check(not _wheel_opens(ww) and is_equal_approx(Engine.time_scale, 1.0), "riding: the wheel is blocked (W-D9 on foot only)")
 		_check(not (roam.get("weapon_hud") as CanvasLayer).visible, "the weapon HUD hides on the bike")
 		roam.call("dismount_bike")
-	elif t == 68 and not roam.has_meta("b3"):
+	elif t >= 68 and not roam.has_meta("b3"):
 		roam.set_meta("b3", true)
 		_check((roam.get("weapon_hud") as CanvasLayer).visible, "the weapon HUD is back on foot")
 		var tl: CineTimeline = (load("res://tests/support/cine_test_timeline.gd") as GDScript).new()

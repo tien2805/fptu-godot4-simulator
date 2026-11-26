@@ -180,6 +180,7 @@ func build() -> void:
 	player.character_opts = opts.get("protagonist", StoryUtil.hero_opts(PLAYER_DEFAULT))
 	player.capture_on_click = bool(opts.get("capture_mouse", true))
 	add_child(player)
+	Footsteps.attach_to(player, "tile", true)   # w8-sound: one surface, the stealth +4 dB
 	var st: Dictionary = map["start"]
 	player.teleport(st["pos"], float(st["yaw"]))
 	player.camera.make_current()

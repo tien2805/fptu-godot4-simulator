@@ -105,6 +105,12 @@ func _process(_d: float) -> bool:
 			if fr.get("cine_player") == null:
 				return false
 			var cp: CinePlayer = fr.get("cine_player")
+			if cp.timeline.slot == "cold_open":   # w9-hearing: the cold open plays first, then the wake
+				_check(String(sd.get("step")) == "d0_cold" and String((fr.get("cine_stage_info") as Dictionary).get("source", "")) == "baked",
+					"the cold open plays first, on its baked rooftop stage (%s)" % str(fr.get("cine_stage_info")))
+				_finish_cine()
+				frames = 0
+				return false
 			_check(cp.timeline.slot == "cine_d0_wake" and String((fr.get("cine_stage_info") as Dictionary).get("landmark", "")) == "@at", "the wake cinematic plays at the BE6 spawn (%s)" % str(fr.get("cine_stage_info")))
 			_check(String(cp.timeline.actors["hero"]["name"]) == "Lan Anh", "the cinematic hero is the protagonist")
 			_finish_cine()
@@ -244,6 +250,10 @@ func _process(_d: float) -> bool:
 			frames = 0
 		11:
 			if frames < 5:
+				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
 				return false
 			_check(int(sd.get("day")) == 1 and String(sd.get("step")) == "d1_stakeout", "Day 1: the stake-out beat (Phase B)")
 			_check(String(fr.get("tod_preset")) == "night", "Day 1's mission is at night")

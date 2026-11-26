@@ -10,6 +10,8 @@
 #   - lượt classic (1280x720) cho 3 cảnh có bố cục theo phong cách (Màn 1, Màn 3, thế giới mở);
 #   - thẻ kết quả (1280x720, vice): mỗi màn gọi hàm thua và hàm thắng của chính nó, thẻ (kèm khối ViceResult "QUA MÔN!" /
 #     "TRƯỢT MÔN" + "+N Cóc Vàng") phải nằm gọn trong viewport và không panel HUD nào (thêm bằng code sau .tscn) vẽ đè lên.
+#     Wave 9: màn chạy trên StageShell kết thúc bằng thẻ hạng của cốt truyện (StoryRankCard): kiểm tiêu đề + Cóc Vàng và
+#     không lớp nào cùng tầng trở lên vẽ đè panel của thẻ (_check_shell_card).
 # Chạy:  godot --headless --path . --script tests/test_hud_bounds.gd
 extends SceneTree
 
@@ -155,6 +157,34 @@ func _check_card_on_top(banner: Node, tag: String) -> void:
 				failures.append("%s: %s draws over the result card %s" % [tag, c.get_path(), card_rect])
 
 
+## Wave 9: a stage on StageShell ends on the story's rank card (a CanvasLayer that curtains the HUD layers): the
+## headline is "QUA MÔN!" / "TRƯỢT MÔN" (+ "Cóc Vàng" on a win) and no other visible layer at or above it draws over
+## its panel.
+func _check_shell_card(card: StoryRankCard, tag: String, win: bool) -> void:
+	var want: String = "QUA MÔN!" if win else "TRƯỢT MÔN"
+	var texts: Array[String] = card.texts()
+	if texts.has("PRESENT!" if win else "ABSENT!"):
+		want = "PRESENT!" if win else "ABSENT!"     # Màn 1's own headline (StageShell info "headline")
+	if not texts.has(want) or (win and not str(texts).contains("Cóc Vàng")):
+		failures.append("%s: shell card texts %s (want %s + coins on a win)" % [tag, str(texts), want])
+	var panel: Control = card.get_node_or_null("Centre/Panel") as Control
+	if panel == null:
+		failures.append("%s: shell card has no panel" % tag)
+		return
+	var rect: Rect2 = panel.get_global_rect()
+	var layers: Array[Node] = current.find_children("*", "CanvasLayer", true, false)   # the stage's own layers
+	for l: Node in layers:
+		var cl: CanvasLayer = l
+		if not current.is_ancestor_of(cl) or cl == card or card.is_ancestor_of(cl) or not cl.visible or cl.layer < card.layer or cl.offset.length() > 1.0:
+			continue
+		var drawn: Array = []
+		for ch: Node in cl.get_children():
+			_collect_drawn(ch, drawn)
+		for c: Control in drawn:
+			if c.get_global_rect().intersects(rect):
+				failures.append("%s: %s draws over the shell card %s" % [tag, c.get_path(), rect])
+
+
 func _collect_drawn(n: Node, out: Array) -> void:
 	if not (n is Control) or not (n as Control).is_visible_in_tree():
 		return
@@ -229,7 +259,10 @@ func _process(_d: float) -> bool:
 			t_end = Time.get_ticks_msec()
 		elif frames > SETTLE_FRAMES and Time.get_ticks_msec() - t_end >= RESULT_WAIT_MS:
 			var banner: Node = current.find_child("ViceResult", true, false)
-			if banner == null:
+			var shell_card: Node = StageShell.last_card
+			if banner == null and is_instance_valid(shell_card) and shell_card.is_inside_tree():
+				_check_shell_card(shell_card as StoryRankCard, tag, String(job2["mode"]) == "win")
+			elif banner == null:
 				failures.append("%s: no ViceResult banner on the result card" % tag)
 			else:
 				var texts: Array[String] = []
@@ -248,6 +281,7 @@ func _process(_d: float) -> bool:
 func _finish_job() -> void:
 	current.queue_free()
 	current = null
+	StageShell.last_card = null
 	Engine.time_scale = 1.0
 	get_root().get_viewport().gui_release_focus()
 	var sm: Node = root.get_node_or_null("StageManager")

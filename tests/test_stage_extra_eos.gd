@@ -38,9 +38,16 @@ func _initialize() -> void:
 	root.add_child(stage)
 	# (through the instance: the stage's class uses the GameFX autoload, so a --script test cannot name the class itself)
 	Difficulty.set_easy(true)
+	# Wave 9 fix round: free play keeps the old tuning (tells x1.0, five cheats); the interim levels apply in a class
 	_check(int(stage.call("max_photos")) == 10 and is_equal_approx(float(stage.call("tell_scale")), 1.3), "Dễ: 10 photos, tells 30 % longer")
 	Difficulty.set_easy(false)
-	_check(int(stage.call("max_photos")) == 8 and is_equal_approx(float(stage.call("tell_scale")), 1.0), "Thường: 8 photos, tells unchanged")
+	_check(int(stage.call("max_photos")) == 8 and is_equal_approx(float(stage.call("tell_scale")), 1.0), "Thường free play: 8 photos, tells unchanged")
+	_check(int(stage.call("need_caught")) == 5 and int(stage.call("cheat_count")) == 6 and String(stage.call("card_title")) == "Trợ giảng coi thi", "free play: five cheats of six, no shift number")
+	StageShell.force_level = 1
+	_check(is_equal_approx(float(stage.call("tell_scale")), 1.3) and int(stage.call("need_caught")) == 4, "class level 1: tells x1.3, four cheats")
+	StageShell.force_level = 5
+	_check(is_equal_approx(float(stage.call("tell_scale")), 0.8) and int(stage.call("need_caught")) == 6 and int(stage.call("cheat_count")) == 7, "class level 5: tells x0.8, six cheats of seven in the room")
+	StageShell.force_level = 0
 	var consts: Dictionary = (stage.get_script() as Script).get_script_constant_map()
 	_check(int(consts.get("PHOTO_KEY", 0)) == KEY_F, "the photo key is [F], not the walk-back key [S]")
 	Engine.time_scale = 3.0
@@ -164,10 +171,11 @@ func _process(_delta: float) -> bool:
 	if frames % 300 == 0:
 		print("  frame %d: time_left %.1f caught %d wrong %d photos %d rep %d cctv=%s" % [frames, stage.get("time_left"), stage.get("caught"), stage.get("wrong_books"), stage.get("photos_used"), stage.get("reputation"), str(stage.get("is_cctv"))])
 	if stage.get("is_stage_ended"):
-		var title: String = (stage.get("modal_title") as Label).text
+		var title: String = String(StageShell.last.get("headline", ""))   # Wave 9: the shell's card
+		print("  shell card: %s" % " | ".join(PackedStringArray(StageShell.last.get("texts", []))))
 		print("  Kết thúc sau %d frame: %s" % [frames, title])
 		print("  caught=%d wrong=%d photos=%d rep=%d cctv_toggles=%d" % [stage.get("caught"), stage.get("wrong_books"), stage.get("photos_used"), stage.get("reputation"), cctv_toggled])
-		_check(title.begins_with("DANH HIỆU 'GIÁM THỊ CÔNG LÝ FPTU'") and int(stage.get("wrong_books")) == 1 and int(stage.get("reputation")) == 65 and cctv_toggled == 4, "the exam is won with reputation 65 after one wrongful booking (%s)" % title)
+		_check(title == "QUA MÔN!" and int(stage.get("caught")) == 5 and int(stage.get("wrong_books")) == 1 and int(stage.get("reputation")) == 65 and cctv_toggled == 4, "the exam is won with reputation 65 after one wrongful booking (%s)" % title)
 		_check(int(stage.get("photos_used")) == 7, "5 evidence photos, the [F] photo and the CCTV click: 7 of 8 (%d)" % int(stage.get("photos_used")))
 		Engine.time_scale = 1.0
 		if fails.is_empty():

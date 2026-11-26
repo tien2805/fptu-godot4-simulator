@@ -137,6 +137,8 @@ var bikers: Array = []
 var pending: Array = []                  # [spawn Dictionary, seconds left] of the current wave
 var combat: PlayerBikeCombat
 var hud: BikeHUD
+## Wave 8 (spec 16.2): near-miss popups shown ("SÁT NÚT xN", the free-roam text; no pay, no boost).
+var near_popups: int = 0
 var fx: WeaponFX
 var rec: CineReplayRecorder
 var replay: CineReplay
@@ -797,6 +799,11 @@ func _set_hooks(on: bool) -> void:
 		return
 	_hooks = on
 	_cap_bike(on)
+	if bike and is_instance_valid(bike):
+		if on and not bike.near_miss.is_connected(_on_near_miss):
+			bike.near_miss.connect(_on_near_miss)
+		elif not on and bike.near_miss.is_connected(_on_near_miss):
+			bike.near_miss.disconnect(_on_near_miss)
 	if roam and is_instance_valid(roam):
 		if on:
 			roam.set("riding_hint", BikeCombatData.T_RIDING)
@@ -811,6 +818,13 @@ func _set_hooks(on: bool) -> void:
 			traffic.extra_obstacles_fn = _traffic_obstacles
 		elif traffic.extra_obstacles_fn == Callable(self, "_traffic_obstacles"):
 			traffic.extra_obstacles_fn = Callable()
+
+
+## Spec 16.2: a near miss shows the free-roam popup, unless a chase popup is still up (those carry the fight).
+func _on_near_miss(chain: int) -> void:
+	if hud and is_instance_valid(hud) and hud.popup_left <= 0.0:
+		hud.popup(RideFeel.popup_text(chain), RideFeel.COL_POP if chain < 3 else RideFeel.COL_HOT, 0.6)
+		near_popups += 1
 
 
 ## Spec owner-bike OB-D2: the bikers top out at BikeCombatData.MAX_SPEED (31 m/s, 8 m/s above the player while closing
@@ -1622,6 +1636,7 @@ func cue(c: String, at: Vector3, db: float = 0.0, pitch: float = 1.0) -> void:
 	p.pitch_scale = pitch
 	p.volume_db = db
 	p.global_position = at
+	SfxVary.apply(p, c, pitch)   # Wave 8 (spec 15.1): pitch / level variation on top of the asked pitch
 	p.play()
 
 

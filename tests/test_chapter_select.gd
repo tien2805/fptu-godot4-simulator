@@ -268,6 +268,7 @@ func _process(_d: float) -> bool:
 				_check(String(sd.get("last_nav")) == "roam" and (cur as ChapterSelect).last_nav == "story" and not ChapterSelect.from_story, "QUAY LẠI resumes the story (Continue)")
 			_phase_c()
 			_tokyo_drift()
+			_free_beats()
 			_ranks()
 			return _end()
 	return false
@@ -326,6 +327,63 @@ func _tokyo_drift() -> void:
 		_rm(p3)
 
 
+## Wave 9 (stream week, spec 5.5): the daytime slots d1_free..d6_free are chapters before each day's first mission; an old
+## unlock file that reached d3_sneak without d3_free lists it open with a snapshot derived from d3_sneak's, the day's
+## slot and its class taken out; the row says what the slot went to; a rewind to a snapshot from before the week (no
+## "week") migrates it (the legacy Ending F rule).
+func _free_beats() -> void:
+	sm.set("story_context", {})
+	for p: String in [TMP_U, TMP_C, TMP_B, TMP_SAVE]:
+		_rm(p)
+	sd.call("reset_state")
+	_check(StoryChapters.is_replayable("d3_free"), "Wave 9: d3_free is a chapter")
+	var listed: Array = []
+	for row: Dictionary in StoryChapters.chapters():
+		listed.append(String(row["id"]))
+	_check(listed.find("d3_free") >= 0 and listed.find("d3_free") + 1 == listed.find("d3_sneak") and listed.has("d1_free") and listed.has("d6_free"), "the chapter list: d3_free right before d3_sneak")
+	var old_beats: Array = []
+	for id: String in StoryChapters.chain():
+		if id.ends_with("_free"):
+			continue
+		old_beats.append(id)
+		if id == "d3_sneak":
+			break
+	var cfg := ConfigFile.new()
+	cfg.set_value("unlocks", "beats", old_beats)
+	cfg.set_value("unlocks", "cines", [])
+	cfg.save(TMP_U)
+	sd.call("new_story", P)
+	var sneak: Dictionary = sd.call("to_dict")
+	sneak["step"] = "d3_sneak"
+	sneak["day"] = 3
+	sneak["tod"] = "night"
+	sneak["week"] = {"slots": {1: "sleep", 2: "ally:linh", 3: "class:vovinam:2:A"}, "classes": [{"day": 3, "id": "vovinam", "level": 2, "rank": "A"}],
+		"hangouts": ["linh"], "retake": false, "revive_day": -1}
+	StoryChapters.save_snapshots({"d3_sneak": sneak})
+	_check(StoryChapters.is_beat_unlocked("d3_free"), "an old unlock file at d3_sneak: d3_free counts as unlocked")
+	var row_free: Dictionary = {}
+	for row2: Dictionary in StoryChapters.chapters():
+		if String(row2["id"]) == "d3_free":
+			row_free = row2
+	_check(String(row_free.get("state", "")) == "open" and String(row_free.get("title", "")) == "Ban ngày tự do · Vovinam cấp 2 · hạng A", "the row: %s (%s)" % [String(row_free.get("title", "")), String(row_free.get("state", ""))])
+	var der: Dictionary = _snap("d3_free")
+	var dw: Dictionary = der.get("week", {})
+	_check(String(der.get("step", "")) == "d3_free" and String(der.get("tod", "")) == "morning" and not (dw.get("slots", {}) as Dictionary).has(3)
+		and (dw.get("classes", []) as Array).is_empty() and String((dw.get("slots", {}) as Dictionary).get(2, "")) == "ally:linh", "its snapshot: the morning, slot 3 and its class taken out, the days before kept (%s)" % str(dw))
+	sd.call("save_game")
+	_check(bool(StoryChapters.rewind(sd, "d3_free")) and String(sd.get("step")) == "d3_free" and String(sd.call("slot_of", 3)) == "", "rewind to d3_free: the slot is free again")
+	# a snapshot from before the week: the rewind migrates it
+	var old: Dictionary = sneak.duplicate(true)
+	old.erase("week")
+	StoryChapters.save_snapshots({"d3_sneak": old})
+	sd.call("save_game")
+	_check(bool(StoryChapters.rewind(sd, "d3_sneak")) and bool((sd.get("flags") as Dictionary).get("legacy_f_rule", false))
+		and (sd.get("week") as Dictionary).get("classes", [1]) == [], "a snapshot without the week: migrated (the legacy rule, the default week)")
+	sd.call("reset_state")
+	for p3: String in [TMP_U, TMP_C, TMP_B, TMP_SAVE]:
+		_rm(p3)
+
+
 ## Wave 3: the rank column (best ranks from the unlock file) and an old save without ranks.
 func _ranks() -> void:
 	sm.set("story_context", {})
@@ -367,9 +425,10 @@ func _read_save(path: String) -> Dictionary:
 ## new story -> d2_morning through complete_step: unlocks and snapshots on entry.
 func _story_walk() -> void:
 	sd.call("new_story", P)
-	_check(StoryChapters.is_beat_unlocked("d0_wake") and _snap("d0_wake").get("step", "") == "d0_wake", "new story: d0_wake unlocked with its snapshot")
+	_check(StoryChapters.is_beat_unlocked("d0_cold") and _snap("d0_cold").get("step", "") == "d0_cold", "new story: d0_cold (the cold open) unlocked with its snapshot")
 	_walk_to("d1_corridor")
-	for id: String in ["d0_race", "d0_exam", "d0_bed", "d0_call", "d1_start", "d1_morning", "d1_stakeout", "d1_brawl", "d1_corridor"]:
+	_check(_snap("d0_wake").get("step", "") == "d0_wake", "d0_wake's snapshot after the cold open")
+	for id: String in ["d0_wake", "d0_race", "d0_exam", "d0_bed", "d0_call", "d1_start", "d1_morning", "d1_stakeout", "d1_brawl", "d1_corridor"]:
 		_check(StoryChapters.is_beat_unlocked(id), "%s unlocked on entry" % id)
 	for id2: String in ["d0_race", "d0_exam", "d0_exam_end", "d0_midnight", "d0_intro", "d1_morning", "d1_stakeout", "d1_chase", "d1_brawl", "d1_corridor"]:
 		_check(_snap(id2).get("step", "") == id2, "snapshot of the replayable beat %s" % id2)
@@ -436,7 +495,8 @@ func _after_rewind() -> void:
 	sd.call("new_story", {"female": false, "name": "Khoa"})
 	_check(StoryChapters.unlocked_beats().size() == before and StoryChapters.is_beat_unlocked("d2_morning"), "new story: the unlocks never shrink")
 	_check(not _snap("d2_morning").is_empty(), "new story: earlier snapshots stay")
-	_check(String(_read_save(TMP_SAVE).get("step", "")) == "d0_wake", "new story saved at d0_wake")
+	_check(String(_read_save(TMP_SAVE).get("step", "")) == "d0_cold", "new story saved at d0_cold")
+	sd.call("complete_step", "d0_cold")   # past the cold open: d0_wake's snapshot is this story's (the rewind below plays it)
 	sd.call("on_leave_to_menu")
 	_open_cs()
 
@@ -497,7 +557,7 @@ func _seeding() -> void:
 	_check(not StoryChapters.is_beat_unlocked("d1_end"), "old save: later beats stay locked")
 	for s: String in ["cine_d0_wake", "cine_d0_brief", "cine_d0_exam", "cine_d0_midnight", "ai_intro", "cine_day_start", "cine_d1_intro", "seg_d1_brawl", "cine_d1_corridor", "cine_d1_choice"]:
 		_check(StoryChapters.is_cine_unlocked(s), "old save: cinematic %s unlocked" % s)
-	for s2: String in ["cine_d1_choice_cover", "cine_d1_choice_report", "cine_d1", "cine_d4"]:
+	for s2: String in ["cine_d1_choice_cover", "cine_d1_choice_report", "cine_d1", "cine_d4", "cold_open"]:
 		_check(not StoryChapters.is_cine_unlocked(s2), "old save: cinematic %s not unlocked" % s2)
 	var own: Dictionary = _snap("d1_choice_tail")
 	_check(String(own.get("step", "")) == "d1_choice_tail" and (own.get("evidence", []) as Array) == ["E1", "E2"] and not own.has("seeded"), "old save: the current beat's snapshot is the save")

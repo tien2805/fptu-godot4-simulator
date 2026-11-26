@@ -18,6 +18,10 @@
 # which only grows); a loaded save's ranks are mirrored there too. StoryMission.finish records a ranked mission; the
 # horror beat d4_escape (not a StoryMission) is ranked here from its catches only (its time cannot be measured across a
 # Continue, so it is not a criterion); its card shows in StoryNightEscape (w5-complete).
+# Wave 9 stream week (spec 5, 7.1, 7.5; plan 2026-11-17-w9-week.md): `week` (StoryWeek: the daytime slots, the classes
+# passed in them, the hangouts) is part of the save; SAVE_VERSION 2, older versions go through migrate_dict (a chain:
+# v1 -> v2 adds the default week and flags.legacy_f_rule), a newer one is refused. A "free" beat (the daytime slot) ends
+# with end_free_beat; use_slot records its one use; launch_class / on_class_result run a class (StoryClasses).
 extends Node
 
 const GameFXScript: Script = preload("res://scripts/GameFX.gd")
@@ -27,9 +31,11 @@ signal evidence_added(id: String)
 signal objective_changed(text: String)
 signal text_received(msg: Dictionary)
 signal step_changed(step: String)
+## Wave 9: the day's daytime slot was used (use: "class:<id>:<level>:<rank>", "ally:<id>" or "sleep").
+signal slot_spent(day: int, use: String)
 
 const SAVE_PATH: String = "user://story_save.cfg"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const CREATOR_SCENE: String = "res://scenes/story/CharacterCreator.tscn"
 const DAYS: int = 7
 const NAME_MAX: int = 16
@@ -50,6 +56,8 @@ var spawn: Variant = null
 var ending: String = ""
 ## Wave 3: the best rank per ranked beat {beat id: "S" | "A" | "B" | "C"}.
 var ranks: Dictionary = {}
+## Wave 9: the student week (StoryWeek.default_week shape): slots per day, classes passed in a slot, hangouts.
+var week: Dictionary = StoryWeek.default_week()
 
 # ----- runtime -----
 ## Save file (tests point it at a temp file).
@@ -64,7 +72,14 @@ var _roam: WeakRef = null
 var migrated: bool = false
 var result_layer: CanvasLayer
 var result_title: Label
+## Wave 9: the class card's line under the title (hidden on a story beat's card).
+var result_sub: Label
 var result_buttons: Dictionary = {}
+## w8-world: the Cóc Vàng the last record_rank paid (0 = nothing new); a rank card may show it.
+var last_pay: int = 0
+## w8-world (spec 4.2): the completion percentage when the running stage beat was launched (-1: none); the win banner
+## shows "Uy tín +N %" only when the result raised it.
+var pct_at_launch: int = -1
 
 
 func _ready() -> void:
@@ -88,6 +103,7 @@ func reset_state() -> void:
 	spawn = null
 	ending = ""
 	ranks = {}
+	week = StoryWeek.default_week()
 
 
 ## Starts a new story with the creator's protagonist {female, name, variant, hair_style, hair_color, skin}; autosaves.
@@ -134,10 +150,13 @@ func set_step(id: String) -> void:
 
 
 ## Finishes beat `id` (ignored unless it is the current step): grants its evidence, enters the next beat, autosaves.
+## A free beat (the daytime slot) whose slot was never used records "sleep" first (the bed, or a bot that sleeps).
 func complete_step(id: String) -> bool:
 	if id != step or id == "":
 		return false
 	var b: Dictionary = StoryMissions.beat(id)
+	if String(b.get("kind", "")) == "free" and not slot_used():
+		_record_use("sleep", "sleep", "", {})
 	if b.has("evidence"):
 		add_evidence(String(b["evidence"]))
 	if b.has("flag"):
@@ -228,6 +247,7 @@ func has_evidence(id: String) -> bool:
 
 
 func add_text(from: String, text: String) -> void:
+	text = StoryVariants.text(step, from, text, choices, self)   # w9-hearing: choices the world remembers (spec 17.6)
 	var msg: Dictionary = {"from": from, "text": fmt(text), "day": day, "read": false}
 	texts.append(msg)
 	text_received.emit(msg)
@@ -260,9 +280,442 @@ func days_left() -> int:
 
 
 func day_chip_text() -> String:
+	if step == StoryMissions.FREE_DAY:
+		return "NGÀY TỰ DO %d" % maxi(int(flags.get("free_days", 1)), 1)
 	if day <= 0:
 		return "NGÀY 0 · THI EOS"
 	return "NGÀY %d · CÒN %d NGÀY" % [day, days_left()]
+
+
+## Wave 9 (spec 5.1): the chip's second line during a free beat, "BAN NGÀY · Tối nay: Bến container" (Day 4: "BUỔI SÁNG
+## · Trưa nay: Căn tin"; after the slot: "BUỔI CHIỀU"); "" outside a free beat.
+func day_chip_line2() -> String:
+	var b: Dictionary = beat()
+	if String(b.get("kind", "")) != "free":
+		return ""
+	var noon: bool = String(b.get("after_tod", "")) == "noon"
+	var part: String = ("BUỔI SÁNG" if noon else "BAN NGÀY") if not slot_used() else ("BUỔI TRƯA" if noon else "BUỔI CHIỀU")
+	var tonight: String = String(b.get("tonight", ""))
+	if tonight == "":
+		return part
+	return "%s · %s: %s" % [part, "Trưa nay" if noon else "Tối nay", tonight]
+
+
+# ---------------------------------------------------------------------------
+# Wave 9: the daytime slot (spec 5.3)
+# ---------------------------------------------------------------------------
+const T_SLOT_USED: String = "Hôm nay đã dùng buổi ban ngày rồi"
+
+
+func in_free_beat() -> bool:
+	if not active:
+		return false
+	if step == StoryMissions.FREE_DAY:
+		return true   # (no beat() copy of the synthetic beat: StoryClasses asks at 4 Hz)
+	return String(beat().get("kind", "")) == "free"
+
+
+## The use of day n's slot ("" = unused); on a free day after an ending, today's free_slot.
+func slot_of(n: int = -1) -> String:
+	if step == StoryMissions.FREE_DAY and (n < 0 or n == day):
+		return String(flags.get("free_slot", ""))
+	var v: Variant = (week.get("slots", {}) as Dictionary).get(day if n < 0 else n, "")
+	return String(v) if v is String else ""
+
+
+## true when today's slot is spent (a class passed, a hangout, or sleep).
+func slot_used() -> bool:
+	return slot_of() != ""
+
+
+## Records the day's one use of the slot (spec 5.3): kind "class" (id, info {"level", "rank"}), "ally" (id) or "sleep".
+## Only during a free beat and only once a day ("Hôm nay đã dùng buổi ban ngày rồi" is the caller's line). The time of day
+## moves on to the beat's after_tod; autosaves. false when refused.
+func use_slot(kind: String, id: String = "", info: Dictionary = {}) -> bool:
+	if not in_free_beat() or slot_used():
+		return false
+	var use: String = ""
+	match kind:
+		"class":
+			if not (id in StoryWeek.CLASS_IDS) or not StoryWeek.POINTS.has(String(info.get("rank", ""))):
+				return false
+			use = StoryWeek.class_use(id, clampi(int(info.get("level", 1)), 1, StoryWeek.MAX_LEVEL), String(info["rank"]))
+		"ally":
+			if id == "":
+				return false
+			use = "ally:" + id
+		"sleep":
+			use = "sleep"
+		_:
+			return false
+	_record_use(kind, use, id, info)
+	save_game()
+	return true
+
+
+func _record_use(kind: String, use: String, id: String, info: Dictionary) -> void:
+	var b: Dictionary = beat()
+	if step == StoryMissions.FREE_DAY:
+		flags["free_slot"] = use   # a free day after an ending: no GPA, the week of the finished run stays as it was
+	else:
+		(week["slots"] as Dictionary)[day] = use
+		if kind == "class":
+			(week["classes"] as Array).append({"day": day, "id": id, "level": clampi(int(info.get("level", 1)), 1, StoryWeek.MAX_LEVEL),
+				"rank": String(info.get("rank", "C"))})
+		elif kind == "ally" and not (week["hangouts"] as Array).has(id):
+			(week["hangouts"] as Array).append(id)
+	if b.has("after_tod") and tod == String(b.get("tod", tod)):
+		tod = String(b["after_tod"])   # review S4: forward from the beat's start only (a free day's night stays night)
+	slot_spent.emit(day, use)
+
+
+## Ends the free beat (spec 5.3): the bed marker, "Chờ tới tối" in the phone and "TỚI TỐI LUÔN" call it. The player
+## stays where they stand. An unused slot is recorded as "sleep". false outside a free beat.
+func end_free_beat() -> bool:
+	if not in_free_beat():
+		return false
+	if step == StoryMissions.FREE_DAY:
+		return _advance_free_day()
+	var noon: bool = String(beat().get("after_tod", "")) == "noon"
+	time_card = ("TRƯA NGÀY %d" if noon else "TỐI NGÀY %d") % day
+	return complete_step(step)
+
+
+## A free day after an ending (spec 5.6): its daytime ends at night, its night at the next free day ("NGÀY TỰ DO N",
+## the slot free again). The roam follows through slot_spent (the time of day) and the step's refresh.
+func _advance_free_day() -> bool:
+	var n: int = maxi(int(flags.get("free_days", 1)), 1)
+	if tod != "night":
+		tod = "night"
+		time_card = "TỐI NGÀY TỰ DO %d" % n
+	else:
+		n += 1
+		flags["free_days"] = n
+		flags["free_slot"] = ""
+		tod = "morning"
+		time_card = "NGÀY TỰ DO %d" % n
+	save_game()
+	slot_spent.emit(day, "")
+	step_changed.emit(step)
+	return true
+
+
+## Main menu "CHƠI TIẾP SAU KẾT" (spec 5.6): a finished save goes on as free days (StoryMissions.FREE_DAY): no missions,
+## the classes, the friends and the side jobs; the ending stays recorded (the gallery, the save's flags). false without
+## a finished save.
+func continue_free_days() -> bool:
+	var d: Dictionary = read_save(save_path)
+	if save_ending(d) == "":
+		return false
+	from_dict(d)
+	if step != StoryMissions.FREE_DAY:
+		var n: int = int(flags.get("free_days", 0)) + 1
+		flags["free_days"] = n
+		flags["free_slot"] = ""
+		step = StoryMissions.FREE_DAY
+		tod = "morning"
+		spawn = null
+		objective = fmt(String(StoryMissions.FREE_DAY_BEAT["objective"]))
+		time_card = "NGÀY TỰ DO %d" % n
+	active = true
+	save_game()
+	enter_roam()
+	return true
+
+
+## true when the save holds a finished story (the menu's "CHƠI TIẾP SAU KẾT").
+func has_finished_save() -> bool:
+	return save_ending(read_save(save_path)) != ""
+
+
+## The ending a save's data recorded ("" = not finished): flags.ending, else the top-level ending.
+static func save_ending(d: Dictionary) -> String:
+	if d.is_empty():
+		return ""
+	var e: String = String((d.get("flags", {}) as Dictionary).get("ending", ""))
+	return e if e != "" else String(d.get("ending", ""))
+
+
+# ---------------------------------------------------------------------------
+# Wave 9: the classes (spec 7.1, 7.2)
+# ---------------------------------------------------------------------------
+const T_CLASS_PASS: String = "QUA LỚP!"
+const T_CLASS_FAIL: String = "CHƯA QUA"
+const T_CLASS_LINE: String = "%s cấp %d · hạng %s"
+const T_CLASS_PAY: String = " · +%d Cóc Vàng"
+const T_CLASS_REWARD: String = " · mở \"%s\""
+const T_CLASS_GPA: String = "GPA tuần: %s (%d buổi)"
+const T_CLASS_FAIL_LINE: String = "%s cấp %d · chưa đạt. Buổi ban ngày vẫn còn."
+const T_CLASS_FAIL_FREE: String = "%s cấp %d · chưa đạt."
+const T_TO_NIGHT: String = "TỚI TỐI LUÔN"
+const T_TO_NOON: String = "TỚI TRƯA LUÔN"
+const T_RETRY: String = "THỬ LẠI"
+const T_REPLAY: String = "CHƠI LẠI"
+const T_ROAM_BACK: String = "VỀ THẾ GIỚI MỞ"
+const T_MORE: String = "ĐI CHƠI TIẾP"
+const T_BACK_CAMPUS: String = "VỀ CAMPUS"
+const T_GPA_PASS_TEXT: String = "Bảng điểm đẹp đó em. Giữ vậy tới phiên họp là thầy đề xuất học bổng."
+const T_STUDY_TEXT: String = "Học hành chăm chỉ nhỉ. Còn %d ngày."
+## The Số lạ text after a class on these days (spec 7.5).
+const STUDY_TEXT_DAYS: Array[int] = [3, 5]
+## The last class result for the card and the tests: {"id", "level", "rank", "won", "pay", "reward", "slot", "first"}.
+var class_result: Dictionary = {}
+## Wave 9: the card the roam shows once when a free beat ends ("TỐI NGÀY 3", "TRƯA NGÀY 4"; "" = none). StoryRoam takes it.
+var time_card: String = ""
+
+
+## The time card StoryRoam shows once ("" = none); clears it.
+func take_time_card() -> String:
+	var t: String = time_card
+	time_card = ""
+	return t
+
+
+## Starts class `id` (StoryClasses) at `level` (-1: the next level, min(level + 1, 5); a lower level is practice when
+## the class has a passed level) from story free roam during a free beat, or from KHÁM PHÁ CAMPUS (the story inactive).
+## xf: the return spot beside the class marker (after a win and a fail). StageManager.story_context gets
+## {"class", "level", "max_level", "practice_ok", "stage", "beat", "slot", "story", "win_xf", "fail_xf", "name", "opts",
+## "replay"}; "slot" = the class uses today's daytime slot (a story day with the slot unused). Stages read "class" and
+## "level" (StageShell.level()); StoryStage.in_story is false for a class. extras: more context keys for the stage (stream
+## dojo's "free_misses" and "late", read by StageShell.free_misses() / late()); they never replace the keys above.
+## launch_class(id, extras) works too. A story weekday always plays the next level (practice of a passed level is for
+## KHÁM PHÁ CAMPUS and the free days, spec 7.1). false when refused.
+func launch_class(id: String, level: Variant = -1, xf: Variant = null, extras: Dictionary = {}) -> bool:
+	if level is Dictionary:
+		extras = level
+		level = -1
+	if not (id in StoryWeek.CLASS_IDS):
+		return false
+	var story: bool = active
+	if story and not in_free_beat():
+		return false
+	var free_day: bool = step == StoryMissions.FREE_DAY
+	if story and not free_day and slot_used():
+		return false
+	var top: int = StoryClasses.next_level(id)
+	var want: int = int(level) if (level is int or level is float) else -1
+	var lv: int = top if want < 1 or (story and not free_day) else clampi(want, 1, top)
+	var stage: int = StoryClasses.stage_of(id)
+	var ctx: Dictionary = {"class": id, "level": lv, "max_level": top, "practice_ok": StoryClasses.level_of(id) >= 1,
+		"stage": stage, "beat": step if story else "", "slot": story and not free_day, "story": story,
+		"win_xf": xf, "fail_xf": xf, "name": display_name() if story else "", "opts": protagonist_opts() if story else {},
+		"replay": ""}
+	ctx.merge(extras, false)
+	class_result = {}   # (a report that does not match this class gets no stale buttons)
+	if story and xf is Transform3D:
+		spawn = xf
+	var sm: Node = _sm()
+	if sm:
+		sm.set("story_context", ctx)
+		sm.set("roam_spawn", xf if xf is Transform3D else null)
+	pct_at_launch = ProfilePage.percent()
+	if story:
+		save_game()
+	_nav("stage:%d" % stage)
+	return true
+
+
+## StageManager.report_stage_result forwards here while story_context names a class (no RANK_COINS for a class): a pass
+## (a win with a rank letter) raises the class level (Progress "class.<id>"), unlocks the level's reward, pays
+## Payouts.class_pay (x1.5 on the day's tiết chính), spends the daytime slot on a story day (the week's GPA) and
+## autosaves; the result gets "class" and "coins" (the card's +N line), never "story" (a class fail reads "TRƯỢT MÔN" /
+## "BỊ BẮT", not the story's "TOANG!"). A stage on stream class's StageShell (result "shell") shows StageShell's rank card,
+## whose keys come from class_card_actions and whose GPA line from gpa_line(); any other stage gets the director's class
+## card in place of its own buttons.
+func on_class_result(stage_id: int, result: Dictionary) -> void:
+	var sm: Node = _sm()
+	var ctx: Dictionary = sm.get("story_context") if sm else {}
+	if ctx.is_empty() or not ctx.has("class") or int(ctx.get("stage", -1)) != stage_id:
+		return
+	var id: String = String(ctx["class"])
+	var lv: int = clampi(int(ctx.get("level", 1)), 1, StoryWeek.MAX_LEVEL)
+	var rank: String = String(result.get("rank", ""))
+	var won: bool = String(result.get("result", "")) == "win" and StoryWeek.POINTS.has(rank)
+	var slot: bool = bool(ctx.get("slot", false)) and active and in_free_beat() and not slot_used()
+	var retake: bool = won and not slot and bool(ctx.get("slot", false)) and StoryAllies.retake_open(self, id)   # integrator line (w9-allies): Kèm cặp
+	result["class"] = id
+	var info: Dictionary = {"id": id, "level": lv, "rank": rank, "won": won, "pay": 0, "reward": "", "slot": slot,
+		"first": false, "story": active, "shell": bool(result.get("shell", false))}
+	if won:
+		info["first"] = StoryClasses.level_of(id) < lv
+		Progress.set_level("class." + id, lv)
+		info["reward"] = StoryClasses.unlock_reward(id, lv)
+		var main: bool = slot and StoryWeek.is_main(day, id)
+		info["pay"] = Payouts.class_pay(id, lv, rank, main, StoryClasses.short_of(id))
+		result["coins"] = int(info["pay"])
+		if slot:
+			var passed: bool = StoryWeek.passes(week)
+			use_slot("class", id, {"level": lv, "rank": rank})
+			if not passed and StoryWeek.passes(week) and not bool(flags.get("gpa_text", false)):
+				flags["gpa_text"] = true
+				add_text("Mr.T", T_GPA_PASS_TEXT)
+			if day in STUDY_TEXT_DAYS and not bool(flags.get("study_text_%d" % day, false)):
+				flags["study_text_%d" % day] = true
+				add_text("Số lạ", T_STUDY_TEXT % days_left())
+		elif retake and StoryAllies.retake(self, id, {"level": lv, "rank": rank}):   # integrator line (w9-allies)
+			info["retake"] = true
+		if active:
+			if ctx.get("win_xf") is Transform3D:
+				spawn = ctx["win_xf"]
+			save_game()
+		ProfilePage.check_milestones()
+	info["slot_left"] = active and in_free_beat() and step != StoryMissions.FREE_DAY and not slot_used()
+	class_result = info
+	if bool(result.get("shell", false)):
+		pct_at_launch = -1
+		return   # StageShell's card (class_card_actions)
+	show_class_result(info)
+
+
+## A class pass on a story day (not the free day) can end the free beat at once ("TỚI TỐI LUÔN").
+func _class_night_ok(info: Dictionary) -> bool:
+	return bool(info.get("won", false)) and bool(info.get("story", false)) and in_free_beat() and step != StoryMissions.FREE_DAY
+
+
+## "TỚI TRƯA LUÔN" on a beat whose free time ends at noon (Day 4), else "TỚI TỐI LUÔN".
+func _class_night_text() -> String:
+	return T_TO_NOON if String(beat().get("after_tod", "")) == "noon" else T_TO_NIGHT
+
+
+## Stream class's StageShell (class mode) asks this for its rank card's keys, after on_class_result: a pass on a story
+## day [Enter] TỚI TỐI LUÔN (Day 4 TỚI TRƯA LUÔN) and [V] ĐI CHƠI TIẾP (free roam, the slot used); a pass on the free day
+## or in KHÁM PHÁ [Enter] ĐI CHƠI TIẾP / VỀ CAMPUS; every pass [R] CHƠI LẠI (the same level, pays the repeat); a fail
+## [Enter] THỬ LẠI (the same level, the slot kept) and [V] the way back. [{"key", "label", "fn"}], the same buttons as
+## show_class_result.
+func class_card_actions(_stage_id: int, _result: Dictionary) -> Array:
+	var info: Dictionary = class_result
+	if info.is_empty():
+		return []   # no class result from this director (launch_class clears it): StageShell keeps its own keys
+	var story: bool = bool(info.get("story", false))
+	var out: Array = []
+	if not bool(info.get("won", false)):
+		out.append({"key": "Enter", "label": T_RETRY, "fn": class_retry, "retry": true})
+		out.append({"key": "V", "label": T_ROAM_BACK if story else T_BACK_CAMPUS, "fn": leave_class})
+		return out
+	var more: String = T_MORE if story else T_BACK_CAMPUS
+	if _class_night_ok(info):
+		out.append({"key": "Enter", "label": _class_night_text(), "fn": class_to_night})
+		out.append({"key": "V", "label": more, "fn": leave_class})
+	else:
+		out.append({"key": "Enter", "label": more, "fn": leave_class})
+	var rl: String = StoryAllies.T_RETAKE if StoryAllies.retake_open(self, String(info.get("id", ""))) else T_REPLAY   # integrator line (w9-allies)
+	out.append({"key": "R", "label": rl, "fn": class_retry, "retry": true})
+	return out
+
+
+## The class card's THỬ LẠI / CHƠI LẠI (review S1): the same class level again at once. In place when the stage can
+## (a StageShell host with shell_retry(): Màn 3 restarts its session, no scene reload); a StageShell stage without it
+## reloads its scene (no transition card); a stage on its old card goes through retry_stage. The rows carry "retry":
+## true, so StageShell may put its own retry callable in their "fn" instead. story_context stays as it was: a fail kept
+## the slot, a pass's replay spends nothing more (on_class_result checks slot_used()).
+func class_retry() -> void:
+	hide_result()
+	var host: Node = _shell_retry_host()
+	if host != null:
+		last_nav = "retry_in_place"
+		host.call("shell_retry")
+		return
+	if bool(class_result.get("shell", false)) and nav_enabled and get_tree().current_scene != null:
+		last_nav = "retry_reload"
+		get_tree().reload_current_scene()
+		return
+	retry_stage()
+
+
+## The stage node that restarts itself in place (StageShell's shell_retry host): the current scene, else the last root
+## child that has it (a stage added under the root). null when none.
+func _shell_retry_host() -> Node:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	var cs: Node = tree.current_scene
+	if cs != null and cs.has_method("shell_retry"):
+		return cs
+	for i: int in range(tree.root.get_child_count() - 1, -1, -1):
+		var ch: Node = tree.root.get_child(i)
+		if ch != self and ch.has_method("shell_retry"):
+			return ch
+	return null
+
+
+## The week's GPA line on a class card (StageShell asks it; TodayPage's line): "" outside the story and on the free day.
+func gpa_line() -> String:
+	return TodayPage.gpa_line(self) if active else ""
+
+
+## The card line under the title: "Vovinam cấp 2 · hạng A · +150 Cóc Vàng · mở "Phản đòn chuẩn"" and the GPA on a
+## story day; a fail says the slot is still there.
+func class_result_line(info: Dictionary) -> String:
+	var who: String = StoryClasses.short_of(String(info.get("id", "")))
+	var lv: int = int(info.get("level", 1))
+	if not bool(info.get("won", false)):
+		return (T_CLASS_FAIL_LINE if bool(info.get("slot_left", false)) else T_CLASS_FAIL_FREE) % [who, lv]
+	var t: String = T_CLASS_LINE % [who, lv, String(info.get("rank", ""))]
+	if int(info.get("pay", 0)) > 0:
+		t += T_CLASS_PAY % int(info["pay"])
+	if String(info.get("reward", "")) != "":
+		t += T_CLASS_REWARD % String(info["reward"])
+	if bool(info.get("slot", false)):
+		t += "\n" + T_CLASS_GPA % [StoryWeek.fmt_gpa(StoryWeek.gpa_so_far(week)), StoryWeek.counted_sessions(week)]
+	return t
+
+
+## A class fail's line for StageShell's card (StageShell's own says "không mất buổi" even when the slot is spent): "Buổi
+## ban ngày vẫn còn." only while today's slot is unused on a story day. "" after a pass.
+func class_fail_line() -> String:
+	var info: Dictionary = class_result
+	if info.is_empty() or bool(info.get("won", false)):
+		return ""
+	return class_result_line(info)
+
+
+## The class card (spec 7.3): a pass on a story day "TỚI TỐI LUÔN" (the default, Enter; Day 4 "TỚI TRƯA LUÔN") and
+## "ĐI CHƠI TIẾP"; a pass on a free day or in KHÁM PHÁ "ĐI CHƠI TIẾP" / "VỀ CAMPUS"; a fail "THỬ LẠI" and the way back.
+func show_class_result(info: Dictionary) -> void:
+	if result_layer == null:
+		_build_result_layer()
+	pct_at_launch = -1
+	var won: bool = bool(info.get("won", false))
+	var story: bool = bool(info.get("story", false))
+	result_title.text = T_CLASS_PASS if won else T_CLASS_FAIL
+	result_title.add_theme_color_override("font_color", Color("#3FF2FF") if won else Color("#FF3B5C"))
+	result_sub.text = class_result_line(info)
+	result_sub.visible = true
+	var night: bool = _class_night_ok(info)
+	(result_buttons["continue"] as Button).visible = false
+	(result_buttons["night"] as Button).visible = night
+	(result_buttons["night"] as Button).text = _class_night_text()
+	(result_buttons["more"] as Button).visible = won
+	(result_buttons["more"] as Button).text = T_MORE if story else T_BACK_CAMPUS
+	(result_buttons["retry"] as Button).visible = not won
+	(result_buttons["roam"] as Button).visible = not won
+	(result_buttons["roam"] as Button).text = T_ROAM_BACK if story else T_BACK_CAMPUS
+	result_layer.visible = true
+	_hide_card_buttons.call_deferred()
+	var focus: Button = result_buttons["night"] if night else (result_buttons["more"] if won else result_buttons["retry"])
+	if focus.is_inside_tree():
+		focus.grab_focus.call_deferred()
+
+
+## "TỚI TỐI LUÔN": the free beat ends (the night mission's beat), back to free roam at the class.
+func class_to_night() -> void:
+	hide_result()
+	end_free_beat()
+	enter_roam()
+
+
+## "ĐI CHƠI TIẾP" / "VỀ CAMPUS" (and a fail's way back): story free roam at the class, or KHÁM PHÁ CAMPUS beside it.
+func leave_class() -> void:
+	hide_result()
+	var sm: Node = _sm()
+	var ctx: Dictionary = sm.get("story_context") if sm else {}
+	if active:
+		enter_roam()
+		return
+	if sm:
+		sm.set("story_context", {})
+		sm.set("roam_spawn", ctx.get("fail_xf") if ctx.get("fail_xf") is Transform3D else null)
+	_nav("roam")
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +724,8 @@ func day_chip_text() -> String:
 func to_dict() -> Dictionary:
 	return {"active": active, "day": day, "tod": tod, "step": step, "evidence": evidence.duplicate(),
 		"choices": choices.duplicate(true), "flags": flags.duplicate(true), "protagonist": protagonist.duplicate(true),
-		"texts": texts.duplicate(true), "objective": objective, "spawn": spawn, "ending": ending, "ranks": ranks.duplicate()}
+		"texts": texts.duplicate(true), "objective": objective, "spawn": spawn, "ending": ending, "ranks": ranks.duplicate(),
+		"week": week.duplicate(true)}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -305,6 +759,7 @@ func from_dict(d: Dictionary) -> void:
 			if StoryRank.is_ranked(str(k)) and letter in StoryRank.LETTERS:   # an edited save cannot add junk
 				ranks[str(k)] = letter
 	StoryChapters.record_ranks(ranks)
+	week = StoryWeek.clean(d.get("week", {}))
 	_read_old_days()
 	migrated = false
 	var mig: String = StoryMissions.migrate(step)
@@ -370,9 +825,10 @@ static func take_save_notice() -> String:
 ##   "unknown_step"  the right version, but its beat does not exist in this build (a save of a newer or older build);
 ##   "corrupt"       it parses but holds no story (no version, no data, no step).
 ## The two middle answers are intact saves of another build: SaveFile leaves them exactly where they are.
+## Older versions (1 .. SAVE_VERSION - 1) are this build's saves too: _save_data migrates them (migrate_dict).
 static func _judge_save(cfg: ConfigFile) -> String:
-	var ver: int = int(cfg.get_value("story", "version", 0))
-	if ver != SAVE_VERSION and ver != 0:
+	var ver: int = _version_of(cfg)
+	if ver > SAVE_VERSION or ver < 0:
 		return "version:%d" % ver
 	if ver == 0:
 		return "corrupt"
@@ -383,14 +839,40 @@ static func _judge_save(cfg: ConfigFile) -> String:
 
 
 static func _save_data(cfg: ConfigFile) -> Dictionary:
-	if int(cfg.get_value("story", "version", 0)) != SAVE_VERSION:
+	var ver: int = _version_of(cfg)
+	if ver < 1 or ver > SAVE_VERSION:
 		return {}
 	var v: Variant = str_to_var(String(cfg.get_value("story", "data", "")))
 	if not (v is Dictionary) or not (v as Dictionary).has("step"):
 		return {}
 	if StoryMissions.beat(StoryMissions.migrate(String(v["step"]))).is_empty():
 		return {}   # an old placeholder step (d2_wait, d5_locked...) is valid: from_dict migrates it
-	return v
+	return migrate_dict(v, ver) if ver < SAVE_VERSION else v
+
+
+static func _version_of(cfg: ConfigFile) -> int:
+	var v: Variant = cfg.get_value("story", "version", 0)
+	return int(v) if (v is int or v is float) else 0
+
+
+## Wave 9 (spec 5.4): brings a saved state of version `from_version` up to SAVE_VERSION, one step at a time. Never
+## refuses and never remaps a step: an old save is only extended. Returns a new dictionary.
+static func migrate_dict(d: Dictionary, from_version: int) -> Dictionary:
+	var out: Dictionary = d.duplicate(true)
+	if from_version < 2:
+		out = migrate_v1_to_v2(out)
+	return out
+
+
+## v1 -> v2: the default week; flags.legacy_f_rule (spec 7.5: for this run the old ending F rule still counts too).
+static func migrate_v1_to_v2(d: Dictionary) -> Dictionary:
+	var out: Dictionary = d.duplicate(true)
+	out["week"] = StoryWeek.default_week()
+	var fl: Variant = out.get("flags", {})
+	var flags2: Dictionary = (fl as Dictionary).duplicate(true) if fl is Dictionary else {}
+	flags2["legacy_f_rule"] = true
+	out["flags"] = flags2
+	return out
 
 
 ## The saved state, or {} when there is no usable save. Reading changes nothing on disk (SaveFile.read): a damaged save
@@ -437,7 +919,8 @@ func load_game(path: String = "") -> bool:
 # ---------------------------------------------------------------------------
 # Endings (story spec section 6)
 # ---------------------------------------------------------------------------
-## state: {"evidence": [...], "choices": {phuc, zaman_offer, bribe}, "study_ranks": {3: "S", 6: "S", 7: "S"} (optional)}.
+## state: {"evidence": [...], "choices": {phuc, zaman_offer, bribe}, "week": StoryDirector.week (optional), "legacy_f": bool
+## (a save from before Wave 9, optional), "study_ranks": {3: "S", 6: "S", 7: "S"} (read only with legacy_f)}.
 ## Returns "C", "E", "B", "D", "A" or "F", checked in that order.
 static func evaluate_ending(state: Dictionary) -> String:
 	var ch: Dictionary = state.get("choices", {})
@@ -450,6 +933,13 @@ static func evaluate_ending(state: Dictionary) -> String:
 		return "B"
 	if ev < 7 or String(ch.get("bribe", "")) == "take":
 		return "D"
+	# Wave 9 (spec 7.5): F = the week's GPA (4 sessions, StoryWeek.NEED); a save from before Wave 9 ("legacy_f") may still
+	# reach it by the old rule, S in the three study stages
+	var w: Variant = state.get("week", null)
+	if w is Dictionary and StoryWeek.passes(StoryWeek.clean(w)):
+		return "F"
+	if not bool(state.get("legacy_f", false)):
+		return "A"
 	var ranks: Dictionary = state.get("study_ranks", {})
 	var all_s: bool = true
 	for sid: int in [3, 6, 7]:
@@ -461,7 +951,17 @@ static func evaluate_ending(state: Dictionary) -> String:
 ## w4-endings: the state evaluate_ending reads from this story: the evidence, the three choices (bribe from Day 6) and
 ## the original study stages' ranks (study_ranks()).
 func ending_state() -> Dictionary:
-	return {"evidence": evidence.duplicate(), "choices": choices.duplicate(true), "study_ranks": study_ranks()}
+	return {"evidence": evidence.duplicate(), "choices": choices.duplicate(true), "study_ranks": study_ranks(),
+		"week": week.duplicate(true), "legacy_f": bool(flags.get("legacy_f_rule", false))}
+
+
+const T_F_RULE: String = "Kết F: đi học đủ 4 buổi trong tuần, GPA từ 3,2"
+const T_F_RULE_LEGACY: String = "Kết F: đi học đủ 4 buổi trong tuần, GPA từ 3,2 (hoặc hạng S ở Màn 3, Màn 6 và Extra)"
+
+
+## The line that says what Ending F asks for (spec 7.5; the endings page and stream hearing read it).
+func f_rule_text() -> String:
+	return T_F_RULE_LEGACY if bool(flags.get("legacy_f_rule", false)) else T_F_RULE
 
 
 ## The study stages Ending F asks for (StageManager.StageID 3 FAP class, 6 Capstone, 7 EOS exam).
@@ -587,6 +1087,7 @@ func launch_stage_beat(id: String, win_xf: Variant = null, fail_xf: Variant = nu
 	if sm:
 		sm.set("story_context", ctx)
 		sm.set("roam_spawn", fail_xf if fail_xf is Transform3D else null)
+	pct_at_launch = ProfilePage.percent()
 	_nav("stage:%d" % int(b["stage"]))
 	return true
 
@@ -608,19 +1109,28 @@ func on_stage_result(stage_id: int, result: Dictionary) -> void:
 	show_result(won)
 
 
-## Story result card title (story spec 7): win "QUA MÔN! Uy tín +", fail "TOANG!".
-static func result_title_for(won: bool) -> String:
-	return "QUA MÔN! Uy tín +" if won else "TOANG!"
+## Story result card title (story spec 7; w8-world spec 4.2): win "QUA MÔN!", plus " Uy tín +N %" when the result raised
+## the completion percentage by gain; fail "TOANG!".
+static func result_title_for(won: bool, gain: int = 0) -> String:
+	if not won:
+		return "TOANG!"
+	return "QUA MÔN! Uy tín +%d %%" % gain if gain > 0 else "QUA MÔN!"
 
 
 func show_result(won: bool) -> void:
 	if result_layer == null:
 		_build_result_layer()
-	result_title.text = result_title_for(won)
+	var gain: int = ProfilePage.percent() - pct_at_launch if won and pct_at_launch >= 0 else 0
+	pct_at_launch = -1
+	result_title.text = result_title_for(won, gain)
 	result_title.add_theme_color_override("font_color", Color("#FF4FA3") if won else Color("#FF3B5C"))
 	(result_buttons["continue"] as Button).visible = won
 	(result_buttons["retry"] as Button).visible = not won
 	(result_buttons["roam"] as Button).visible = not won
+	(result_buttons["roam"] as Button).text = "VỀ THẾ GIỚI MỞ"
+	(result_buttons["night"] as Button).visible = false
+	(result_buttons["more"] as Button).visible = false
+	result_sub.visible = false
 	result_layer.visible = true
 	_hide_card_buttons.call_deferred()
 
@@ -670,12 +1180,21 @@ func _build_result_layer() -> void:
 	result_title.add_theme_color_override("font_outline_color", Color("#2A0E3A"))
 	result_title.add_theme_constant_override("outline_size", 8)
 	vb.add_child(result_title)
+	result_sub = Label.new()
+	result_sub.name = "StoryResultLine"
+	result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_sub.add_theme_font_size_override("font_size", 18)
+	result_sub.add_theme_color_override("font_color", Color("#F4F1FF"))
+	result_sub.add_theme_color_override("font_outline_color", Color("#2A0E3A"))
+	result_sub.add_theme_constant_override("outline_size", 4)
+	result_sub.visible = false
+	vb.add_child(result_sub)
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 12)
 	vb.add_child(hb)
-	for pair: Array in [["continue", "TIẾP TỤC CỐT TRUYỆN", continue_from_stage], ["retry", "THỬ LẠI", retry_stage],
-			["roam", "VỀ THẾ GIỚI MỞ", back_to_roam]]:
+	for pair: Array in [["night", T_TO_NIGHT, class_to_night], ["continue", "TIẾP TỤC CỐT TRUYỆN", continue_from_stage],
+			["more", T_MORE, leave_class], ["retry", "THỬ LẠI", retry_stage], ["roam", "VỀ THẾ GIỚI MỞ", back_to_roam]]:
 		var b := Button.new()
 		b.name = "Story_" + String(pair[0])
 		b.text = String(pair[1])
@@ -706,6 +1225,10 @@ func retry_stage() -> void:
 
 ## Fail: back to free roam beside the marker (it stays).
 func back_to_roam() -> void:
+	var sm: Node = _sm()
+	if sm and (sm.get("story_context") as Dictionary).has("class"):
+		leave_class()   # Wave 9: a class's way back (KHÁM PHÁ CAMPUS too)
+		return
 	hide_result()
 	enter_roam()
 
@@ -757,12 +1280,17 @@ func launch_horror_beat(id: String, win_xf: Variant = null, fail_xf: Variant = n
 ## Wave 3: keeps `letter` as the beat's best rank when it beats the recorded one (true) and mirrors it into the chapter
 ## unlock file. Saved with the next autosave (complete_step).
 func record_rank(id: String, letter: String) -> bool:
+	last_pay = 0   # an early return must not leave the previous beat's pay for the rank card
 	if not StoryRank.is_ranked(id) or not (letter in StoryRank.LETTERS):
 		return false
+	# w8-world (spec 3.2): the rank pays Payouts.MISSION once per beat, a better rank later the difference (the paid rank
+	# is global, in the profile: a CHỌN CẢNH rewind or a new run never pays a rank twice). last_pay: what this call paid.
+	last_pay = Payouts.pay_story(id, letter, String(StoryMissions.beat(id).get("title", "")))
 	if not StoryRank.better(letter, String(ranks.get(id, ""))):
 		return false
 	ranks[id] = letter
 	StoryChapters.record_ranks({id: letter})
+	ProfilePage.check_milestones()   # w8-world (spec 4.2): a new rank may pass a completion milestone
 	return true
 
 

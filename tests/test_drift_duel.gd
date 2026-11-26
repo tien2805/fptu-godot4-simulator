@@ -356,6 +356,13 @@ func _part_a() -> void:
 		ww += 1
 	await _frames(20)
 	_check(resets == [g_at] and absf(float(ww) / 60.0 - DriftDuel.WRONG_WAY_S - DriftDuel.FADE_S) < 0.1, "riding the wrong way 1.5 s: back at the last gate (%.2f s)" % (float(ww) / 60.0))
+	# Wave 8 (spec 16.2): a near miss shows the free-roam popup once no duel popup is up
+	var pw: int = 0
+	while duel._popup_left > 0.0 and pw < 240:
+		await _frames(1)
+		pw += 1
+	bike.near_miss.emit(3)
+	_check(duel.near_popups == 1 and duel.popup_text == "SÁT NÚT x3", "a near miss in the duel: the 'SÁT NÚT x3' popup (%s)" % duel.popup_text)
 	# the win: over the line first, the fireworks, the slow-motion finish, then the ending
 	r.s = minf(r.s, duel.s_p - 60.0)
 	drive_s = duel.s_p
@@ -371,7 +378,10 @@ func _part_a() -> void:
 	_check(not bike.is_controls_locked and is_equal_approx(bike.max_speed_ms, float(PlayerBike.OWNER_PROFILE["max_speed_ms"])) and not duel.combat.enabled,
 		"after the race the bike rides again on its own profile, the kicks off")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "the time scale is back at 1 after the finish")
+	_check(bike.steer_curve.size() == PlayerBike.OWNER_STEER.size(), "... with the owner's steering curve back")
 	duel.stop()
+	bike.near_miss.emit(2)
+	_check(duel.near_popups == 1, "after the duel: no more duel popups")
 	duel.queue_free()
 	await _frames(2)
 	# Dễ: the rival's and the rules' numbers

@@ -53,14 +53,25 @@ var wave_cut: int = -1
 var _wave_cut_t: float = 0.0
 
 
+## The bribe's tracker (StoryVariants.tracked, spec 17.6): the deck starts alerted, one more wolf waiting in wave 1, the
+## first wave a notch more aggressive. Thường only: Dễ rides the deck as it is (sim_day7 --bribe, numbers in the plan).
+const TRACKER_RIDER: Dictionary = {"from": "behind", "lane": -1, "delay": 1.5, "opts": {"label": "Sói Dò", "aggression": 0.8}}
+const TRACKER_AGGRESSION: float = 0.1
+
+
 ## waves() as the deck rides them: every wolf steers by the ring's own direction at its spot (BikerEnemy route_ff: the
 ## heavies coming from behind settle in their slots on the 22 m ring); on Thường one more wolf per wave (EXTRA), each
 ## HP_PLUS kicks tougher and holding its slot HOLD_K as long before the wind-up (sim_day7: 1-3 mean fails, Dễ 0).
-static func deck_waves() -> Array:
+static func deck_waves(tracked: bool = false) -> Array:
 	var out: Array = waves()
 	if not Difficulty.easy:
 		for i: int in out.size():
 			(out[i] as Array).append((EXTRA[i] as Dictionary).duplicate(true))
+	if tracked and not Difficulty.easy:
+		for sp0: Dictionary in out[0]:
+			var o0: Dictionary = sp0.get("opts", {})
+			o0["aggression"] = minf(float(o0.get("aggression", 0.6)) + TRACKER_AGGRESSION, 1.0)
+		(out[0] as Array).append(TRACKER_RIDER.duplicate(true))
 	for w: Array in out:
 		for sp: Dictionary in w:
 			var o: Dictionary = sp.get("opts", {})
@@ -103,7 +114,7 @@ func _start() -> void:
 	var route: Variant = pts.get("route3", pts.get("route", null))
 	var o: Dictionary = {"roam": roam, "start_line": T_START, "win_line": T_WIN, "replay_slot": "", "auto_replay": false,
 		"seed": int(opts.get("seed", 7)), "profile": PROFILE, "nitro": false, "half_width": HALF_W, "start_s": START_S,
-		"waves": deck_waves(), "wave_opts": wave_opts(),
+		"waves": deck_waves(StoryVariants.tracked(StoryVariants.choices_now())), "wave_opts": wave_opts(),
 		"max_stability": BikeCombatData.STABILITY_MAX if Difficulty.easy else STABILITY}
 	if route is PackedVector3Array and (route as PackedVector3Array).size() > 2:
 		o["route"] = BikeRoute.from_points(route, HALF_W, true)        # the spiral: the lane's heights kept

@@ -38,9 +38,13 @@ var bikes: Array[Dictionary] = []
 var campus_mats: Dictionary = {}
 
 var btn_continue: Button
+## Wave 9 (stream week, spec 5.6): a finished save goes on as free days (StoryDirector.continue_free_days).
+var btn_free_days: Button
 var btn_story: Button
 var btn_chapters: Button
 var btn_roam: Button
+## w8-world (spec 4.2): "Hồ sơ: hoàn thành N %" under KHÁM PHÁ CAMPUS.
+var profile_line: Label
 var btn_guide: Button
 var btn_settings: Button
 var btn_quit: Button
@@ -209,7 +213,8 @@ func _build_ui() -> void:
 	subtitle.add_theme_constant_override("outline_size", 6)
 	subtitle.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.9))
 	col.add_child(subtitle)
-	var tagline: Label = GameFX.make_label("Cốt truyện TOOL ĐEN – 7 ngày minh oan: sáng thi EOS, đêm bị cài kính gian lận vào ba lô, sáng mai bị đình chỉ thi. Còn 7 ngày để tìm bằng chứng... hoặc cứ đi chơi campus tự do.", 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
+	var tagline: Label = GameFX.make_label("Cốt truyện TOOL ĐEN: 7 ngày minh oan.", 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
+	tagline.name = "Tagline"
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tagline.custom_minimum_size = Vector2(440, 0)
 	col.add_child(tagline)
@@ -223,6 +228,11 @@ func _build_ui() -> void:
 	btn_continue.pressed.connect(_on_continue_pressed)
 	btn_continue.visible = false
 	col.add_child(btn_continue)
+	btn_free_days = _menu_button("CHƠI TIẾP SAU KẾT  (ngày tự do: lớp học, bạn bè, việc phụ)", Color("#F1C40F"))
+	btn_free_days.name = "FreeDaysButton"
+	btn_free_days.pressed.connect(_on_free_days_pressed)
+	btn_free_days.visible = false
+	col.add_child(btn_free_days)
 	btn_story = _menu_button("CỐT TRUYỆN", Color("#FF4FA3"))
 	btn_story.name = "NewStoryButton"
 	btn_story.pressed.connect(_on_story_pressed)
@@ -232,9 +242,12 @@ func _build_ui() -> void:
 	btn_chapters.pressed.connect(_on_chapters_pressed)
 	btn_chapters.visible = false
 	col.add_child(btn_chapters)
-	btn_roam = _menu_button("KHÁM PHÁ CAMPUS  (chơi tự do · BE6 → FPTU)", Color("#1ABC9C"))
+	btn_roam = _menu_button("KHÁM PHÁ CAMPUS  (chơi tự do · lớp học · việc phụ · nghịch)", Color("#1ABC9C"))
 	btn_roam.pressed.connect(_on_roam_pressed)
 	col.add_child(btn_roam)
+	profile_line = GameFX.make_label(ProfilePage.menu_line(), 12, Color("#B8A9D9"), HORIZONTAL_ALIGNMENT_LEFT)
+	profile_line.name = "ProfileLine"
+	col.add_child(profile_line)
 	btn_guide = _menu_button("HƯỚNG DẪN ĐIỀU KHIỂN", Color("#3498DB"))
 	btn_guide.pressed.connect(_show_guide)
 	col.add_child(btn_guide)
@@ -488,13 +501,19 @@ func _save_info() -> Dictionary:
 func _refresh_story_buttons() -> void:
 	var info: Dictionary = _save_info()
 	btn_continue.visible = not info.is_empty() and String(info.get("ending", "")) == ""   # a finished story (ending C) only rewinds
+	btn_free_days.visible = not info.is_empty() and String(info.get("ending", "")) != ""   # Wave 9: ... or goes on as free days
 	if not info.is_empty():
 		btn_continue.text = "TIẾP TỤC – NGÀY %d" % int(info.get("day", 0))
 	StoryChapters.ensure_seeded(info)   # a save from before the chapter select unlocks what it has played
 	btn_chapters.visible = StoryChapters.has_unlocks()
+	if profile_line != null:
+		ProfilePage.check_milestones()   # w8-world: a milestone passed in an older build pays here
+		profile_line.text = ProfilePage.menu_line()
 	_show_save_notice()
 
 func _first_button() -> Button:
+	if btn_free_days != null and btn_free_days.visible:
+		return btn_free_days
 	return btn_continue if btn_continue.visible else btn_story
 
 # ===========================================================================
@@ -536,6 +555,18 @@ func _on_continue_pressed() -> void:
 		return
 	if not bool(sd.call("continue_story")):
 		_refresh_story_buttons()   # the save went bad meanwhile: hide the button
+		_first_button().grab_focus()
+		return
+	GameFX.play_sfx("success", -2.0)
+	GameFX.flash(Color.WHITE, 0.6, 0.4)
+
+## Wave 9: "CHƠI TIẾP SAU KẾT": the finished save's free days (no missions; classes, friends, side jobs).
+func _on_free_days_pressed() -> void:
+	var sd: Node = _director()
+	if sd == null:
+		return
+	if not bool(sd.call("continue_free_days")):
+		_refresh_story_buttons()
 		_first_button().grab_focus()
 		return
 	GameFX.play_sfx("success", -2.0)

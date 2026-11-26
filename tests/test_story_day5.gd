@@ -196,6 +196,10 @@ func _process(_d: float) -> bool:
 		3:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d5_stealth" and sr.markers.has("d5_stealth") and sr.mission_node == null, "the basement marker at Anh Duy's corner")
 			_check(sr.start_marker("d5_stealth") and _finish_cine_in(fr) == "cine_d5_intro", "[E]: cine_d5_intro")
 			_check(String(sd.get("last_nav")) == "lair:" + BASEMENT and String((sm.get("story_context") as Dictionary).get("lair", "")) == "basement", "the basement scene is launched")
@@ -444,6 +448,10 @@ func _process(_d: float) -> bool:
 			_next(22)
 		22:
 			if frames < 5:
+				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
 				return false
 			_check(String(sd.get("step")) == "d6_shop" and String(sd.get("objective")) == String(StoryMissions.beat("d6_shop")["objective"]) and sr.markers.has("d6_shop"), "Day 6: the marker by the Trà Sữa Lọ shop")
 			_check(String(sd.call("evaluate_ending", sd.call("to_dict"))) != "C" and sd.call("has_evidence", "E6"), "refused: not ending C, E6 kept")

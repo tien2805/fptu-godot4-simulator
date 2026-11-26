@@ -19,6 +19,9 @@
 #     toward the bark at once (a short telegraph, bark_tell_s()). Lu's appearance sting is the mission ScareDirector's one
 #     fake-out ("Giảm hù dọa": a soft sting, quieter cues); the bark itself comes every attempt.
 # Sight checks run at 10 Hz. Every tuned number goes through Difficulty.pick(normal, easy).
+# Wave 9 (stream dojo, spec 17.2): before the stake-out starts, the Vovinam warm-up with Chú Bảy (WarmUp on Drill: a
+# guard trainee is the padded partner, MELEE_PROMPTS one at a time), once per save (flag tut_melee), skipped by itself
+# once Progress.level("class.vovinam") >= 1, a held [Tab] skips it; manual runs (tests) skip it unless opts "warmup".
 # Tests: raise_phone(on), set duck_override, aim with the player's yaw / pitch, take_photo() returns
 # "clear" | "blur" | "far" | "blocked" | "done" | "" (no phone / not running).
 class_name MissionStakeout
@@ -60,6 +63,14 @@ const T_TOO_FAR: String = "Xa quá, ảnh nhòe. Lại gần hơn (núp sau xe).
 const T_BLOCKED: String = "Bị che mất rồi, đổi góc khác."
 const T_SAME: String = "Khoảnh khắc này chụp rồi, đợi cảnh tiếp theo."
 const T_TELL: String = "Hắn sắp quay lại! NÚP [Ctrl]!"
+const MELEE_PROMPTS: Array[Dictionary] = [
+	{"id": "punch3", "say": "Đấm ba đòn", "key": "chuột trái x3", "need": {"light": 3}, "feed": ""},
+	{"id": "kick", "say": "Đá tạt phá thủ", "key": "chuột phải", "need": {"guard_break": 1}, "feed": "guard"},
+	{"id": "counter", "say": "Đỡ rồi phản", "key": "[Q] khi viền vàng sáng", "need": {"counter": 1}, "feed": "light"},
+	{"id": "dodge", "say": "Đòn đỏ không đỡ được", "key": "[Space] lăn né", "need": {"dodge": 1}, "feed": "heavy"},
+	{"id": "finish", "say": "Hạ gục", "key": "[E]", "need": {"finisher": 1}, "feed": "daze"}]
+const T_WARM_TITLE: String = "CHÚ BẢY: Ra đòn thử chú coi."
+const T_WARM_INFO: String = "Khởi động với Chú Bảy"
 const T_START: String = "Giơ điện thoại [Q] / chuột phải, [E] chụp. Chụp rõ 3 khoảnh khắc. Hắn quay lại thì núp sau xe [Ctrl]."
 const T_LU: String = "Lu! Đừng sủa!!"
 const T_GUARD: String = "Bảo vệ đi tuần tới! Núp sau xe!"
@@ -115,6 +126,8 @@ var _combat_was: bool = true
 var profile_from: float = 1.5
 var in_profile: bool = false
 var profile_rng := RandomNumberGenerator.new()
+var warm: WarmUp = null                        # w9-dojo: the Vovinam warm-up while it runs
+var chu_bay: Node3D = null
 
 
 ## Difficulty-tuned numbers (Thường, Dễ).
@@ -135,7 +148,7 @@ static func centre_deg() -> float:
 
 
 static func steady_s() -> float:
-	return float(Difficulty.pick(0.8, 0.5))
+	return float(Difficulty.pick(0.8, 0.5)) * Perks.mul("photo_steady")   # w9-allies: Coi thi 1
 
 
 ## In the middle of every moment he turns his face side-on for this long (the only time a photo is clear).
@@ -248,6 +261,55 @@ func _start() -> void:
 	if _combat != null and is_instance_valid(_combat):
 		_combat_was = bool(_combat.get("enabled"))
 		_combat.set("enabled", false)
+	if _wants_warmup():
+		_begin_warmup()
+	else:
+		_reset()
+
+
+## w9-dojo: the Vovinam warm-up plays now (once per save, not after Vovinam level 1, not in a manual run unless asked).
+func _wants_warmup() -> bool:
+	if _combat == null or not is_instance_valid(_combat) or player == null or WarmUp.seen("tut_melee"):
+		return false
+	if manual and not bool(opts.get("warmup", false)):
+		return false
+	return Progress.level("class.vovinam") < 1
+
+
+## Chú Bảy beside the hero, the guard trainee in front of him; the stake-out (its clock, its radio) waits.
+func _begin_warmup() -> void:
+	phase = "warmup"
+	_combat.set("enabled", true)
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var right: Vector3 = fwd.cross(Vector3.UP)
+	var at: Vector3 = player.global_position + fwd * 1.8
+	var bay: Vector3 = player.global_position + fwd * 1.2 + right * 2.4
+	chu_bay = spawn_body("chu_bay", Vector3(bay.x, floor_y(bay), bay.z), yaw_of(player.global_position - bay))
+	warm = WarmUp.new()
+	add_child(warm)
+	warm.setup({"flag": "tut_melee", "title": T_WARM_TITLE, "hud": hud, "prompts": MELEE_PROMPTS})
+	warm.melee(player, _combat as PlayerCombat, Vector3(at.x, floor_y(at), at.z), roam)
+	warm.finished.connect(_end_warmup, CONNECT_ONE_SHOT)
+	set_info(T_WARM_INFO)
+	set_prompt("")
+	set_meter(-1.0)
+	warm.start()
+
+
+func _end_warmup(_skipped: bool) -> void:
+	if warm != null and is_instance_valid(warm):
+		warm.queue_free()
+	warm = null
+	if chu_bay != null and is_instance_valid(chu_bay):
+		chu_bay.queue_free()
+	chu_bay = null
+	if _combat != null and is_instance_valid(_combat):
+		_combat.set("enabled", false)
+	stats["time"] = 0.0                        # the stake-out's rank counts the stake-out only
+	stats["dmg"] = 0.0
+	phase = "act"
 	_reset()
 
 
@@ -443,6 +505,9 @@ func off_centre_deg() -> float:
 
 
 func _tick(dt: float) -> void:
+	if phase == "warmup":
+		clock = 0.0                            # the stake-out's clock and radio lines start after the warm-up
+		return
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(0.0, _flash.color.a - dt * 2.5)
 	if _won_t >= 0.0:
@@ -662,9 +727,12 @@ func seen_by(eye: Vector3, fwd: Vector3, range_m: float, half_deg: float) -> int
 	return 1 if ducking else 2
 
 
+func stealth_guards() -> Array: return [courier, guard].filter(func(n: Variant) -> bool: return n != null and is_instance_valid(n))   # w9-allies: Trace
+
+
 func add_suspicion(v: float) -> void:
 	var before: float = suspicion
-	suspicion = clampf(suspicion + v, 0.0, 100.0)
+	suspicion = clampf(suspicion + (v * Perks.mul("stealth_detect") if v > 0.0 else v), 0.0, 100.0)   # w9-allies: Lớp học 5
 	set_meter(suspicion)
 	if v > 0.0 and before < 1.0 and suspicion >= 1.0:
 		seen_count += 1
@@ -711,7 +779,7 @@ func take_photo() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if state != "running":
+	if state != "running" or phase == "warmup":
 		return
 	if event is InputEventKey:
 		var k: InputEventKey = event

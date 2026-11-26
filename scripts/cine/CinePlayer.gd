@@ -186,7 +186,7 @@ func setup(tl: CineTimeline, xf: Transform3D = Transform3D.IDENTITY, opts: Dicti
 		card_nodes.append(cl)
 	music = AudioStreamPlayer.new()
 	music.name = "Music"
-	music.bus = _bus("Music")
+	music.bus = MusicDirector.bed_bus()   # Wave 8 (spec 15.8): every music player on MusicBed
 	add_child(music)
 	for i: int in SFX_POOL:
 		var sp := AudioStreamPlayer.new()
@@ -206,7 +206,7 @@ func setup(tl: CineTimeline, xf: Transform3D = Transform3D.IDENTITY, opts: Dicti
 	_sfx_db.resize(_sfx.size())
 	voice_player = AudioStreamPlayer.new()
 	voice_player.name = "Voice"
-	voice_player.bus = _bus("SFX")
+	voice_player.bus = _bus("Voice")   # Wave 8 (spec 15.8): the Voice bus (MusicBed's side-chain), under SFX
 	voice_player.volume_db = VOICE_DB
 	add_child(voice_player)
 	var voices: Array = []
@@ -397,6 +397,7 @@ func _prepare_music(enabled: bool) -> void:
 		return
 	var ms: String = timeline.music_slot if timeline.music_slot != "" else timeline.slot
 	var st: AudioStream = CineAudio.load_music(ms)
+	music.set_meta(&"gain_db", CineAudio.slot_gain_db(ms))   # Wave 8 (spec 15.2): the slot's levelling gain
 	if st:
 		music.stream = st
 		music_len = CineAudio.stream_length(st)
@@ -527,7 +528,7 @@ func _update(rr: float) -> void:
 		if _skipping >= 0.0:
 			g *= clampf(1.0 - _skipping / SKIP_FADE, 0.0, 1.0)   # a skip fades the music with the picture
 		g *= 1.0 - duck   # a scare ducks it to silence just before the hit
-		music.volume_db = linear_to_db(maxf(g, 0.0001))
+		music.volume_db = linear_to_db(maxf(g, 0.0001)) + float(music.get_meta(&"gain_db", 0.0))   # Wave 8: levelled
 	if scare != null:
 		var ddb: float = linear_to_db(maxf(1.0 - duck, 0.001))
 		for i2: int in _sfx.size():

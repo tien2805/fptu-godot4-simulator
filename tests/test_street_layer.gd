@@ -1,0 +1,425 @@
+# File: res://tests/test_street_layer.gd
+# Headless test of StreetLayer (wave "phố thật", stream street; spec 14.6 list): built on the shipped map data,
+#   - the layer has its parts (fronts, boards, lightboxes, poles and spans, NVT infill lots, the night market, POI signs);
+#   - no ground prop on a carriageway, in a building, in water, within 45 m of a baked cinematic stage or 8 m of a bus
+#     stop; no overhead vertex within 45 m of a cinematic stage;
+#   - the density sets: "phố thưa" shows 45 to 75 % of "phố đông", the market extras hide;
+#   - every cell mesh carries a visibility range; colliders at most MAX_COLLIDERS;
+#   - owns_poi: shop kinds in scope only, and as many POI signs as owned POIs; the atlas tables stay inside the atlas.
+# Run:  bash tools/gdtest.sh tests/test_street_layer.gd
+extends SceneTree
+
+var fails: Array[String] = []
+## Keep-clear discs read from the data (not from the layer): [Vector2 centre, float radius].
+var keep: Array = []
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
+
+func _initialize() -> void:
+	print("== test_street_layer")
+	var md: MapData = MapData.load_default()
+	if not _check(md != null, "map data loads"):
+		_finish(null)
+		return
+	var layer: StreetLayer = StreetLayer.build(md)
+	print("  build_ms %.1f" % layer.build_ms)
+	print("  stats ", layer.stats)
+	var s: Dictionary = layer.stats
+	_check(int(s.get("fronts", 0)) > 300, "fronts found (%d)" % int(s.get("fronts", 0)))
+	_check(int(s.get("boards", 0)) > 300, "signboards (%d)" % int(s.get("boards", 0)))
+	_check(int(s.get("lightboxes", 0)) > 60, "lightboxes (%d)" % int(s.get("lightboxes", 0)))
+	_check(int(s.get("awnings", 0)) > 60, "awnings (%d)" % int(s.get("awnings", 0)))
+	_check(int(s.get("poles", 0)) > 60 and int(s.get("spans", 0)) > 50, "poles and spans (%d, %d)" % [int(s.get("poles", 0)), int(s.get("spans", 0))])
+	_check(int(s.get("lots", 0)) > 20, "NVT infill lots (%d)" % int(s.get("lots", 0)))
+	_check(int(s.get("market_stalls", 0)) == 60 and int(s.get("market_base", 0)) == 40, "night market 60 / 40 stalls")
+	# brief item 5, the Nguyễn Xiển east side: 6 umbrella stalls (more than one north of the bridge), a bánh mì cart, the
+	# kiosk with its stools, two lottery stands, the shipper's bike
+	var nx_want: Dictionary = {"nx_stall": 6, "nx_cart": 1, "nx_kiosk": 1, "nx_lottery": 2, "nx_bike": 1}
+	for k: String in nx_want.keys():
+		_check(int(s.get(k, 0)) == int(nx_want[k]), "NX east %s: %d (brief %d)" % [k, int(s.get(k, 0)), int(nx_want[k])])
+	_check(int(s.get("nx_north_stalls", 0)) >= 2, "NX east stalls north of the bridge (%d)" % int(s.get("nx_north_stalls", 0)))
+	_check(int(s.get("nx_kiosk_stools", 0)) >= 2, "plastic stools at the kiosk (%d)" % int(s.get("nx_kiosk_stools", 0)))
+	_check(not s.has("nx_dropped"), "no NX east item dropped for want of room")
+	_check(int(s.get("colliders", 0)) <= StreetLayer.MAX_COLLIDERS and int(s.get("colliders", 0)) > 10, "colliders within the cap (%d)" % int(s.get("colliders", 0)))
+	_check(int(s.get("corners", 0)) >= 3, "NVT junction corners (%d)" % int(s.get("corners", 0)))
+	# ground props, independent of the builder: every instance's real footprint (its prop mesh box under the transform
+	# handed to the MultiMesh: corners and centre; a headless MultiMesh does not keep its transforms) off every carriageway (MapBuilder's road index, margin 0), outside every map building
+	# polygon (all of md.buildings, not the layer's scope-filtered index), out of water, out of every keep-clear disc
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	_keep_discs(md, cine)
+	_index_buildings(md)
+	var bad_road: int = 0
+	var bad_bld: int = 0
+	var bad_water: int = 0
+	var bad_keep: int = 0
+	var n_inst: int = 0
+	for key: String in layer._ground.keys():
+		var ge: Array = layer._ground[key]
+		var bb: AABB = StreetLayer._prop_mesh(key.get_slice("|", 0)).get_aabb()
+		var lo: Vector3 = bb.position + Vector3(0.05, 0.0, 0.05)
+		var hi: Vector3 = bb.end - Vector3(0.05, 0.0, 0.05)
+		for xf: Transform3D in (ge[0] as Array) + (ge[2] as Array):
+			n_inst += 1
+			var pts: Array = []
+			for lp: Vector3 in [Vector3(lo.x, 0.0, lo.z), Vector3(hi.x, 0.0, lo.z), Vector3(lo.x, 0.0, hi.z), Vector3(hi.x, 0.0, hi.z), Vector3((lo.x + hi.x) * 0.5, 0.0, (lo.z + hi.z) * 0.5)]:
+				var w: Vector3 = xf * lp
+				pts.append(Vector2(w.x, w.z))
+			var road: bool = false
+			var bld: int = 0
+			var kc: bool = false
+			for q: Vector2 in pts:
+				road = road or MapBuilder._near_carriageway(q, 0.0)
+				if bld == 0:
+					bld = _building_at(q)
+				kc = kc or _in_keep(q)
+			if road:
+				bad_road += 1
+				if bad_road <= 5:
+					print("  prop on a carriageway: ", key, " at ", pts[4])
+			if bld != 0:
+				bad_bld += 1
+				if bad_bld <= 5:
+					print("  prop in building ", bld, ": ", key, " at ", pts[4])
+			if MapBuilder._in_water(pts[4]):
+				bad_water += 1
+			if kc:
+				bad_keep += 1
+	_check(n_inst > 400 and n_inst == layer.placed.size(), "ground props placed (%d instances, %d placed)" % [n_inst, layer.placed.size()])
+	_check(bad_road == 0, "no ground prop footprint on a carriageway (%d)" % bad_road)
+	_check(bad_bld == 0, "no ground prop footprint in a map building (%d)" % bad_bld)
+	_check(bad_water == 0, "no ground prop in water (%d)" % bad_water)
+	_check(bad_keep == 0, "no ground prop footprint in a keep-clear disc (%d)" % bad_keep)
+	# colliders, independent of the builder: every box footprint (0.5 m grid of the real shape) off every carriageway
+	# (MapBuilder's road index at margin 0) and outside every keep-clear disc of the data
+	var col_road: int = 0
+	var col_keep: int = 0
+	var n_boxes: int = 0
+	for bname: String in ["StreetCols", "Infill/InfillCols"]:
+		var body: Node = layer.get_node_or_null(bname)
+		if not _check(body != null, "%s exists" % bname):
+			continue
+		for cs: Node in body.get_children():
+			var shape := cs as CollisionShape3D
+			var box := shape.shape as BoxShape3D
+			n_boxes += 1
+			var road: bool = false
+			var kc: bool = false
+			for q: Vector2 in _box_points(shape.transform, box.size):
+				road = road or MapBuilder._near_carriageway(q, 0.0)
+				kc = kc or _in_keep(q)
+			if road:
+				col_road += 1
+				print("  collider on a carriageway at ", shape.transform.origin, " size ", box.size)
+			if kc:
+				col_keep += 1
+				print("  collider in a keep-clear disc at ", shape.transform.origin, " size ", box.size)
+	_check(n_boxes > 20 and col_road == 0, "no collider box touches a carriageway (%d of %d)" % [col_road, n_boxes])
+	_check(col_keep == 0, "no collider box in a keep-clear disc (%d of %d)" % [col_keep, n_boxes])
+	# every mesh vertex of the layer (cells, infill, market) clear of the cinematic stages; no low (< 2.4 m) overhead
+	# triangle 0.3 m inside a carriageway (you would ride through it)
+	var near_cine: int = 0
+	var low_on_road: int = 0
+	var meshes: Array = []
+	_collect(layer, meshes)
+	for n: Node in meshes:
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var xf: Transform3D = _world_xf(mi, layer)
+			for si: int in range(mi.mesh.get_surface_count()):
+				var v: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var idx: PackedInt32Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] if mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				for i: int in range(v.size()):
+					var w: Vector3 = xf * v[i]
+					for c: Vector2 in cine:
+						if Vector2(w.x, w.z).distance_to(c) < 45.0:
+							near_cine += 1
+				if n.name.begins_with("Cell_") and idx.is_empty():
+					for i: int in range(0, v.size() - 2, 3):
+						var ct: Vector3 = xf * ((v[i] + v[i + 1] + v[i + 2]) / 3.0)
+						if ct.y < 2.4 and MapBuilder._near_carriageway(Vector2(ct.x, ct.z), -0.3):
+							low_on_road += 1
+							if low_on_road <= 5:
+								print("  low triangle on a carriageway at ", ct)
+	_check(low_on_road == 0, "no low overhead triangle on a carriageway (%d)" % low_on_road)
+	# POI sign labels: 45 m from every stage; the post-mounted boards (label below 3 m) off the carriageways and outside
+	# every map building
+	var lab_cine: int = 0
+	var post_bad: int = 0
+	var posts: int = 0
+	for n: Node in meshes:
+		if n is Label3D:
+			var lp: Vector3 = (n as Label3D).position
+			var q := Vector2(lp.x, lp.z)
+			for c: Vector2 in cine:
+				if q.distance_to(c) < 45.0:
+					lab_cine += 1
+			if lp.y < 3.0:
+				posts += 1
+				var bad: bool = MapBuilder._near_carriageway(q, 0.3) or _building_at(q) != 0
+				if bad:
+					post_bad += 1
+					print("  post-mounted POI board on a road or in a building: ", (n as Label3D).text, " ", q)
+	_check(lab_cine == 0, "no POI label within 45 m of a cinematic stage (%d)" % lab_cine)
+	_check(post_bad == 0, "post-mounted POI boards on clear ground (%d of %d)" % [post_bad, posts])
+	_check(near_cine == 0, "no overhead vertex within 45 m of a cinematic stage (%d)" % near_cine)
+	# visibility ranges
+	var no_range: int = 0
+	var n_geo: int = 0
+	for n: Node in meshes:
+		if n is GeometryInstance3D:
+			n_geo += 1
+			var gi := n as GeometryInstance3D
+			if gi.visibility_range_end <= 0.0 or gi.visibility_range_end > 300.0:   # brief: visibility 300 m
+				no_range += 1
+	_check(n_geo > 20 and no_range == 0, "every mesh has a visibility range (%d of %d without)" % [no_range, n_geo])
+	# density sets
+	StreetLayer.set_density("đông")
+	var dense: int = layer.visible_ground_count()
+	var bulbs_dense: int = _visible_bulb_verts(layer)
+	StreetLayer.set_density("thưa")
+	var thin: int = layer.visible_ground_count()
+	var share: float = float(thin) / float(maxi(dense, 1))
+	_check(share >= 0.45 and share <= 0.75, "phố thưa shows %d of %d ground props (%.2f)" % [thin, dense, share])
+	_check(layer.market_extra != null and not layer.market_extra.visible, "phố thưa hides the market extras")
+	# in phố thưa every string light still shown hangs over a stall still shown (within 2.5 m of its geometry)
+	var stall_cells: Dictionary = {}
+	var bulb_pts: Array = []
+	var mk: Array = []
+	_collect(layer.market, mk)
+	for n: Node in mk:
+		if n is MeshInstance3D and _shown(n, layer.market):
+			var v: PackedVector3Array = (n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for w: Vector3 in v:
+				if n.name.contains("Bulbs"):
+					bulb_pts.append(Vector2(w.x, w.z))
+				elif w.y < 2.0:
+					stall_cells[Vector2i(floori(w.x), floori(w.z))] = true
+	var floating: int = 0
+	for q: Vector2 in bulb_pts:
+		var ok: bool = false
+		for dx: int in range(-3, 4):
+			for dz: int in range(-3, 4):
+				if stall_cells.has(Vector2i(floori(q.x) + dx, floori(q.y) + dz)):
+					ok = true
+		if not ok:
+			floating += 1
+	_check(bulb_pts.size() > 0 and floating == 0, "phố thưa: no string light without its stall (%d of %d bulb vertices)" % [floating, bulb_pts.size()])
+	# and the lights thin with the stalls: one string per stall or truck shown
+	var units: int = int(s.get("market_stalls", 0)) + int(s.get("market_trucks", 0))
+	var units_thin: int = int(s.get("market_base", 0)) + int(s.get("market_trucks", 0))
+	_check(bulb_pts.size() * units == bulbs_dense * units_thin, "phố thưa shows the string lights of %d of %d stalls (%d of %d bulb vertices)" % [units_thin, units, bulb_pts.size(), bulbs_dense])
+	StreetLayer.set_density("đông")
+	_check(layer.market_extra.visible, "phố đông shows the market extras")
+	_check(not StreetLayer.set_density("x"), "unknown density set refused")
+	# the LookSwitch row ([Shift+F10]): pick "street" reaches the live layer, never saved headless
+	_check(LookSwitch.pick("street", "thưa", false) and StreetLayer.density_set == "thưa" and not layer.market_extra.visible, "LookSwitch picks phố thưa")
+	_check(LookSwitch.describe("street") == "LOOK · phố thưa · bớt quán xá", "street label: %s" % LookSwitch.describe("street"))
+	_check(not LookSwitch.pick("street", "x", false), "LookSwitch refuses an unknown street set")
+	_check(LookSwitch.pick("street", "đông", false) and layer.market_extra.visible, "LookSwitch picks phố đông")
+	_check(LookSwitch.has_row("street") and String((LookSwitch._rows["street"] as Dictionary)["default"]) == StreetLayer.DENSITY_DEFAULT, "the street row is a LookSwitch row (add_row from StreetLayer), same default")
+	var row_sets: Dictionary = (LookSwitch._rows["street"] as Dictionary)["sets"]
+	_check(row_sets.keys() == StreetLayer.DENSITY_SETS.keys(), "the look row lists the density sets")
+	# [Shift+F10] until [F10] drives the street row, then [F10] cycles the density (the key node's own cycle)
+	LookSwitch.drive = LookSwitch.DRIVE_AUTO
+	var guard: int = 0
+	while LookSwitch.drive != "street" and guard < 10:
+		LookSwitch.next_drive()
+		guard += 1
+	var ls := LookSwitch.new()
+	ls.cycle()
+	_check(StreetLayer.density_set == "thưa" and not layer.market_extra.visible, "[Shift+F10] to the street row, then [F10] thins the street")
+	ls.cycle()
+	_check(StreetLayer.density_set == "đông" and layer.market_extra.visible, "[F10] again: phố đông")
+	ls.free()
+	LookSwitch.drive = LookSwitch.DRIVE_AUTO
+	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
+	# POIs
+	var owned: int = 0
+	var wrong: int = 0
+	for p: Dictionary in md.pois():
+		if StreetLayer.owns_poi(p, md):
+			owned += 1
+			if not StreetLayer.SHOP_KINDS.has(str(p.get("kind", ""))):
+				wrong += 1
+		elif str(p.get("kind", "")) == "bus_stop" and StreetLayer.owns_poi(p, md):
+			wrong += 1
+	_check(owned >= 10 and wrong == 0, "owned POIs are shops in scope (%d owned)" % owned)
+	_check(int(s.get("poi_signs", 0)) == owned, "one sign per owned POI (%d signs, %d owned)" % [int(s.get("poi_signs", 0)), owned])
+	_check(not StreetLayer.owns_poi({"kind": "university", "x": 0.0, "z": 0.0, "display": "x"}, md), "a university is never owned")
+	# scope
+	_check(StreetLayer.in_scope(Vector2(3910.0, -409.0), md), "VGP centre in scope")
+	_check(StreetLayer.in_scope(Vector2(2034.0, -155.0), md), "NVT junction in scope")
+	_check(not StreetLayer.in_scope(Vector2(-2000.0, 2000.0), md), "far away out of scope")
+	# atlas tables
+	var tab_ok: bool = true
+	for t: Array in [StreetLayer.WORDS_NX, StreetLayer.WORDS_NVT, StreetLayer.WORDS_VGP]:
+		for e: Array in t:
+			if int(e[0]) < 0 or int(e[0]) >= StreetLayer.BOARDS or int(e[1]) >= StreetLayer.BOARDS or int(e[3]) < 0 or int(e[3]) >= StreetLayer.LIGHTBOXES:
+				tab_ok = false
+	_check(tab_ok, "sign tables inside the atlas")
+	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
+	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1024, "atlas loads 2048 x 1024")
+	# texture memory: S3TC where the compressor exists (both atlases about 2.8 MB), else the RGBA8 fallback (about 14 MB)
+	var img := Image.load_from_file("res://assets/textures/street_signs.png")
+	StreetLayer.compress_image(img)
+	print("  atlas format %d compressed %s, both atlases %.2f MB" % [img.get_format(), str(img.is_compressed()), float(StreetLayer._atlas_bytes) / 1048576.0])
+	_check(img.has_mipmaps() and img.get_width() == 2048, "compress_image keeps the size and makes mipmaps")
+	_check(not img.is_compressed() or StreetLayer._atlas_bytes < 4 * 1048576, "compressed atlases under 4 MB (%d bytes)" % StreetLayer._atlas_bytes)
+	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
+	layer.free()
+	# the attach path: the data on a worker, the commit sliced over frames from the layer's own _process (then off)
+	sliced = StreetLayer.attach(null) as StreetLayer
+	root.add_child(sliced)
+
+
+var sliced: StreetLayer = null
+var frames: int = 0
+
+
+func _process(_delta: float) -> bool:
+	if sliced == null:
+		return false
+	frames += 1
+	if not sliced.is_built() and frames < 3000:
+		return false
+	var st: Dictionary = sliced.stats
+	print("  attach: build_ms %s main_ms %s commit_frames %s commit_worst_ms %s" % [st.get("build_ms"), st.get("main_ms"), st.get("commit_frames"), st.get("commit_worst_ms")])
+	_check(sliced.is_built(), "attach builds the layer")
+	_check(int(st.get("commit_frames", 0)) > 3, "the commit is sliced over frames (%d)" % int(st.get("commit_frames", 0)))
+	_check(float(st.get("commit_worst_ms", 99.0)) < 16.0, "no commit frame over 16 ms headless (worst %.2f ms, target 8)" % float(st.get("commit_worst_ms", 99.0)))
+	_check(not sliced.is_processing(), "the layer stops processing once committed")
+	_check(sliced.get_node_or_null("StreetCols") != null and sliced.get_node("Overhead").get_child_count() == int(st.get("cells", -1)), "every cell committed")
+	_finish(sliced)
+	sliced = null
+	return true
+
+
+## True when n and every parent below `top` are visible (the market itself is night only, so it is not asked).
+func _shown(n: Node, top: Node) -> bool:
+	var q: Node = n
+	while q != null and q != top:
+		if q is Node3D and not (q as Node3D).visible:
+			return false
+		q = q.get_parent()
+	return true
+
+
+## Vertices of the market's string lights shown now.
+func _visible_bulb_verts(layer: StreetLayer) -> int:
+	var mk: Array = []
+	_collect(layer.market, mk)
+	var n: int = 0
+	for m: Node in mk:
+		if m is MeshInstance3D and m.name.contains("Bulbs") and _shown(m, layer.market):
+			n += ((m as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	return n
+
+
+var bld_polys: Array = []          # [Rect2, PackedVector2Array, int id]
+var bld_hash: Dictionary = {}      # Vector2i (32 m) -> Array[int]
+
+
+## Every map building as MapBuilder builds its walls, hashed by 32 m cell: OSM outlines as stored, Microsoft footprints
+## as MapBuilder.msft_footprints clips them (off the roads and footways; the raw outline reaches over the pavement).
+func _index_buildings(md: MapData) -> void:
+	var msft_regions: Dictionary = {}
+	for b: Dictionary in md.buildings():
+		if MapBuilder.is_msft(b):
+			msft_regions[str(b.get("region", ""))] = true
+			continue
+		_add_bld(MapBuilder._open(MapData.poly(b.get("outer", []))), int(b.get("id", 0)))
+	for region: String in msft_regions.keys():
+		for e: Array in MapBuilder.msft_footprints(md, region):
+			for piece: PackedVector2Array in e[1]:
+				_add_bld(piece, int((e[0] as Dictionary).get("id", 0)))
+
+
+func _add_bld(o: PackedVector2Array, id: int) -> void:
+	if o.size() < 3:
+		return
+	var bb: Rect2 = MapBuilder._bbox(o)
+	var i: int = bld_polys.size()
+	bld_polys.append([bb.grow(0.01), o, id])
+	for gx: int in range(floori(bb.position.x / 32.0), floori(bb.end.x / 32.0) + 1):
+		for gy: int in range(floori(bb.position.y / 32.0), floori(bb.end.y / 32.0) + 1):
+			var k := Vector2i(gx, gy)
+			if not bld_hash.has(k):
+				bld_hash[k] = []
+			(bld_hash[k] as Array).append(i)
+
+
+## The id of the map building whose polygon holds q, 0 for none.
+func _building_at(q: Vector2) -> int:
+	for i: int in bld_hash.get(Vector2i(floori(q.x / 32.0), floori(q.y / 32.0)), []):
+		if (bld_polys[i][0] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, bld_polys[i][1]):
+			return int(bld_polys[i][2])
+	return 0
+
+
+## The keep-clear discs of the data: the baked cinematic stages 45 m, bus stops 8 m, the spawn 30 m, the side-activity
+## starts 8 m.
+func _keep_discs(md: MapData, cine: PackedVector2Array) -> void:
+	keep.clear()
+	for c: Vector2 in cine:
+		keep.append([c, 45.0])
+	for p: Dictionary in md.pois():
+		if str(p.get("kind", "")) == "bus_stop":
+			keep.append([Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))), 8.0])
+	var sp: Transform3D = md.spawn_transform()
+	keep.append([Vector2(sp.origin.x, sp.origin.z), 30.0])
+	for s: Dictionary in StorySideActivities.spots():
+		var at: Variant = s.get("at")
+		if at is Vector3:
+			keep.append([Vector2((at as Vector3).x, (at as Vector3).z), 8.0])
+
+
+func _in_keep(q: Vector2) -> bool:
+	for e: Array in keep:
+		if q.distance_to(e[0]) < float(e[1]):
+			return true
+	return false
+
+
+## Footprint points of a box shape (local x and z, 0.5 m grid) in map coordinates.
+func _box_points(xf: Transform3D, size: Vector3) -> Array:
+	var out: Array = []
+	var nx: int = maxi(2, ceili(size.x / 0.5))
+	var nz: int = maxi(2, ceili(size.z / 0.5))
+	for i: int in range(nx + 1):
+		for k: int in range(nz + 1):
+			var wp: Vector3 = xf * Vector3(size.x * (float(i) / float(nx) - 0.5), 0.0, size.z * (float(k) / float(nz) - 0.5))
+			out.append(Vector2(wp.x, wp.z))
+	return out
+
+
+## A node's transform relative to the layer (the layer sits at the origin).
+func _world_xf(n: Node3D, layer: Node3D) -> Transform3D:
+	var xf: Transform3D = n.transform
+	var p: Node = n.get_parent()
+	while p != null and p != layer:
+		if p is Node3D:
+			xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	return xf
+
+
+func _collect(n: Node, out: Array) -> void:
+	out.append(n)
+	for c: Node in n.get_children():
+		_collect(c, out)
+
+
+func _finish(layer: Node) -> void:
+	if layer != null:
+		layer.free()
+	if fails.is_empty():
+		print("SUCCESS test_street_layer")
+	else:
+		print("FAIL test_street_layer: ", fails.size())
+	quit(0 if fails.is_empty() else 1)

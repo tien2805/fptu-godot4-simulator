@@ -2,7 +2,7 @@
 # Headless test of the Q3 VFX pool (plan 2026-10-29-q3-look.md Task 3):
 #   A: the pool joins the group "fx_pool" (FxPool.find), prebuilds every kind's budget of CPUParticles3D;
 #   B: every kind spawns at the position; dust / dust_ring / smoke / fire / rain_burst stay upright whatever dir is,
-#      sparks / debris / splash / speed_lines / nitro_flame follow dir; unknown kinds are refused;
+#      sparks / debris / splash / speed_lines / nitro_flame / confetti follow dir; unknown kinds are refused;
 #   C: spawning past the budget never adds emitters: the one that frees soonest is reused (steals counted);
 #   D: no object is created by 200 spawns + clock steps (Performance OBJECT_COUNT), no node is added;
 #   E: continuous kinds stop emitting after their duration, every emitter frees after its particles' life;
@@ -12,7 +12,7 @@
 # Run: godot --headless --path . --script tests/test_fx_pool.gd
 extends SceneTree
 
-const MAX_PARTICLES: int = 800
+const MAX_PARTICLES: int = 860   # Wave 8 mischief: +80 for the two confetti emitters (spec 9.4: 2 x 40), was 800
 
 var done: bool = false
 var frame: int = 0
@@ -40,7 +40,7 @@ func _on_frame() -> void:
 		if not part.call():
 			return
 	done = true
-	print("SUCCESS: FX pool: 10 kinds, budgets held, oldest reused, no allocation per spawn, continuous kinds stop on time")
+	print("SUCCESS: FX pool: 11 kinds, budgets held, oldest reused, no allocation per spawn, continuous kinds stop on time")
 	quit(0)
 
 
@@ -71,7 +71,7 @@ func _part_a() -> bool:
 		total += int(FxPool.KINDS[k]["budget"])
 		if not _check(_emitters(k).size() == pool.budget(k), "kind %s: %d emitters, budget %d" % [k, _emitters(k).size(), pool.budget(k)]):
 			return false
-	if not _check(FxPool.KINDS.size() == 10 and pool.emitter_count() == total and pool.get_child_count() == total, "emitter count %d / %d" % [pool.emitter_count(), total]):
+	if not _check(FxPool.KINDS.size() == 11 and pool.emitter_count() == total and pool.get_child_count() == total, "emitter count %d / %d" % [pool.emitter_count(), total]):
 		return false
 	for c: Node in pool.get_children():
 		if not _check(c is CPUParticles3D and not (c as CPUParticles3D).emitting and not (c as CPUParticles3D).local_coords, "emitter %s not an idle world-space CPUParticles3D" % c.name):
@@ -94,7 +94,7 @@ func _part_b() -> bool:
 		var cont: bool = float(FxPool.KINDS[k]["dur"]) > 0.0
 		if not _check(e.emitting and e.one_shot == (not cont), "%s: emitting %s one_shot %s" % [k, str(e.emitting), str(e.one_shot)]):
 			return false
-	for k: String in ["sparks", "debris", "splash", "speed_lines", "nitro_flame"]:
+	for k: String in ["sparks", "debris", "splash", "speed_lines", "nitro_flame", "confetti"]:
 		if not _check(not FxPool.UP_KINDS.has(k), "%s must follow dir" % k):
 			return false
 	for k: String in ["dust", "dust_ring", "smoke", "fire", "rain_burst"]:

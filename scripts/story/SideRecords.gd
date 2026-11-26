@@ -9,13 +9,33 @@ extends RefCounted
 
 const SECTION: String = "side"
 
+## A read batch (begin_read / end_read, nested): all() and best() read the unlock file once for the whole batch (a
+## page or map refresh asks for every spot). record() drops the batch's copy.
+static var _batch: int = 0
+static var _cached: Variant = null
+
+
+static func begin_read() -> void:
+	_batch += 1
+
+
+static func end_read() -> void:
+	_batch = maxi(_batch - 1, 0)
+	if _batch == 0:
+		_cached = null
+
 
 static func best(id: String) -> Dictionary:
+	if _batch > 0:
+		var c: Variant = all().get(id, {})
+		return (c as Dictionary).duplicate() if c is Dictionary else {}
 	var v: Variant = StoryChapters._load(StoryChapters.unlocks_path).get_value(SECTION, id, {})
 	return (v as Dictionary).duplicate() if v is Dictionary else {}
 
 
 static func all() -> Dictionary:
+	if _batch > 0 and _cached is Dictionary:
+		return _cached
 	var cfg: ConfigFile = StoryChapters._load(StoryChapters.unlocks_path)
 	var out: Dictionary = {}
 	if cfg.has_section(SECTION):
@@ -23,6 +43,8 @@ static func all() -> Dictionary:
 			var v: Variant = cfg.get_value(SECTION, k, {})
 			if v is Dictionary:
 				out[k] = v
+	if _batch > 0:
+		_cached = out
 	return out
 
 
@@ -43,7 +65,10 @@ static func beats(res: Dictionary, old: Dictionary) -> bool:
 static func record(id: String, res: Dictionary) -> bool:
 	if StoryChapters._guarded(StoryChapters.unlocks_path) or id == "":
 		return false
+	_cached = null
 	var cfg: ConfigFile = StoryChapters._load(StoryChapters.unlocks_path)
+	if bool(StoryChapters._unread.get(StoryChapters.unlocks_path, false)):
+		return false                         # the file is held by another program: writing would wipe it
 	var old: Variant = cfg.get_value(SECTION, id, {})
 	var od: Dictionary = (old as Dictionary) if old is Dictionary else {}
 	var runs: int = int(od.get("runs", 0)) + 1
@@ -51,7 +76,7 @@ static func record(id: String, res: Dictionary) -> bool:
 	var keep: Dictionary = res.duplicate() if nb else od.duplicate()
 	keep["runs"] = runs
 	cfg.set_value(SECTION, id, keep)
-	cfg.save(StoryChapters.unlocks_path)
+	StoryChapters._save(cfg, StoryChapters.unlocks_path)   # atomic, keeps the .bak (SaveFile.write)
 	return nb
 
 

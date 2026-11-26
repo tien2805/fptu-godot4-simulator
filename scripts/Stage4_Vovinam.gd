@@ -1,182 +1,903 @@
 # File: res://scripts/Stage4_Vovinam.gd
-# MÀN 4: VOVINAM ĐẠI CHIẾN
-#   Pha 1: Rhythm lane 3 vòng nhanh dần (85/110/135 BPM, trống võ đường đánh từng phách), Perfect/Good/Miss, combo x1-x4,
-#          3 Miss liên tiếp = hít đất mash [SPACE]; vòng 3 phải ≥70% trúng mới được thi finisher.
-#   Pha 2: Finisher ĐÒN CHÂN KẸP CỔ SỐ 21 = chuỗi 5 bước: giữ [W] lấy đà -> [SPACE] đúng vòng ->
-#          [←][→] luân phiên 6 lần -> [SPACE] kẹp -> [↓] quật. Sai bước nào ngã, làm lại từ đầu, -3s.
-#   Thành công: slow-motion, camera zoom, nộm ngã cinematic.
+# MÀN 4: VÕ ĐƯỜNG VOVINAM (Wave 9 stream dojo, spec 2026-11-17-waves-8-9-master-design.md 8.4).
+# The courtyard dojo stays (the master on his podium, eight peers in blue, the tournament banner, the drum on every beat,
+# the slow-motion finisher camera); the rhythm lane is gone. The hero fights on the real fight engine: a standalone
+# ThirdPersonController and a MeleeFight (bare hands, one attacker at a time, no checkpoints) whose PlayerCombat is the
+# one of every street fight, against a padded partner in blue (MeleeEnemy archetype "clone", AI off: the drill drives him
+# with force_attack / force_block / force_daze / force_stagger).
+# A session is one class level (StageShell.level(); 1 outside a class). Levels 1 to 4 are a Drill (scripts/stage/Drill.gd):
+# for each call the master shouts it and shows it on the training dummy for one bar (two beats on the drum), then the
+# banner shows the input and the partner feeds the matching attack; the call is answered by the real combat signals
+# (hit_landed, countered, finisher, a roll through a red strike, a throw, a chair picked up and swung); a missed call
+# comes again once, then counts as a miss. Level 5 is the belt exam (spar, then the #21 finisher as five tells).
+# Dễ: the bars 30 % longer (Drill "slow"). The class's free miss (Linh: "lỗi đầu tiên của buổi không bị tính") forgives
+# the session's first mistake: a call redone then counts as answered first time, a call missed as answered (FREE_CREDIT
+# in the score); late ("TRỄ 5 PHÚT") needs one call more. The pass: the count the HUD shows ("Đạt X/N · cần P", the
+# forgiven miss included) and gate_pct() >= RANK_B (the repeats and the hits, never the answer times). The rank: calls answered (first try or on the repeat), how fast, the hits taken (pct(): S 90 %, A 75 %, B 60 %;
+# lower fails). The result goes through StageShell.finish; shell_retry() starts the level again in place.
 class_name Stage4_Vovinam
 extends Node3D
 
-@onready var rhythm_panel: PanelContainer = $HUD/RhythmPanel
-@onready var rhythm_vbox: VBoxContainer = $HUD/RhythmPanel/VBox
-@onready var command_label: Label = $HUD/RhythmPanel/VBox/CommandLabel
-@onready var target_key_label: Label = $HUD/RhythmPanel/VBox/KeyLabel
-@onready var combo_label: Label = $HUD/RhythmPanel/VBox/ComboLabel
-@onready var finisher_panel: PanelContainer = $HUD/FinisherPanel
-@onready var finisher_vbox: VBoxContainer = $HUD/FinisherPanel/VBox
-@onready var finisher_label: Label = $HUD/FinisherPanel/VBox/Label
-@onready var power_bar: ProgressBar = $HUD/FinisherPanel/VBox/PowerBar
-@onready var execute_btn: Button = $HUD/FinisherPanel/VBox/ExecuteButton
-@onready var top_title: Label = $HUD/TopTitle/Label
+const STAGE_ID: int = 4
+const PLAYER_START := Vector3(0.0, 0.12, 2.6)
+const PARTNER_AT := Vector3(0.0, 0.12, 0.9)
+const CHAIR_AT := Vector3(-1.0, 0.12, 1.9)
+const DUMMY_AT := Vector3(1.7, 0.8, -4.0)
+const SLOW_EASY: float = 1.3
+const DEMO_BEATS: int = 2
+const GAP_S: float = 0.45
+const FEED_LEAD_BEATS: float = 0.5        # the partner's strike starts half a beat after the banner opens
+const DODGE_GRACE_S: float = 0.6          # a red strike that whiffs within this long after a roll counts as rolled through
+const RESTRIKE_GAP_S: float = 0.35        # "Đỡ rồi phản!": a punch not countered, the partner punches again after this...
+const RESTRIKE_NEED_S: float = 0.9        # ...when the window still has this long (wind-up + impact + a reaction)
+const HEAVY_NEED_S: float = 1.1           # "Lăn né!": a red strike that landed comes again when the window has this long
+                                          #   (the red tell + the impact + a reaction: on Dễ's longer bars)
+const DRUM_DB: float = -3.0
+const DRUM_ACCENT_DB: float = 0.0
+const RANK_S: float = 90.0
+const RANK_A: float = 75.0
+const RANK_B: float = 60.0
+const REPEAT_CREDIT: float = 0.5          # a call answered on its repeat
+const FREE_CREDIT: float = 0.6            # a missed call the class's free miss forgives
+const HIT_PCT: float = 1.5                # per hit taken
+const HIT_PCT_MAX: float = 12.0
+const HOME_NEAR_M: float = 2.4            # the hero farther than this from the partner's mark (a roll, a throw): the
+const HOME_STEP_M: float = 1.5            #   partner steps up to this far in front of him for the next call
+const MAT_MIN := Vector2(-3.2, -2.6)      # where the partner may stand (x, z): the mat in front of the podium
+const MAT_MAX := Vector2(3.2, 3.4)
+const SLOW_PCT: float = 25.0              # x the mean answer time (share of the window)
+const HP_FLOOR: float = 0.35               # the drill's padded partner never knocks the hero out: under this share of his
+const HP_BACK: float = 0.6                 #   HP the master steps in ("Thở đi!") and he is back to this share
+const T_TITLE: String = "MÀN 4 · VÕ ĐƯỜNG VOVINAM"
+const T_LEVEL: String = "Cấp %d · %s"
+const T_PROGRESS: String = "Đạt %d/%d · cần %d"
+const T_FREE: String = "Miễn lỗi: %d"
+const T_FORGIVEN: String = "Lỗi này được miễn."
+const T_LATE: String = "Trễ 5 phút: cần thêm 1 lượt"
+const T_DEMO: String = "Thầy làm mẫu..."
+const T_AGAIN: String = "Làm lại!"
+const T_OK: String = "ĐẠT!"
+const T_MISS: String = "TRƯỢT"
+const T_PARTNER: String = "Đồng môn"
+const T_TIP: String = "Nhìn tay thầy trước, banner hiện phím thì làm theo ngay."
+const T_SPAR: String = "Đối luyện: còn %d người"
+const T_TELLS: String = "Đòn 21: %d/%d · cần %d"
+## The pass check's reason (gate_pct): the score without the answer times and what cost it (T_WHY_*, joined by ", ").
+const T_SCORE: String = "Điểm %d %%, cần %d %%: %s."
+const T_WHY_MISSED: String = "%d lượt hụt"
+const T_WHY_REDONE: String = "%d lượt phải làm lại"
+const T_WHY_HITS: String = "%d lần bị đánh trúng"
+const T_WHY_SPAR_HITS: String = "%d lần bị đánh trúng khi đối luyện"
+const T_HUD_REDONE: String = " · làm lại %d"
+const T_HUD_ID: String = " · %s %d/%d"         # a level's per-call pass count (level 2: the counters)
+const T_ID_SHORT: Dictionary = {"counter": "phản đòn", "dodge": "lăn né", "dodge_throw": "né rồi quật"}
+const T_HUD_SPAR_HITS: String = " · trúng đòn %d/%d"
+const T_WHY_SPAR_MAX: String = "Bị trúng %d đòn khi đối luyện, tối đa %d."
+const SPAR_HITS_EASY: int = 2
+const T_HUD_HITS: String = " · trúng đòn %d"
+const T_BREATHE: String = "THẦY: Dừng! Thở đi, rồi làm tiếp."
+const T_EXAMINER: String = "Huynh trưởng"
+const T_TIP_EXAM: String = "Đối luyện: đỡ đòn vàng, lăn đòn đỏ. Đòn 21: nhìn huynh trưởng, bấm đúng phím trong 0,9 giây."
+# Level 5, the belt exam: the spar (three partners, two at once), then the #21 finisher as five tells on the examiner.
+const SPAR_AT: Array[Vector3] = [Vector3(-2.4, 0.12, -0.4), Vector3(0.0, 0.12, -1.0), Vector3(2.4, 0.12, -0.4)]
+## Thường: the spar partners fight like the trained students of the street Vovinam fights (SideVovinam.STUDENT: quicker,
+## more often, harder, a guard); Dễ: the plain clone.
+const SPAR_STUDENT: Dictionary = {"light_dmg": 14.0, "heavy_dmg": 30.0, "windup": 0.24, "think": Vector2(0.35, 0.9),
+	"cooldown": Vector2(0.5, 1.2), "heavy_chance": 0.35, "block_chance": 0.3, "chain": 2, "stagger_max": 75.0}
+const SPAR_PAR_S: float = 9.0             # the spar's time for the full time share of the exam's rank
+const SPAR_HITS_ZERO: float = 6.0         # hits taken in the spar that leave nothing of its hits share
+const EXAM_TELL_W: float = 50.0           # the exam's rank: the tells 50 %, the hits taken in the spar 30 %, its time 20 %
+const EXAM_HITS_W: float = 30.0
+const EXAM_TIME_W: float = 20.0
+const TELL_GAP_S: float = 0.6
+const LEAN_RAD: float = 0.3
+const CINE_S: float = 2.6                 # the kept #21 cinematic (game time, the slow motion stretches it)
+## The five tells of the #21 (spec 8.4): 0.9 s each (x 1.3 on Dễ), one retry each, no demonstration.
+const TELLS: Dictionary = {
+	"tell_a": {"say": "Nghiêng trái!", "key": "[A]", "need": {"key_a": 1}, "secs": 0.9, "pose": "lean_l"},
+	"tell_d": {"say": "Nghiêng phải!", "key": "[D]", "need": {"key_d": 1}, "secs": 0.9, "pose": "lean_r"},
+	"tell_space": {"say": "Nhấc chân!", "key": "[Space]", "need": {"key_space": 1}, "secs": 0.9, "pose": "leg"},
+	"tell_q": {"say": "Nó chụp tới!", "key": "[Q]", "need": {"key_q": 1}, "secs": 0.9, "pose": "grab"},
+	"tell_e": {"say": "Sơ hở!", "key": "[E]", "need": {"key_e": 1}, "secs": 0.9, "pose": "open"},
+}
+const TELL_KEYS: Dictionary = {KEY_A: "key_a", KEY_LEFT: "key_a", KEY_D: "key_d", KEY_RIGHT: "key_d", KEY_SPACE: "key_space",
+	KEY_Q: "key_q", KEY_E: "key_e"}
+const INK := Color("#1B0F33")
+const GOLD := Color("#FFD23F")
+const CYAN := Color("#8FF6FF")
+const GREEN := Color("#9BEA7A")
+const RED := Color("#FF5F7E")
+
+## call id -> the master's shout, the input line, what answers it, the window (beats), the partner's feed, the demo.
+const CALLS: Dictionary = {
+	"punch3": {"say": "Đấm ba đòn!", "key": "chuột trái x3", "need": {"light": 3}, "beats": 3, "feed": "", "demo": "punch"},
+	"kick": {"say": "Đá tạt!", "key": "chuột phải phá thủ", "need": {"guard_break": 1}, "beats": 2, "feed": "guard",
+		"demo": "kick"},
+	"finish": {"say": "Hạ gục!", "key": "[E] khi nó choáng", "need": {"finisher": 1}, "beats": 2, "feed": "daze",
+		"demo": "finish"},
+	"counter": {"say": "Đỡ rồi phản!", "key": "[Q] khi viền vàng sáng", "need": {"counter": 1}, "beats": 4,
+		"feed": "light", "demo": "block", "fed": true},
+	"dodge": {"say": "Lăn né!", "key": "[Space] khi đòn đỏ", "need": {"dodge": 1}, "beats": 3, "feed": "heavy",
+		"demo": "roll", "fed": true},
+	"throw": {"say": "Quật!", "key": "[E] khi nó loạng choạng", "need": {"throw": 1}, "beats": 3, "feed": "stagger",
+		"demo": "throw"},
+	"chair": {"say": "Nhặt ghế!", "key": "[E] nhặt ghế rồi đánh 2 cái", "need": {"pick": 1}, "then": {"prop_hit": 2},
+		"beats": 7, "feed": "chair", "demo": "chair"},
+	"dodge_throw": {"say": "Né rồi quật!", "key": "[Space] né đòn đỏ, rồi [E]", "need": {"dodge": 1},
+		"then": {"throw": 1}, "beats": 5, "feed": "heavy", "demo": "roll", "fed": true},
+}
+## The levels (spec 8.4). "pass": calls to answer; "pass_id": per call id as well (both on the HUD); level 5
+## "spar_hits_max": the hits the spar may land on the hero (Dễ: SPAR_HITS_EASY more; one more fails the exam at once).
+## Fix round B1/B2 (the pass on the HUD's counts, the latency in the rank only; sim_dojo perks off and on): level 1
+## every call (spec 6 of 8), level 2 all six counters (spec 5), level 3 8 of 10 (spec 7) with 3 of the 4 rolls, level 4
+## all three "Né rồi quật", level 5 at most SPAR_HITS_MAX hits in the spar.
+const LEVELS: Array[Dictionary] = [
+	{"name": "Đai vàng", "bpm": 100.0, "pass": 8,
+		"calls": ["punch3", "punch3", "kick", "punch3", "kick", "kick", "finish", "finish"]},
+	{"name": "Đỡ rồi phản", "bpm": 104.0, "pass": 8, "pass_id": {"counter": 6},
+		"calls": ["counter", "counter", "counter", "punch3", "counter", "kick", "counter", "finish", "counter", "punch3"]},
+	{"name": "Đòn đỏ thì né", "bpm": 100.0, "pass": 8, "pass_id": {"dodge": 3},
+		"calls": ["dodge", "counter", "dodge", "punch3", "counter", "dodge", "counter", "punch3", "dodge", "counter"]},
+	{"name": "Quật và đồ nghề", "bpm": 108.0, "pass": 6, "pass_id": {"dodge_throw": 3},
+		"calls": ["throw", "throw", "chair", "throw", "dodge_throw", "chair", "dodge_throw", "dodge_throw"]},
+	{"name": "Thi lên đai", "bpm": 108.0, "spar": true, "pass": 4, "spar_hits_max": 2,
+		"tells": ["tell_a", "tell_d", "tell_space", "tell_q", "tell_e"]},
+]
 
 @onready var dummy: Node3D = $Arena/TrainingDummy
 @onready var dummy_body: CSGCylinder3D = $Arena/TrainingDummy/DummyBody
 @onready var dummy_head: CSGSphere3D = $Arena/TrainingDummy/DummyHead
-@onready var player_fighter: Node3D = $Arena/PlayerFighter
-@onready var fighter_body: CSGCylinder3D = $Arena/PlayerFighter/Body
-@onready var fighter_head: CSGSphere3D = $Arena/PlayerFighter/Head
 @onready var mat_pad: CSGBox3D = $Arena/MatPad
 @onready var camera: Camera3D = $Camera3D
 @onready var hud: CanvasLayer = $HUD
 
-@onready var modal_overlay: ColorRect = $HUD/ModalOverlay
-@onready var modal_title: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/TitleLabel
-@onready var modal_sub: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/SubLabel
-@onready var next_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/NextButton
-@onready var menu_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/MenuButton
-@onready var retry_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/RetryButton
-
-enum State { INTRO, RHYTHM, PUSHUP, BREAK, FINISHER, CINEMATIC, DONE }
-
-const ROUNDS: Array = [
-	{"bpm": 85, "notes": 8, "name": "VÒNG 1 – KHỞI ĐỘNG"},
-	{"bpm": 110, "notes": 10, "name": "VÒNG 2 – NHANH HƠN!"},
-	{"bpm": 135, "notes": 12, "name": "VÒNG 3 – HẾT TỐC LỰC! (cần ≥70% trúng)"}
-]
-const APPROACH_TIME: float = 1.8
-const PERFECT_WIN: float = 0.07
-const GOOD_WIN: float = 0.15
-const FINISHER_TIME: float = 30.0
-## Nhịp trống (spec H-D8: không còn nhạc code): 2 tiếng đếm vào + một tiếng trống đúng mỗi nốt (mỗi phách của vòng).
-const DRUM_COUNT_IN: int = 2
-const DRUM_DB: float = -3.0
-const DRUM_ACCENT_DB: float = 0.0
-## Nhạc nền lúc đánh nhịp: tension thấp = nhỏ hơn ~4 dB để trống nổi lên trên bài của chủ game.
-const RHYTHM_MUSIC_TENSION: float = 0.0
-
-var KEY_DEFS: Dictionary = {
-	# W7: plain key names (the rest of the game writes [←]); the emoji arrows and the open-box glyph are gone
-	KEY_LEFT: {"icon": "←", "name": "ĐẤM THẲNG", "move": "punch", "color": Color("#E74C3C")},
-	KEY_RIGHT: {"icon": "→", "name": "CHÉM CẠNH TAY", "move": "chop", "color": Color("#F39C12")},
-	KEY_UP: {"icon": "↑", "name": "TRUNG BÌNH TẤN", "move": "stance", "color": Color("#3498DB")},
-	KEY_DOWN: {"icon": "↓", "name": "ĐÁ TẠT", "move": "kick", "color": Color("#9B59B6")},
-	KEY_SPACE: {"icon": "SPACE", "name": "HÉT KHÍ THẾ", "move": "shout", "color": Color("#2ECC71")}
-}
-
-var state: int = State.INTRO
-var song_time: float = 0.0
-var round_idx: int = 0
-var round3_retries: int = 0
-var notes: Array[Dictionary] = []
-var drum_times := PackedFloat32Array()   # song_time của từng tiếng trống trong vòng hiện tại
-var drum_idx: int = 0
-var drums_played: int = 0
-var round_hits: int = 0
-var round_total: int = 0
-var combo: int = 0
-var max_combo: int = 0
-var score: int = 0
-var perfects: int = 0
-var goods: int = 0
-var misses: int = 0
-var consecutive_misses: int = 0
-var pushup_count: int = 0
-var pushup_timer: float = 0.0
-var pushups_done: int = 0
-var break_timer: float = 0.0
-var intro_timer: float = 2.2
-
-# Finisher
-var fin_step: int = 1
-var fin_progress: float = 0.0
-var fin_time_left: float = FINISHER_TIME
-var fin_fails: int = 0
-var ring_t: float = 0.0
-var ring_duration: float = 1.4
-var ring_target: float = 0.25
-var ring_window: float = 0.09
-var alt_count: int = 0
-var alt_last_key: int = 0
-var alt_timer: float = 0.0
-var slam_timer: float = 0.0
-var fighter_start_pos: Vector3
-var cinematic_timer: float = 0.0
-var cam_start_xform: Transform3D
-
-# Nodes tạo bằng code
-var lane: Control
-var hit_zone: ColorRect
-var pushup_panel: PanelContainer
-var pushup_label: Label
-var pushup_bar: ProgressBar
-var fin_ring: Control
+var player: ThirdPersonController
+var fight: MeleeFight
+var combat: PlayerCombat
+var partner: MeleeEnemy
+var drill: Drill
 var master: Node3D
+var master_model: Node3D
 var master_bubble: Label3D
 var dummy_mat: StandardMaterial3D
-var fighter_model: Node3D
-var arm_l: Node3D
-var arm_r: Node3D
-var leg_l: Node3D
-var leg_r: Node3D
+## Tests / sims: no card; rng_seed 0 = a random partner AI seed.
+var sim: bool = false
+var rng_seed: int = 0
+var lvl: int = 1
+var cfg: Dictionary = {}
+var easy: bool = false
+var late: bool = false
+var free_left: int = 0
+var done: bool = false
+## The session's mistakes in order (the call index of each first failed try), and how each ended (B2: free misses).
+var _errs: Array[int] = []
+var _redone: Dictionary = {}               # call index -> true: answered on its repeat
+var _lost: Dictionary = {}                 # call index -> true: missed for good
+var won: bool = false
+var phase: String = ""                    # "drill" | "spar" | "tells" | "cine" | "done"
+var last_result: Dictionary = {}
+var props: Array = []
+# level 5
+var examiner: MeleeEnemy
+var spar_s: float = 0.0
+var spar_hits: int = 0
+var _spar_t0: float = 0.0
+var _cine_t: float = -1.0
+# the partner's feed and the polled counters (no signal for these)
+var _feed_t: float = -1.0
+var _feed_kind: String = ""
+var _attacks_seen: int = 0
+var _throws_seen: int = 0
+var _picks_seen: int = 0
+var _roll_t: float = -99.0
+var _clock: float = 0.0
+var _hp_seen: float = 0.0
+var _exam_body: Node3D = null             # level 5: the examiner's body, built with the spar (N1)
+var _fed_hit: bool = false                 # the partner's fed strike of the open call landed (the next strike resolves it)
+# HUD
+var title_panel: PanelContainer
+var level_label: Label
+var progress_label: Label
+var note_label: Label
+var banner_panel: PanelContainer
+var banner_say: Label
+var banner_key: Label
+var banner_bar: ProgressBar
 
-class TimingRing extends Control:
-	var ratio: float = 1.0
-	var target: float = 0.25
-	var window: float = 0.09
-	var active: bool = false
-	var flash: float = 0.0
-	var good: bool = true
-	func _ready() -> void:
-		custom_minimum_size = Vector2(150, 150)
-	func _process(delta: float) -> void:
-		flash = maxf(0.0, flash - delta * 3.0)
-		queue_redraw()
-	func _draw() -> void:
-		var c: Vector2 = size * 0.5
-		var r_max: float = 66.0
-		var col: Color = Color("#F1C40F")
-		if flash > 0.0:
-			col = (Color("#2ECC71") if good else Color("#E74C3C")).lerp(Color("#F1C40F"), 1.0 - flash)
-		draw_circle(c, r_max + 4.0, Color(0.08, 0.1, 0.16, 0.9))
-		# Vùng vàng mục tiêu
-		draw_arc(c, r_max * (target + window), 0.0, TAU, 64, Color(1.0, 0.85, 0.2, 0.35), r_max * window * 2.0, true)
-		draw_arc(c, r_max * target, 0.0, TAU, 64, col, 3.0, true)
-		if active:
-			draw_arc(c, maxf(2.0, r_max * ratio), 0.0, TAU, 64, Color(0.95, 0.98, 1.0, 0.9), 3.0, true)
-		draw_circle(c, 5.0 + flash * 5.0, col)
 
 func _ready() -> void:
-	modal_overlay.visible = false
-	finisher_panel.visible = false
-	rhythm_panel.visible = true
-
 	_apply_mat_texture()
-	_build_fighter_limbs()
+	_build_dummy()
 	_build_arena_extras()
-	_build_rhythm_ui()
-	_build_pushup_ui()
-	_build_finisher_ui()
-
-	execute_btn.visible = false
-	GameFX.disable_button_focus(hud)
+	_build_player()
+	_build_hud()
 	GameFX.upgrade_scene_visuals(self, "noon")
-	GameFX.music_play("stage4_vovinam", RHYTHM_MUSIC_TENSION)
-	next_btn.pressed.connect(_on_next_pressed)
-	menu_btn.pressed.connect(_on_menu_pressed)
-	retry_btn.pressed.connect(_on_retry_pressed)
+	GameFX.music_play("stage4_vovinam", 0.2)
+	CameraDirector.ensure(self)
+	start_session()
 
-	fighter_start_pos = player_fighter.position
-	cam_start_xform = camera.global_transform
-	command_label.text = "THẦY HÔ: 'NGHIÊM! LỄ!' – CHUẨN BỊ VÀO NHỊP..."
-	target_key_label.text = "[←] ĐẤM · [→] CHÉM · [↑] TẤN · [↓] ĐÁ · [SPACE] HÉT · BẤM KHI NỐT CHẠM VÙNG SÁNG"
-	combo_label.text = "COMBO 0 · x1 · ĐIỂM 0"
-	_update_title()
 
 # ===========================================================================
-# DỰNG 3D
+# THE SESSION
+# ===========================================================================
+## A new session at StageShell.level() (tests call it again for the next sim run).
+func start_session() -> void:
+	_cleanup()
+	lvl = clampi(StageShell.level(), 1, LEVELS.size())
+	cfg = LEVELS[lvl - 1]
+	easy = StageShell.easy()
+	late = StageShell.late()
+	free_left = StageShell.free_misses()
+	_errs.clear()
+	_redone.clear()
+	_lost.clear()
+	done = false
+	won = false
+	last_result = {}
+	_clock = 0.0
+	Engine.time_scale = 1.0
+	camera.current = false
+	player.teleport(PLAYER_START, 0.0)
+	player.controls_enabled = true
+	player.camera.make_current()
+	fight = MeleeFight.new()
+	fight.name = "DojoFight"
+	add_child(fight)
+	fight.setup({"player": player, "force_unarmed": true, "max_attackers": 1, "auto_checkpoint": false,
+		"seed": rng_seed if rng_seed != 0 else randi() % 100000})
+	combat = fight.combat
+	combat.revive()
+	_hp_seen = combat.hp
+	combat.hit_landed.connect(_on_hit_landed)
+	combat.countered.connect(_on_countered)
+	combat.finisher.connect(_on_finisher)
+	combat.hp_changed.connect(_on_hp_changed)
+	fight.lost.connect(_on_lost)
+	_throws_seen = combat.throws
+	_picks_seen = combat.prop_picks
+	if bool(cfg.get("spar", false)):
+		_start_spar()
+	else:
+		_start_drill()
+	_refresh_hud()
+
+
+func _cleanup() -> void:
+	_clear_props()
+	if drill != null and is_instance_valid(drill):
+		drill.stop()
+		drill.queue_free()
+	drill = null
+	if combat != null and is_instance_valid(combat):
+		combat.enabled = false                 # its last frame must not set a guard on the hero (S1)
+		if combat.pose != null and is_instance_valid(combat.pose):
+			combat.pose.queue_free()           # on the hero's model, not under the fight: it would outlive it
+		combat.pose = null
+	if _exam_body != null and is_instance_valid(_exam_body) and not _exam_body.is_inside_tree():
+		_exam_body.free()
+	_exam_body = null
+	if fight != null and is_instance_valid(fight):
+		fight.stop()
+		fight.queue_free()
+	fight = null
+	partner = null
+	examiner = null
+	spar_s = 0.0
+	spar_hits = 0
+	_cine_t = -1.0
+	_feed_t = -1.0
+	phase = ""
+	if master_bubble:
+		master_bubble.text = "THẦY: Nghiêm! Lễ!"
+
+
+func _start_drill() -> void:
+	phase = "drill"
+	fight.add_wave([_partner_spawn(PARTNER_AT, 0, false)])
+	fight.start()
+	partner = fight.alive()[0] if not fight.alive().is_empty() else null
+	_attacks_seen = partner.attacks if partner else 0
+	var calls: Array = []
+	for id: Variant in cfg["calls"]:
+		var c: Dictionary = (CALLS[String(id)] as Dictionary).duplicate(true)
+		c["id"] = String(id)
+		calls.append(c)
+	drill = Drill.new()
+	drill.name = "Drill"
+	add_child(drill)
+	drill.setup({"calls": calls, "bpm": float(cfg["bpm"]), "slow": SLOW_EASY if easy else 1.0, "demo_beats": DEMO_BEATS,
+		"gap_s": GAP_S, "repeat": true, "feed": _feed, "hold": _partner_busy})
+	drill.beat.connect(_on_beat)
+	drill.shown.connect(_on_shown)
+	drill.opened.connect(_on_opened)
+	drill.answered.connect(_on_answered)
+	drill.missed.connect(_on_missed)
+	drill.finished.connect(_on_drill_finished)
+	drill.start()
+
+
+## A padded partner in blue. Drill partners (AI off) stand in guard and only do what the drill asks: too sturdy to knock
+## out, the stagger meter out of reach (the drill dazes him when a call needs it), the finisher knocks him down, not out.
+## Spar partners (AI on) fight like the clones of the street fights.
+func _partner_spawn(at: Vector3, i: int, ai_on: bool, label: String = T_PARTNER) -> Dictionary:
+	var o: Dictionary = {"ai": ai_on, "label": label, "seed": (rng_seed if rng_seed != 0 else 4100) + i,
+		"body": {"preset": "vovinam", "seed": 4100 + i * 7, "female": false, "backpack": false, "glasses": false}}
+	if not ai_on:
+		o["stats"] = {"hp": 100000.0, "stagger_max": 100000.0, "finisher_ko": false, "heavy_mix": false}
+	elif not easy:
+		o["stats"] = SPAR_STUDENT.duplicate()
+	return {"archetype": "clone", "at": at, "opts": o}
+
+
+## The partner's mark for the next call: his own mark, or, when the hero ended farther than HOME_NEAR_M from it (a roll,
+## a throw), HOME_STEP_M in front of the hero towards it (on the mat).
+static func home_for(hero: Vector3) -> Vector3:
+	var to := Vector3(PARTNER_AT.x - hero.x, 0.0, PARTNER_AT.z - hero.z)
+	if to.length() <= HOME_NEAR_M:
+		return PARTNER_AT
+	var at: Vector3 = Vector3(hero.x, PARTNER_AT.y, hero.z) + to.normalized() * HOME_STEP_M
+	return Vector3(clampf(at.x, MAT_MIN.x, MAT_MAX.x), PARTNER_AT.y, clampf(at.z, MAT_MIN.y, MAT_MAX.y))
+
+
+## Drill "hold": the partner is still down or flying after a throw: the demonstration waits for his get-up.
+func _partner_busy() -> bool:
+	return partner != null and is_instance_valid(partner) and partner.is_busy()
+
+
+# ===========================================================================
+# LEVEL 5: THE BELT EXAM
+# ===========================================================================
+## The spar: three partners in blue with the AI of the street fights, two at a time. Then the examiner (AI off) for the
+## #21's tells.
+func _start_spar() -> void:
+	phase = "spar"
+	fight.max_attackers = 2
+	var w: Array = []
+	for i: int in SPAR_AT.size():
+		w.append(_partner_spawn(SPAR_AT[i], 1 + i, true))
+	fight.add_wave(w)
+	var ex: Dictionary = _partner_spawn(PARTNER_AT, 9, false, T_EXAMINER)
+	var look: Dictionary = (CombatData.archetype("clone")["look"] as Dictionary).duplicate()
+	var bo: Dictionary = ex["opts"]["body"]
+	for k: String in bo.keys():
+		look[k] = bo[k]
+	look["rigged"] = true
+	look["name"] = "Body"
+	_exam_body = CharacterBuilder.build(look)
+	(ex["opts"] as Dictionary)["body_fn"] = _take_exam_body
+	fight.add_wave([ex])
+	fight.wave_cleared.connect(_on_wave_cleared)
+	fight.wave_started.connect(_on_wave_started)
+	fight.enemy_ko.connect(_on_spar_ko)
+	fight.start()
+	_spar_t0 = _clock
+	master_bubble.text = "THẦY: Thi lên đai! Đối luyện!"
+	_set_banner("ĐỐI LUYỆN!", "hạ cả ba đồng môn", false)
+
+
+## The examiner's body built in _start_spar (MeleeEnemy's body_fn; a fresh one if it is gone).
+func _take_exam_body(look: Dictionary) -> Node3D:
+	var b: Node3D = _exam_body if _exam_body != null and is_instance_valid(_exam_body) else CharacterBuilder.build(look)
+	_exam_body = null
+	return b
+
+
+func _on_spar_ko(_e: MeleeEnemy) -> void:
+	_refresh_hud()
+
+
+func _on_wave_cleared(i: int) -> void:
+	if i != 0 or phase != "spar":
+		return
+	spar_s = _clock - _spar_t0
+	master_bubble.text = "THẦY: Huynh trưởng lên! Đòn 21!"
+	_set_banner("ĐÒN CHÂN KẸP CỔ SỐ 21", "nhìn huynh trưởng, bấm đúng phím", false)
+
+
+## The examiner is in: the hero squares up in front of him, the controls lock, the five tells start.
+func _on_wave_started(i: int) -> void:
+	if i != 1 or phase != "spar":
+		return
+	examiner = fight.alive()[0] if not fight.alive().is_empty() else null
+	partner = examiner
+	if examiner == null:
+		return
+	player.teleport(PLAYER_START, 0.0)
+	player.controls_enabled = false
+	combat.enabled = false
+	examiner.place(PARTNER_AT)
+	phase = "tells"
+	var calls: Array = []
+	for id: Variant in cfg["tells"]:
+		var c: Dictionary = (TELLS[String(id)] as Dictionary).duplicate(true)
+		c["id"] = String(id)
+		calls.append(c)
+	drill = Drill.new()
+	drill.name = "Tells"
+	add_child(drill)
+	drill.setup({"calls": calls, "bpm": float(cfg["bpm"]), "slow": SLOW_EASY if easy else 1.0, "demo_beats": 0,
+		"gap_s": TELL_GAP_S, "repeat": true})
+	drill.beat.connect(_on_beat)
+	drill.opened.connect(_on_tell_opened)
+	drill.answered.connect(_on_answered)
+	drill.missed.connect(_on_missed)
+	drill.finished.connect(_on_tells_finished)
+	drill.start()
+	_refresh_hud()
+
+
+func _on_tell_opened(c: Dictionary) -> void:
+	master_bubble.text = "THẦY: %s" % String(c.get("say", ""))
+	_set_banner(String(c.get("say", "")).to_upper(), String(c.get("key", "")), true)
+	_tell_pose(String(c.get("pose", "")))
+	_refresh_hud()
+
+
+## The examiner shows the tell: a lean (the body tilted), the lifted leg (the heavy wind-up), the grab (the fist pulled
+## back), the opening (reeling).
+func _tell_pose(p: String) -> void:
+	if examiner == null or not is_instance_valid(examiner) or examiner.body == null:
+		return
+	examiner.body.rotation.z = 0.0
+	match p:
+		"lean_l", "lean_r":
+			examiner.pose.set_pose("dodge_lean")
+			examiner.body.rotation.z = LEAN_RAD if p == "lean_l" else -LEAN_RAD
+		"leg":
+			examiner.pose.set_pose("windup")
+		"grab":
+			examiner.pose.set_pose("jab_windup_r")
+		"open":
+			examiner.pose.set_pose("stunned", 1.2)
+		_:
+			examiner.pose.set_pose("guard")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if phase != "tells":
+		return
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or not TELL_KEYS.has(k.physical_keycode):
+		return
+	tell_key(String(TELL_KEYS[k.physical_keycode]))
+	get_viewport().set_input_as_handled()
+
+
+## A key during a tell ("key_a", "key_d", "key_space", "key_q", "key_e"): the right one answers it, any other loses it
+## (tests and sims call this).
+func tell_key(k: String) -> void:
+	if phase != "tells" or drill == null or not drill.is_open():
+		return
+	if (drill.current().get("need", {}) as Dictionary).has(k):
+		drill.note(k)
+	else:
+		drill.close_miss()
+
+
+## The exam's rank percentage: the tells EXAM_TELL_W (first try 1, on the retry REPEAT_CREDIT, forgiven FREE_CREDIT,
+## less SLOW_PCT % x the mean answer time as in pct()), the hits taken in the spar EXAM_HITS_W (none = all of it,
+## SPAR_HITS_ZERO = nothing), the spar's time against SPAR_PAR_S EXAM_TIME_W.
+static func exam_pct(t: Dictionary, forgiven: int, hits: int, secs: float) -> float:
+	var n: float = maxf(float(t.get("calls", 1)), 1.0)
+	var first: float = float(t.get("first_try", 0))
+	var rep: float = float(t.get("answered", 0)) - first
+	var credit: float = (first + rep * REPEAT_CREDIT + float(forgiven) * FREE_CREDIT) / n \
+		- SLOW_PCT / 100.0 * float(t.get("latency", 0.0)) / n
+	var p: float = EXAM_TELL_W * clampf(credit, 0.0, 1.0) \
+		+ EXAM_HITS_W * clampf(1.0 - float(hits) / SPAR_HITS_ZERO, 0.0, 1.0) \
+		+ EXAM_TIME_W * clampf(SPAR_PAR_S / maxf(secs, 1.0), 0.0, 1.0)
+	return clampf(p, 0.0, 100.0)
+
+
+func _on_tells_finished(t: Dictionary) -> void:
+	_tell_pose("")
+	var fg: Array[int] = forgiveness()
+	var forgiven: int = fg[0]
+	var tf: Dictionary = forgiven_tally(t, fg[1])
+	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
+	var why: String = "Đòn 21: đạt %d/%d thế, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
+	var p: float = exam_pct(tf, forgiven, spar_hits, spar_s)
+	var g: float = exam_gate_pct(tf, forgiven, spar_hits)
+	if g < RANK_B and ok:
+		ok = false
+		why = score_why(g, tf, forgiven, 0, spar_hits)
+	if ok:
+		p = maxf(p, RANK_B)                    # a pass is at least B: the answer times only move it up the ranks
+	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven,
+		"forgiven_redo": fg[1], "why": why}
+	if ok:
+		_finisher_success()
+	else:
+		_fail_stage(why)
+
+
+## The kept #21 cinematic: slow motion, the flash, the master's shout, the examiner falls, the stage camera orbits.
+func _finisher_success() -> void:
+	phase = "cine"
+	_cine_t = CINE_S
+	if banner_panel:
+		banner_panel.visible = false
+	GameFX.slow_motion(0.28, 1.5)
+	GameFX.flash(Color.WHITE, 0.7, 0.5)
+	GameFX.shake(0.9)
+	GameFX.play_sfx("explode")
+	GameFX.play_sfx("res://assets/audio/crash_bump.wav", 4.0, 0.7)
+	master_bubble.text = "THẦY: TUYỆT KỸ SỐ 21!!!"
+	var target: Node3D = examiner if examiner != null and is_instance_valid(examiner) else dummy
+	GameFX.float_text(self, target.global_position + Vector3(0, 2.6, 0), "ĐÒN CHÂN KẸP CỔ SỐ 21!!!", GOLD, 64, 2.0)
+	if player.model:
+		CharacterBuilder.play(player.model, "kick", 0.6)
+	var tw := create_tween()
+	if examiner != null and is_instance_valid(examiner) and examiner.body != null:
+		examiner.set_physics_process(false)
+		examiner.body.rotation.z = 0.0
+		tw.tween_property(examiner.body, "rotation:x", deg_to_rad(-84.0), 0.5).set_trans(Tween.TRANS_BOUNCE) \
+			.set_ease(Tween.EASE_OUT)
+	else:
+		tw.tween_property(dummy, "rotation_degrees:x", -88.0, 0.5).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	camera.global_transform = player.camera.global_transform
+	camera.fov = player.camera.fov
+	camera.make_current()
+	var at: Vector3 = target.global_position
+	var cam_tw := create_tween()
+	cam_tw.tween_property(camera, "global_position", at + Vector3(2.2, 1.9, 3.2), 0.9).set_ease(Tween.EASE_OUT)
+	cam_tw.tween_property(camera, "global_position", at + Vector3(-2.6, 1.6, 2.8), 1.5)
+	cam_tw.parallel().tween_property(camera, "fov", 42.0, 1.2)
+
+
+func _process(delta: float) -> void:
+	if _cine_t < 0.0:
+		return
+	_cine_t -= delta
+	var target: Node3D = examiner if examiner != null and is_instance_valid(examiner) else dummy
+	if camera.global_position.distance_squared_to(target.global_position) > 0.01:
+		camera.look_at(target.global_position + Vector3(0, 0.6, 0), Vector3.UP)
+	if _cine_t <= 0.0:
+		_cine_t = -1.0
+		_complete_stage()
+
+
+# ===========================================================================
+# THE DRILL'S SIGNALS
+# ===========================================================================
+func _on_beat(i: int) -> void:
+	GameFX.play_sfx("drum", DRUM_ACCENT_DB if i == 1 else DRUM_DB, 1.0 if i == 1 else 0.92)
+
+
+func _on_shown(c: Dictionary, again: bool) -> void:
+	_clear_props()
+	if partner != null and is_instance_valid(partner):
+		partner.place(home_for(player.global_position))
+	master_bubble.text = "THẦY: %s" % String(c.get("say", ""))
+	_master_demo(String(c.get("demo", "")))
+	_set_banner(String(c.get("say", "")).to_upper(), T_AGAIN if again else T_DEMO, false)
+	_refresh_hud()
+
+
+func _on_opened(c: Dictionary) -> void:
+	_set_banner(String(c.get("say", "")).to_upper(), String(c.get("key", "")), true)
+
+
+## The partner feeds the open call (Drill "feed"; n > 0 = again, untimed calls only).
+func _feed(c: Dictionary, _n: int) -> void:
+	if partner == null or not is_instance_valid(partner):
+		return
+	_attacks_seen = partner.attacks
+	match String(c.get("feed", "")):
+		"guard":
+			partner.force_block(drill.window_s(c) + 0.2)
+		"daze":
+			partner.force_daze()
+		"stagger":
+			partner.force_stagger(drill.window_s(c))
+		"light", "heavy":
+			_feed_kind = String(c["feed"])
+			_feed_t = drill.beat_s() * FEED_LEAD_BEATS
+		"chair":
+			var off: Vector3 = CHAIR_AT - PARTNER_AT
+			var at := Vector3(partner.global_position.x + off.x, CHAIR_AT.y, partner.global_position.z + off.z)
+			var ch: ImprovisedWeapon = fight.add_prop("chair", at, 0.4)
+			if ch != null:
+				props.append(ch)
+
+
+func _on_answered(c: Dictionary) -> void:
+	if drill != null and drill.again:
+		_redone[drill.index] = true
+	_feed_t = -1.0
+	if phase == "tells":
+		_tell_pose("")
+	_float(T_OK, GREEN)
+	GameFX.play_sfx("success", -6.0)
+	master_bubble.text = "THẦY: Tốt!"
+	_set_banner(String(c.get("say", "")).to_upper(), T_OK, false)
+	_refresh_hud()
+
+
+func _on_missed(c: Dictionary, final: bool) -> void:
+	var spared: bool = false                # the session's first mistake with a free miss left (B2)
+	if drill != null:
+		if not drill.again:
+			_errs.append(drill.index)
+			spared = _errs.size() <= free_left
+		if final:
+			_lost[drill.index] = true
+	_feed_t = -1.0
+	if phase == "tells":
+		_tell_pose("")
+	_float(T_MISS if final else T_AGAIN, RED)
+	GameFX.play_sfx("error", -8.0)
+	master_bubble.text = "THẦY: %s" % (T_AGAIN if not final else "Chưa được.")
+	if spared:
+		master_bubble.text += " " + T_FORGIVEN
+	_set_banner(String(c.get("say", "")).to_upper(), T_MISS if final else T_AGAIN, false)
+	_refresh_hud()
+
+
+func _on_drill_finished(t: Dictionary) -> void:
+	_judge_drill(t)
+
+
+# ===========================================================================
+# THE GAME EVENTS
+# ===========================================================================
+func _on_hit_landed(target: Node3D, kind: String, result: String) -> void:
+	if drill == null or target != partner or result == "blocked" or result == "ignored" or result == "dodged":
+		return
+	if kind == "jab" or kind == "cross" or kind == "elbow":
+		drill.note("light")
+	elif kind == "heavy" and result == "guard_break":
+		drill.note("guard_break")
+	elif kind.begins_with("prop_"):
+		drill.note("prop_hit")
+
+
+func _on_countered(e: Node3D) -> void:
+	if drill != null and e == partner:
+		drill.note("counter")
+
+
+func _on_finisher(e: Node3D) -> void:
+	if drill != null and e == partner:
+		drill.note("finisher")
+
+
+func _on_hp_changed(hp: float) -> void:
+	var hit: bool = hp < _hp_seen - 0.01
+	_hp_seen = hp
+	if hit and phase == "spar":
+		spar_hits += 1
+		_refresh_hud()
+		if spar_hits > spar_hits_max() and last_result.is_empty():
+			last_result = {"won": false, "pct": 0.0, "rank": "C", "tally": {},
+				"why": T_WHY_SPAR_MAX % [spar_hits, spar_hits_max()]}
+			_fail_stage.call_deferred(String(last_result["why"]))   # after the damage call that landed it
+	elif hit and drill != null:
+		drill.note("hit_taken")
+		_refresh_hud.call_deferred()           # after _close_fed_miss may take a fed hit back
+		_fed_hit = drill.is_open() and bool(drill.current().get("fed", false))
+		if phase == "drill" and hp < combat.max_hp * HP_FLOOR:
+			combat.hp = combat.max_hp * HP_BACK   # (in the damage call: it never reaches 0)
+			_hp_seen = combat.hp
+			master_bubble.text = T_BREATHE
+			combat.hp_changed.emit(combat.hp)
+
+
+func _on_lost() -> void:
+	if phase == "spar" and last_result.is_empty():
+		last_result = {"won": false, "pct": 0.0, "rank": "C", "tally": {}, "why": "Thua đối luyện."}
+	_fail_stage("Ngã sấp mặt trên thảm võ.")
+
+
+func _physics_process(delta: float) -> void:
+	if done:
+		return
+	_clock += delta
+	if combat == null or not is_instance_valid(combat):
+		return
+	if combat.is_dodging():
+		_roll_t = _clock
+	if drill == null or not drill.is_open():
+		_update_bar()
+		return
+	if combat.throws > _throws_seen:
+		drill.note("throw", combat.throws - _throws_seen)
+	_throws_seen = combat.throws
+	if combat.prop_picks > _picks_seen:
+		drill.note("pick", combat.prop_picks - _picks_seen)
+	_picks_seen = combat.prop_picks
+	if partner != null and is_instance_valid(partner):
+		if _feed_t >= 0.0:
+			_feed_t -= delta
+			if _feed_t < 0.0:
+				partner.force_attack(_feed_kind)
+		if partner.attacks > _attacks_seen:
+			_attacks_seen = partner.attacks
+			_on_partner_strike(String(partner.results.back()) if not partner.results.is_empty() else "miss")
+	_update_bar()
+
+
+## The partner's fed strike resolved: a punch not countered (the signal came first) comes again while the window has
+## time, then the counter call is lost; a red
+## strike rolled through answers the roll and leaves him reeling (throwable) for the rest of a "Né rồi quật!".
+func _on_partner_strike(r: String) -> void:
+	var landed: bool = _fed_hit
+	_fed_hit = false
+	var c: Dictionary = drill.current()
+	match String(c.get("feed", "")):
+		"light":
+			if r == "perfect":
+				return
+			if drill.time_left() > RESTRIKE_NEED_S:
+				_feed_kind = "light"
+				_feed_t = RESTRIKE_GAP_S
+			else:
+				_close_fed_miss(landed)
+		"heavy":
+			if (r == "dodged" or r == "miss") and _clock - _roll_t <= DODGE_GRACE_S:
+				drill.note("dodge")
+				if drill.is_open() and not (c.get("then", {}) as Dictionary).is_empty():
+					partner.force_stagger(maxf(drill.time_left(), 0.3))
+			elif drill.is_open() and (c.get("then", {}) as Dictionary).is_empty() and drill.time_left() > HEAVY_NEED_S:
+				_feed_kind = "heavy"
+				_feed_t = RESTRIKE_GAP_S
+			else:
+				_close_fed_miss(landed)
+
+
+## A fed strike closed its call as a miss: when it landed, that hit is the miss itself, not one more hit taken.
+func _close_fed_miss(landed: bool) -> void:
+	if landed and drill.hits_taken > 0:
+		drill.hits_taken -= 1
+	drill.close_miss()
+
+
+# ===========================================================================
+# THE RESULT
+# ===========================================================================
+## The rank percentage of a drill (spec 8.4: calls answered, time, hits taken): a call answered first try counts 1,
+## on its repeat REPEAT_CREDIT, a forgiven miss FREE_CREDIT; minus HIT_PCT per hit taken (at most HIT_PCT_MAX) and
+## SLOW_PCT x the mean answer time (a share of the window; a miss counts as the whole window).
+static func pct(t: Dictionary, forgiven: int = 0) -> float:
+	var n: float = maxf(float(t.get("calls", 1)), 1.0)
+	var first: float = float(t.get("first_try", 0))
+	var rep: float = float(t.get("answered", 0)) - first
+	var credit: float = first + rep * REPEAT_CREDIT + float(forgiven) * FREE_CREDIT
+	var p: float = 100.0 * credit / n - minf(HIT_PCT * float(t.get("hits_taken", 0)), HIT_PCT_MAX) \
+		- SLOW_PCT * float(t.get("latency", 0.0)) / n
+	return clampf(p, 0.0, 100.0)
+
+
+## The free misses spent so far: [calls missed that count as answered, calls redone that count as first try] (the first
+## free_left mistakes of the session, B2).
+func forgiveness() -> Array[int]:
+	var fm: int = 0
+	var fr: int = 0
+	for i: int in mini(free_left, _errs.size()):
+		if _redone.has(_errs[i]):
+			fr += 1
+		elif _lost.has(_errs[i]):
+			fm += 1
+	return [fm, fr]
+
+
+## The forgiven misses per call id (a level's "pass_id" counts them: the forgiven call counts as answered).
+func forgiven_ids() -> Dictionary:
+	var out: Dictionary = {}
+	if drill == null:
+		return out
+	for i: int in mini(free_left, _errs.size()):
+		var k: int = _errs[i]
+		if _lost.has(k) and not _redone.has(k) and k < drill.calls.size():
+			var id: String = String(drill.calls[k].get("id", ""))
+			out[id] = int(out.get(id, 0)) + 1
+	return out
+
+
+## The tally with the forgiven repeats as first tries (what pct() and the gate read).
+static func forgiven_tally(t: Dictionary, redo_forgiven: int) -> Dictionary:
+	var t2: Dictionary = t.duplicate()
+	t2["first_try"] = mini(int(t.get("first_try", 0)) + redo_forgiven, int(t.get("answered", 0)))
+	return t2
+
+
+## The pass check (B1): pct() without the answer times, so a pass rests on what the HUD counts (calls answered, the
+## repeats, the hits taken); the answer times count in the rank only.
+static func gate_pct(t: Dictionary, forgiven: int = 0) -> float:
+	var t2: Dictionary = t.duplicate()
+	t2["latency"] = 0.0
+	return pct(t2, forgiven)
+
+
+## The exam's pass check: exam_pct() without the tells' answer times and with the spar's time at par.
+static func exam_gate_pct(t: Dictionary, forgiven: int, hits: int) -> float:
+	var t2: Dictionary = t.duplicate()
+	t2["latency"] = 0.0
+	return exam_pct(t2, forgiven, hits, SPAR_PAR_S)
+
+
+## The fail reason of the pass check: the score and only the causes that cost it (missed, redone, hits).
+static func score_why(g: float, t: Dictionary, forgiven: int, hits: int, spar_hits: int) -> String:
+	var parts: PackedStringArray = []
+	var missed: int = int(t.get("missed", 0)) - forgiven
+	var redone: int = int(t.get("answered", 0)) - int(t.get("first_try", 0))
+	if missed > 0:
+		parts.append(T_WHY_MISSED % missed)
+	if redone > 0:
+		parts.append(T_WHY_REDONE % redone)
+	if hits > 0:
+		parts.append(T_WHY_HITS % hits)
+	if spar_hits > 0:
+		parts.append(T_WHY_SPAR_HITS % spar_hits)
+	return T_SCORE % [int(g), int(RANK_B), ", ".join(parts) if not parts.is_empty() else T_WHY_MISSED % 0]
+
+
+static func rank_of(p: float) -> String:
+	if p >= RANK_S:
+		return "S"
+	if p >= RANK_A:
+		return "A"
+	if p >= RANK_B:
+		return "B"
+	return "C"
+
+
+## Level 5: the hits the spar may land (the level's "spar_hits_max", Dễ SPAR_HITS_EASY more).
+func spar_hits_max() -> int:
+	return int(cfg.get("spar_hits_max", 99)) + (SPAR_HITS_EASY if easy else 0)
+
+
+## The calls a pass needs: the level's count, one more when late, never more than the calls.
+func need_calls() -> int:
+	var n: int = (cfg.get("tells", cfg.get("calls", [])) as Array).size()
+	return mini(int(cfg.get("pass", 0)) + (1 if late else 0), n)
+
+
+func _judge_drill(t: Dictionary) -> void:
+	var fg: Array[int] = forgiveness()
+	var forgiven: int = fg[0]
+	var tf: Dictionary = forgiven_tally(t, fg[1])
+	var ok: bool = int(t["answered"]) + forgiven >= need_calls()
+	var why: String = "Đạt %d/%d lượt, cần %d." % [int(t["answered"]) + forgiven, int(t["calls"]), need_calls()]
+	var pid: Dictionary = cfg.get("pass_id", {})
+	var fid: Dictionary = forgiven_ids()
+	for id: Variant in pid.keys():
+		var got: Array = (t["by_id"] as Dictionary).get(id, [0, 0])
+		var n_ok: int = int(got[0]) + int(fid.get(String(id), 0))
+		if n_ok < int(pid[id]):
+			ok = false
+			why = "%s đạt %d/%d, cần %d." % [String((CALLS[String(id)] as Dictionary)["say"]), n_ok, int(got[1]),
+				int(pid[id])]
+	var p: float = pct(tf, forgiven)
+	var g: float = gate_pct(tf, forgiven)
+	if g < RANK_B and ok:
+		ok = false
+		why = score_why(g, tf, forgiven, int(t.get("hits_taken", 0)), 0)
+	if ok:
+		p = maxf(p, RANK_B)                    # a pass is at least B: the answer times only move it up the ranks
+	last_result = {"won": ok, "pct": p, "rank": rank_of(p) if ok else "C", "tally": t, "forgiven": forgiven,
+		"forgiven_redo": fg[1], "why": why}
+	if ok:
+		_complete_stage()
+	else:
+		_fail_stage(why)
+
+
+# ===========================================================================
+# 3D
 # ===========================================================================
 func _apply_mat_texture() -> void:
+	mat_pad.use_collision = true
+	# the courtyard floor around the mat (the campus here has no colliders): a roll off the mat lands on the tiles
+	var ground := StaticBody3D.new()
+	ground.name = "CourtFloor"
+	var gcs := CollisionShape3D.new()
+	var gbs := BoxShape3D.new()
+	gbs.size = Vector3(80.0, 1.0, 80.0)
+	gcs.shape = gbs
+	gcs.position = Vector3(0.0, -0.5, 0.0)
+	ground.add_child(gcs)
+	add_child(ground)
 	var path: String = "res://assets/textures/vovinam_mat.png"
 	if FileAccess.file_exists(path):
 		var img: Image = GameFX.load_image_any(path)
@@ -200,27 +921,11 @@ func _apply_mat_texture() -> void:
 			side.albedo_color = img.get_pixel(4, 4)
 			mat_pad.material_override = side
 
-func _build_fighter_limbs() -> void:
-	# Võ sinh CharacterBuilder (võ phục xanh, đai vàng, mặt thật). CSG Body/Head/Belt cũ ẩn đi.
-	# Gốc PlayerFighter ở y = 0.8 → model đặt y = -0.8; mặt quay về +X (phía nộm) nên xoay -90°.
-	fighter_body.visible = false
-	fighter_head.visible = false
-	var belt_csg: Node3D = player_fighter.get_node_or_null("Belt")
-	if belt_csg:
-		belt_csg.visible = false
-	fighter_model = CharacterBuilder.build({"preset": "vovinam", "seed": 2805, "name": "FighterModel", "glasses": false})
-	fighter_model.position = Vector3(0.0, -0.8, 0.0)
-	fighter_model.rotation.y = -PI * 0.5
-	player_fighter.add_child(fighter_model)
-	CharacterBuilder.set_base_clip(fighter_model, "stance")
-	arm_l = CharacterBuilder.get_pivot(fighter_model, "shoulder_l")
-	arm_r = CharacterBuilder.get_pivot(fighter_model, "shoulder_r")
-	leg_l = CharacterBuilder.get_pivot(fighter_model, "thigh_l")
-	leg_r = CharacterBuilder.get_pivot(fighter_model, "thigh_r")
 
-	# Vật liệu nộm riêng để flash khi trúng đòn
+## The master's training dummy beside the podium (he shows every call on it).
+func _build_dummy() -> void:
+	dummy.position = DUMMY_AT
 	dummy_mat = StandardMaterial3D.new()
-	dummy_mat.albedo_color = Color(0.65, 0.45, 0.3)
 	dummy_mat.roughness = 0.8
 	dummy_mat.emission_enabled = true
 	dummy_mat.emission = Color.WHITE
@@ -234,9 +939,11 @@ func _build_fighter_limbs() -> void:
 	var dummy_model: Node3D = PropBuilder.build_training_dummy(dummy, dummy_mat)
 	dummy_model.position = Vector3(0.0, -0.8, 0.0)
 
+
 func _build_arena_extras() -> void:
 	# Thầy võ trên bục
 	master = Node3D.new()
+	master.name = "Master"
 	master.position = Vector3(0.0, 0.0, -4.6)
 	$Arena.add_child(master)
 	var mat_red := StandardMaterial3D.new()
@@ -248,7 +955,15 @@ func _build_arena_extras() -> void:
 	podium.material_override = mat_red
 	podium.position = Vector3(0.0, 0.2, 0.0)
 	master.add_child(podium)
-	var master_model: Node3D = CharacterBuilder.build({"preset": "master", "seed": 5, "name": "MasterModel", "clip": "guard", "height": 1.04})
+	var pb := StaticBody3D.new()
+	var pcs := CollisionShape3D.new()
+	var pbs := BoxShape3D.new()
+	pbs.size = pm.size
+	pcs.shape = pbs
+	pcs.position = podium.position
+	pb.add_child(pcs)
+	master.add_child(pb)
+	master_model = CharacterBuilder.build({"preset": "master", "seed": 5, "name": "MasterModel", "clip": "guard", "height": 1.04})
 	master_model.position = Vector3(0.0, 0.4, 0.0)
 	master_model.rotation.y = PI
 	master.add_child(master_model)
@@ -324,652 +1039,258 @@ func _build_arena_extras() -> void:
 			flag.position = Vector3(fx + 0.72, 4.6 - k * 0.5, -9.5)
 			$Arena.add_child(flag)
 
-# ===========================================================================
-# UI
-# ===========================================================================
-func _build_rhythm_ui() -> void:
-	lane = Control.new()
-	lane.custom_minimum_size = Vector2(680, 92)
-	lane.clip_contents = true
-	rhythm_vbox.add_child(lane)
-	rhythm_vbox.move_child(lane, 1)
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.03, 0.05, 0.1, 0.85)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lane.add_child(bg)
-	var mid := ColorRect.new()
-	mid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mid.offset_top = 44.0
-	mid.offset_bottom = 48.0
-	mid.color = Color(1, 1, 1, 0.08)
-	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lane.add_child(mid)
-	hit_zone = ColorRect.new()
-	hit_zone.position = Vector2(50.0, 6.0)
-	hit_zone.size = Vector2(64.0, 80.0)
-	hit_zone.color = Color(1.0, 0.85, 0.2, 0.28)
-	hit_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lane.add_child(hit_zone)
-	var hz_lbl := GameFX.make_label("HIT", 12, Color("#F1C40F"))
-	hz_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hit_zone.add_child(hz_lbl)
 
-func _build_pushup_ui() -> void:
-	pushup_panel = GameFX.anchored_panel(hud, Control.PRESET_CENTER, Vector2(560, 0), 24, Color("#E74C3C"))
-	pushup_panel.visible = false
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	pushup_panel.add_child(vb)
-	vb.add_child(GameFX.make_label("THẦY: 'SAI NHỊP 3 LẦN! HÍT ĐẤT 10 CÁI!'", 22, Color("#E74C3C")))
-	pushup_label = GameFX.make_label("MASH [SPACE]: 0 / 10 – còn 4.0s", 20, Color.WHITE)
-	vb.add_child(pushup_label)
-	pushup_bar = GameFX.make_bar(0.0, Color("#E74C3C"), 20)
-	vb.add_child(pushup_bar)
+## The hero in the blue suit with the yellow belt, on the real controller (its own camera follows him).
+func _build_player() -> void:
+	player = ThirdPersonController.new()
+	player.name = "Player"
+	player.character_opts = {"preset": "vovinam", "rigged": true, "seed": 2805, "name": "PlayerModel", "glasses": false}
+	player.capture_on_click = true
+	add_child(player)
+	player.teleport(PLAYER_START, 0.0)
+	player.camera.make_current()
 
-func _build_finisher_ui() -> void:
-	var center := CenterContainer.new()
-	finisher_vbox.add_child(center)
-	finisher_vbox.move_child(center, 1)
-	fin_ring = TimingRing.new()
-	center.add_child(fin_ring)
-	power_bar.custom_minimum_size = Vector2(0, 22)
 
-func _update_title() -> void:
-	match state:
-		State.RHYTHM, State.PUSHUP, State.BREAK, State.INTRO:
-			var r: Dictionary = ROUNDS[mini(round_idx, 2)]
-			top_title.text = "VOVINAM · %s · %d BPM · ĐIỂM %d" % [str(r["name"]).split(" –")[0], int(r["bpm"]), score]
-		State.FINISHER:
-			top_title.text = "FINISHER ĐÒN CHÂN KẸP CỔ #21 · BƯỚC %d/5 · CÒN %ds · ĐIỂM %d" % [fin_step, int(ceil(fin_time_left)), score]
-		_:
-			top_title.text = "VOVINAM ĐẠI CHIẾN – SÂN VÕ FPTU · ĐIỂM %d" % score
-
-# ===========================================================================
-# INPUT
-# ===========================================================================
-func _unhandled_input(event: InputEvent) -> void:
-	if state == State.DONE or state == State.CINEMATIC:
+## The master shows the call on the dummy: he turns to it, plays the move, the dummy rocks and flashes, he turns back.
+func _master_demo(demo: String) -> void:
+	if master_model == null:
 		return
-	if not (event is InputEventKey and event.is_pressed() and not event.is_echo()):
+	var clip: String = String({"punch": "punch", "kick": "kick", "finish": "kick_l", "block": "punch_l", "roll": "kick",
+		"throw": "punch", "chair": "punch"}.get(demo, ""))
+	if clip == "":
 		return
-	var key: int = _normalize_key(event.physical_keycode)
-	match state:
-		State.RHYTHM:
-			if KEY_DEFS.has(key):
-				_judge_press(key)
-		State.PUSHUP:
-			if key == KEY_SPACE:
-				_pushup_press()
-		State.FINISHER:
-			_finisher_key(key)
-
-func _normalize_key(k: int) -> int:
-	match k:
-		KEY_A: return KEY_LEFT
-		KEY_D: return KEY_RIGHT
-		KEY_W: return KEY_UP
-		KEY_S: return KEY_DOWN
-		KEY_ENTER: return KEY_SPACE
-	return k
-
-# ===========================================================================
-# VÒNG LẶP
-# ===========================================================================
-func _process(delta: float) -> void:
-	match state:
-		State.INTRO:
-			intro_timer -= delta
-			if intro_timer <= 0.0:
-				_start_round(0)
-		State.RHYTHM:
-			song_time += delta
-			_update_drums()
-			_update_notes()
-			_check_round_end()
-		State.PUSHUP:
-			pushup_timer -= delta
-			pushup_label.text = "MASH [SPACE]: %d / 10 – còn %.1fs" % [pushup_count, maxf(0.0, pushup_timer)]
-			pushup_bar.value = pushup_count * 10.0
-			if pushup_timer <= 0.0:
-				_end_pushup(false)
-		State.BREAK:
-			break_timer -= delta
-			if break_timer <= 0.0:
-				_start_round(round_idx)
-		State.FINISHER:
-			_process_finisher(delta)
-		State.CINEMATIC:
-			cinematic_timer -= delta
-			if camera and dummy:
-				camera.look_at(dummy.global_position + Vector3(0, 0.6, 0), Vector3.UP)
-			if cinematic_timer <= 0.0:
-				_complete_stage()
-	_update_title()
-
-# ===========================================================================
-# PHA 1: RHYTHM
-# ===========================================================================
-func _start_round(idx: int) -> void:
-	round_idx = idx
-	state = State.RHYTHM
-	var r: Dictionary = ROUNDS[idx]
-	var beat: float = 60.0 / float(r["bpm"])
-	round_hits = 0
-	round_total = int(r["notes"])
-	consecutive_misses = 0
-	for n: Dictionary in notes:
-		if is_instance_valid(n["node"]):
-			n["node"].queue_free()
-	notes.clear()
-	var first: float = song_time + APPROACH_TIME + 0.6
-	drum_times.clear()
-	drum_idx = 0
-	for c: int in range(DRUM_COUNT_IN, 0, -1):
-		drum_times.append(first - float(c) * beat)
-	for j: int in range(round_total):
-		drum_times.append(first + float(j) * beat)
-	var keys: Array = KEY_DEFS.keys()
-	var last_key: int = -1
-	var streak: int = 0
-	var has_space: bool = false
-	for i: int in range(round_total):
-		var k: int = keys[randi() % keys.size()]
-		if k == last_key:
-			streak += 1
-			if streak >= 2:
-				k = keys[(keys.find(k) + 1 + randi() % (keys.size() - 1)) % keys.size()]
-				streak = 0
-		else:
-			streak = 0
-		if i == round_total - 1 and not has_space:
-			k = KEY_SPACE
-		if k == KEY_SPACE:
-			has_space = true
-		last_key = k
-		_spawn_note(song_time + APPROACH_TIME + 0.6 + float(i) * beat, k)
-	command_label.text = "THẦY HÔ: '%s' – %d BPM" % [str(r["name"]), int(r["bpm"])]
-	master_bubble.text = "THẦY: %s" % str(r["name"]).split(" –")[0]
-	target_key_label.text = "MỘT! HAI! BA! BỐN! – bấm đúng phím khi nốt vào vùng HIT"
-	target_key_label.modulate = Color("#F1C40F")
-	GameFX.play_sfx("beep", -4.0, 0.9 + idx * 0.15)
-
-## Trống võ đường đánh đúng phách (BPM của vòng): nhạc của chủ game chỉ là nền, nhịp vẫn đọc được khi không có file.
-func _update_drums() -> void:
-	# phát sớm đúng độ trễ đầu ra (tối đa 0,1 s) để tiếng trống nghe được đúng lúc nốt vào vùng HIT
-	var lead: float = clampf(AudioServer.get_output_latency(), 0.0, 0.1)
-	while drum_idx < drum_times.size() and drum_times[drum_idx] <= song_time + lead:
-		var accent: bool = posmod(drum_idx - DRUM_COUNT_IN, 4) == 0   # nốt đầu vòng là phách mạnh
-		GameFX.play_sfx("drum", DRUM_ACCENT_DB if accent else DRUM_DB, 1.0 if accent else 1.08)
-		drum_idx += 1
-		drums_played += 1
-
-func _spawn_note(t: float, key: int) -> void:
-	var def: Dictionary = KEY_DEFS[key]
-	var pc := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = def["color"]
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 6.0
-	pc.add_theme_stylebox_override("panel", sb)
-	pc.custom_minimum_size = Vector2(56, 56)
-	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lbl := GameFX.make_label(def["icon"], 30 if String(def["icon"]).length() <= 1 else 13, Color.WHITE)   # "SPACE" fits the 56 px note
-	pc.add_child(lbl)
-	lane.add_child(pc)
-	pc.position = Vector2(lane.size.x + 10.0, 18.0)
-	notes.append({"time": t, "key": key, "node": pc, "judged": false})
-
-func _update_notes() -> void:
-	var hit_x: float = hit_zone.position.x + hit_zone.size.x * 0.5 - 28.0
-	var travel: float = lane.size.x - hit_x
-	if travel < 100.0:
-		travel = 620.0
-	for n: Dictionary in notes:
-		if n["judged"]:
-			continue # Nốt đã chấm tự animate & tự free, không đụng vào nữa
-		if not is_instance_valid(n["node"]):
-			continue
-		var node: Control = n["node"]
-		var dt: float = float(n["time"]) - song_time
-		node.position.x = hit_x + dt / APPROACH_TIME * travel
-		if dt < -GOOD_WIN:
-			_judge_result(n, "MISS", "TRỄ RỒI!")
-
-func _judge_press(key: int) -> void:
-	var best: Dictionary = {}
-	var best_dt: float = 999.0
-	for n: Dictionary in notes:
-		if n["judged"]:
-			continue
-		var dt: float = absf(float(n["time"]) - song_time)
-		if dt < best_dt:
-			best_dt = dt
-			best = n
-	if best.is_empty() or best_dt > 0.32:
-		return # Bấm lúc không có nốt: bỏ qua, không phạt
-	if int(best["key"]) != key:
-		_judge_result(best, "MISS", "SAI PHÍM! Thầy hô %s mà!" % str(KEY_DEFS[int(best["key"])]["name"]))
-		return
-	if best_dt <= PERFECT_WIN:
-		_judge_result(best, "PERFECT", "PERFECT!")
-	elif best_dt <= GOOD_WIN:
-		_judge_result(best, "GOOD", "GOOD")
-	else:
-		_judge_result(best, "MISS", "LỆCH NHỊP!")
-
-func _judge_result(n: Dictionary, grade: String, text: String) -> void:
-	n["judged"] = true
-	var node: Control = n["node"] if is_instance_valid(n["node"]) else null
-	var key: int = int(n["key"])
-	var def: Dictionary = KEY_DEFS[key]
-	match grade:
-		"PERFECT", "GOOD":
-			combo += 1
-			max_combo = maxi(max_combo, combo)
-			consecutive_misses = 0
-			round_hits += 1
-			var mult: int = 1 + mini(combo / 8, 3)
-			var pts: int = (100 if grade == "PERFECT" else 50) * mult
-			score += pts
-			if grade == "PERFECT":
-				perfects += 1
-			else:
-				goods += 1
-			target_key_label.text = "%s +%d (x%d) – %s!" % [text, pts, mult, str(def["name"])]
-			target_key_label.modulate = Color("#2ECC71") if grade == "PERFECT" else Color("#F1C40F")
-			_play_move(def["move"], grade == "PERFECT")
-			GameFX.play_sfx("hit" if def["move"] != "shout" else "pop", -4.0 if grade == "PERFECT" else -8.0, 1.1 if grade == "PERFECT" else 0.95)
-			if grade == "PERFECT":
-				GameFX.popup("PERFECT!", Color("#2ECC71"), 30, 0.35)
-			if is_instance_valid(node):
-				var tw := create_tween()
-				tw.set_parallel(true)
-				tw.tween_property(node, "scale", Vector2(1.6, 1.6), 0.15)
-				tw.tween_property(node, "modulate:a", 0.0, 0.15)
-				tw.chain().tween_callback(node.queue_free)
-		_:
-			combo = 0
-			misses += 1
-			consecutive_misses += 1
-			target_key_label.text = text
-			target_key_label.modulate = Color("#E74C3C")
-			GameFX.play_sfx("miss", -4.0)
-			GameFX.shake(0.12)
-			master_bubble.text = "THẦY: Tập trung khí công nào!"
-			if is_instance_valid(node):
-				var tw := create_tween()
-				tw.tween_property(node, "modulate", Color(1, 0.3, 0.3, 0.0), 0.25)
-				tw.tween_callback(node.queue_free)
-			if consecutive_misses >= 3 and state == State.RHYTHM:
-				_start_pushup()
-	combo_label.text = "COMBO %d (max %d) · x%d · ĐIỂM %d · TRÚNG %d/%d" % [combo, max_combo, 1 + mini(combo / 8, 3), score, round_hits, round_total]
-
-func _check_round_end() -> void:
-	for n: Dictionary in notes:
-		if not n["judged"]:
-			return
-	if notes.is_empty():
-		return
-	# Hết nốt của vòng
-	var ratio: float = float(round_hits) / float(maxi(1, round_total))
-	if round_idx < 2:
-		round_idx += 1
-		state = State.BREAK
-		break_timer = 1.6
-		command_label.text = "THẦY: 'ĐƯỢC! %d%% trúng. %s'" % [int(ratio * 100.0), str(ROUNDS[round_idx]["name"])]
-		master_bubble.text = "THẦY: Nhanh hơn nữa!"
-		GameFX.popup("HẾT VÒNG %d – %d%% TRÚNG" % [round_idx, int(ratio * 100.0)], Color("#F1C40F"), 30, 1.2)
-		notes.clear()
-	else:
-		if ratio >= 0.7:
-			notes.clear()
-			_start_finisher()
-		else:
-			round3_retries += 1
-			notes.clear()
-			if round3_retries <= 1:
-				state = State.BREAK
-				break_timer = 2.0
-				command_label.text = "THẦY: 'Mới %d%%! TẬP LẠI VÒNG 3 – cần ≥70% để được thi đòn kẹp cổ!'" % int(ratio * 100.0)
-				master_bubble.text = "THẦY: Tập lại vòng 3!"
-				GameFX.popup("CHƯA ĐỦ 70%! TẬP LẠI VÒNG 3 (lần cuối)", Color("#E74C3C"), 28, 1.6)
-				GameFX.play_sfx("error")
-			else:
-				_fail_stage("THẦY: 'Vòng 3 vẫn chưa tới 70%%! Về tập thêm rồi thi lại nha.' – 0 ĐIỂM THỂ CHẤT (trúng %d%%)" % int(ratio * 100.0))
-
-func _start_pushup() -> void:
-	state = State.PUSHUP
-	pushup_count = 0
-	pushup_timer = 4.0
-	pushup_panel.visible = true
-	pushup_bar.value = 0.0
-	GameFX.play_sfx("alarm", -2.0)
-	GameFX.shake(0.3)
-	master_bubble.text = "THẦY: HÍT ĐẤT 10 CÁI!!"
+	var face: float = atan2(DUMMY_AT.x - master.position.x, DUMMY_AT.z - master.position.z)
 	var tw := create_tween()
-	CharacterBuilder.play(fighter_model, "plank", 999.0)
-	tw.tween_property(player_fighter, "rotation_degrees:z", -80.0, 0.25)
-	tw.parallel().tween_property(player_fighter, "position:y", 0.35, 0.25)
-
-func _pushup_press() -> void:
-	pushup_count += 1
-	GameFX.play_sfx("tick", -6.0, 0.8 + pushup_count * 0.03)
-	var tw := create_tween()
-	tw.tween_property(player_fighter, "position:y", 0.2, 0.06)
-	tw.tween_property(player_fighter, "position:y", 0.35, 0.08)
-	if pushup_count >= 10:
-		_end_pushup(true)
-
-func _end_pushup(success: bool) -> void:
-	pushup_panel.visible = false
-	pushups_done += 1
-	consecutive_misses = 0
-	combo = 0
-	var tw := create_tween()
-	CharacterBuilder.stop_clip(fighter_model)
-	tw.tween_property(player_fighter, "rotation_degrees:z", 0.0, 0.25)
-	tw.parallel().tween_property(player_fighter, "position:y", fighter_start_pos.y, 0.25)
-	if success:
-		GameFX.popup("HÍT ĐẤT XONG! VÀO LẠI NHỊP!", Color("#2ECC71"), 28, 1.0)
-		master_bubble.text = "THẦY: Được rồi, vào nhịp!"
-	else:
-		score = maxi(0, score - 100)
-		GameFX.popup("HÍT ĐẤT CHẬM QUÁ! -100 ĐIỂM", Color("#E74C3C"), 28, 1.2)
-		master_bubble.text = "THẦY: Yếu quá! Vào nhịp lại!"
-	# Dời các nốt chưa đánh về sau để người chơi kịp phản ứng
-	for n: Dictionary in notes:
-		if not n["judged"]:
-			n["time"] = float(n["time"]) + 0.6
-	state = State.RHYTHM
-
-# ---------------------------------------------------------------------------
-# Animation đòn thế trên capsule
-# ---------------------------------------------------------------------------
-func _play_move(move: String, strong: bool) -> void:
-	var amp: float = 1.0 if strong else 0.75
-	var tw := create_tween()
-	match move:
-		"punch":
-			tw.set_parallel(true)
-			CharacterBuilder.play(fighter_model, "punch", 0.42)
-			tw.tween_property(player_fighter, "position:x", fighter_start_pos.x + 0.45 * amp, 0.07)
-			tw.chain().tween_interval(0.22)
-			tw.parallel().tween_property(player_fighter, "position:x", fighter_start_pos.x, 0.22)
-			_dummy_hit(0.3 * amp)
-		"chop":
-			tw.set_parallel(true)
-			CharacterBuilder.play(fighter_model, "chop", 0.4)
-			tw.tween_property(player_fighter, "rotation_degrees:y", -45.0 * amp, 0.08)
-			tw.chain().tween_interval(0.22)
-			tw.parallel().tween_property(player_fighter, "rotation_degrees:y", 0.0, 0.22)
-			_dummy_hit(0.22 * amp)
-		"stance":
-			tw.set_parallel(true)
-			tw.tween_property(player_fighter, "position:y", fighter_start_pos.y - 0.28, 0.1)
-			CharacterBuilder.play(fighter_model, "stance", 0.45)
-			tw.chain().tween_interval(0.15)
-			tw.chain().tween_property(player_fighter, "position:y", fighter_start_pos.y, 0.15)
-		"kick":
-			tw.set_parallel(true)
-			CharacterBuilder.play(fighter_model, "kick", 0.62)
-			tw.tween_property(player_fighter, "position:y", fighter_start_pos.y + 0.18, 0.09)
-			tw.chain().tween_interval(0.22)
-			tw.parallel().tween_property(player_fighter, "position:y", fighter_start_pos.y, 0.22)
-			_dummy_hit(0.35 * amp)
-		"shout":
-			CharacterBuilder.play(fighter_model, "cheer_once", 0.6)
-			tw.tween_property(player_fighter, "scale", Vector3(1.18, 1.18, 1.18), 0.08)
-			tw.tween_property(player_fighter, "scale", Vector3.ONE, 0.2)
-			GameFX.float_text(self, player_fighter.global_position + Vector3(0, 2.0, 0), "ÁAAAA!", Color("#F1C40F"), 56)
-			GameFX.shake(0.15)
-
-func _dummy_hit(amount: float) -> void:
-	if state == State.CINEMATIC or state == State.DONE:
-		return
-	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(dummy, "position:x", 2.5 + amount, 0.06)
-	tw.tween_property(dummy, "rotation_degrees:z", -amount * 40.0, 0.06)
-	tw.tween_property(dummy_mat, "emission_energy_multiplier", 1.2, 0.05)
-	tw.chain().tween_property(dummy, "position:x", 2.5, 0.25)
-	tw.parallel().tween_property(dummy, "rotation_degrees:z", 0.0, 0.25)
-	tw.parallel().tween_property(dummy_mat, "emission_energy_multiplier", 0.0, 0.25)
-	GameFX.hit_stop(0.04, 0.1)
-
-# ===========================================================================
-# PHA 2: FINISHER CHUỖI 5 BƯỚC
-# ===========================================================================
-func _start_finisher() -> void:
-	GameFX.music_tension(0.8)   # hết pha nhịp: nhạc của chủ game to lại
-	state = State.FINISHER
-	rhythm_panel.visible = false
-	finisher_panel.visible = true
-	fin_time_left = FINISHER_TIME
-	fin_fails = 0
-	master_bubble.text = "THẦY: Đòn chân kẹp cổ số 21! Lấy đà!"
-	GameFX.popup("QUA VÒNG 3! THI TRIỂN ĐÒN CHÂN KẸP CỔ SỐ 21!", Color("#2ECC71"), 30, 1.8)
-	GameFX.play_sfx("success")
-	_set_fin_step(1)
-
-func _set_fin_step(step: int) -> void:
-	if fighter_model:
-		CharacterBuilder.set_speed(fighter_model, 0.0)
-	fin_step = step
-	fin_progress = 0.0
-	fin_ring.active = false
-	power_bar.value = 0.0
-	match step:
-		1:
-			finisher_label.text = "BƯỚC 1/5 – GIỮ [W] 1.2s ĐỂ CHẠY ĐÀ (thả sớm là mất đà!)"
-			power_bar.visible = true
-		2:
-			finisher_label.text = "BƯỚC 2/5 – BẤM [SPACE] KHI VÒNG TRẮNG CO VÀO VÙNG VÀNG → PHÓNG NGƯỜI!"
-			ring_t = 0.0
-			ring_duration = 1.4
-			ring_target = 0.25
-			ring_window = 0.09
-			fin_ring.target = ring_target
-			fin_ring.window = ring_window
-			fin_ring.active = true
-			power_bar.visible = false
-		3:
-			finisher_label.text = "BƯỚC 3/5 – XOAY NGƯỜI 360°: BẤM [←] [→] LUÂN PHIÊN 6 LẦN TRONG 2s!"
-			alt_count = 0
-			alt_last_key = 0
-			alt_timer = 2.0
-			power_bar.visible = true
-		4:
-			finisher_label.text = "BƯỚC 4/5 – [SPACE] ĐÚNG TIMING ĐỂ KẸP HAI CHÂN VÀO CỔ NỘM!"
-			ring_t = 0.0
-			ring_duration = 1.0
-			ring_target = 0.3
-			ring_window = 0.08
-			fin_ring.target = ring_target
-			fin_ring.window = ring_window
-			fin_ring.active = true
-			power_bar.visible = false
-		5:
-			finisher_label.text = "BƯỚC 5/5 – BẤM [↓] NGAY ĐỂ QUẬT NGÃ!!"
-			slam_timer = 1.2
-			power_bar.visible = true
-
-func _process_finisher(delta: float) -> void:
-	fin_time_left -= delta
-	if fin_time_left <= 0.0:
-		_fail_stage("HẾT 30 GIÂY FINISHER! Thầy: 'Đòn 21 là phải dứt khoát!' – Ngã %d lần, thiếu chút nữa thôi!" % fin_fails)
-		return
-	match fin_step:
-		1:
-			var holding: bool = Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
-			if holding:
-				fin_progress = minf(1.0, fin_progress + delta / 1.2)
-				player_fighter.position.x = lerpf(fighter_start_pos.x, dummy.position.x - 1.4, fin_progress)
-				CharacterBuilder.set_speed(fighter_model, 2.6)
-				if fin_progress >= 1.0:
-					GameFX.play_sfx("whoosh", -4.0)
-					_set_fin_step(2)
-			elif fin_progress > 0.05:
-				_finisher_fail("THẢ [W] SỚM – MẤT ĐÀ!")
-				return
-			power_bar.value = fin_progress * 100.0
-		2, 4:
-			ring_t += delta / ring_duration
-			fin_ring.ratio = 1.0 - ring_t
-			if ring_t >= 1.0:
-				_finisher_fail("TRỄ TIMING – VÒNG ĐÃ KHÉP!")
-				return
-		3:
-			alt_timer -= delta
-			power_bar.value = float(alt_count) / 6.0 * 100.0
-			player_fighter.rotation_degrees.y = float(alt_count) * 60.0
-			if alt_timer <= 0.0:
-				_finisher_fail("XOAY CHẬM QUÁ – CHƯA ĐỦ 6 NHỊP!")
-				return
-		5:
-			slam_timer -= delta
-			power_bar.value = slam_timer / 1.2 * 100.0
-			if slam_timer <= 0.0:
-				_finisher_fail("CHẬM TAY – NỘM VÙNG RA!")
-				return
-
-func _finisher_key(key: int) -> void:
-	match fin_step:
-		2:
-			if key == KEY_SPACE:
-				if absf(fin_ring.ratio - ring_target) <= ring_window:
-					fin_ring.good = true
-					fin_ring.flash = 1.0
-					GameFX.play_sfx("jump", -2.0)
-					var tw := create_tween()
-					tw.tween_property(player_fighter, "position:y", fighter_start_pos.y + 1.6, 0.3).set_ease(Tween.EASE_OUT)
-					_set_fin_step(3)
-				else:
-					fin_ring.good = false
-					fin_ring.flash = 1.0
-					_finisher_fail("SAI TIMING PHÓNG NGƯỜI!" if fin_ring.ratio > ring_target else "TRỄ TIMING!")
-		3:
-			if key == KEY_LEFT or key == KEY_RIGHT:
-				if alt_last_key == key:
-					_finisher_fail("PHẢI LUÂN PHIÊN ← → – BẤM TRÙNG PHÍM!")
-					return
-				alt_last_key = key
-				alt_count += 1
-				GameFX.play_sfx("tick", -4.0, 0.9 + alt_count * 0.08)
-				if alt_count >= 6:
-					GameFX.play_sfx("whoosh", -2.0, 1.3)
-					_set_fin_step(4)
-		4:
-			if key == KEY_SPACE:
-				if absf(fin_ring.ratio - ring_target) <= ring_window:
-					fin_ring.good = true
-					fin_ring.flash = 1.0
-					GameFX.play_sfx("hit", -2.0)
-					var tw := create_tween()
-					tw.tween_property(player_fighter, "position", dummy.position + Vector3(0.0, 1.5, 0.0), 0.18)
-					tw.parallel().tween_property(player_fighter, "rotation_degrees:x", -90.0, 0.18)
-					_set_fin_step(5)
-				else:
-					fin_ring.good = false
-					fin_ring.flash = 1.0
-					_finisher_fail("KẸP HỤT – SAI TIMING!")
-		5:
-			if key == KEY_DOWN:
-				_finisher_success()
-
-func _finisher_fail(reason: String) -> void:
-	fin_fails += 1
-	fin_time_left -= 3.0
-	fin_ring.active = false
-	GameFX.play_sfx("thud")
-	GameFX.shake(0.5)
-	GameFX.flash(Color("#E74C3C"), 0.3, 0.3)
-	GameFX.popup("RỚT XUỐNG THẢM! %s (-3s, làm lại từ bước 1)" % reason, Color("#E74C3C"), 26, 1.6)
-	master_bubble.text = "THẦY: Đứng dậy! Làm lại!"
-	var tw := create_tween()
-	tw.tween_property(player_fighter, "rotation_degrees", Vector3(0, 0, 70.0), 0.2)
-	tw.tween_property(player_fighter, "position", fighter_start_pos + Vector3(0, -0.4, 0), 0.2)
+	tw.tween_property(master_model, "rotation:y", face, 0.15)
+	tw.tween_callback(_master_clip.bind(clip))
 	tw.tween_interval(0.3)
-	tw.tween_property(player_fighter, "rotation_degrees", Vector3.ZERO, 0.25)
-	tw.parallel().tween_property(player_fighter, "position", fighter_start_pos, 0.25)
-	_set_fin_step(1)
+	tw.tween_callback(_dummy_hit)
+	tw.tween_interval(0.35)
+	tw.tween_property(master_model, "rotation:y", PI, 0.2)
 
-func _finisher_success() -> void:
-	state = State.CINEMATIC
-	cinematic_timer = 2.6
-	finisher_panel.visible = false
-	GameFX.slow_motion(0.28, 1.5)
-	GameFX.flash(Color.WHITE, 0.7, 0.5)
-	GameFX.shake(0.9)
-	GameFX.play_sfx("explode")
-	GameFX.play_sfx("res://assets/audio/crash_bump.wav", 4.0, 0.7)
-	master_bubble.text = "THẦY: TUYỆT KỸ SỐ 21!!!"
-	GameFX.float_text(self, dummy.global_position + Vector3(0, 2.6, 0), "ĐÒN CHÂN KẸP CỔ SỐ 21!!!", Color("#F1C40F"), 64, 2.0)
-	# Nộm ngã bounce, võ sinh tiếp đất
+
+func _master_clip(clip: String) -> void:
+	if is_instance_valid(master_model):
+		CharacterBuilder.play(master_model, clip, 0.6)
+
+
+func _dummy_hit() -> void:
+	if dummy_mat:
+		dummy_mat.emission_energy_multiplier = 1.6
+	GameFX.play_sfx("res://assets/audio/crash_bump.wav", -8.0, 1.4)
 	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(dummy, "rotation_degrees:x", -88.0, 0.5).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(dummy, "position:y", 0.35, 0.5).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(player_fighter, "position", dummy.position + Vector3(-0.9, 0.0, 0.6), 0.5)
-	tw.tween_property(player_fighter, "rotation_degrees", Vector3(0, 0, 0), 0.5)
-	# Camera zoom + orbit quanh nộm
-	var cam_tw := create_tween()
-	cam_tw.tween_property(camera, "global_position", dummy.global_position + Vector3(2.2, 1.9, 3.2), 0.9).set_ease(Tween.EASE_OUT)
-	cam_tw.tween_property(camera, "global_position", dummy.global_position + Vector3(-2.6, 1.6, 2.8), 1.5)
-	cam_tw.parallel().tween_property(camera, "fov", 42.0, 1.2)
+	tw.tween_property(dummy, "rotation_degrees:x", -14.0, 0.08)
+	tw.tween_property(dummy, "rotation_degrees:x", 0.0, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(dummy_mat, "emission_energy_multiplier", 0.0, 0.3)
+
+
+func _float(text: String, col: Color) -> void:
+	var at: Vector3 = partner.global_position if partner != null and is_instance_valid(partner) else PARTNER_AT
+	GameFX.float_text(self, at + Vector3(0.0, 2.3, 0.0), text, col, 52, 0.9)
+
+
+func _clear_props() -> void:
+	if combat != null and is_instance_valid(combat) and combat.held_prop != null:
+		combat.drop_prop()
+	for p: Variant in props:
+		if is_instance_valid(p):
+			if combat != null and is_instance_valid(combat):
+				combat.remove_prop(p)
+			(p as Node).queue_free()
+	props.clear()
+
 
 # ===========================================================================
-# KẾT THÚC
+# HUD
 # ===========================================================================
-func _complete_stage() -> void:
-	if state == State.DONE:
+func _panel(border: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", GameFX.make_panel_style(border, Color(0.07, 0.03, 0.13, 0.94)))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+## A HUD label without autowrap (HudSlots "fit" sizes panels to their minimum size).
+func _lab(text: String, size: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l: Label = GameFX.make_label(text, size, col, align)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+
+func _build_hud() -> void:
+	title_panel = _panel(GOLD)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	title_panel.add_child(v)
+	v.add_child(_lab(T_TITLE, 14, CYAN))
+	level_label = _lab("", 22, GOLD)
+	level_label.add_theme_font_override("font", GameFX.vice_font(0.7, 0.18))
+	v.add_child(level_label)
+	progress_label = _lab("", 15, Color(0.92, 0.92, 0.96))
+	v.add_child(progress_label)
+	note_label = _lab("", 14, CYAN)
+	v.add_child(note_label)
+	hud.add_child(title_panel)
+	HudSlots.claim(title_panel, HudSlots.TOP_LEFT, 0, {"fit": true})
+	banner_panel = _panel(GOLD)
+	banner_panel.custom_minimum_size = Vector2(560.0, 0.0)
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 2)
+	banner_panel.add_child(bv)
+	banner_say = _lab("", 50, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	banner_say.add_theme_font_override("font", GameFX.vice_font(0.9, 0.24))
+	banner_say.add_theme_color_override("font_outline_color", INK)
+	banner_say.add_theme_constant_override("outline_size", 12)
+	bv.add_child(banner_say)
+	banner_key = _lab("", 24, CYAN, HORIZONTAL_ALIGNMENT_CENTER)
+	bv.add_child(banner_key)
+	banner_bar = GameFX.make_bar(0.0, GOLD, 10)
+	bv.add_child(banner_bar)
+	banner_panel.visible = false
+	hud.add_child(banner_panel)
+	HudSlots.claim(banner_panel, HudSlots.BOTTOM_CENTER, 0, {"fit": true})
+
+
+func _set_banner(say: String, key: String, live: bool) -> void:
+	if banner_panel == null:
 		return
-	state = State.DONE
+	banner_panel.visible = true
+	banner_say.text = say
+	banner_key.text = key
+	banner_say.modulate = Color(1, 1, 1, 1.0 if live else 0.55)
+	banner_key.add_theme_color_override("font_color", CYAN if live else Color(0.85, 0.85, 0.9))
+	banner_bar.visible = live
+
+
+func _update_bar() -> void:
+	if banner_bar == null or not banner_bar.visible or drill == null:
+		return
+	var c: Dictionary = drill.current()
+	var w: float = drill.window_s(c) if not c.is_empty() else 0.0
+	banner_bar.value = clampf(drill.time_left() / w, 0.0, 1.0) * banner_bar.max_value if w > 0.0 and drill.is_open() else 0.0
+
+
+func _refresh_hud() -> void:
+	if level_label == null:
+		return
+	level_label.text = T_LEVEL % [lvl, String(cfg.get("name", ""))]
+	if phase == "spar" and fight != null and is_instance_valid(fight):
+		progress_label.text = T_SPAR % fight.alive().size()
+		if cfg.has("spar_hits_max"):
+			progress_label.text += T_HUD_SPAR_HITS % [spar_hits, spar_hits_max()]
+	elif phase == "tells" and drill != null:
+		progress_label.text = T_TELLS % [drill.n_answered + forgiveness()[0], drill.calls.size(), need_calls()]
+	elif drill != null:
+		progress_label.text = T_PROGRESS % [drill.n_answered + forgiveness()[0], (cfg.get("calls", []) as Array).size(),
+			need_calls()]
+		var pid: Dictionary = cfg.get("pass_id", {})
+		if not pid.is_empty():
+			var fid: Dictionary = forgiven_ids()
+			for id: Variant in pid.keys():
+				var got: Array = drill.by_id.get(id, [0, 0])
+				progress_label.text += T_HUD_ID % [String(T_ID_SHORT.get(String(id), String(id))),
+					int(got[0]) + int(fid.get(String(id), 0)), int(pid[id])]
+		var redone: int = drill.n_answered - drill.n_first - forgiveness()[1]
+		if redone > 0:
+			progress_label.text += T_HUD_REDONE % redone
+		if drill.hits_taken > 0:
+			progress_label.text += T_HUD_HITS % drill.hits_taken
+	var notes: PackedStringArray = []
+	if free_left > 0:
+		notes.append(T_FREE % maxi(0, free_left - _errs.size()))
+	if late:
+		notes.append(T_LATE)
+	note_label.text = "   ·   ".join(notes)
+	note_label.visible = not notes.is_empty()
+
+
+# ===========================================================================
+# END
+# ===========================================================================
+func _lines() -> Array:
+	var t: Dictionary = last_result.get("tally", {})
+	var p: float = float(last_result.get("pct", 0.0))
+	var i: int = StageShell.LETTERS.find(String(last_result.get("rank", "C")))
+	var next_need: String = "%d %%" % int([RANK_S, RANK_S, RANK_A, RANK_B][i]) if i > 0 else ""
+	if bool(cfg.get("spar", false)):
+		return [["Đối luyện", "%d giây" % int(spar_s) if spar_s > 0.0 else "chưa xong", ""],
+			["Bị đánh trúng", "%d/%d lần" % [spar_hits, spar_hits_max()], ""],
+			["Đòn 21", "%d/%d thế" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 5))], ""],
+			["Điểm thi", "%d %%" % int(p), next_need]]
+	return [["Lượt đạt", "%d/%d" % [int(t.get("answered", 0)) + int(last_result.get("forgiven", 0)), int(t.get("calls", 0))], ""],
+		["Bị đánh trúng", "%d lần" % int(t.get("hits_taken", 0)), ""],
+		["Điểm buổi tập", "%d %%" % int(p), next_need]]
+
+
+func _complete_stage() -> void:
+	if done:
+		return
+	if last_result.is_empty():
+		var t: Dictionary = drill.tally() if drill != null else {}
+		var p0: float = maxf(pct(t), RANK_B) if not t.is_empty() else RANK_A
+		last_result = {"won": true, "pct": p0, "rank": rank_of(p0), "tally": t, "forgiven": 0}
+	done = true
+	won = true
+	phase = "done"
 	Engine.time_scale = 1.0
-	var fin_bonus: int = int(maxf(0.0, fin_time_left) * 20.0) + maxi(0, 3 - fin_fails) * 100
-	score += fin_bonus
-	var total_notes: int = perfects + goods + misses
-	var rank: String = GameFX.rank_for(float(score), 2600.0, 1900.0, 1200.0)
-	StageManager.report_stage_result(StageManager.StageID.STAGE_4_VOVINAM, {
-		"result": "win", "score": score, "rank": rank,
-		"detail": "perfect=%d good=%d miss=%d maxcombo=%d finfails=%d" % [perfects, goods, misses, max_combo, fin_fails]
-	})
+	_end_fight()
+	if sim:
+		return
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
-	modal_title.text = "ĐIỂM 10 VOVINAM – ĐÒN CHÂN KẸP CỔ #21! RANK %s" % rank
-	modal_title.modulate = Color("#2ECC71")
-	modal_sub.text = "Quyền pháp: %d PERFECT · %d GOOD · %d MISS (%d nốt) · combo cao nhất %d · hít đất %d lần.\nFinisher: ngã %d lần, hoàn thành khi còn %ds (+%d điểm).\nTổng điểm: %d – đồng môn vỗ tay rần rần!" % [
-		perfects, goods, misses, total_notes, max_combo, pushups_done, fin_fails, int(maxf(0.0, fin_time_left)), fin_bonus, score
-	]
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	var p: float = float(last_result["pct"])
+	StageShell.finish(STAGE_ID, {"won": true, "rank": String(last_result["rank"]), "score": int(p * 10.0), "host": self,
+		"title": "Võ đường · %s" % String(cfg.get("name", "")), "lines": _lines(),
+		"detail": "level=%d pct=%d tally=%s" % [lvl, int(p), str(last_result.get("tally", {}))],
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_5_CANTEEN)})
+
 
 func _fail_stage(reason: String) -> void:
-	if state == State.DONE:
+	if done:
 		return
-	state = State.DONE
+	if last_result.is_empty() or bool(last_result.get("won", false)):
+		last_result = {"won": false, "pct": 0.0, "rank": "C", "tally": drill.tally() if drill != null else {}, "why": reason}
+	done = true
+	won = false
+	phase = "done"
 	Engine.time_scale = 1.0
-	rhythm_panel.visible = false
-	finisher_panel.visible = false
-	pushup_panel.visible = false
-	StageManager.report_stage_result(StageManager.StageID.STAGE_4_VOVINAM, {"result": "fail", "score": score, "rank": "C", "detail": reason})
+	_end_fight()
+	if sim:
+		return
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
-	modal_title.text = "RỚT MÔN VOVINAM!"
-	modal_title.modulate = Color("#E74C3C")
-	modal_sub.text = reason + "\nĐiểm quyền pháp tạm tính: %d (PERFECT %d · GOOD %d · MISS %d)" % [score, perfects, goods, misses]
-	next_btn.visible = false
-	modal_overlay.visible = true
-	modal_overlay.modulate.a = 0.0
-	var tween: Tween = create_tween()
-	tween.tween_property(modal_overlay, "modulate:a", 1.0, 0.5)
+	StageShell.finish(STAGE_ID, {"won": false, "rank": "C", "score": 0, "host": self,
+		"title": "Võ đường · %s" % String(cfg.get("name", "")), "lines": _lines(), "detail": reason,
+		"tip": T_TIP_EXAM if bool(cfg.get("spar", false)) else T_TIP,
+		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_5_CANTEEN)})
 
-func _on_next_pressed() -> void:
-	StageManager.change_stage(StageManager.StageID.STAGE_5_CANTEEN)
 
-func _on_menu_pressed() -> void:
-	StageManager.open_stage_select()
+func _end_fight() -> void:
+	if drill != null and is_instance_valid(drill):
+		drill.stop()
+	_feed_t = -1.0
+	_cine_t = -1.0
+	if banner_panel:
+		banner_panel.visible = false
+	if player:
+		player.controls_enabled = false
 
-func _on_retry_pressed() -> void:
-	get_tree().reload_current_scene()
+
+## StageShell's retry ([R] / THỬ LẠI): the level again in place (the courtyard and the cast stay built).
+func shell_retry() -> void:
+	start_session()
+
+
+## Tools (tools/shots): the session again at level n (StageShell.force_level for the restart only).
+func restart_at(n: int) -> void:
+	var was: int = StageShell.force_level
+	StageShell.force_level = n
+	start_session()
+	StageShell.force_level = was
+
+
+## Tools (tools/shots): one blast on every spar partner still up (a few, some frames apart, end level 5's spar).
+func shot_blast() -> void:
+	if fight == null or phase != "spar":
+		return
+	for e: Variant in fight.alive():
+		if is_instance_valid(e) and e != examiner:
+			(e as MeleeEnemy).take_hit({"kind": "blast"})

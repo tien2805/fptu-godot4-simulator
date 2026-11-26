@@ -568,6 +568,9 @@ func _phases_b(t: int) -> void:
 		_check(boss.phase == 3 and phases_seen == [2, 3] and duel.phase == 3, "32 %%: phase 3 (%s)" % str(phases_seen))
 		_check(duel.sprinkler_starts == 1 and duel.sprinklers_on, "the sprinklers start once per run")
 		_check(is_equal_approx(float(boss.stats["speed"]), base_speed * 1.4) and boss.patterns().has("frenzy"), "phase 3: faster again, the frenzy")
+		var rec3: float = float(SwordData.PHASES[2]["recover"]) * SwordData.TEMPO_K / 1.1
+		_check(is_equal_approx(float(boss.stats["recover"]), rec3) and is_equal_approx(SwordData.last_third_rate(), 1.1),
+			"phase 3 on Thường: his recovery / 1.1 (Wave 8: the last third attacks 10 %% more often; %.3f vs %.3f)" % [float(boss.stats["recover"]), rec3])
 	if t == 190:
 		_next("p3ai")
 

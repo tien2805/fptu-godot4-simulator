@@ -8,7 +8,8 @@
 #   C his tossed crate on the floor: lifted with the forks low, thrown back while he is stalled = 8 %;
 #   D his charge: dodged (far off) = no hit; taken (the forklifts meet) = the player hurt once;
 #   E the arena crane: a container on him while he is stalled = crush(): the next phase; the done info "crane";
-#   F retry: both forklifts and the crane reset, a fresh boss; G 0 HP: the topple and the last-enemy orbit.
+#   F retry: both forklifts and the crane reset, the boss again (Wave 8: from the 66 % mark the crane took him past);
+#   G 0 HP: the topple and the last-enemy orbit.
 # Run:  godot --headless --path . --script tests/test_forklift_joust.gd
 extends SceneTree
 
@@ -241,7 +242,8 @@ func _process(_d: float) -> bool:
 			var b7: ForkliftBoss = _boss()
 			_check(not m.pf.inside and m.pf.forklift.global_position.distance_to(yard.mission_points("forklift")["fork_at"]) < 0.3, "retry: the player's forklift back at its spot, empty")
 			_check(m.crane.drops_left == 1 and m.crane.landed.is_empty() and not m.crane.in_cabin() and not m.crushed, "retry: the crane reset")
-			_check(b7 != null and is_equal_approx(b7.hp, b7.max_hp) and b7 != b6, "retry: a fresh boss")
+			_check(b7 != null and is_equal_approx(b7.hp, b7.max_hp * GunData.NAME_AT[0]) and b7 != b6 and m.fight.boss_resumes == 1,
+				"retry: the boss again, from the 66 % mark the crane took him past (Wave 8, spec 17.1)")
 			mark["orbits0"] = Impact.clock(m).orbit_count
 			b7.apply_damage(99999.0)
 			phase = 7

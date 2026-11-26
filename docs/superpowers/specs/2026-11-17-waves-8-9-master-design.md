@@ -850,7 +850,7 @@ Stays the Day 0 opener and a replayable event at the BE6 plaza hotspot ("ĐUA T�
 
 | Change | Rule |
 |---|---|
-| Three legs with checkpoints | split the clock at two of the existing gates of `RoadEvents._build_checkpoints` (after the Rạch Hầm bridge; at the start of D2B). Running out of time restarts the current leg with that leg's budget, in under 2 s. The rank counts the total time and the retries |
+| Three legs with checkpoints | split the clock at two of the existing gates of `RoadEvents._build_checkpoints` (after the Rạch Hầm bridge; at the start of D2B). Running out of time restarts the current leg with that leg's budget, in under 2 s. The rank counts the retries (Wave 8 build: -200 points each); the restart puts the race clock back to the leg's start, so the failed try's seconds are not counted |
 | Day 0 cannot hard-fail | in the story beat `d0_race`, a third time-out on the same leg lets the player through as rank C with Phúc's text "Trễ thì trễ, tới là được!" |
 | The real bike | the stage uses `PlayerBike.OWNER_PROFILE` with nitro (`set_nitro_enabled(true)`) instead of `STAGE_PROFILE`. `RoadManager.STAGE_TIME` and the set-piece distances of `RoadSetPieces` (`bus_trigger_m`, `stall_gap`, `jam_gap`) are retuned for the higher speed. Start value: 300 s becomes 215 s (the old budget scaled by 22.5 / 33.3, plus 6 %), then tune |
 | A 10 s warm-up | the first 120 m are untimed: one prompt at a time, each cleared by doing it: "[W] ga", "[Space] giữ để drift ở khúc cua", "lách sát xe để cộng giờ" at a parked bus and one slow oncoming bike |

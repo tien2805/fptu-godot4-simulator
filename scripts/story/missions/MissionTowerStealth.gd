@@ -28,7 +28,7 @@ func _start() -> void:
 	var wave: Array = []
 	var i: int = 0
 	for p: Array in pts.get("patrols", []):
-		wave.append(guard(i, p[0], p[1], {"sight_m": HorrorStalker.SIGHT, "fov_deg": FOV_DEG, "alerted": false}))
+		wave.append(guard(i, p[0], p[1], {"sight_m": patrol_sight(), "fov_deg": FOV_DEG, "alerted": false}))
 		i += 1
 	fight.add_wave(wave)
 	fight.spotted.connect(_on_spotted)

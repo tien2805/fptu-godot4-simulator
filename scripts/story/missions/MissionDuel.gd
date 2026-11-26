@@ -4,7 +4,8 @@
 # the katana bends and snaps at 0). He stands staged (prepare) while his villain card "Lê Minh Za Mẫn - CTO · đang pivot"
 # runs once (StoryVillainCard.show_for; flag zaman_card so a retry or a Continue does not show it again), then the duel
 # starts. `won` = done (StoryBasement plays the beat's "after" seg_d5_boss, then E6 is granted with the beat); `lost` =
-# "TOANG!" -> retry() = a fresh Za Mẫn, full HP.
+# "TOANG!" -> retry() = Za Mẫn again (Wave 8, spec 17.1: from the last phase mark he reached, 66 % or 33 % of his HP; the
+# fail still counts for the rank).
 # W3 (plan 2026-10-30-w3-day5.md T5 / T6): the sprinklers at 50 % (SwordDuel: the look on the host, steam at the level's
 # first two fires) and the QTE finisher at 0 HP (SwordQTE through SwordDuel).
 # opts: "points" (start, start_yaw, boss_at, boss_yaw), "level" (steam spots), "manual_card" (tests step `card`), "seed".
@@ -33,7 +34,7 @@ func _start() -> void:
 	duel = SwordDuel.new()
 	duel.name = "Duel"
 	add_child(duel)
-	var o: Dictionary = {"roam": roam, "start_line": START_LINE, "seed": int(opts.get("seed", 5)),
+	var o: Dictionary = {"roam": roam, "start_line": START_LINE, "seed": int(opts.get("seed", 5)), "phase_marks": true,
 		"boss": {"label": "Lê Minh Za Mẫn", "body_fn": func(_look: Dictionary) -> Node3D: return StoryCast.build("za_man"),
 			"hp_scale": float(Difficulty.pick(SwordData.HP_SCALE, SwordData.HP_SCALE_EASY))}}
 	if pts.has("boss_at"):
@@ -85,7 +86,19 @@ func _on_lost() -> void:
 
 func _reset() -> void:
 	if duel:
+		var r0: int = duel.resumes
 		duel.retry()
+		if duel.resumes > r0:
+			popup(T_CHECKPOINT, 1.8)
+
+
+## Fix round (review S5): the Dễ restart keeps the phase mark.
+func checkpoint_state() -> Dictionary:
+	return duel.checkpoint_state() if duel and is_instance_valid(duel) else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	return duel != null and is_instance_valid(duel) and duel.take_checkpoint(cp)
 
 
 func _cleanup() -> void:

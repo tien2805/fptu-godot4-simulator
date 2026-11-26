@@ -189,6 +189,10 @@ func _process(_d: float) -> bool:
 		3:
 			if frames < 5:
 				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
+				return false
 			_check(String(sd.get("step")) == "d3_sneak" and sr.markers.has("d3_sneak") and sr.yard != null, "the yard is built for Day 3, its gate marker")
 			var y: LairYard = sr.yard
 			_check(y.crates.size() == 8 and not y.stack_open and y.stack_doors.size() == 6 and y.stack_doors[1].state == "shut", "8 crates of smart glasses, the mannequin stack shut")
@@ -300,10 +304,11 @@ func _process(_d: float) -> bool:
 		9:
 			if frames < 3:
 				return false
-			_check(sr.yard.stack.visible and sr.yard.stack_open and sr.yard.stack_doors[1].state == "open" and sr.yard.stack_crowds[0].visible, "after the discovery: the stack open, the mannequins staring out")
 			m = _wait_mission("MissionYardGunfight")
 			if m == null:
 				return false
+			# wave8: checked once the gunfight runs (StoryRoam opens the stack as that beat starts, a few frames after the cine)
+			_check(sr.yard.stack.visible and sr.yard.stack_open and sr.yard.stack_doors[1].state == "open" and sr.yard.stack_crowds[0].visible, "after the discovery: the stack open, the mannequins staring out")
 			var mg: MissionGunfight = m
 			var my9: MissionYardGunfight = m
 			_check(mg.fight.waves.size() >= 3 and mg.fight.alive().size() == 3 and mg.fight.pickups.size() == 5 and my9.hide_state == "sweep", "the gunfight opens with the mannequin hide (3 sweepers in wave 0), then the waves; 3 ammo pickups + 2 radio drops")
@@ -491,6 +496,10 @@ func _process(_d: float) -> bool:
 			_next(23)
 		23:
 			if frames < 5:
+				return false
+			if String(sd.get("step")).ends_with("_free"):   # Wave 9: this bot sleeps through the daytime slot (the bed marker)
+				_check(sr.start_marker(String(sd.get("step"))) and sr.sleep_confirm_open() and sr.confirm_sleep(), "the daytime slot slept away at the bed marker")
+				frames = 0
 				return false
 			_check(String(sd.get("step")) == "d4_canteen" and sd.call("has_evidence", "E4") and sd.call("has_evidence", "E3"), "Day 4 as built, E3 and E4 kept")
 			sd.call("on_leave_to_menu")

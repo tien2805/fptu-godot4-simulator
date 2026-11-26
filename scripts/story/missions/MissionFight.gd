@@ -36,6 +36,11 @@ var _tuned_easy: bool = false          # the difficulty the waves are tuned for 
 ## 0.8 -> 1.0 (0.58 fails with 0.8, 1.5 with 1.0) and d2's 1.15 -> 1.6, HP 1.3 -> 1.5 (Sói Xám is a boss: no heavy mix;
 ## 1.35 / 1.3 left him at 0.5 fails, as before the wave; 1.6 / 1.5: 1.17 over 24 seeds).
 const TUNE: Dictionary = {"d1": [1.0, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8], "d2": [1.6, 1.0, 1.5, 1.0]}
+## wave8 perks-on balance: the fight kinds whose heavy hits count in hits (MeleeEnemy stats "heavy_in_hits"): Sói
+## Xám's red-ring heavies take the same share of the bar with any perk, as MissionBossDark's lunge does, so Bụng thép,
+## Sườn bì chả and Bún bò help against his light hits only. Thường, sloppy bot, 32 seeds, every perk on: 0.69 fails
+## with the heavies scaled like any hit (under the 0.7 floor), 1.41 counted in hits; perks off 1.92 over 24 seeds.
+const HEAVY_IN_HITS: Array[String] = ["d2"]
 ## Per-archetype stat overrides in a fight kind (both difficulties): Dolly's 0.2 s tell, 45 % side-steps and 3-hit chains
 ## every 0.5-1.2 s (next to two clones and the food throwers) stalled the sloppy bot at wave 2 of the canteen brawl.
 const TUNE_FOE: Dictionary = {"d4": {"dolly": {"windup": 0.25, "dodge_chance": 0.35, "chain": 2, "cooldown": Vector2(0.8, 1.6)}}}
@@ -58,6 +63,8 @@ static func tuned(fight_kind: String, arch: String) -> Dictionary:
 		st["tempo"] = float(Difficulty.pick((tp["tempo"] as Array)[0], (tp["tempo"] as Array)[1]))
 	if tp.has("heavy_mix"):
 		st["heavy_mix"] = bool(tp["heavy_mix"])
+	if fight_kind in HEAVY_IN_HITS:
+		st["heavy_in_hits"] = true
 	return {"stats": st, "hp_scale": float(Difficulty.pick(t[2], t[3]))}
 
 

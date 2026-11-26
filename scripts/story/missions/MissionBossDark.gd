@@ -10,7 +10,10 @@
 #     the beam is the defence.
 # The way out: the two breakers on the side walls (points.breakers): hold [E] next to one for HOLD_S (the progress stays
 # when let go); both on = the power back, the lights on, Lọ runs to the roof: done {"staggers", "hits"}.
-# Down (the player's HP 0) = "TOANG!"; THỬ LẠI = power off again, both breakers off, Lọ back at his desk, HP full.
+# Down (the player's HP 0) = "TOANG!"; THỬ LẠI = power off again, Lọ back at his desk, HP full; the breakers off, except
+# (Wave 8, spec 17.1: the checkpoint after the first breaker) the ones already switched on stay on (cp_breakers).
+# Wave 8 (spec 17.1, the boss lever): after the first breaker he comes 10 % more often on Thường (LAST_RATE: the stalk
+# faster, the vanish shorter; the wind-up telegraph never shorter; not with "Giảm hù dọa", not on Dễ).
 # "Giảm hù dọa" (GameFX.reduce_scares): slower stalking, a longer telegraph, softer hits, no laugh, the gentle flashlight,
 # a softer crack, a smaller speaker pulse and a lighter blackout (LOOK_GENTLE: brighter ambient and fill).
 # T2 polish: the telegraph cracks the nearest vase still whole (one by one; the ones phase 1 broke are gone); every line he
@@ -36,6 +39,8 @@ const HIT_DMG: float = 50.0                # T5 (sim_day7): two missed dodges pu
 const HIT_DMG_EASY: float = 36.0
 const HIT_DMG_GENTLE: float = 22.0
 const VANISH_S: float = 1.0
+## Wave 8: his rate after the first breaker on Thường (see the header).
+const LAST_RATE: float = 1.1
 ## T5: he walks back in from the dark behind the beam, this far from the player (else the farthest corner).
 const BACK_M: float = 6.5
 const STAGGER_S: float = 1.1
@@ -96,6 +101,9 @@ var _laugh_i: int = 0
 var _info_n: int = -1
 var _pulse_t: float = 0.0
 var _cracked: Array[Node3D] = []             # the vases this try cracked (mended on THỬ LẠI)
+## Wave 8 (spec 17.1): the breakers switched on so far (a retry keeps them on; tests may clear it), the retries that did.
+var cp_breakers: Array[bool] = [false, false]
+var resumes: int = 0
 
 
 func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
@@ -105,6 +113,7 @@ func setup(r: Node3D, b: Dictionary, o: Dictionary = {}) -> void:
 
 
 func _start() -> void:
+	cp_breakers = [false, false]
 	flashlight = HorrorFlashlight.new()
 	flashlight.auto_tick = false            # no battery drain in the boss fight
 	add_child(flashlight)
@@ -226,6 +235,7 @@ func _tick_breakers(dt: float) -> void:
 	set_meter(hold[near] / hold_s() * 100.0, T_BREAKER)
 	if hold[near] >= hold_s():
 		restored[near] = true
+		cp_breakers[near] = true                # Wave 8: the checkpoint
 		_set_breaker(near, true)
 		play_cue("door_bang", -10.0)
 		_refresh_info()
@@ -285,8 +295,8 @@ func _tick_lo(dt: float) -> void:
 	match lo_state:
 		"stalk":
 			_face(dir)
-			lo.global_position += dir * (STALK_MS_GENTLE if gentle else STALK_MS) * dt
-			CharacterBuilder.set_speed(lo, STALK_MS)
+			lo.global_position += dir * (STALK_MS_GENTLE if gentle else STALK_MS * _rate()) * dt
+			CharacterBuilder.set_speed(lo, STALK_MS * _rate())   # fix round (review nit): the walk cycle keeps up after a breaker
 			if _lit(dt):
 				_stagger()
 			elif dist <= LUNGE_M:
@@ -311,10 +321,17 @@ func _tick_lo(dt: float) -> void:
 			if lo_t >= STAGGER_S:
 				_vanish()
 		"vanish":
-			if lo_t >= VANISH_S:
+			if lo_t >= VANISH_S / _rate():
 				lo.visible = true
 				lo.global_position = _far_spot()
 				_go("stalk")
+
+
+## LAST_RATE once a breaker is on (Thường, not gentle), else 1.
+func _rate() -> float:
+	if gentle or not (restored[0] or restored[1]):
+		return 1.0
+	return float(Difficulty.pick(LAST_RATE, 1.0))
 
 
 func _go(s: String) -> void:
@@ -367,11 +384,18 @@ func _stagger() -> void:
 	_go("stagger")
 
 
+## The lunge's damage on combat `c`: HIT_DMG (Dễ HIT_DMG_EASY, Giảm hù dọa HIT_DMG_GENTLE) scaled by c's effective HP
+## (w9-allies, review S1: Bụng thép or Bún bò never turn "two missed dodges" into three).
+static func hit_damage(c: Object, gentle: bool) -> float:
+	var k: float = float(c.call("effective_hp")) / CombatData.PLAYER_HP if c != null and c.has_method("effective_hp") else 1.0
+	return (HIT_DMG_GENTLE if gentle else float(Difficulty.pick(HIT_DMG, HIT_DMG_EASY))) * k
+
+
 func _hit() -> void:
 	hits += 1
 	var c: Object = roam.get("combat") if roam else null
 	if c and c.has_method("receive_attack"):
-		c.call("receive_attack", lo, {"damage": HIT_DMG_GENTLE if gentle else float(Difficulty.pick(HIT_DMG, HIT_DMG_EASY)), "heavy": true})
+		c.call("receive_attack", lo, {"damage": hit_damage(c, gentle), "heavy": true})
 	play_cue("impact_heavy", -4.0)
 	_vanish()
 
@@ -511,6 +535,30 @@ func _far_spot() -> Vector3:
 
 func _reset() -> void:
 	_fresh()
+	if not (cp_breakers[0] or cp_breakers[1]):
+		return
+	resumes += 1                               # Wave 8: the breakers already on stay on
+	for i: int in 2:
+		if cp_breakers[i]:
+			restored[i] = true
+			hold[i] = hold_s()
+			_set_breaker(i, true)
+	_next_goal()
+	_refresh_info()
+	popup(T_CHECKPOINT, 1.8)
+
+
+## Fix round (review S5): the Dễ restart keeps the breakers already switched on.
+func checkpoint_state() -> Dictionary:
+	return {"breakers": [cp_breakers[0], cp_breakers[1]]} if cp_breakers[0] or cp_breakers[1] else {}
+
+
+func take_checkpoint(cp: Dictionary) -> bool:
+	var b: Array = cp.get("breakers", [])
+	if b.size() != 2 or not (bool(b[0]) or bool(b[1])):
+		return false
+	cp_breakers = [bool(b[0]), bool(b[1])]
+	return true
 
 
 func _cleanup() -> void:

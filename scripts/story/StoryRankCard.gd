@@ -18,6 +18,12 @@
 # skip_all (static): no card at all. It defaults to true on a headless run so the existing story tests keep their flow;
 # test_story_rank sets it false to check the card. A mission running `manual` / `manual_replay` (tests) shows the card but
 # does not hold `done` for it.
+# Wave 9 stream class (StageShell, spec 8.0): the study stages show this card too. Optional members: `headline` (the top
+# line; "QUA MÔN!" by default, "TRƯỢT MÔN" / "BỊ BẮT" for a stage's fail), `extra_texts` (the Cóc Vàng and class lines
+# under the criteria), `actions` ([{"key": "Enter" | "R" | "V", "label", "fn"}]: the card waits for one of them, run on the
+# key's release or a click on its button; no clock), `passive` (a stage run by a story beat: no keys, no clock; the
+# story's own result layer has the buttons). A card without letter (a fail) hides the letter column. skip_all never
+# touches a stage's card (StageShell builds it itself).
 class_name StoryRankCard
 extends CanvasLayer
 
@@ -50,6 +56,15 @@ var best_text: String = ""
 var line_texts: Array[String] = []
 ## Wave 7: what the next letter needs (StoryRank.next_hint), "" when the evaluation has no beat.
 var next_text: String = ""
+## Wave 9 (StageShell): the headline, the lines under the criteria, the actions, the passive mode (see the header).
+var headline: String = T_PASS
+var headline_col: Color = Color("#FFD23F")
+var extra_texts: Array[String] = []
+var actions: Array = []
+var passive: bool = false
+## The action run last (tests): its key, "" before.
+var acted: String = ""
+var action_buttons: Dictionary = {}       # key -> Button
 var panel: PanelContainer
 var hold_left: float = HOLD_S
 var is_open: bool = false
@@ -58,6 +73,8 @@ var cue_player: AudioStreamPlayer = null
 var _t0_ms: int = 0
 var _sm_ref: Node = null          # /root/StageManager, looked up once
 var _armed: Dictionary = {}      # keys / the mouse button pressed while the card shows: their release skips it
+## The mouse mode before an actions / passive card showed the pointer (restored when the card closes); -1 = untouched.
+var _prev_mouse: int = -1
 
 
 ## A card for evaluation `ev` (StoryRank.evaluate) of the beat titled `title`; `best_before` = the best letter recorded
@@ -76,12 +93,30 @@ static func make(ev: Dictionary, title: String, best_before: String) -> StoryRan
 	return c
 
 
+## A card from ready-made lines (StageShell): `lines` are "label: value" strings, `next_line` what the next letter needs.
+static func make_lines(l: String, title: String, lines: Array[String], next_line: String) -> StoryRankCard:
+	var c := StoryRankCard.new()
+	c.name = "StoryRankCard"
+	c.letter = l
+	c.title_text = title
+	c.line_texts = lines
+	c.next_text = next_line
+	return c
+
+
 ## Every string the card can show (tests: plain text).
 func texts() -> Array[String]:
 	var out: Array[String] = [T_PASS, T_RANK, T_TITLE, letter, title_text, best_text, next_text, T_SKIP, T_NEW_BEST, T_BEST % "A",
-		StoryRank.T_TOP]
+		StoryRank.T_TOP, headline]
 	out.append_array(line_texts)
+	out.append_array(extra_texts)
+	for a: Variant in actions:
+		out.append(_action_text(a))
 	return out
+
+
+static func _action_text(a: Dictionary) -> String:
+	return "[%s] %s" % [String(a.get("key", "")), String(a.get("label", ""))]
 
 
 func _ready() -> void:
@@ -94,8 +129,13 @@ func _ready() -> void:
 	dim.name = "Dim"
 	dim.color = Color(0.03, 0.01, 0.07, DIM_ALPHA)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# actions mode: the dim takes every click outside the buttons (no bike recapture, no CCTV click under the card)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP if not actions.is_empty() else Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
+	if not actions.is_empty() or passive:
+		# a stage that captured the mouse (Màn 1's bike) would leave the buttons unclickable
+		_prev_mouse = Input.mouse_mode
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var col: Color = LETTER_COLS.get(letter, Color.WHITE)
 	var centre := CenterContainer.new()
 	centre.name = "Centre"
@@ -122,7 +162,7 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
-	var head: Label = _add(box, T_PASS, 44, Color("#FFD23F"))     # the positive line first, whatever the letter
+	var head: Label = _add(box, headline, 44, headline_col)     # the positive line first, whatever the letter
 	head.name = "Headline"
 	head.add_theme_font_override("font", GameFXScript.vice_font(0.9, 0.26))
 	_add(box, title_text, 20, Color(0.92, 0.9, 0.98))
@@ -138,6 +178,8 @@ func _ready() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(row)
 	var left := VBoxContainer.new()
+	left.name = "LetterCol"
+	left.visible = letter != ""
 	left.add_theme_constant_override("separation", -14)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(left)
@@ -160,7 +202,35 @@ func _ready() -> void:
 		nx.custom_minimum_size = Vector2(PANEL_W - 52.0, 0.0)
 	if best_text != "":
 		_add(box, best_text, 18, Color("#FFD23F") if best_text == T_NEW_BEST else Color(0.8, 0.8, 0.88))
-	_add(box, T_SKIP, 14, Color(0.7, 0.7, 0.78))
+	if not extra_texts.is_empty():
+		var ex := VBoxContainer.new()
+		ex.name = "Extra"
+		ex.add_theme_constant_override("separation", 0)
+		ex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(ex)
+		for t: String in extra_texts:
+			var el: Label = _add(ex, t, 19, Color("#9BEA7A") if t.begins_with("+") else Color("#FFD9A0"))
+			el.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			el.custom_minimum_size = Vector2(PANEL_W - 52.0, 0.0)
+	if not actions.is_empty():
+		var hb := HBoxContainer.new()
+		hb.name = "Actions"
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 12)
+		box.add_child(hb)
+		for a: Variant in actions:
+			var ad: Dictionary = a
+			var b := Button.new()
+			b.text = _action_text(ad)
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(150.0, 40.0)
+			b.add_theme_font_size_override("font_size", 18)
+			var k: String = String(ad.get("key", ""))
+			b.pressed.connect(func() -> void: run_action(k))
+			hb.add_child(b)
+			action_buttons[k] = b
+	elif not passive:
+		_add(box, T_SKIP, 14, Color(0.7, 0.7, 0.78))
 	cue_player = AudioStreamPlayer.new()
 	cue_player.name = "Cue"
 	cue_player.bus = WeaponAudio.bus()
@@ -192,7 +262,7 @@ func _add(parent: Control, text: String, size: int, col: Color) -> Label:
 
 
 func _process(_delta: float) -> void:
-	if not is_open or manual:
+	if not is_open or manual or passive or not actions.is_empty():
 		return
 	hold_left = HOLD_S - float(Time.get_ticks_msec() - _t0_ms) / 1000.0
 	if hold_left <= 0.0:
@@ -201,7 +271,7 @@ func _process(_delta: float) -> void:
 
 ## Tests: advance the hold by dt seconds (with manual = true the card never closes on its own clock).
 func step(dt: float) -> void:
-	if not is_open:
+	if not is_open or passive or not actions.is_empty():
 		return
 	hold_left -= dt
 	if hold_left <= 0.0:
@@ -218,7 +288,10 @@ func shown_s() -> float:
 ## hold-to-skip. Those presses, echoes and releases are consumed while it shows; a press in the first ARM_S seconds
 ## does not count.
 func _input(event: InputEvent) -> void:
-	if not is_open or _pause_menu_open():
+	if not is_open or passive or _pause_menu_open():
+		return
+	if not actions.is_empty():
+		_action_input(event)
 		return
 	var id: int = -1
 	var down: bool = false
@@ -247,6 +320,59 @@ func _input(event: InputEvent) -> void:
 		skip()
 
 
+## Actions mode: [Enter] / [R] / [V] run their action on the release of a press made while the card shows (after ARM_S);
+## every other key but [Esc] is swallowed; the mouse goes to the buttons.
+func _action_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var k: InputEventKey = event
+	if k.physical_keycode == KEY_ESCAPE:
+		return
+	get_viewport().set_input_as_handled()
+	if k.echo:
+		return
+	var key: String = ""
+	match k.physical_keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			key = "Enter"
+		KEY_R:
+			key = "R"
+		KEY_V:
+			key = "V"
+	if key == "" or not _has_action(key):
+		return
+	var id: int = k.physical_keycode
+	if k.pressed:
+		if shown_s() >= ARM_S:
+			_armed[id] = true
+	elif _armed.has(id):
+		run_action(key)
+
+
+func _has_action(key: String) -> bool:
+	for a: Variant in actions:
+		if String((a as Dictionary).get("key", "")) == key:
+			return true
+	return false
+
+
+## Runs the action of `key` (a key's release, its button, a test) and closes the card. false when there is none.
+func run_action(key: String) -> bool:
+	if not is_open:
+		return false
+	for a: Variant in actions:
+		var ad: Dictionary = a
+		if String(ad.get("key", "")) != key:
+			continue
+		acted = key
+		var fn: Callable = ad.get("fn", Callable())
+		skip()
+		if fn.is_valid():
+			fn.call()
+		return true
+	return false
+
+
 func _pause_menu_open() -> bool:
 	var sm: Node = get_node_or_null("/root/StageManager") if _sm_ref == null else _sm_ref
 	_sm_ref = sm
@@ -263,6 +389,8 @@ func skip() -> void:
 	is_open = false
 	visible = false
 	HudSlots.curtain(self, false)
+	if _prev_mouse >= 0 and _prev_mouse != Input.MOUSE_MODE_VISIBLE and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = _prev_mouse as Input.MouseMode
 	closed.emit()
 	queue_free()
 

@@ -11,6 +11,8 @@ extends RefCounted
 const SECTION: String = "side_rewards"
 const T_LIVE: String = "Chọn là đổi ngay trên xe."
 const T_PENDING: String = "Đang bận việc: mũ và áo mới hiện khi xong."
+## Items with need -1 open by a feat, not by the S count: their ids in the unlock file ([side_rewards] "open").
+const OPEN_KEY: String = "open"
 
 ## A pick waits for the story to be free (apply_live while busy).
 static var pending: bool = false
@@ -28,6 +30,7 @@ const JACKETS: Array = [
 	{"id": "xanh_reu", "name": "Xanh rêu", "color": Color("#4B5B32"), "need": 4},
 	{"id": "tim_than", "name": "Tím than", "color": Color("#2E2A5A"), "need": 6},
 	{"id": "hong_neon", "name": "Hồng neon", "color": Color("#FF4FA3"), "need": 9},
+	{"id": "tay_lai_lua", "name": "Tay lái lụa", "color": Color("#B0123F"), "need": -1, "lock": "??? · Huy chương Vàng Màn 1"},
 ]
 
 
@@ -53,7 +56,27 @@ static func item(kind: String, id: String) -> Dictionary:
 
 static func is_unlocked(kind: String, id: String, n: int = -1) -> bool:
 	var it: Dictionary = item(kind, id)
-	return not it.is_empty() and (n if n >= 0 else s_count()) >= int(it["need"])
+	return not it.is_empty() and _open(it, n if n >= 0 else s_count())
+
+
+## Open at S count n: by the count, or (need -1) when its feat opened it (open_item).
+static func _open(it: Dictionary, n: int) -> bool:
+	if int(it["need"]) < 0:
+		return String(it["id"]) in (StoryChapters._load(StoryChapters.unlocks_path).get_value(SECTION, OPEN_KEY, []) as Array)
+	return n >= int(it["need"])
+
+
+## Opens a need -1 item (Màn 1's first Vàng: the jacket "Tay lái lụa"); false when already open or not saved.
+static func open_item(id: String) -> bool:
+	if StoryChapters._guarded(StoryChapters.unlocks_path):
+		return false
+	var cfg: ConfigFile = StoryChapters._load(StoryChapters.unlocks_path)
+	var ids: Array = cfg.get_value(SECTION, OPEN_KEY, [])
+	if id in ids:
+		return false
+	ids.append(id)
+	cfg.set_value(SECTION, OPEN_KEY, ids)
+	return cfg.save(StoryChapters.unlocks_path) == OK
 
 
 static func chosen(kind: String) -> String:
@@ -96,6 +119,9 @@ static func apply_live(fr: Node) -> bool:
 static func live_ok(fr: Node) -> bool:
 	if fr.get("cine_player") != null:
 		return false
+	var sa: Variant = fr.get("side_activities")   # w8-world: KHÁM PHÁ CAMPUS has side activities too
+	if sa != null and is_instance_valid(sa) and (sa as Object).get("current") != null:
+		return false
 	var sr: Variant = fr.get("story_roam")
 	if sr != null and is_instance_valid(sr):
 		var s: Object = sr as Object
@@ -122,8 +148,8 @@ static func rows() -> Array:
 	for kind: String in ["helmet", "jacket"]:
 		var cur: String = chosen(kind)
 		for it: Dictionary in items(kind):
-			var on: bool = n >= int(it["need"])
-			var t: String = String(it["name"]) if on else "??? · cần %d hạng S" % int(it["need"])
+			var on: bool = _open(it, n)
+			var t: String = String(it["name"]) if on else String(it.get("lock", "??? · cần %d hạng S" % int(it["need"])))
 			if String(it["id"]) == cur:
 				t += " (đang dùng)"
 			out.append([t, kind, String(it["id"]), on, String(it["id"]) == cur])

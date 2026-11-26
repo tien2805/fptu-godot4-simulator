@@ -78,7 +78,8 @@ var reduce_scares: bool = false
 var random_scares: bool = true
 ## Âm lượng tuyến tính 0..1 theo bus (lưu trong settings.cfg)
 const AUDIO_BUSES: Array[String] = ["Master", "Music", "SFX", "UI"]
-var volumes: Dictionary = {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 0.9}
+## Music 0.9 since Wave 8 (spec 15.2): the levelled soundtrack (-14 LUFS) sits 2.5 dB under the old median.
+var volumes: Dictionary = {"Master": 1.0, "Music": 0.9, "SFX": 1.0, "UI": 0.9}
 var _ui_pool: Array[AudioStreamPlayer] = []
 var _ui_pool_idx: int = 0
 
@@ -284,6 +285,10 @@ func save_settings() -> void:
 	SaveFile.write(cfg, settings_path)   # temp file, then rename; the previous good file stays as .bak
 
 # --- Bus âm thanh: Master (limiter) <- Music / SFX / UI. Tạo lúc chạy vì dự án không có bus layout riêng.
+# Wave 8 (spec 15.8, the mix core): Voice -> SFX (the cinematic and radio voice blips; MusicBed's compressor listens to it),
+# World -> SFX with its own limiter (every gameplay pool through WeaponAudio.bus()), MusicBed -> Music (every music player).
+# Voice and World follow the "Hiệu ứng" slider (they send to SFX).
+const WORLD_CEILING_DB: float = -4.0   # Wave 8 fix round: well under Master's -0.3, so stacked hits never pump the music
 func _setup_audio_buses() -> void:
 	for name: String in ["Music", "SFX", "UI"]:
 		if AudioServer.get_bus_index(name) == -1:
@@ -291,6 +296,18 @@ func _setup_audio_buses() -> void:
 			AudioServer.add_bus(idx)
 			AudioServer.set_bus_name(idx, name)
 			AudioServer.set_bus_send(idx, "Master")
+	for name2: String in ["Voice", "World"]:
+		if AudioServer.get_bus_index(name2) == -1:
+			var idx2: int = AudioServer.bus_count
+			AudioServer.add_bus(idx2)
+			AudioServer.set_bus_name(idx2, name2)
+			AudioServer.set_bus_send(idx2, "SFX")
+	var world: int = AudioServer.get_bus_index("World")
+	if AudioServer.get_bus_effect_count(world) == 0 and ClassDB.class_exists("AudioEffectHardLimiter"):
+		var wl: AudioEffect = ClassDB.instantiate("AudioEffectHardLimiter")
+		wl.set("ceiling_db", WORLD_CEILING_DB)
+		AudioServer.add_bus_effect(world, wl)
+	MusicDirector.ensure_bus()   # MusicBed and its compressor side-chained to Voice
 	var master: int = AudioServer.get_bus_index("Master")
 	if AudioServer.get_bus_effect_count(master) == 0:
 		var lim: AudioEffect = null

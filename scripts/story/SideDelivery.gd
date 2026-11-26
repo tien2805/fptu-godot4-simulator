@@ -285,6 +285,8 @@ func _deliver() -> void:
 		var sr: Node = roam.get("story_roam")
 		if sr.has_method("toast"):
 			sr.call("toast", String(lines[leg]), "phone_buzz")
+	elif leg < lines.size() and roam and roam.has_method("flash_hint"):
+		roam.call("flash_hint", String(lines[leg]))   # w8-world: KHÁM PHÁ CAMPUS
 	delivered.emit(id, leg)
 	leg += 1
 	if leg >= drops(id).size():

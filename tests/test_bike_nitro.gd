@@ -13,7 +13,8 @@
 #   - the spin kick: Q / E while drifting hits targets on both sides within 3.6 m (side 0 through take_kick and kick_hit),
 #     the 2 nearest only, 1.2 s cooldown blocking side kicks, the hit-stop restores the time scale; a side kick when not
 #     drifting is unchanged;
-#   - Stage 1 (Main.tscn) and Stage 2 never enable nitro (Shift with a full charge does nothing);
+#   - Stage 2 never enables nitro (Shift with a full charge does nothing); Stage 1 (Main.tscn) does since Wave 8
+#     (spec 8.1: the owner's bike with its nitro);
 #   - FreeRoam: the on-foot controller neither sprints nor walks while riding with Shift and Ctrl held.
 # Owner sound folders are temp folders under OS.get_cache_dir() (never user://). Counts physics frames (max_fps 60).
 # Run:  godot --headless --path . --script tests/test_bike_nitro.gd
@@ -498,7 +499,7 @@ func _part_time_owner() -> void:
 	await _frames(2)
 
 
-## Stage 1 and Stage 2 never enable nitro.
+## Stage 2 never enables nitro; Stage 1 does (Wave 8).
 func _part_stages() -> void:
 	for path: String in ["res://scenes/Main.tscn", "res://scenes/Stage2_Parking.tscn"]:
 		var sc: Node = (load(path) as PackedScene).instantiate()
@@ -515,7 +516,10 @@ func _part_stages() -> void:
 		await _frames(2)
 		Input.action_release("nitro")
 		await _frames(2)
-		_check(not sb.nitro_enabled and not sb.nitro_active() and sb.nitro_count == 0 and sb.nitro_gauge == null, "%s: nitro never on (Shift with a full charge does nothing, no gauge)" % path.get_file())
+		if path.ends_with("Main.tscn"):
+			_check(sb.nitro_enabled and sb.nitro_count == 1 and is_equal_approx(sb.max_speed_ms, 33.3), "Main.tscn (Wave 8): the owner's bike, Shift with a full charge fires the nitro")
+		else:
+			_check(not sb.nitro_enabled and not sb.nitro_active() and sb.nitro_count == 0 and sb.nitro_gauge == null, "%s: nitro never on (Shift with a full charge does nothing, no gauge)" % path.get_file())
 		sc.queue_free()
 		await _frames(3)
 

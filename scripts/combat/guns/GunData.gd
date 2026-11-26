@@ -16,6 +16,10 @@ const COVER_MIN_H: float = 0.9           # lower boxes do not stop a bullet aime
 const SLOT_STEP: float = 1.1             # slots along a box face
 const SLOT_OUT: float = 0.6              # a slot stands this far out from the face
 const SLOT_EDGE: float = 0.25            # slots keep this far from a face's corners
+## Wave 8 (spec 16.4) cover shuffle: [A] / [D] in cover move to the next slot on the same face (slots are SLOT_STEP to
+## twice SLOT_STEP apart) over SHUFFLE_S, crouched the whole way.
+const SHUFFLE_S: float = 0.25
+const SHUFFLE_MAX_M: float = 2.0 * SLOT_STEP + 0.1
 const PROTECT_COS: float = 0.3           # a slot protects against a threat within ~72° of the face's inward normal
 const CROUCH_DROP: float = 0.75          # a crouched body's hit capsule is lowered this much (capsule top ~1.05 m)
 const KO_DROP: float = 1.5               # a knocked-out gunman: capsule (and its stars) lowered onto the floor
@@ -79,15 +83,29 @@ const MAX_SHOOTERS: int = 3              # the old cap (GunFight reads max_shoot
 # Thường, Dễ. The telegraph is never shortened for difficulty: Thường is harder because a shot that resolves on an exposed
 # player lands more often and hurts more, and HP waits longer to regenerate. -----
 const DIFF_TELEGRAPH_S: Vector2 = Vector2(0.35, 0.45)
-const DIFF_SHOOTERS: Vector2i = Vector2i(4, 3)
+## Wave 8 (spec 17.1, the gunfight lever): Thường 4 -> 5 (the retry checkpoints took the sloppy gun bot under one fail a
+## run); the setups that pass their own "max_shooters" (the Day 5 basement) keep theirs.
+const DIFF_SHOOTERS: Vector2i = Vector2i(5, 3)
 const DIFF_REGEN_DELAY: Vector2 = Vector2(7.0, 3.0)
 const DIFF_ACCURACY_K: Vector2 = Vector2(2.0, 0.8)
-const DIFF_GUNMAN_DMG: Vector2 = Vector2(16.0, 8.0)   # HP per gunman bullet (GUNMAN_DMG is the old flat value)
+## HP per gunman bullet (GUNMAN_DMG is the old flat value). Wave 8 fix round (review B1: headshots on 0.4 of the bot's
+## hits): Thường 16 -> 18, the player drops after 6 hits instead of 7; the telegraph (DIFF_TELEGRAPH_S) stays.
+const DIFF_GUNMAN_DMG: Vector2 = Vector2(18.0, 8.0)
 const RETRY_MERCY: float = 0.15          # each loss in a row on one wave: that wave's gunmen aim this much worse on the retry
 const RETRY_MERCY_MIN: float = 0.55      #   ... down to this factor (the long tail of retries stays short)
 ## Damage a gunman takes per hit kind (WeaponDirector / PlayerCombat info "kind").
 const GUNMAN_DMG_TAKEN: Dictionary = {"bullet": 25.0, "pellet": 70.0, "punch": 15.0, "melee": 60.0, "bonk": 60.0,
 	"blast": 999.0, "heavy": 30.0, "counter": 30.0}
+## Wave 8 (spec 16.4): a "bullet" above HEAD_Y on the hit capsule (WeaponDirector.SOFT_H from the body's root, which sinks
+## with the crouch drop) is a headshot: HEAD_MULT times the damage, so one 25 bullet knocks out a 60 HP gunman. A raised
+## pallet still stops it from the front.
+const HEAD_Y: float = 1.45
+const HEAD_MULT: float = 2.4
+## Wave 8 fix round (review B1): a tough gunman (max_hp over TOUGH_HP_K x GUNMAN_HP: Lọ at 3.5x on Day 7) takes
+## HEAD_MULT_TOUGH from a headshot on Thường instead (with HEAD_MULT his bar fell x1.35 faster per hit of the bot that
+## lands 0.4 of its hits on the head, x1.13 with 1.5); Dễ keeps HEAD_MULT. head_mult() picks.
+const HEAD_MULT_TOUGH: Vector2 = Vector2(1.5, HEAD_MULT)   # Thường, Dễ
+const TOUGH_HP_K: float = 1.5
 const TRACER_S: float = 0.16
 const TRACER_W: float = 0.05
 const TRACER_COL := Color(1.0, 0.42, 0.22, 0.95)
@@ -150,7 +168,7 @@ const T_WAVE: String = "Đợt %d/%d"
 const T_WAVE_POP: String = "Đợt %d"
 const T_COVER_PROMPT: String = "[Ctrl] nấp · [Space] lăn né"
 const T_ROLL_PROMPT: String = "[Space] lăn né"   # Wave 7: the combat roll with a gun (shown in the open, not aiming)
-const T_IN_COVER: String = "[Chuột phải] nhô ra bắn · thả [Ctrl] để rời chỗ nấp"
+const T_IN_COVER: String = "[Chuột phải] nhô ra bắn · [A] / [D] dịch chỗ · thả [Ctrl] để rời chỗ nấp"
 const T_LOCKED: String = "Khoá"
 const T_NO_AMMO: String = "Hết đạn, tìm hộp đạn"
 const T_AMMO: String = "+%d viên %s"
@@ -252,6 +270,13 @@ static func regen_delay() -> float:
 ## Gun difficulty: hits on a shield guard's pallet that knock it away (Thường 4, Dễ 3).
 static func shield_hits() -> int:
 	return int(Difficulty.pick(SHIELD_HITS.x, SHIELD_HITS.y))
+
+
+## The headshot factor on a gunman with this max HP (see HEAD_MULT_TOUGH).
+static func head_mult(max_hp: float) -> float:
+	if max_hp > TOUGH_HP_K * GUNMAN_HP:
+		return float(Difficulty.pick(HEAD_MULT_TOUGH.x, HEAD_MULT_TOUGH.y))
+	return HEAD_MULT
 
 
 ## Gun difficulty: HP one gunman bullet takes from the player.

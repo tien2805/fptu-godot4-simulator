@@ -15,6 +15,7 @@
 #     the finisher [E] on a dazed one after its reaction; d4's food throwers: the red "!" read 65 % of the time, a guard
 #     250-400 ms late held until the bun lands (15 % nothing); it never picks up the improvised weapons or flips tables
 #     (the sloppy player does not read the props);
+#   - Wave 8: knocked down, it presses [Space] for the tech roll on TECH_P (0.8, fix round) of them, a reaction after the roll opens;
 #   - walker: walks the path at 85-100 % of the allowed pace, stops 1-2.5 s now and then (15 % per 3 s), looks back
 #     once in a while (a 180 degree turn for 0.6 s), waits while the controls are off (the corridor blackout).
 extends SceneTree
@@ -27,6 +28,14 @@ const MOVE_SPEED: float = 4.0
 
 var TMP: String = "user://sim_story_brawls_%d.cfg" % OS.get_process_id()
 var rng := RandomNumberGenerator.new()
+## Wave 8 (spec 16.6): knocked down in a fight, the bot presses [Space] TECH_P of the time, a reaction (250-400 ms) after
+## the roll opens; its own generator, seeded from the run's, so every other roll of a seed stays as before.
+## Fix round (review B2): 0.8, not 0.5. The game pops "[Space] lăn dậy" up on every knock-down and a sloppy human mashes
+## [Space] while down, so the real rate is close to 1; 0.8 leaves the bot a miss now and then.
+const TECH_P: float = 0.8
+var tech_rng := RandomNumberGenerator.new()
+var b_down_t: float = -1.0           # seconds on the floor of this knock-down (-1 = up)
+var b_tech_at: float = -1.0          # press [Space] at this floor time (-1 = no press this time)
 var fr: Node3D
 var m: StoryMission
 var started: bool = false
@@ -122,6 +131,7 @@ func _anchors() -> Dictionary:
 
 func _run(id: String, sd: int) -> Dictionary:
 	rng.seed = sd * 7919 + (1 if Difficulty.easy else 0)
+	tech_rng.seed = rng.seed + 104729
 	var b: Dictionary = StoryMissions.beat(id)
 	var anchors: Dictionary = _anchors()
 	var o: Dictionary = {"manual": true, "manual_replay": true, "seed": sd, "anchors": anchors}
@@ -226,6 +236,20 @@ func _react() -> float:
 	return rng.randf_range(0.25, 0.4) + (0.3 if rng.randf() < 0.15 else 0.0)
 
 
+## Wave 8: the tech-roll press of the knock-down in progress (see TECH_P).
+func _tech_press(c: PlayerCombat, pl: ThirdPersonController) -> void:
+	if pl == null or not pl.is_knocked_down():
+		b_down_t = -1.0
+		return
+	if b_down_t < 0.0:
+		b_down_t = 0.0
+		b_tech_at = ThirdPersonController.TECH_AFTER_S + tech_rng.randf_range(0.25, 0.4) if tech_rng.randf() < TECH_P else -1.0
+	b_down_t += DT
+	if b_tech_at >= 0.0 and b_down_t >= b_tech_at:
+		b_tech_at = -1.0
+		c.try_dodge()
+
+
 func _wrong() -> bool:
 	return rng.randf() < 0.15
 
@@ -265,6 +289,7 @@ func _fight(mf: MissionFight) -> void:
 	var c: PlayerCombat = fr.get("combat")
 	if f == null or c == null or f.state != "running":
 		return
+	_tech_press(c, _player())
 	# d4 food throwers: the red "!" tell read or not, answered late with a guard held until the bun lands (15 % nothing)
 	if mf.arena:
 		for i: int in mf.arena.throwers.size():

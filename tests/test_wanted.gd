@@ -25,6 +25,7 @@ var classic: ViceStars
 var campus: bool = false
 var changes: Array[int] = []
 var cleared_n: int = 0
+var escapes: Array[int] = []
 var roam: Node3D
 
 
@@ -79,6 +80,7 @@ func _on_physics() -> void:
 		wanted.set_physics_process(false)
 		wanted.stars_changed.connect(func(s: int) -> void: changes.append(s))
 		wanted.cleared.connect(func() -> void: cleared_n += 1)
+		wanted.escaped.connect(func(pk: int) -> void: escapes.append(pk))
 		_next("a")
 		return
 	var t: int = frames - t0
@@ -124,6 +126,7 @@ func _part_a() -> void:
 	_check(wanted.stars == 1 and is_equal_approx(wanted.heat, 4.0), "after 20 s more: 1 star, heat 4")
 	_ticks(12)
 	_check(wanted.stars == 0 and wanted.heat == 0.0 and cleared_n == 1, "after 12 s more: cleared")
+	_check(escapes == [3] and wanted.last_clear == "escape", "the stars ran out: escaped(3) (the peak), last_clear escape")
 	_check(not vh.stars.visible and wanted.search_area() == Vector3.ZERO, "no stars, no search circle")
 	wanted.add_heat(4.0)
 	_ticks(8)
@@ -132,6 +135,10 @@ func _part_a() -> void:
 	_check(wanted.stars == 1, "a new crime restarts the 12 s search")
 	_ticks(4)
 	_check(wanted.stars == 0, "12 s after the last crime: cleared")
+	wanted.add_heat(13.0)
+	wanted.clear()
+	_check(escapes == [3, 1] and wanted.stars == 0 and wanted.last_clear == "clear" and wanted.peak_stars == 0,
+		"clear() (a mission start, community service) sends cleared but never escaped")
 	wanted.add_heat(3.0)
 	_ticks(5)
 	_check(absf(wanted.heat - 2.0) < 0.01, "below one star the heat fades 0.2 / s (%.2f)" % wanted.heat)

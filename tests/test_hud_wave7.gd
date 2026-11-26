@@ -517,8 +517,8 @@ func _story_roam() -> void:
 	var odd: Array[String] = []
 	for l: Variant in labels:
 		var l3: Label3D = l
-		if l3.get_parent().has_meta("beat"):
-			continue                            # a story marker's title and [E] (in the group only to hide with it)
+		if l3.get_parent().has_meta("beat") or l3.get_parent().has_meta("class") or l3.name == "Plaque":
+			continue                            # a story or class marker's title and [E] (in the group only to hide with it); a tower door's code plaque (TowerKit._add_plaque)
 		var em: float = l3.pixel_size * float(l3.font_size)
 		if l3.font_size == 48:                  # a building name: about 1.3 m, from 15 m to 90 m, fading at both ends
 			n_bld += 1

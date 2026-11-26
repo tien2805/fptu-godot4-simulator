@@ -63,6 +63,9 @@ var player: ThirdPersonController
 var weapons: WeaponDirector
 var targets_fn: Callable
 var blocked_fn: Callable
+## Wave 8 fix round (review S1): called on every [F] press that _input swallows as the second block key (while
+## f_blocks()). SwordDuel sets it while its QTE runs, so [F] still reaches the QTE's "[Q] GẠT" prompt.
+var f_press_fn: Callable
 var hud: CombatHUD
 var fx: WeaponFX
 var pose: CombatPose
@@ -71,6 +74,8 @@ var enabled: bool = true
 var fight_active: bool = false
 var hp: float = CombatData.PLAYER_HP
 var max_hp: float = CombatData.PLAYER_HP
+var _perk_rev: int = -1                    # w9-allies: Perks.revision / Progress.unlock_revision at the last refresh_max_hp
+var _unlock_rev: int = -1
 var state: int = St.IDLE
 var state_t: float = 0.0
 var move: Dictionary = {}
@@ -158,6 +163,12 @@ var cue_enemy: Node3D = null
 ## Space would roll now or be kept for a roll: worked out once per physics frame (can_roll(); the gun HUD reads it).
 var roll_ready: bool = false
 var cue_ticks: int = 0
+var _reacts: int = 0                     # Wave 8: light hits taken (the reaction alternates head / chest)
+## Wave 8 (spec 16.6): tech rolls out of a knock-down, dash-ins (counters, tests), the dash time left of the move in flight.
+var techs: int = 0
+var dashes: int = 0
+var dash_left: float = 0.0
+var _tech_shown: bool = true             # the "[Space] lăn dậy" popup of this knock-down is out (reset by a heavy hit)
 
 
 func _ready() -> void:
@@ -354,7 +365,8 @@ func can_be_attacked() -> bool:
 
 
 ## Back on the feet with full (or the given) HP: state, queue, block and slow motion cleared.
-func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
+func revive(hp_v: float = INF) -> void:
+	refresh_max_hp()
 	hp = clampf(hp_v, 1.0, max_hp)
 	state = St.IDLE
 	state_t = 0.0
@@ -375,12 +387,41 @@ func revive(hp_v: float = CombatData.PLAYER_HP) -> void:
 	hp_changed.emit(hp)
 
 
+## w9-allies (review S5): max_hp from the perks, now; hp clamped to it. revive() calls it, and _physics_process does when
+## the perks changed (Perks.revision: a food buff held or released; Progress.unlock_revision: an unlock), so Cơm tấm
+## eaten in free roam or a buff ending mid-fight applies at once.
+func refresh_max_hp() -> void:
+	_perk_rev = Perks.revision
+	_unlock_rev = Progress.unlock_revision
+	var m: float = CombatData.PLAYER_HP + minf(Perks.add("max_hp"), CombatData.PLAYER_HP * Perks.CAP)   # w9-allies: Căn tin 5, Cơm tấm
+	if is_equal_approx(m, max_hp):
+		return
+	max_hp = m
+	if hp > max_hp:
+		hp = max_hp
+		hp_changed.emit(hp)
+
+
+## w9-allies (review S1): the factor on damage taken: dmg_taken (Bún bò), raised so that max_hp / factor, the effective
+## HP, stays at or under 115 % of the base (Bụng thép's 115 HP takes full damage; Bún bò alone takes 90 %).
+func dmg_factor() -> float:
+	return maxf(Perks.mul("dmg_taken"), max_hp / (CombatData.PLAYER_HP * (1.0 + Perks.CAP)))
+
+
+## The damage a full bar soaks up, in base damage (100 with no perk, at most 115): a fight counted in hits
+## (MissionBossDark) scales its hit by effective_hp() / PLAYER_HP so its count holds with any perk.
+func effective_hp() -> float:
+	return max_hp / dmg_factor()
+
+
 # ---------------------------------------------------------------------------
 # FRAME
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_dt = delta
+	if _perk_rev != Perks.revision or _unlock_rev != Progress.unlock_revision:
+		refresh_max_hp()                       # w9-allies: the perks changed (two int compares a frame)
 	if player == null or not is_instance_valid(player):
 		roll_ready = false
 		return
@@ -389,7 +430,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
-		hp = minf(max_hp, hp + CombatData.REGEN_RATE * delta)
+		hp = minf(max_hp, hp + CombatData.REGEN_RATE * (1.0 if fight_active else Perks.mul("regen_rate")) * delta)   # w9-allies: Bánh mì, out of a fight only (spec 12.1)
 		hp_changed.emit(hp)
 	var blocked: bool = blocked_fn.is_valid() and bool(blocked_fn.call())   # once per frame
 	var can: bool = _can_act(blocked)
@@ -406,6 +447,10 @@ func _physics_process(delta: float) -> void:
 		St.HITSTUN:
 			if state_t >= CombatData.HITSTUN_S and not player.is_knocked_down():
 				_to_idle()
+			elif not _tech_shown and player.can_tech():
+				_tech_shown = true               # Wave 8: the tech roll is open: say so once (not to a press already kept)
+				if _buf_dodge_t < -90.0 and hud:
+					hud.popup(CombatData.T_TECH)
 		St.DODGE:
 			if player.move_state != "LAND_ROLL" or state_t >= CombatData.DODGE_S + 0.05:
 				_dodge_cd = CombatData.DODGE_COOLDOWN_ARMED if _armed() else CombatData.DODGE_COOLDOWN
@@ -493,6 +538,9 @@ func _attacking(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
 		queued = "light"
 	if fin:
 		queued = "finisher"
+	if dash_left > 0.0 and state == St.LIGHT:
+		_dash_step()
+		return
 	if not hit_done:
 		_track(strike_target, float(move.get("reach", 1.5)))
 	if not hit_done and state_t >= float(move.get("hit", 0.0)):
@@ -528,8 +576,69 @@ func _attacking(light: bool, heavy: bool, fin: bool, blk: bool) -> void:
 			_start_move(heavy_move, St.HEAVY)
 
 
+## Wave 8 (spec 16.6): the dash-in time of a move: the combo's opener (not a chained hit) on a locked target out of reach by
+## more than DASH_GAP_M, never at one whose red flash (a telegraphed heavy) is on, never for a move with no reach. 0 = no dash.
+func _dash_time(m: Dictionary, st: int) -> float:
+	var t: Node3D = strike_target
+	if st != St.LIGHT or combo_i != 0 or t == null or not is_instance_valid(t) or not t.is_inside_tree() or t.get("flash_on") == true:
+		return 0.0
+	if float(m.get("reach", 1.5)) <= 0.0:
+		return 0.0
+	var dv: Vector3 = t.global_position - player.global_position
+	var gap: float = Vector2(dv.x, dv.z).length() - float(m.get("reach", 1.5))
+	if gap <= CombatData.DASH_GAP_M:
+		return 0.0
+	return minf(gap + 0.35, CombatData.DASH_SPEED * CombatData.DASH_MAX_S) / CombatData.DASH_SPEED
+
+
+## The dash-in of the move in flight: the body slides at DASH_SPEED toward the target while the move's clock waits; it stops
+## early at reach or when the target's red flash comes on, then the clip and the pose start.
+func _dash_step() -> void:
+	state_t = 0.0
+	dash_left = maxf(0.0, dash_left - _dt)
+	var t: Node3D = strike_target
+	var reach: float = float(move.get("reach", 1.5))
+	if t == null or not is_instance_valid(t) or not t.is_inside_tree() or t.get("flash_on") == true:
+		dash_left = 0.0
+	else:
+		var dv: Vector3 = t.global_position - player.global_position
+		if Vector2(dv.x, dv.z).length() <= reach - 0.35:
+			dash_left = 0.0
+		else:
+			_face_yaw = atan2(-dv.x, -dv.z)
+			player.velocity.x = -sin(_face_yaw) * CombatData.DASH_SPEED
+			player.velocity.z = -cos(_face_yaw) * CombatData.DASH_SPEED
+	if dash_left <= 0.0:
+		_end_dash(t, reach)
+
+
+## The dash is over: its speed becomes the lunge's impulse for what is left of the gap (no slide past the target), then the
+## move's clip and pose start.
+func _end_dash(t: Node3D, reach: float) -> void:
+	var v: float = 0.0
+	if t != null and is_instance_valid(t) and t.is_inside_tree():
+		var dv: Vector3 = t.global_position - player.global_position
+		var gap: float = minf(Vector2(dv.x, dv.z).length() - (reach - 0.35), _chase_left)
+		v = minf(sqrt(2.0 * CombatData.LUNGE_DECEL * maxf(gap, 0.0)), 6.0)
+	player.velocity.x = -sin(_face_yaw) * v
+	player.velocity.z = -cos(_face_yaw) * v
+	_track(t, reach)
+	_move_clip(move)
+	_move_pose(move)
+
+
+## Wave 8 fix round (review S2): a dash-in cut short (a hit, a cancel, a roll) leaves no DASH_SPEED slide behind it.
+func _stop_dash() -> void:
+	if dash_left > 0.0:
+		dash_left = 0.0
+		if player:
+			player.velocity.x = 0.0
+			player.velocity.z = 0.0
+
+
 ## Drop the move in flight (its hit never lands); a held finisher target is let go.
 func _cancel_move() -> void:
+	_stop_dash()
 	if state == St.FINISHER and _fin_target != null and is_instance_valid(_fin_target) and _fin_target.has_method("release_hold"):
 		_fin_target.call("release_hold")
 	_fin_target = null
@@ -547,6 +656,7 @@ func _to_idle() -> void:
 	state_t = 0.0
 	queued = ""
 	move = {}
+	dash_left = 0.0
 
 
 func _start_light(chain: bool) -> void:
@@ -571,13 +681,18 @@ func _start_move(m: Dictionary, st: int) -> void:
 	strike_target = lock
 	_face(strike_target)
 	_chase_left = CombatData.LUNGE_MAX
-	_track(strike_target, float(m.get("reach", 1.5)))
-	_move_clip(m)
-	_move_pose(m)
+	dash_left = _dash_time(m, st)
+	if dash_left > 0.0:
+		dashes += 1                          # the clip and the pose start when the dash ends (_dash_step)
+		_chase_left = minf(CombatData.LUNGE_MAX, CombatData.DASH_TOTAL_M - dash_left * CombatData.DASH_SPEED)
+	else:
+		_track(strike_target, float(m.get("reach", 1.5)))
+		_move_clip(m)
+		_move_pose(m)
 	_cue("whoosh_down" if st == St.HEAVY else "swish", player.global_position + Vector3(0.0, 1.2, 0.0), -8.0)
 	var kind: String = String(m["id"])
 	attack_started.emit(kind, strike_target)
-	var eta: float = float(m["hit"])
+	var eta: float = float(m["hit"]) + dash_left
 	if st == St.HEAVY:
 		var fwd: Vector3 = player.facing_dir()
 		for e: Variant in enemies:
@@ -609,7 +724,7 @@ func _move_pose(m: Dictionary) -> void:
 ## Hit frame: enemies first (the heavy kick hits every one in its arc; a light move the strike target if it is still in
 ## reach, else the nearest in front), else the nearest pedestrian / officer in the Phase W unarmed cone, else a swish.
 func _resolve_hit() -> void:
-	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]), "stagger": float(move["stagger"]),
+	var info: Dictionary = {"kind": String(move["id"]), "dmg": float(move["dmg"]) * Perks.mul("melee_dmg"), "stagger": float(move["stagger"]),
 		"push": float(move.get("push", 0.3)), "breaks_block": bool(move.get("breaks_block", false)), "from": player.global_position}
 	var pp: Vector3 = player.global_position
 	var fwd: Vector3 = player.facing_dir()
@@ -820,14 +935,14 @@ func _update_cue(can: bool) -> void:
 
 ## Wave 7 fix round (review item 2): [Q] pressed now, or the press still held, counters a light hit landing in eta s.
 ## The state must be able to block before the hit: IDLE; a move that is past its cancel point (its hit + CHAIN_AFTER_HIT,
-## nothing queued: _attacking lets a held block cancel it there) at least one frame before the hit lands; the
-## counter-strike with Q held (_guard_through_counter). A flinch, a roll, a finisher or a throw never shows it. The press
-## must arm: Q up at least BLOCK_REARM_S (_block_held), or held from a press that still covers the hit.
+## after the dash-in still to run, nothing queued: _attacking lets a held block cancel it there) at least one frame before
+## the hit lands; the counter-strike with Q held (_guard_through_counter). A flinch, a roll, a finisher or a throw never
+## shows it. The press must arm: Q up at least BLOCK_REARM_S (_block_held), or held from a press that still covers the hit.
 func _counter_open(eta: float, win: float) -> bool:
 	var ok: bool = state == St.IDLE
 	if state == St.LIGHT or state == St.HEAVY or state == St.COUNTER:
 		var cancel_t: float = float(move.get("hit", 0.0)) + CombatData.CHAIN_AFTER_HIT
-		ok = (queued == "" and state_t + eta >= cancel_t + _dt) or (state == St.COUNTER and _q_prev)
+		ok = (queued == "" and state_t - dash_left + eta >= cancel_t + _dt) or (state == St.COUNTER and _q_prev)
 	if not ok:
 		return false
 	if _q_prev:
@@ -867,8 +982,9 @@ func _counter(attacker: Node3D) -> void:
 
 
 func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = false) -> void:
+	_stop_dash()
 	if not god:
-		hp = maxf(0.0, hp - dmg)
+		hp = maxf(0.0, hp - dmg * dmg_factor())   # w9-allies: Bún bò, the effective HP capped at +15 % (review S1)
 	since_damage = 0.0
 	hp_changed.emit(hp)
 	queued = ""
@@ -893,8 +1009,10 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 	state_t = 0.0
 	if heavy:
 		player.knock_down(away, CombatData.HEAVY_KNOCK_POWER)
+		_tech_shown = false
 	else:
-		CombatData.play_clip(player.model, "flinch", CombatData.HITSTUN_S)
+		_reacts += 1                         # Wave 8: Hit_Head and Hit_Chest by turns (AnimLibrary.SWAP)
+		CombatData.play_clip(player.model, "flinch" if _reacts % 2 == 1 else "hit_b", CombatData.HITSTUN_S)
 		var a: Vector3 = WeaponMath.flat_dir(away)
 		player.velocity.x += a.x * 2.5
 		player.velocity.z += a.z * 2.5
@@ -914,6 +1032,9 @@ func try_dodge() -> bool:
 		return false
 	if not in_fight():
 		return false
+	if state == St.HITSTUN and player.can_tech():
+		_start_tech()                        # Wave 8: off the floor with a roll
+		return true
 	if _dodge_ready():
 		_start_dodge()
 	else:
@@ -945,6 +1066,9 @@ func _buffered_dodge(can: bool) -> void:
 	elif _dodge_ready():
 		buffered_dodges += 1
 		_start_dodge()
+	elif state == St.HITSTUN and player.can_tech():
+		buffered_dodges += 1                 # Wave 8: a press made in the first moments on the floor techs when it can
+		_start_tech()
 
 
 ## The controller's LAND_ROLL is this combat's dodge, not a landing roll: WeaponDirector holds aim and fire only then.
@@ -965,8 +1089,15 @@ func _dodge_ready() -> bool:
 	return player.move_state == "GROUND" or player.move_state == "LAND_SOFT"
 
 
+## Wave 8 (spec 16.6): the tech roll out of a knock-down: the dodge roll (its i-frames, its direction rule) from the floor.
+func _start_tech() -> void:
+	techs += 1
+	_start_dodge()
+
+
 ## The roll: along the input direction, else away from the nearest hostile, else back from where the camera looks.
 func _start_dodge() -> void:
+	_stop_dash()
 	_buf_dodge_t = -99.0
 	var dir: Vector3 = _wish_dir()
 	if dir.length_squared() < 0.01:
@@ -1001,7 +1132,7 @@ func _start_finisher(e: Node3D) -> void:
 	blocking = false
 	hit_done = false
 	_fin_target = e
-	_fin_kind = "throw" if finishers % 2 == 0 else "sweep"
+	_fin_kind = "21" if Perks.on("finisher_21") and is_last(e) else ("throw" if finishers % 2 == 0 else "sweep")   # w9-allies: Vovinam 5, the leg scissor 21 (a kick clip)
 	finishers += 1
 	_face(e)
 	_chase_left = CombatData.LUNGE_MAX
@@ -1021,6 +1152,7 @@ func _finishing() -> void:
 		hit_done = true
 		if _fin_target != null and is_instance_valid(_fin_target):
 			var r: String = String(_fin_target.call("take_finisher", _fin_kind, player.global_position))
+			if r == "knockdown" and Perks.add("finisher_dmg") > 0.0 and "hp" in _fin_target: _fin_target.set("hp", maxf(1.0, float(_fin_target.get("hp")) - minf(Perks.add("finisher_dmg"), CombatData.FINISHER_DMG * Perks.CAP)))   # w9-allies: Vovinam 1
 			_log("finisher", _fin_target, r)
 			var at: Vector3 = _fin_target.global_position + Vector3(0.0, 1.0, 0.0)
 			_cue("impact_heavy", at, 2.0)
@@ -1034,7 +1166,7 @@ func _finishing() -> void:
 			else:
 				_slowmo()
 			if hud:
-				hud.popup(CombatData.T_FINISHED, CombatHUD.GOLD)
+				hud.popup("ĐÒN CHÂN SỐ 21!" if _fin_kind == "21" else CombatData.T_FINISHED, CombatHUD.GOLD)
 	if state_t >= CombatData.FINISHER_S:
 		_fin_target = null
 		_last_end = _t
@@ -1109,6 +1241,7 @@ func _throwing() -> void:
 			if d.length_squared() < 0.01:
 				d = player.facing_dir()
 			var r: String = String(_throw_target.call("take_throw", d, player.global_position))
+			if r == "thrown" and Perks.add("throw_dmg") > 0.0 and "hp" in _throw_target: _throw_target.set("hp", maxf(1.0, float(_throw_target.get("hp")) - minf(Perks.add("throw_dmg"), CombatData.THROW_DMG * Perks.CAP)))   # w9-allies: Vovinam 5
 			_log("throw", _throw_target, r)
 			var at: Vector3 = _throw_target.global_position + Vector3(0.0, 1.1, 0.0)
 			_cue("impact_heavy", at, 0.0)
@@ -1348,6 +1481,11 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var k: InputEventKey = event
+	if k.physical_keycode == KEY_F and f_blocks():
+		if k.pressed and not k.echo and f_press_fn.is_valid():
+			f_press_fn.call()                    # fix round S1: the swallowed press still reaches a running QTE
+		get_viewport().set_input_as_handled()   # Wave 8: the second block key; no "no bike in a fight" hint per press
+		return
 	if not k.pressed or k.echo or k.physical_keycode != KEY_E or player == null:
 		return
 	if state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE or state == St.THROW:
@@ -1363,7 +1501,7 @@ func _input(event: InputEvent) -> void:
 
 ## Q held = block. A press arms the perfect-block window only after Q was up BLOCK_REARM_S (taps do not renew it).
 func _block_held(can: bool) -> bool:
-	var raw: bool = bool(block_override) if block_override is bool else Input.is_physical_key_pressed(KEY_Q)
+	var raw: bool = bool(block_override) if block_override is bool else _block_keys()
 	var held: bool = can and raw
 	if held and not _q_prev:
 		_block_press_t = _t if _t - _q_release_t >= CombatData.BLOCK_REARM_S else -99.0
@@ -1371,6 +1509,22 @@ func _block_held(can: bool) -> bool:
 		_q_release_t = _t
 	_q_prev = held
 	return held
+
+
+## Wave 8 (spec 16.6): [Q], the fourth mouse button (captured mouse) and [F] in a melee fight (f_blocks: there [F] would
+## only refuse the bike) hold the block.
+func _block_keys() -> bool:
+	if Input.is_physical_key_pressed(KEY_Q):
+		return true
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1):
+		return true
+	return f_blocks() and Input.is_physical_key_pressed(KEY_F)
+
+
+## [F] is a block key now: a melee fight runs (MeleeFight: enemies registered) and the hands are empty. A gunfight keeps
+## [F] for its own uses (the Day 3 forklift), and so does everything outside a fight (the bike, a flashlight).
+func f_blocks() -> bool:
+	return fight_active and not enemies.is_empty() and not _armed() and player != null
 
 
 # ---------------------------------------------------------------------------
@@ -1400,6 +1554,7 @@ func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 		p.stream = CineAudio.sfx(cue)
 	p.volume_db = db
 	p.global_position = at
+	SfxVary.apply(p, cue)   # Wave 8 (spec 15.1): pitch / level variation and the cue variants
 	p.play()
 
 

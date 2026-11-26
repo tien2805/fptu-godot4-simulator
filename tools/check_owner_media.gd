@@ -4,7 +4,9 @@
 # folders; it never writes, moves or deletes anything, and it never opens the save or the settings.
 #   video/  the six AI clips <clip>_m.ogv / <clip>_f.ogv (StoryVideo); missing = the in-engine fallback cinematic plays
 #   music/  every music slot of MusicDirector.all_slots() as <slot>.ogg or .mp3 (CineAudio.music_file, with the
-#           SLOT_FALLBACK parents); missing = silence
+#           SLOT_FALLBACK parents); missing = silence. Wave 8: a present file with no levelling gain (neither in
+#           assets/data/music_gains.json nor in the owner's user://music_gains.cfg) is flagged: it plays at its raw level
+#           (tools/music/gains.py measures the folder again)
 #   sfx/    every overridable sound cue; missing = the synthesized sound (owner-only lines: silence)
 # Files in the three folders the game never reads are listed too (a typo in a name or an extension its reader skips, e.g.
 # boss_d2.wav, is the usual reason a file "does nothing"); a missing slot / cue row names such a file as a hint.
@@ -26,6 +28,7 @@ var only_missing: bool = false
 var known_music: Dictionary = {}
 var known_sfx: Dictionary = {}
 var missing: int = 0
+var unlevelled: int = 0
 
 
 func _initialize() -> void:
@@ -37,6 +40,8 @@ func _initialize() -> void:
 	_sfx()
 	_strays()
 	print("")
+	if unlevelled > 0:
+		print("Cảnh báo: %d bài nhạc chưa có mức âm lượng (to nhỏ chưa đều). Đo lại bằng: python -I tools/music/gains.py <thư mục music> --write-user" % unlevelled)
 	print("Tổng: %d mục chưa có (video thiếu = cảnh dựng sẵn trong game; nhạc thiếu = im lặng). SFX [TỰ TẠO] không cần file." % missing)
 	quit(0)
 
@@ -67,6 +72,8 @@ func _video() -> void:
 func _music() -> void:
 	print("")
 	print("--- NHẠC (music/<slot>.ogg hoặc .mp3) ---")
+	CineAudio.gains_user_path = OS.get_user_data_dir().path_join("music_gains.cfg")   # read-only, the owner's own table
+	CineAudio.reload_gains()
 	for s: String in MusicDirector.all_slots():
 		known_music[s] = true
 		var own: String = ""
@@ -75,6 +82,9 @@ func _music() -> void:
 				own = s + ext
 		if own != "":
 			_line(true, "music/" + own)
+			if not CineAudio.has_gain(s):
+				unlevelled += 1
+				print("    (chưa có mức âm lượng cho bài này: phát ở độ to gốc)")
 			continue
 		var hint: String = _wrong_ext(CineAudio.MUSIC_DIR, s, MUSIC_EXTS)
 		var f: String = CineAudio.music_file(s)

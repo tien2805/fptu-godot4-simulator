@@ -1249,3 +1249,164 @@ func op_cam_bus(s: Dictionary, off: Vector3 = Vector3(7.0, 1.8, 0.0), h: float =
 					return true
 	print("  no city bus in the scene")
 	return false
+
+
+## W8 city: prints the render counters of the frame just drawn (the F3 overlay's draw calls), for a before / after table.
+func op_perf(s: Dictionary) -> void:
+	print("  PERF %s draw_calls %d objects %d primitives %d" % [String(s.get("id", "")),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
+
+	# PERF_BARE (review rs-data S8): the same view with the moving life hidden (traffic, pedestrians and their
+	# impostors, the player and the bike), so two runs of the same map give the same numbers and a map change shows
+	# up without the traffic noise. Measured after the picture is taken, so the picture keeps its traffic.
+	var hid: Array[Node3D] = []
+	if roam:
+		for k: String in ["traffic", "pedestrians", "bike", "player"]:
+			var n: Variant = roam.get(k)
+			if n is Node3D and (n as Node3D).visible:
+				(n as Node3D).visible = false
+				hid.append(n)
+	await t.frames(3)
+	print("  PERF_BARE %s draw_calls %d objects %d primitives %d" % [String(s.get("id", "")),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
+	for n: Node3D in hid:
+		if is_instance_valid(n):
+			n.visible = true
+
+
+## W8 city: picks a look-switch set ("night", "A" | "B" | "C") or ("ground", "A" | "B") through LookSwitch.pick, loaded
+## by path so the tool still compiles in a checkout without it. Never saved (the shots run in memory only).
+func op_look(_s: Dictionary, kind: String, set_id: String) -> bool:
+	var ls: Script = load("res://scripts/look/LookSwitch.gd") as Script if ResourceLoader.exists("res://scripts/look/LookSwitch.gd") else null
+	if ls == null:
+		print("  look: no LookSwitch")
+		return false
+	return bool(ls.call("pick", kind, set_id, false))
+
+
+## w8-mischief: the notebook's pranks for a shot, without doing the prank by hand. what: "react" plays the reaction of
+## prank `id` (PrankReactions.play, nothing ticked off: bam_chuong gets a resident at the first intercom, bam_het_tang
+## the lift, cat_duoi a guard ahead), "reset" starts a fresh profile file in the sandbox (no line done, nothing paid),
+## "info" logs the bubbles and actors, "clear" frees the joke actors, "mark" ticks lines off quietly (`id` = a comma
+## list), "lift" opens the lift panel with a few floors lit (`id` = floor indexes), "lift_close".
+func op_prank(_s: Dictionary, what: String, id: String = "") -> bool:
+	var book: MischiefBook = roam.get_node_or_null("MischiefBook") as MischiefBook if roam else null
+	if book == null:
+		print("  prank: no MischiefBook")
+		return false
+	match what:
+		"react":
+			var ctx: Dictionary = {}
+			if id == "bam_het_tang":
+				ctx["at"] = BE6Site.lift(roam)
+			elif id == "bam_chuong":
+				ctx["resident"] = PrankReactions.resident(book, BE6Site.intercoms(roam)[0], true, true)
+			elif id == "cat_duoi" and book.wanted():   # a guard 6 m ahead of the player, so his radio line is in view
+				var o: Officer = book.wanted().spawn_officer("guard", book.ppos() + EmoteEffects.facing(book.player()) * 6.0)
+				ctx["officers"] = [o] if o else book.wanted().officers()
+			PrankReactions.play(book, id, ctx)
+			return true
+		"reset":
+			Progress.path = "user://shots_w8_mischief_profile.cfg"
+			for ext: String in ["", SaveFile.TMP_EXT, SaveFile.BAK_EXT]:   # the .bak too: SaveFile recovers from it
+				if FileAccess.file_exists(Progress.path + ext):
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path + ext))
+			Progress.reload_file()
+			return true
+		"info":   # the log: the bubbles showing and where, the joke actors
+			var cam: Camera3D = roam.get_viewport().get_camera_3d()
+			print("  camera %s at %s" % [str(cam.get_path()) if cam else "none", str(cam.global_position) if cam else "-"])
+			for b: Label3D in book._bubbles:
+				if b.visible:
+					var seen: String = "-"
+					if cam:
+						seen = "in frustum %s, on screen %s" % [str(cam.is_position_in_frustum(b.global_position)),
+							str(cam.unproject_position(b.global_position))]
+					print("  bubble '%s' at %s (%s)" % [b.text, str(b.global_position), seen])
+			for a: Node3D in book.actors():
+				print("  actor %s at %s" % [a.name, str(a.global_position)])
+			print("  player at %s" % str(book.ppos()))
+			print("  cards %d (queued %d, showing %s), quiet %s, armed %s" % [book.cards.size(), book._card_queue.size(),
+				str(book.card_visible()), str(HudSlots.quiet()), str(book.armed())])
+			return true
+		"clear":   # the joke actors, pending lines and bubbles of the last shot gone
+			book._later.clear()
+			for i: int in range(book._actors.size() - 1, -1, -1):
+				book._free_actor(i)
+			for b: Label3D in book._bubbles:
+				b.visible = false
+			return true
+		"mark":   # notebook lines done (a comma list), the rewards they reach unlocked; no card, no reaction
+			for p: String in id.split(",", false):
+				Progress.mark("prank", p)
+			book._rewards()
+			return true
+		"lift", "lift_close":
+			var d: Variant = book.detector("bam_het_tang")
+			if d == null:
+				print("  prank: no lift detector")
+				return false
+			if what == "lift_close":
+				if d.panel and is_instance_valid(d.panel):
+					d.panel.close()
+				return true
+			d.open_panel()
+			for f: String in id.split(",", false):
+				d.panel.press_floor(int(f))
+			return true
+	print("  prank: unknown '%s'" % what)
+	return false
+# ---------------------------------------------------------------------------------------------------------------
+# W9 hearing: the disciplinary hearing, the end summary, the KẾT THÚC tab with hints
+# ---------------------------------------------------------------------------------------------------------------
+## The hearing (StoryHearing) for a sample state (evidence ids, the bribe taken or not), stepped by hand: every claim
+## the state can refute is answered right until claim `upto` (0-based) comes up; then `present` shows its right card
+## (the BÁC BỎ! stamp), and the scene runs `secs` more (claim 7 with the bribe: the photo, then the struck card).
+func op_hearing(_s: Dictionary, evidence: Array, bribe: bool, upto: int, present: bool = false, secs: float = 0.3) -> bool:
+	var st: Dictionary = {"evidence": evidence, "choices": {"bribe": "take" if bribe else "refuse"}}
+	var h: StoryHearing = StoryHearing.open(t.root, st, {"manual": true, "audio": false})
+	extras.append(h)
+	var k: int = 0
+	while h.phase != "done" and not (h.index == upto and h.phase in ["claim", "photo"]) and k < 9000:
+		if h.phase == "claim" and h.can_break(h.index) and h.t > StoryHearing.ARM_S:
+			h.present(String((StoryHearing.CLAIMS[h.index] as Dictionary)["id"]))
+		h.step(DT)
+		k += 1
+	if not (h.phase in ["claim", "photo"]):
+		print("  hearing: claim %d never came up (%s)" % [upto, h.phase])
+		return false
+	if present:
+		while h.t <= StoryHearing.ARM_S:
+			h.step(DT)
+		if not h.present(String((StoryHearing.CLAIMS[upto] as Dictionary)["id"])):
+			print("  hearing: claim %d cannot be refuted" % upto)
+			return false
+	for i: int in range(int(secs / DT)):
+		h.step(DT)
+	print("  hearing at claim %d, phase %s, refuted %d" % [h.index, h.phase, h.refuted])
+	return h.phase != "done"
+
+
+## The end summary (StoryEndSummary) of ending x for a sample state, over the current scene.
+func op_end_summary(_s: Dictionary, x: String, evidence: Array, choices: Dictionary, study: Dictionary = {}, ranks: Dictionary = {}) -> bool:
+	var sum := StoryEndSummary.new()
+	t.root.add_child(sum)
+	extras.append(sum)
+	sum.show_for(x, {"evidence": evidence, "choices": choices, "study_ranks": study}, ranks)
+	return sum.is_open
+
+
+## Endings reached (this run's temp unlock file), then ChapterSelect's KẾT THÚC tab rebuilt: the hints and TUA TỚI ĐÓ.
+func op_endings_tab(_s: Dictionary, reached: Array) -> bool:
+	for x: Variant in reached:
+		StoryChapters.record_ending(String(x))
+	var cs: Variant = t.scene
+	if not (cs is Node) or not (cs as Node).has_method("show_tab"):
+		print("  endings: no chapter select")
+		return false
+	(cs as Node).call("show_tab", "endings")
+	return true

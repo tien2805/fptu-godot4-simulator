@@ -79,10 +79,22 @@ const BIKE_TURN_LOOK: float = 0.08         # rad into a normal turn per unit of 
 const BIKE_SWING_OMEGA: float = 5.0
 const BIKE_WHIP_S: float = 0.12
 const BIKE_WHIP_DEG: float = 7.0
-const BIKE_ROAD_SHAKE: float = 0.008       # m of road shake at top speed (kept small)
+const BIKE_ROAD_SHAKE: float = 0.008       # m of road shake at top speed (kept small) ...
+const BIKE_ROAD_SHAKE_FAST: float = 0.02   # ... growing to this from 90 to 120 km/h (Wave 8 spec 16.2, bike_road_shake)
+const BIKE_ROAD_SHAKE_FROM: float = 25.0   # m/s (90 km/h)
+const BIKE_ROAD_SHAKE_TOP: float = 33.3    # m/s (120 km/h)
 const BIKE_TRAUMA_DECAY: float = 2.4       # PlayerBike.camera_shake_trauma per second
 const BIKE_TRAUMA_M: float = 0.16          # m of shake at trauma 1 (trauma squared)
 const BIKE_PROBE_R: float = 0.2            # SpringArm3D sphere
+## Free look on the bike (Wave 8 spec 16.3, BikeCamRig.look): the mouse offset's limits, the idle time before it springs
+## back and the spring, and the yaw range over which the camera turns from the point ahead to the bike itself.
+const BIKE_LOOK_YAW_MAX: float = 150.0     # deg each way
+const BIKE_LOOK_PITCH_MIN: float = -10.0   # deg (camera lower)
+const BIKE_LOOK_PITCH_MAX: float = 25.0    # deg (camera higher, looking down at the bike)
+const BIKE_LOOK_IDLE_S: float = 1.5
+const BIKE_LOOK_OMEGA: float = 4.0
+const BIKE_LOOK_AT_BIKE_FROM: float = 25.0 # deg of offset: still the point ahead ...
+const BIKE_LOOK_AT_BIKE_TO: float = 70.0   # ... the bike itself from here on (and looking behind)
 ## Bike combat framing (BikeCamRig.set_combat_framing, plan 2026-10-30-d2-playtest-fixes.md): while enemies ride near, a bit
 ## higher and wider so both flanks show, eased in and out.
 const BIKE_COMBAT_UP: float = 0.4          # m higher
@@ -141,6 +153,14 @@ static func bike_fov(u: float, nitro: bool, boost: bool = false) -> float:
 
 
 ## Drift swing (deg) to the outside of the turn for a steer input in -1..1 (positive = left; the outside is then right).
+## Road shake (m) at `speed_ms` and `u` (speed / the profile's top): BIKE_ROAD_SHAKE x u squared up to 90 km/h, then
+## toward BIKE_ROAD_SHAKE_FAST at 120 km/h (the owner bike flat out).
+static func bike_road_shake(speed_ms: float, u: float) -> float:
+	var base: float = BIKE_ROAD_SHAKE * u * u
+	var t: float = clampf((absf(speed_ms) - BIKE_ROAD_SHAKE_FROM) / (BIKE_ROAD_SHAKE_TOP - BIKE_ROAD_SHAKE_FROM), 0.0, 1.0)
+	return lerpf(base, BIKE_ROAD_SHAKE_FAST, t)
+
+
 static func drift_swing_deg(steer: float) -> float:
 	var a: float = absf(steer)
 	if a < 0.01:

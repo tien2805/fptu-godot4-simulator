@@ -53,6 +53,17 @@ const THROW_SPEED: float = 11.0
 const THROW_UP: float = 0.42
 ## Q2 camera recoil per shot (Impact.punch strength).
 const RECOIL: Dictionary = {"hitscan": 0.12, "pellets": 0.3, "rocket": 0.4}
+## Wave 8 (AnimLibrary.GunLayer): a hip shot holds the aim stance this long; the ready stance shows below this speed.
+const HIP_HOLD_S: float = 0.6
+const STANCE_IDLE_MS: float = 0.4
+## Wave 8 (spec 16.4) pistol bloom: each shot widens the next one's spread by BLOOM_SHOT_DEG (to BLOOM_MAX_DEG); it falls
+## back at BLOOM_DECAY_DEG a second once the trigger has rested BLOOM_SETTLE_S (shorter than the 0.25 s cycle, so a held
+## trigger gains about 0.1 degree a shot and a tap every half second stays accurate). The crosshair gap shows it.
+const BLOOM_SHOT_DEG: float = 0.4
+const BLOOM_DECAY_DEG: float = 3.0
+const BLOOM_SETTLE_S: float = 0.15
+const BLOOM_MAX_DEG: float = 1.5
+const BLOOM_PX: float = 5.0              # crosshair gap per degree of bloom
 
 var player: ThirdPersonController
 var wheel: WeaponWheel
@@ -101,6 +112,15 @@ var _was_captured: bool = false
 var unarmed_owner: Object = null         # Phase B PlayerCombat: owns the unarmed slot (moves, aim off)
 var reserve: PackedInt32Array = PackedInt32Array()   # Phase C: spare rounds per slot (-1 or missing = unlimited)
 var locked_slots: Dictionary = {}        # Phase C: slot -> true, cannot be equipped
+## Wave 8 (spec 16.5 batch 1): the pistol / shotgun stance of the player's upper body (null: none on this body).
+var gun_layer: AnimLibrary.GunLayer = null
+var _gun_layer_tried: bool = false
+var _gun_layer_body: int = 0                  # fix round (review nit): the body that try was for (instance id)
+var _hip_t: float = -99.0
+## Wave 8 (spec 16.4): the pistol's bloom now (degrees), the trigger's rest since the last shot, headshots landed.
+var bloom_deg: float = 0.0
+var _bloom_rest: float = 0.0
+var headshots: int = 0
 
 
 func _ready() -> void:
@@ -231,6 +251,10 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	var wd: float = delta / maxf(Engine.time_scale, 0.01) if real_time else delta
 	cooldown = maxf(0.0, cooldown - wd)
+	if bloom_deg > 0.0:
+		_bloom_rest += wd
+		if _bloom_rest >= BLOOM_SETTLE_S:
+			bloom_deg = maxf(0.0, bloom_deg - BLOOM_DECAY_DEG * wd)
 	if player == null:
 		return
 	if reload_left > 0.0:
@@ -252,7 +276,7 @@ func _physics_process(delta: float) -> void:
 	aiming = not own and not blocked and not wheel_open and _aim_input() and not player.is_knocked_down() and not rolling
 	player.aiming = aiming
 	if hud:
-		hud.set_aim(aiming, 4.0 if aiming else 14.0)
+		hud.set_aim(aiming, (4.0 if aiming else 14.0) + bloom_deg * BLOOM_PX)
 	var raw: bool = _fire_input()
 	var forced: bool = fire_override is bool
 	var captured: bool = forced or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -281,7 +305,39 @@ func _physics_process(delta: float) -> void:
 		try_fire()
 	_tick_pending()
 	_apply_held_vis()
+	_drive_gun_layer()
 	_update_held_pose()
+
+
+## Wave 8 (AnimLibrary.GunLayer, spec 16.5 batch 1): the pistol and the shotgun on foot get the library's stance: the
+## aim pose by the camera pitch while aiming (or HIP_HOLD_S after a hip shot), the ready stance (Pistol_Idle) while
+## standing with the gun out, Pistol_Reload over the slot's reload time. Off in the air, rolling, down, hidden in cover
+## (GunPose crouches the body there), with the prop hidden and on every other weapon. The layer is made on first use.
+func _drive_gun_layer() -> void:
+	var kind: String = String(WeaponData.SLOTS[current]["kind"])
+	var gun: bool = kind == "hitscan" or kind == "pellets"
+	if gun_layer != null and not is_instance_valid(gun_layer):
+		gun_layer = null                     # (a rebuilt body: make it again)
+		_gun_layer_tried = false
+	if gun_layer == null:
+		if _gun_layer_tried and player.model != null and player.model.get_instance_id() != _gun_layer_body:
+			_gun_layer_tried = false             # fix round (review nit): another body (an outfit swap) gets its own try
+		if not gun or _gun_layer_tried or player.model == null:
+			return
+		_gun_layer_tried = true
+		_gun_layer_body = player.model.get_instance_id()
+		AnimLibrary.ensure(player.model)         # a swapped-in body may not hold the library yet (the build gave the first one)
+		gun_layer = AnimLibrary.gun_layer(player.model)
+		if gun_layer == null:
+			return
+	var on_foot: bool = player.move_state == "GROUND" or player.move_state == "LAND_SOFT"
+	var ok: bool = gun and on_foot and player.visible and held_hide.is_empty() and not is_blocked() and not player.is_knocked_down()
+	var aim: bool = ok and (aiming or _t - _hip_t < HIP_HOLD_S)
+	var idle: bool = ok and not player.move_lock and player.horizontal_speed < STANCE_IDLE_MS
+	var ru: float = -1.0
+	if ok and reload_left > 0.0:
+		ru = 1.0 - reload_left / maxf(float(WeaponData.SLOTS[current]["reload"]), 0.01)
+	gun_layer.drive(aim, idle, player.pitch, ru)
 
 
 ## Hide (on = true) or show the hand prop for a reason ("emote", "service"); the prop shows when no reason is left.
@@ -337,6 +393,9 @@ func try_fire() -> void:
 	if not aiming:
 		_face_camera()
 	cooldown = float(w["cycle"])
+	if (kind == "hitscan" or kind == "pellets") and gun_layer != null:
+		gun_layer.shot()                     # Wave 8: the recoil of Pistol_Shoot; a hip shot holds the stance HIP_HOLD_S
+		_hip_t = _t
 	match kind:
 		"melee":
 			_melee(w)
@@ -446,6 +505,8 @@ func hit_target(n: Node3D, info: Dictionary) -> String:
 	if r == "knocked_out" or r == "launched":
 		var ko: Variant = n.get("ko_left")
 		fx.stars(n, (float(ko) if ko != null else 6.0) + (1.0 if r == "launched" else 0.0))
+	if info.get("headshot") == true:
+		headshots += 1                       # Wave 8: the target took it as a headshot (not a raised pallet)
 	_hit_feedback(n, info, r)
 	hit_log.append({"t": _t, "slot": current, "kind": String(info.get("kind", "")), "target": String(n.name), "reaction": r})
 	if hit_log.size() > LOG_MAX:
@@ -458,9 +519,12 @@ func _hit_feedback(n: Node3D, info: Dictionary, r: String) -> void:
 	if r == "none" or r == "":
 		return
 	var ko: bool = r == "knocked_out" or r == "launched"
+	var head: bool = info.get("headshot") == true
 	if hud:
-		hud.hit_marker(ko)
+		hud.hit_marker(ko, head)
 	Impact.sound(self, "ko_tick" if ko else "hit_tick", n.global_position, -2.0 if ko else -6.0)
+	if head:
+		Impact.sound(self, "counter_tick", n.global_position + Vector3(0.0, 1.6, 0.0), -3.0)   # Wave 8: the higher tick
 	var kind: String = String(info.get("kind", ""))
 	if ko and (kind == "bullet" or kind == "pellet"):
 		# an encounter enemy (Gunman, a fight's MeleeEnemy) gets the finisher tier; pedestrians and officers the heavy one
@@ -495,6 +559,7 @@ func play_cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 	p.stream = WeaponAudio.stream(cue)
 	p.volume_db = db
 	p.global_position = at
+	SfxVary.apply(p, cue)   # Wave 8 (spec 15.1): pitch / level variation and the cue variants
 	p.play()
 
 
@@ -584,8 +649,10 @@ func first_hit(o: Vector3, d: Vector3, max_d: float, ex: Array[RID] = []) -> Dic
 ## Pistol: one hitscan round from the camera centre (spread 0.5° aimed, 3.5° hip), tracer from the hand.
 func _hitscan(w: Dictionary) -> void:
 	var d0: Vector3 = aim_dir()
-	var spread: float = float(w["spread_aim"] if aiming else w["spread_hip"]) * spread_scale
+	var spread: float = (float(w["spread_aim"] if aiming else w["spread_hip"]) + bloom_deg) * spread_scale
 	var d: Vector3 = WeaponMath.spread_dir(d0, spread, rng)
+	bloom_deg = minf(BLOOM_MAX_DEG, bloom_deg + BLOOM_SHOT_DEG)   # Wave 8: the next shot spreads wider
+	_bloom_rest = 0.0
 	var start: Vector3 = aim_origin() + d0 * (player.camera.position.z + 0.3)   # skip the stretch behind the player
 	var h: Dictionary = first_hit(start, d, float(w["range"]))
 	var muzzle: Vector3 = hand_position()
@@ -604,7 +671,10 @@ func _resolve_bullet(h: Dictionary, d: Vector3, heat_hit: float) -> void:
 	match String(h["kind"]):
 		"soft":
 			var n: Node3D = h["node"]
-			if hit_target(n, {"kind": "bullet", "from": player.global_position, "dir": WeaponMath.flat_dir(d)}) != "none":
+			var info: Dictionary = {"kind": "bullet", "from": player.global_position, "dir": WeaponMath.flat_dir(d)}
+			if n.has_method("is_head_point") and bool(n.call("is_head_point", h["pos"])):
+				info["head"] = true                  # Wave 8: the target decides (a pallet in front still stops it)
+			if hit_target(n, info) != "none":
 				_heat(heat_hit, n.global_position, "hit")
 			fx.impact(h["pos"], -d, true)
 		"vehicle":

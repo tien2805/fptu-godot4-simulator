@@ -134,7 +134,7 @@ func _part_t() -> void:
 	p.start()
 	DialogueVoice.finish_all()
 	_check(p._sub_voice == PackedStringArray(["mr_t", "hero_f"]), "subtitle voices: Mr.T and the female protagonist (%s)" % str(p._sub_voice))
-	_check(p.voice_player.bus == CinePlayer._bus("SFX"), "voices play on the SFX bus")
+	_check(p.voice_player.bus == CinePlayer._bus("Voice") and AudioServer.get_bus_send(AudioServer.get_bus_index("Voice")) == "SFX", "voices play on the Voice bus (under SFX, Wave 8)")
 	var line: String = "Em xem cái này, tối qua."
 	var dt: float = 1.0 / 60.0
 	var typed: Array[int] = []
@@ -196,7 +196,7 @@ func _part_r() -> void:
 	var lbl: Label = m.radio_label
 	_check(lbl.text == "ANH DUY (bộ đàm): Ok e, a ping vị trí Bầy Sói lên map r.\nDịch: Đuổi theo tụi nó.", "Anh Duy's radio text keeps its format (%s)" % lbl.text)
 	_check(lbl.visible_characters >= 0 and lbl.visible_characters <= "ANH DUY (bộ đàm): ".length() + 1, "the line starts typing (%d)" % lbl.visible_characters)
-	_check(m.radio_typer.voice == "anh_duy" and m.radio_typer.player.bus == CinePlayer._bus("SFX"), "Anh Duy's voice on the SFX bus")
+	_check(m.radio_typer.voice == "anh_duy" and m.radio_typer.player.bus == CinePlayer._bus("Voice"), "Anh Duy's voice on the Voice bus (Wave 8)")
 	var dt: float = 1.0 / 60.0
 	var steps: int = 0
 	while not m.radio_typer.done() and steps < 600:
@@ -216,7 +216,8 @@ func _part_r() -> void:
 	for bid: String in StoryRadio.SCRIPTS.keys():
 		var lt: float = -1.0
 		for l: Array in StoryRadio.SCRIPTS[bid]:
-			_check(l.size() == 4 and float(l[0]) > lt and StoryRadio.PREFIX.has(String(l[1])), "%s: radio line %s" % [bid, str(l)])
+			_check((l.size() == 4 or (l.size() == 5 and l[4] is bool)) and float(l[0]) > lt and StoryRadio.PREFIX.has(String(l[1])),
+				"%s: radio line %s (Wave 8: an optional fifth field, keep on retry)" % [bid, str(l)])
 			_check(not StoryMissions.beat(bid).is_empty(), "%s is a story beat" % bid)
 			for txt: String in [String(l[2]), String(l[3])]:
 				for i: int in txt.length():

@@ -32,8 +32,8 @@ var stage_info: Dictionary = {
 		"desc": "Drift [SPACE], lách sát xe ngược chiều ăn giây thưởng, né ổ gà, dừng đèn đỏ, cán đích trước 07:30!"
 	},
 	StageID.STAGE_2_PARKING: {
-		"title": "MÀN 2: [07:26 AM] BÃI XE D1 & CHINH PHỤC NGỌN NÚI 11 TẦNG",
-		"desc": "Quét thẻ [E], tranh ô đỗ với xe khác, đỗ cho thẳng, rồi chạy bộ né sinh viên leo lên Lab 402!"
+		"title": "MÀN 2: [07:26 AM] CHẠY LÊN LỚP",
+		"desc": "Trễ học! Từ bãi xe chạy lên Lab 402 trước 07:30: đi theo hàng ly giấy, nhảy trên vạch NHẢY! qua cả lớp vừa tan, leo cầu thang!"
 	},
 	StageID.STAGE_3_CLASSROOM: {
 		"title": "MÀN 3: [07:30 AM] ROLL CALL FAP 4G & PHÒNG HỌC 16°C",
@@ -41,7 +41,7 @@ var stage_info: Dictionary = {
 	},
 	StageID.STAGE_4_VOVINAM: {
 		"title": "MÀN 4: [09:30 AM] VOVINAM ĐẠI CHIẾN & ĐÒN KẸP CỔ #21",
-		"desc": "Rhythm 3 vòng nhanh dần, combo x4, hít đất nếu sai, rồi chuỗi 5 bước thi triển Đòn chân kẹp cổ số 21!"
+		"desc": "Võ đường: thầy hô, đồng môn đỡ đòn. Năm cấp đai: đấm, đá, đỡ rồi phản, lăn né, quật, rồi thi lên đai với Đòn chân kẹp cổ số 21!"
 	},
 	StageID.STAGE_5_CANTEEN: {
 		"title": "MÀN 5: [11:30 AM] CĂN TIN ĐẠI CHIẾN & CÓC MART 24H",
@@ -63,14 +63,15 @@ const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 const CONTROLS_GUIDE: Array = [
 	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở Cóc Mart (Màn 5) dùng được ở Màn 2, 3"],
 	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm"],
-	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · [E] hạ gục / quật / nhặt đồ"],
-	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn · [R] thay đạn · [Ctrl] nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] gạt"],
+	# w8-fight fix round (review S6): the [F] / mouse-4 block, the tech roll, headshots, the cover shuffle
+	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] hoặc [F] (hoặc chuột 4) đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · bị hạ: [SPACE] lăn dậy · [E] hạ gục / quật / nhặt đồ"],
+	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn, trúng đầu đau hơn hẳn · [R] thay đạn · [Ctrl] nấp, [A]/[D] men theo chỗ nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] hoặc [F] gạt"],
 	["Xe, cano, xe nâng", "[Q]/[E] đạp trái / phải khi rượt · [Shift] nitro · [Ctrl] cúi qua thanh chắn, gầm cầu · [L] đèn pha · xe nâng: [F] lên xuống, [Q]/[E] hạ / nâng càng"],
 	["Lén lút, cảnh phim", "[F] đèn pin · [Ctrl] rón rén · [E] trốn vào tủ, gầm bàn · [Q] hoặc chuột phải giơ điện thoại, [E] chụp · giữ [ESC] hoặc [ENTER] bỏ qua cảnh phim"],
-	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
-	["Màn 2 – Bãi xe & chạy bộ", "[E] quét thẻ · [H] còi doạ xe tranh ô · [S] lùi · pha chạy: [A]/[D] đổi làn, [SPACE] nhảy, [S] trượt, [SHIFT] sprint, [Q] Quái Thú"],
+	["Màn 1 – Đua xe", "[W] ga · [S] phanh/lùi · [A]/[D] lái · [SPACE]+[A]/[D] drift (thả để boost) · [SHIFT] nitro · [C] nhìn sau · [H] còi · lách sát xe ngược chiều liên tiếp để nhân thưởng"],
+	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: giữ [TAB] bỏ qua"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
-	["Màn 4 – Vovinam", "[←][→][↑][↓][SPACE] theo nốt (hoặc A D W S) · hít đất mash [SPACE] · finisher: giữ [W], [SPACE], [←][→] luân phiên, [SPACE], [↓]"],
+	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] phản đòn khi viền vàng sáng · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
 	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
 	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
 	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]
@@ -914,15 +915,22 @@ func consume_item(item_id: String) -> bool:
 func report_stage_result(stage_id: int, result: Dictionary) -> void:
 	# story beat (A2-D11): StoryDirector completes the beat on a win and replaces the card buttons
 	var sd: Node = get_node_or_null("/root/StoryDirector") if int(story_context.get("stage", -1)) == stage_id else null
+	# Wave 9 (stream week): a class (story_context "class", StoryDirector.launch_class) pays through Payouts.class_pay in
+	# StoryDirector.on_class_result, not RANK_COINS; its card replaces "Về campus" in KHÁM PHÁ CAMPUS too
+	var is_class: bool = sd != null and story_context.has("class")
 	var won: bool = result.get("result", "") == "win"
-	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won else 0
+	var coins: int = int(RANK_COINS.get(String(result.get("rank", "C")), RANK_COINS["C"])) if won and not is_class else 0
 	result["coins"] = coins
 	run_stats[stage_id] = result
 	var b: Dictionary = best_stats.get(stage_id, {"score": 0, "rank": "", "wins": 0, "plays": 0})
 	b["plays"] = int(b.get("plays", 0)) + 1
 	if won:
 		b["wins"] = int(b.get("wins", 0)) + 1
-		if int(result.get("score", 0)) >= int(b.get("score", 0)):
+		# Wave 8: the rank first, then the score (Màn 1's score scale grew, so an old S stays an S); "" is below C
+		var order: Array[String] = ["C", "B", "A", "S"]
+		var nl: int = order.find(String(result.get("rank", "B")))
+		var bl: int = order.find(String(b.get("rank", "")))
+		if nl > bl or (nl == bl and int(result.get("score", 0)) >= int(b.get("score", 0))):
 			b["score"] = int(result.get("score", 0))
 			b["rank"] = String(result.get("rank", "B"))
 	best_stats[stage_id] = b
@@ -930,7 +938,9 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 		earn(coins, "stage_%d_rank_%s" % [stage_id, String(result.get("rank", "C"))])   # earn() lưu cả kỷ lục
 	else:
 		save_progress()
-	if sd:
+	if is_class:
+		sd.call("on_class_result", stage_id, result)
+	elif sd:
 		sd.call("on_stage_result", stage_id, result)
 	_refresh_rank_labels()
 	_apply_result_card(result)
@@ -943,6 +953,8 @@ func report_stage_result(stage_id: int, result: Dictionary) -> void:
 ## chồng); classic chỉ gỡ khối cũ nếu có. Màn chơi gọi report_stage_result ngay trước khi hiện thẻ nên khối có sẵn khi
 ## thẻ mờ dần lên.
 func _apply_result_card(result: Dictionary) -> void:
+	if bool(result.get("shell", false)):
+		return   # Wave 9: a stage on StageShell shows the story's rank card, not this one
 	var vb: VBoxContainer = _result_card_box()
 	if vb == null:
 		return
@@ -1026,7 +1038,7 @@ func _result_card_box() -> VBoxContainer:
 ## Tiêu đề lớn của thẻ kết quả (phong cách vice): thắng "QUA MÔN!", thua vì bị bắt "BỊ BẮT", thua "TRƯỢT MÔN".
 static func result_banner_title(result: Dictionary) -> String:
 	if result.has("story"):   # story beat (story spec 7): "QUA MÔN! Uy tín +" / "TOANG!"
-		return "QUA MÔN! Uy tín +" if String(result["story"]) == "win" else "TOANG!"
+		return "QUA MÔN!" if String(result["story"]) == "win" else "TOANG!"
 	if result.get("result", "") == "win":
 		return "QUA MÔN!"
 	if bool(result.get("caught", false)):
@@ -1057,6 +1069,9 @@ func _refresh_rank_labels() -> void:
 # ---------------------------------------------------------------------------
 # CAMPAIGN HUB UI (anchors chuẩn Godot 4)
 # ---------------------------------------------------------------------------
+## Wave 9 (stream week, spec 7.1): Màn 3 to Extra are the five classes, started from their cyan markers, not the hub.
+const HUB_CLASSES_NOTE: String = "Lớp học, Võ đường Vovinam, Ca phụ căn tin, Đồ án Capstone, Trợ giảng coi thi: vào KHÁM PHÁ CAMPUS và tới điểm đánh dấu màu xanh (hoặc tab \"Hôm nay\" trên điện thoại trong cốt truyện)."
+
 func _create_stage_select_ui() -> void:
 	modal_layer = CanvasLayer.new()
 	modal_layer.layer = 120
@@ -1122,6 +1137,8 @@ func _create_stage_select_ui() -> void:
 	scroll.add_child(list_vbox)
 
 	for stage_id: int in stage_info.keys():
+		if StoryClasses.class_of_stage(stage_id) != "":
+			continue   # Wave 9 (stream week): the five classes leave the hub; their markers start them (HUB_CLASSES_NOTE)
 		var info: Dictionary = stage_info[stage_id]
 		var item_panel := PanelContainer.new()
 		list_vbox.add_child(item_panel)
@@ -1160,6 +1177,14 @@ func _create_stage_select_ui() -> void:
 		play_btn.add_theme_font_size_override("font_size", 15)
 		play_btn.pressed.connect(func() -> void: change_stage(stage_id)) # từ hub: from_roam = false
 		hbox.add_child(play_btn)
+
+	var classes_note := Label.new()
+	classes_note.name = "HubClassesNote"
+	classes_note.text = HUB_CLASSES_NOTE
+	classes_note.add_theme_font_size_override("font_size", 14)
+	classes_note.add_theme_color_override("font_color", Color("#3FF2FF"))
+	classes_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	list_vbox.add_child(classes_note)
 
 	var bottom_hbox := HBoxContainer.new()
 	bottom_hbox.alignment = BoxContainer.ALIGNMENT_CENTER

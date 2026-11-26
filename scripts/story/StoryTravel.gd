@@ -307,10 +307,39 @@ func _pos() -> Vector3:
 	return _player.global_position
 
 
-## The current beat's marker ("" when it has none: a mission is running, a cinematic beat, a side marker only).
+## The current beat's marker ("" when it has none: a mission is running, a cinematic beat, a side marker only). Wave 9:
+## during a free beat the class picked in the phone ("class:<id>", StoryRoam.pick_class), never the bed ("" unpicked).
 func target_id() -> String:
-	var id: String = String(director.get("step")) if director else ""
+	if director == null:
+		return ""
+	if bool(director.call("in_free_beat")):
+		var cid: String = story.picked_class
+		return CLASS_PREFIX + cid if cid != "" and story.classes != null and story.classes.markers.has(cid) else ""
+	var id: String = String(director.get("step"))
 	return id if story.marker_pos.has(id) else ""
+
+
+## Wave 9: a class target's id prefix ("class:vovinam").
+const CLASS_PREFIX: String = "class:"
+
+
+## The marker node of target id (a beat's marker, or a class marker).
+func marker_of(id: String) -> Node:
+	if id.begins_with(CLASS_PREFIX):
+		return story.classes.markers.get(id.substr(CLASS_PREFIX.length())) if story.classes != null else null
+	return story.markers.get(id) if id != "" else null
+
+
+## The map point of target id.
+func goal_of(id: String) -> Vector2:
+	if id.begins_with(CLASS_PREFIX):
+		return story.classes.marker_pos2(id.substr(CLASS_PREFIX.length())) if story.classes != null else _goal
+	return story.marker_pos.get(id, _goal)
+
+
+## The phone picked another class: the next tick() takes it.
+func retarget() -> void:
+	_tick_t = 0.0
 
 
 ## false while something else owns the screen or the road: a mission, a side activity, a cinematic, the call, the trip.
@@ -346,7 +375,7 @@ func tick() -> void:
 	var pp := Vector2(p.x, p.z)
 	note_zone(pp)
 	var id: String = target_id()
-	if id != target or (id != "" and story.markers.get(id) != _marker):
+	if id != target or (id != "" and marker_of(id) != _marker):
 		_set_target(id)
 	var dark: int = 1 if RoamTraffic.is_dark_preset(String(roam.get("tod_preset"))) else 0
 	if dark != _beam_dark and _beam_mat != null:
@@ -386,7 +415,7 @@ func _screen_covered() -> bool:
 func _set_target(id: String) -> void:
 	target = id
 	route = null
-	_marker = story.markers.get(id) if id != "" else null
+	_marker = marker_of(id)
 	_beam = null
 	_kw = -1.0
 	_kh = -1.0
@@ -395,7 +424,7 @@ func _set_target(id: String) -> void:
 	roam.call("set_map_guide", PackedVector2Array())
 	if _marker == null:
 		return
-	_goal = story.marker_pos[id]
+	_goal = goal_of(id)
 	_beam = (_marker as Node).get_node_or_null("Beam") as MeshInstance3D
 
 
@@ -503,12 +532,12 @@ func skip_state() -> Dictionary:
 		if traveling or story.busy or story.mission_node != null:
 			out["reason"] = R_BUSY
 		return out
-	var b: Dictionary = StoryMissions.beat(id)
+	var b: Dictionary = {} if id.begins_with(CLASS_PREFIX) else StoryMissions.beat(id)
 	out["id"] = id
-	out["title"] = String(b.get("title", ""))
+	out["title"] = StoryClasses.name_of(id.substr(CLASS_PREFIX.length())) if id.begins_with(CLASS_PREFIX) else String(b.get("title", ""))
 	out["bed"] = String(b.get("kind", "")) == "bed"
 	var p: Vector3 = _pos()
-	var goal: Vector2 = story.marker_pos[id]
+	var goal: Vector2 = goal_of(id)
 	var dist: float = Vector2(p.x, p.z).distance_to(goal)
 	var road: float = route_left() if route != null and target == id else dist * ROAD_FACTOR
 	out["dist"] = dist
@@ -550,6 +579,8 @@ func ride_check() -> Dictionary:
 
 ## The marker's return spot (RETURN_M from it, facing it): where a trip ends.
 func arrival_xf(id: String) -> Transform3D:
+	if id.begins_with(CLASS_PREFIX) and story.classes != null:
+		return story.classes.return_xf(id.substr(CLASS_PREFIX.length()))   # Wave 9: beside the class marker, facing it
 	var xf: Variant = story.anchor_return(String(StoryMissions.beat(id).get("anchor", "")))
 	if xf is Transform3D:
 		return xf

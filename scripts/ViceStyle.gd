@@ -22,6 +22,10 @@
 #   - set_night_layers(root, look): soft emitter (emission_energy_multiplier trong (0, 0.5], meta "vice_soft_emitter")
 #     chỉ sáng ban đêm, vạch sơn đường (meta "night_line" do MapBuilder / FPTUCampusBuilder gắn) sáng nhẹ ban đêm, node
 #     nhóm "vice_neon" chỉ hiện khi look có neon, đèn cửa sổ (vật liệu mặt tiền MapBuilder, meta "facade_style").
+#   - Wave 8 city (spec 14.2): the facade light comes from the code-drawn emission map city_<style>_facade_e.png (signs at
+#     full value, windows at 30-45 %), not from a pixel test on the albedo. Energy per style: window_energy (towers,
+#     beverly, industrial) or sign_energy (shophouse, mall), times LOOKS[look]["windows"] (1 at night, 0 otherwise);
+#     LookSwitch picks the pair (sets A / B / C) and calls set_night_energies().
 #   - node sinh ra SAU apply (xe cộ, NPC, khay cơm, xe máy FreeRoam, đạo cụ dựng muộn): lần áp đầu cho một root nối tín
 #     hiệu SceneTree.node_added (một lần, meta "vice_watch" trên root, gỡ khi root rời cây); mỗi GeometryInstance3D mới
 #     dưới root có meta "vice_look" được chuyển kiểu + nhận trạng thái soft emitter / đêm hiện tại (gom lại, xử lý deferred
@@ -36,8 +40,15 @@ const LUT_SIZE: int = 32
 ## khi trúng đòn (Màn 4 tween 0 -> 1.2), không phải soft emitter.
 const SOFT_EMITTER_MAX: float = 0.5
 const NEON_GROUP: StringName = &"vice_neon"
-const WINDOW_STYLES: Array[String] = ["tower", "beverly", "mall", "shophouse"]
-const WINDOW_TEX_MAX_W: int = 256          # ảnh đèn cửa sổ dựng ở nửa độ phân giải mặt tiền (đủ cho ban đêm, nhanh)
+const WINDOW_STYLES: Array[String] = ["tower", "beverly", "mall", "shophouse", "industrial"]
+## Styles whose emission map holds lit signs: lit at sign_energy (the signs bloom); the others at window_energy.
+const SIGN_STYLES: Array[String] = ["mall", "shophouse"]
+## TowerSkins materials carry facade_style "skin_<skin>": their emission map (window cells at 30-45 %, shop signs and
+## the LED / pleat lines at full value) is lit at sign_energy on UV2.
+const SKIN_PREFIX: String = "skin_"
+## Default night energies (look-switch set B, spec 14.2): windows 0.8, signs 1.6 (above night_city's glow threshold 1.4).
+const WINDOW_ENERGY_DEFAULT: float = 0.8
+const SIGN_ENERGY_DEFAULT: float = 1.6
 const OUTLINE_SHADER_FILE: String = "outline.gdshader"
 ## Meta do các builder gắn lúc tạo vật liệu (không phải thẻ vice_*: unstylize_materials() không gỡ):
 ##   "night_line"  = vạch sơn đường (MapBuilder overlay làn, FPTUCampusBuilder line / yellow_line): ở vice thành soft
@@ -46,12 +57,13 @@ const OUTLINE_SHADER_FILE: String = "outline.gdshader"
 const NIGHT_LINE_META: StringName = &"night_line"
 const FACADE_META: StringName = &"facade_style"
 const NIGHT_LINE_ENERGY: float = 0.45
-const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_emitter", &"vice_window"]
+const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_emitter", &"vice_window", &"vice_window_k", &"vice_day_albedo"]
 
 ## Bảng look theo giờ. top/horizon/ground_* = ProceduralSky; sun/energy/elev/azim = DirectionalLight3D;
 ## fog_* = sương DEPTH (fog_max = độ đặc ở fog_end, fog_on = false trong nhà); glow/bloom/thr = glow;
 ## exposure/sat/contrast = tonemap + adjustments; amb/amb_col = ambient màu; shadow/high/lift (+ high_w/shadow_w) = LUT tách tông;
-## cap = glow_hdr_luminance_cap; windows = năng lượng đèn cửa sổ; neon / soft_emitters = lớp đêm; trails = độ mạnh vệt
+## cap = glow_hdr_luminance_cap; windows = hệ số đèn mặt tiền (W8: x window_energy / sign_energy; 0 = tắt); neon /
+## soft_emitters = lớp đêm; trails = độ mạnh vệt
 ## sáng (Task VC-7). day / sunset = đúng look-dev. Chỉnh khi xem ảnh các màn thật (tests/preview_stages.gd):
 ##   - dawn: ngưỡng glow 1.5 (1.05 làm mặt tường hướng nắng sớm của HUTECH loé trắng), nắng 1.45, ambient 0.95;
 ##   - day: ngưỡng glow 2.4 (1.75 của look-dev làm vạch vàng giữa đường / vạch sơn sáng nắng có quầng; 1.9 và 2.1 vẫn
@@ -95,7 +107,7 @@ const LOOKS: Dictionary = {
 		"fog_on": true, "fog": Color("#2b1a55"), "fog_begin": 40.0, "fog_end": 700.0, "fog_max": 0.9, "sky_fog": 0.5, "scatter": 0.1,
 		"exposure": 1.0, "glow": 0.6, "bloom": 0.0, "thr": 1.5, "sat": 1.15, "contrast": 1.02, "sky_energy": 0.7,
 		"amb": 0.28, "amb_col": Color("#4a3a8f"), "shadow": Color("#5c56b0"), "high": Color("#ff9ad6"), "lift": 0.035,
-		"cap": 2.5, "shadow_opacity": 0.5, "windows": 0.12, "neon": true, "soft_emitters": true, "trails": 0.55},
+		"cap": 2.5, "shadow_opacity": 0.5, "windows": 1.0, "neon": true, "soft_emitters": true, "trails": 0.55},
 	"indoor": {"top": Color("#4aa6ee"), "horizon": Color("#d2eef4"), "ground_h": Color("#e6eee6"), "ground_b": Color("#6a7a70"),
 		"sun": Color("#fff4e2"), "energy": 1.4, "elev": 30.0, "azim": 125.0,
 		"fog_on": false, "fog": Color("#f2ece4"), "fog_begin": 200.0, "fog_end": 2000.0, "fog_max": 0.0, "sky_fog": 0.0, "scatter": 0.0,
@@ -139,6 +151,9 @@ const SHADOW_DIST_INDOOR: float = 90.0
 
 static var _lut_cache: Dictionary = {}
 static var _window_tex: Dictionary = {}
+## Night facade energies (LookSwitch sets them through set_night_energies; LookSwitch.ensure_loaded reads the saved pick).
+static var window_energy: float = WINDOW_ENERGY_DEFAULT
+static var sign_energy: float = SIGN_ENERGY_DEFAULT
 ## Theo dõi node mới: instance id -> root có meta "vice_watch"; node chờ xử lý cuối frame; đã từng chuyển kiểu vật liệu
 ## nào chưa (phiên chỉ chơi cổ điển thì unstylize_materials() không duyệt cây, không theo dõi gì).
 static var _watched: Dictionary = {}
@@ -282,6 +297,7 @@ static func set_night_layers(root: Node, look: String) -> void:
 ## Look lạ = cổ điển: soft emitter về trạng thái emission gốc (meta "vice_orig"; không có thì bật như đồ hoạ cũ),
 ## vạch sơn tắt phát sáng như gốc, không neon, không đèn cửa sổ.
 static func _night_layers(mats: Array, neon: Array, look: String) -> void:
+	LookSwitch.ensure_loaded()   # W8 city: the saved night set (window / sign energies) before the first light
 	var known: bool = LOOKS.has(look)
 	var p: Dictionary = LOOKS.get(look, {})
 	var soft_on: bool = bool(p.get("soft_emitters", true))
@@ -359,51 +375,65 @@ static func forget_cached_materials() -> void:
 	MapBuilder._mats = {}
 	MapBuilder._style_mats = {}
 	MapBuilder._tree_meshes = []
+	TowerSkins.forget()
 	_window_tex = {}
 
 
-## Ảnh phát sáng đèn cửa sổ của một kiểu mặt tiền MapBuilder: pixel kính (xanh lam) -> vàng ấm, còn lại đen.
-## Đọc ảnh albedo của `mat` (vật liệu mặt tiền, meta "facade_style"), không có thì của vật liệu kiểu đó trong cache
-## MapBuilder (không tạo vật liệu / nạp ảnh cho cảnh không dùng bản đồ). Cache theo kiểu.
-static func window_emission_texture(style: String, mat: BaseMaterial3D = null) -> Texture2D:
+## The night emission map of a MapBuilder facade style: the code-drawn city_<style>_facade_e.png of
+## generate_city_textures.py (signs at full value, windows at 30-45 %; tower and beverly: an 8 x 8 grid of window tiles
+## sampled on UV2). null when the style has none or the file is missing. Cached per style; `mat` is not needed any more
+## (kept for the old callers).
+static func window_emission_texture(style: String, _mat: BaseMaterial3D = null) -> Texture2D:
 	if _window_tex.has(style):
 		return _window_tex[style]
-	if mat == null:
-		mat = MapBuilder._style_mats.get(style) as BaseMaterial3D
-	if mat == null or mat.albedo_texture == null:
-		return null
 	var tex: Texture2D = null
-	var src: Image = mat.albedo_texture.get_image()
-	if src and not src.is_empty():
-		src = src.duplicate()
-		if src.is_compressed():
-			src.decompress()
-		src.convert(Image.FORMAT_RGBA8)
-		if src.get_width() > WINDOW_TEX_MAX_W:
-			var h0: int = maxi(1, int(round(float(src.get_height()) * WINDOW_TEX_MAX_W / float(src.get_width()))))
-			src.resize(WINDOW_TEX_MAX_W, h0, Image.INTERPOLATE_BILINEAR)
-		var w: int = src.get_width()
-		var h: int = src.get_height()
-		var px: PackedByteArray = src.get_data()
-		var out := PackedByteArray()
-		out.resize(w * h * 3)
-		for y: int in range(h):
-			var warm: float = lerpf(0.75, 1.0, float(y) / float(h))
-			var wr: int = int(0.95 * warm * 255.0)
-			var wg: int = int(0.72 * warm * 255.0)
-			var wb: int = int(0.42 * warm * 255.0)
-			for x: int in range(w):
-				var si: int = (y * w + x) * 4
-				var r: int = px[si]
-				var b: int = px[si + 2]
-				if b > r + 25 and b > 76:
-					var di: int = (y * w + x) * 3
-					out[di] = wr
-					out[di + 1] = wg
-					out[di + 2] = wb
-		tex = ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RGB8, out))
+	if style.begins_with(SKIN_PREFIX):   # wave "phố thật" tower skins: city_skin_<skin>_e.png (TowerKit header)
+		tex = TowerSkins.load_compressed("city_skin_%s_e.png" % style.substr(SKIN_PREFIX.length()))   # DXT1
+	elif style in WINDOW_STYLES:
+		tex = FPTUCampusBuilder.load_texture("city_%s_facade_e.png" % style)
 	_window_tex[style] = tex
 	return tex
+
+
+## Shophouses at night (spec 14.2 item 4): the shut albedo city_shophouse_facade_shut.png (six fronts with their
+## shutters down, NET CỎ 5K and CƠM TẤM open, lit by the emission map); by day and in classic the day albedo again
+## (kept in meta "vice_day_albedo").
+static func _shutters(mat: BaseMaterial3D, style: String, night: bool) -> void:
+	if style != "shophouse":
+		return
+	if night:
+		preload_shutters()
+		var shut: Texture2D = _window_tex["shophouse_shut"]
+		if shut == null:
+			return
+		if not mat.has_meta("vice_day_albedo"):
+			mat.set_meta("vice_day_albedo", mat.albedo_texture)
+		mat.albedo_texture = shut
+	elif mat.has_meta("vice_day_albedo"):
+		mat.albedo_texture = mat.get_meta("vice_day_albedo")
+		mat.remove_meta("vice_day_albedo")
+
+
+## Loads the shut shophouse atlas once (2048 x 1024 with mips): MapBuilder calls it when it makes the shophouse material,
+## so the first night does not decode it during play.
+static func preload_shutters() -> void:
+	if not _window_tex.has("shophouse_shut"):
+		_window_tex["shophouse_shut"] = FPTUCampusBuilder.load_texture("city_shophouse_facade_shut.png")
+
+
+## Night energy of a facade style at full night (LOOKS night "windows" = 1): sign_energy or window_energy.
+static func facade_energy(style: String) -> float:
+	return sign_energy if style in SIGN_STYLES or style.begins_with(SKIN_PREFIX) else window_energy
+
+
+## LookSwitch: new night energies, written at once on every MapBuilder facade material that is lit now.
+static func set_night_energies(windows_e: float, signs_e: float) -> void:
+	window_energy = windows_e
+	sign_energy = signs_e
+	for m: Variant in MapBuilder._style_mats.values() + TowerSkins._mats.values():
+		var s := m as BaseMaterial3D
+		if s != null and s.has_meta(FACADE_META) and s.emission_enabled and s.has_meta("vice_window"):
+			s.emission_energy_multiplier = facade_energy(String(s.get_meta(FACADE_META))) * float(s.get_meta("vice_window_k", 1.0))
 
 
 # ===========================================================================
@@ -606,26 +636,32 @@ static func _unstylize(m: Material) -> bool:
 		s.emission_enabled = bool(o["emission_enabled"])
 	elif m is ShaderMaterial and o.has("next_pass"):
 		(m as ShaderMaterial).next_pass = o["next_pass"]
+	if m is BaseMaterial3D and m.has_meta("vice_day_albedo"):
+		(m as BaseMaterial3D).albedo_texture = m.get_meta("vice_day_albedo")   # shutters up again (W8 city)
 	for tag: StringName in VICE_TAGS:
 		if m.has_meta(tag):
 			m.remove_meta(tag)
 	return true
 
 
-## Đèn cửa sổ trên một vật liệu mặt tiền MapBuilder (dùng chung mọi toà nhà cùng kiểu; kiểu không có đèn hoặc ban ngày
-## -> tắt emission). Chỉ cộng ảnh cửa sổ (emission màu đen + ảnh), không làm cả mặt tường sáng lên.
-static func _window_light(mat: BaseMaterial3D, energy: float) -> void:
+## Night light of a MapBuilder facade material (shared by every building of the style; style without a map, or k = 0
+## by day -> emission off). Only the map is added (emission colour black + texture): the wall itself does not light up.
+## k = LOOKS[look]["windows"] (1 at night); the energy is facade_energy(style) x k.
+static func _window_light(mat: BaseMaterial3D, k: float) -> void:
 	var st: String = String(mat.get_meta(FACADE_META, ""))
-	var t: Texture2D = window_emission_texture(st, mat) if energy > 0.0 and st in WINDOW_STYLES else null
+	_shutters(mat, st, k > 0.0)
+	var t: Texture2D = window_emission_texture(st) if k > 0.0 and (st in WINDOW_STYLES or st.begins_with(SKIN_PREFIX)) else null
 	if t == null:
 		mat.emission_enabled = false
 		return
 	mat.set_meta("vice_window", true)
+	mat.set_meta("vice_window_k", k)
 	mat.emission_enabled = true
 	mat.emission = Color.BLACK
 	mat.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 	mat.emission_texture = t
-	mat.emission_energy_multiplier = energy
+	mat.emission_on_uv2 = st in MapBuilder.WINDOW_GRID_STYLES or st.begins_with(SKIN_PREFIX)   # tower / beverly / skins: the window grid on UV2 (MapBuilder header)
+	mat.emission_energy_multiplier = facade_energy(st) * k
 
 
 # ---------------------------------------------------------------------------
