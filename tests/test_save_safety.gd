@@ -765,7 +765,7 @@ func _guards() -> void:
 	c.set_value("roam", "wallet", 999)
 	c.save(real_progress)
 	c = ConfigFile.new()
-	c.set_value("unlocks", "beats", ["d0_wake", "d0_race"])
+	c.set_value("unlocks", "beats", ["d0_cold", "d0_wake", "d0_race"])
 	c.set_value("unlocks", "cines", [])
 	c.save(StoryChapters.UNLOCKS_PATH)
 	sd.set("save_path", real_save)
@@ -787,7 +787,7 @@ func _guards() -> void:
 		sm.call("load_progress")
 		var got: Dictionary = sd.call("read_save", real_save)
 		var beats: int = StoryChapters.unlocked_beats().size()
-		_check((int(fx.get("frame_cap")) == 144) == allowed and (int(sm.get("wallet")) == 999) == allowed and (not got.is_empty()) == allowed and (beats == 2) == allowed and bool(sd.call("has_save")) == allowed,
+		_check((int(fx.get("frame_cap")) == 144) == allowed and (int(sm.get("wallet")) == 999) == allowed and (not got.is_empty()) == allowed and (beats == 3) == allowed and bool(sd.call("has_save")) == allowed,
 			"%s, reads (cap %d, wallet %d, save %s, %d beats)" % [what, int(fx.get("frame_cap")), int(sm.get("wallet")), str(not got.is_empty()), beats])
 		if allowed:
 			continue

@@ -158,7 +158,8 @@ func _parking() -> void:
 			and rows.size() == (CastD7.RADIO["d7_parking"] as Array).size() + 1, "the bribe: Anh Duy's tracker line opens the deck (Dễ %s)" % str(easy0))
 	Difficulty.easy = was0
 	_story("cover", "refuse")
-	_check(StoryRadio.lines("d7_parking") == CastD7.RADIO["d7_parking"], "refused: the deck's lines as written")
+	var four := func(rows: Array) -> Array: return rows.map(func(r: Variant) -> Array: return (r as Array).slice(0, 4))   # w8-fight adds the keep-on-retry field
+	_check(four.call(StoryRadio.lines("d7_parking")) == four.call(CastD7.RADIO["d7_parking"]), "refused: the deck's lines as written")
 	for easy: bool in [true, false]:
 		var was: bool = Difficulty.easy
 		Difficulty.easy = easy
