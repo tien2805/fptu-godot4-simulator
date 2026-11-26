@@ -169,6 +169,8 @@ func _enter(s: int, length: float = 0.0) -> void:
 			katana.set_glint(false)
 		if s != St.ENGAGE:
 			_pattern = []
+	if s == St.BLOCK:
+		CombatData.play_clip(body, "blade_block", maxf(length, 0.5))   # Wave 10 batch 3: Sword_Block under the guard pose
 	if s == St.ENGAGE and not _forced:
 		var d: float = _dist_to_player()
 		_plan_pattern(d)

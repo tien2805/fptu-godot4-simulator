@@ -60,13 +60,31 @@ const CLIPS: Dictionary = {
 	"pistol_aim_down": {"src": "ual1", "a": "Pistol_Aim_Down", "grip": "Idle_Gun_Pointing"},
 	"pistol_shoot": {"src": "ual1", "a": "Pistol_Shoot", "grip": "Idle_Gun_Pointing"},
 	"pistol_reload": {"src": "ual1", "a": "Pistol_Reload", "grip": "Idle_Gun_Pointing"},
+	# batch 3 (Wave 10 fight2), blades: the staff's and the katana's swings and the katana's guard (UAL2). Impacts probed
+	# on the source's right hand (its speed peak). The swings step into a low stance (the hips drop 0.3 m, like the hook),
+	# so they keep the hips' height and do half of it on the cross's stance. The combo's last swing (from its wind-up at
+	# 1.2 s) is the staff's third. The hands hold the pack sword grip.
+	"sword_a": {"src": "ual2", "a": "Sword_Regular_A", "from": 0.0, "hit": 0.23, "y": true, "grip": "Sword_Slash",
+		"calm": ["cross", 0.5]},
+	"sword_b": {"src": "ual2", "a": "Sword_Regular_B", "from": 0.0, "hit": 0.27, "y": true, "grip": "Sword_Slash",
+		"calm": ["cross", 0.5]},
+	"sword_c": {"src": "ual2", "a": "Sword_Regular_C", "from": 0.3, "hit": 0.65, "y": true, "grip": "Sword_Slash",
+		"calm": ["cross", 0.5]},
+	"sword_combo": {"src": "ual2", "a": "Sword_Regular_Combo", "from": 1.2, "hit": 1.55, "y": true, "grip": "Sword_Slash",
+		"calm": ["cross", 0.5]},
+	"sword_block": {"src": "ual2", "a": "Sword_Block", "from": 0.0, "hit": 0.1, "y": true, "grip": "Sword_Slash"},
 }
 ## game clip (CharacterBuilder.play / CombatData.play_clip name) -> CLIPS id played instead where the body has it.
 ## "jab" / "cross" / "hook" are the player's three lights (CombatData.LIGHT; their PACK_CLIP fallbacks are today's left
 ## punch, right punch and sword slash); "flinch" / "hit_b" the light reactions (head / body), "knockdown" the heavy fall,
 ## "getup" getting up from it. Enemy attacks keep their own clips (their wind-up tells are tuned on them).
+## Batch 3: "blade_a" / "blade_b" / "blade_c" / "blade_combo" the blade swings (SwordData), "blade_block" the katana's guard.
 const SWAP: Dictionary = {"jab": "jab", "cross": "cross", "hook": "hook", "flinch": "hit_head", "hit_b": "hit_chest",
-	"knockdown": "knockback", "getup": "lay_to_idle"}
+	"knockdown": "knockback", "getup": "lay_to_idle",
+	"blade_a": "sword_a", "blade_b": "sword_b", "blade_c": "sword_c", "blade_combo": "sword_combo", "blade_block": "sword_block"}
+## Game clips with no CharacterBuilder.PACK_CLIP entry of their own: where the body has no library clip for one,
+## CombatData.play_clip plays this one instead (today's clip; "" = none, the code pose alone).
+const FALLBACK: Dictionary = {"blade_a": "chop", "blade_b": "chop", "blade_c": "chop", "blade_combo": "chop", "blade_block": ""}
 ## Not on the player's own body (CharacterBuilder.RigAnimator.play): the player falls and gets up with the pack Death as
 ## before. Hit_Knockback drops the chest too fast for the foot camera's framing guard, which reads the bones a frame late.
 const NOT_ON_PLAYER: Array[String] = ["knockdown", "getup"]

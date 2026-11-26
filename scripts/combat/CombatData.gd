@@ -222,9 +222,14 @@ static func archetype(id: String) -> Dictionary:
 static func play_clip(model: Node3D, clip: String, dur: float, from: float = 0.0, hit_at: float = -1.0, hit_t: float = -1.0) -> void:
 	if model == null:
 		return
-	CharacterBuilder.play(model, clip, dur)
 	var an: Node = CharacterBuilder.get_animator(model)
 	var ap: AnimationPlayer = an.get("player") as AnimationPlayer if an else null
+	# Wave 10 (batch 3): a blade clip the body cannot play from the library plays today's clip (AnimLibrary.FALLBACK)
+	if AnimLibrary.FALLBACK.has(clip) and AnimLibrary.lib_anim(ap, clip) == "":
+		clip = String(AnimLibrary.FALLBACK[clip])
+		if clip == "":
+			return
+	CharacterBuilder.play(model, clip, dur)
 	# Wave 8 (AnimLibrary): a baked library clip fits with its own start and impact (CLIPS "from" / "hit"); the move's
 	# from / hit_at belong to today's pack clip, so the hit lands at the same game time on either clip
 	var lib_e: Dictionary = AnimLibrary.entry_of(String(ap.current_animation)) if ap else {}
