@@ -98,9 +98,11 @@ func _shipped_table() -> void:
 		_check(Perks.add(String(key2)) == 0.0, "nothing owned: add %s neutral" % key2)
 	for key3: String in ON_KEYS:
 		_check(not Perks.on(key3), "nothing owned: on %s off" % key3)
+	var row_i: int = 0
 	for src2: Variant in t.keys():
 		Progress.reset_for_test()
-		Progress.path = TmpUser.file("perks_shipped.cfg")
+		row_i += 1
+		Progress.path = TmpUser.file("perks_shipped_%d.cfg" % row_i)   # a new file per row: only src2 owned (not the rows before)
 		Progress.unlock(String(src2), true)
 		var row2: Dictionary = t[src2]
 		for k2: Variant in row2.keys():

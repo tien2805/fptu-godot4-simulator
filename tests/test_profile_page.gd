@@ -160,6 +160,10 @@ static func register_static() -> void:
 	for aid: String in StoryAllies.IDS:
 		for r: int in StoryAllies.MAX_RANK:
 			Progress.mark(StoryAllies.GROUP, AllyScenes.key(aid, r + 1))
+	ShopHost.register_groups()   # Wave 9: the shops' groups (dishes, garage tiers, bus stops), counted by marks
+	for g: Array in [["dish", ShopHost.DISH_TOTAL], ["garage", ShopHost.GARAGE_TOTAL], ["stop", ShopHost.STOP_TOTAL]]:
+		for i: int in int(g[1]):
+			Progress.mark(String(g[0]), "t%02d" % i)
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned
