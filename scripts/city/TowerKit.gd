@@ -868,6 +868,7 @@ static func _add_cranes(parent: Node3D, cranes: Array, colliders: bool) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Cranes"
 	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # thin lattice: no shadow pass in every cascade
 	parent.add_child(mmi)
 	if not colliders:
 		return
@@ -1146,6 +1147,7 @@ static func _add_plaque(mi: MeshInstance3D, code: String, e: Dictionary) -> void
 	var mid: Vector2 = e["mid"]
 	var l := Label3D.new()
 	l.name = "Plaque"
+	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	l.text = code
 	l.font_size = 64
 	l.pixel_size = 0.008
