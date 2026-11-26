@@ -165,8 +165,8 @@ func _tune_hack() -> void:
 ## Wave 8 (spec 17.1): a cleared breach is the checkpoint.
 func _save_checkpoint() -> void:
 	mark_ko_checkpoint()                  # fix round S4: a fail after this keeps the cleared breach's KOs in the rank
-	checkpoint = {"time_left": time_left, "breaches": breaches_started, "breach_dmg": breach_dmg, "hp": hack.hp,
-		"leaks": hack.leaks, "kills": hack.kills, "typos": hack.typos, "max_combo": hack.max_combo}
+	checkpoint = {"time_left": time_left, "breaches": breaches_started, "breach_dmg": breach_dmg}
+	checkpoint.merge(hack.snapshot())     # the terminal: hp, leaks, kills, typos, max_combo
 
 
 ## Fix round (review S5): the Dễ restart keeps the cleared breach, with the gas clock and the typing load it was on.
@@ -210,12 +210,7 @@ func _resume_run(seed_val: int) -> void:
 	_alarm_on(true)
 	_tune_hack()
 	hack.start(seed_val)
-	hack.hp = clampf(float(cp["hp"]), 1.0, hack.hp_max)      # at least a sliver: the last kill still opens the final command
-	hack.leaks = int(cp["leaks"])
-	hack.kills = int(cp["kills"])
-	hack.typos = int(cp["typos"])
-	hack.max_combo = int(cp["max_combo"])
-	hack._refresh()
+	hack.restore(cp)                       # the terminal as it was (a sliver of integrity at least)
 	_to_desk()
 	hack.paused = true
 	phase = "return"

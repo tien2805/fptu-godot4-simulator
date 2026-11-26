@@ -118,6 +118,22 @@ func reset() -> void:
 	_refresh()
 
 
+## w8-fight fix round (review nit): the run's progress for a checkpoint (MissionHack: a cleared breach).
+func snapshot() -> Dictionary:
+	return {"hp": hp, "leaks": leaks, "kills": kills, "typos": typos, "max_combo": max_combo}
+
+
+## w8-fight fix round: back to a snapshot() on a started terminal, the bar and the labels redrawn. The integrity keeps a
+## sliver (at least 1): the last kill still opens the final command.
+func restore(d: Dictionary) -> void:
+	hp = clampf(float(d.get("hp", hp)), 1.0, hp_max)
+	leaks = int(d.get("leaks", leaks))
+	kills = int(d.get("kills", kills))
+	typos = int(d.get("typos", typos))
+	max_combo = int(d.get("max_combo", max_combo))
+	_refresh()
+
+
 func stop() -> void:
 	active = false
 	visible = false
