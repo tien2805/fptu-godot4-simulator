@@ -9,8 +9,12 @@
 #     slot, Mr.T's text when the GPA passes 3,2, Ending F by the week and the legacy rule, f_rule_text, the day report.
 #   _free_days: CHƠI TIẾP SAU KẾT: continue_free_days, the chip, classes without a slot, day -> night -> the next day.
 #   world: KHÁM PHÁ CAMPUS keeps two hotspots (Màn 1, Màn 2) and has five class markers plus the night door, cyan blips
-#     and pins; in the story the markers show in the free beat only, "Chỉ đường" (TodayPage) points the travel at a
-#     class ("class:<id>"), the xe ôm card names it, the markers hide at night.
+#     and pins, the home marker outside the spawn's keep-clear circle, the practice picker ([Q] / [E], [Enter], walking
+#     off closes it); in the story the markers show in the free beat only, "Chỉ đường" (TodayPage) points the travel at
+#     a class ("class:<id>"), the xe ôm card names it, the page's buttons are off while busy, the bed's sleep confirm
+#     closes off the bed / under a cinematic / with the phone, the markers hide at night.
+#   Fix round (review S1, S4, S9, extras): the card's retry rows restart a StageShell host in place, a hangout at night
+#     on a free day keeps the night, Perks "class_pay" multiplies the pay, launch_class passes extra context keys.
 # Run:  bash tools/gdtest.sh tests/test_classes.gd <LOG>
 extends SceneTree
 
@@ -83,6 +87,28 @@ func _end() -> bool:
 	return true
 
 
+## Spec 7.1 practice: in KHÁM PHÁ CAMPUS [E] at a class with a passed level opens the picker at the next level, [Q] / [E]
+## move it within 1..next, [Enter] starts that level; walking off the marker closes it and its [Enter] starts nothing.
+func _picker(cl: StoryClasses) -> void:
+	var pl: ThirdPersonController = fr.get("player")
+	var vm: Vector3 = (cl.markers["vovinam"] as Node3D).global_position
+	pl.teleport(vm + Vector3(0.0, 0.2, 0.0), 0.0)
+	_check(cl.launch("vovinam") and cl.picker_open() and cl.pick_level == 3 and sm.get("story_context").is_empty(), "a passed class opens the practice picker at the next level (%d)" % cl.pick_level)
+	for i: int in range(3):
+		cl._input(_key(KEY_Q))
+	_check(cl.pick_level == 1 and cl.picker_label.text.contains("cấp 1/5 (ôn lại)"), "[Q] steps down to level 1: %s" % cl.picker_label.text)
+	cl._input(_key(KEY_E))
+	cl._input(_enter())
+	var c: Dictionary = _ctx()
+	_check(not cl.picker_open() and String(c.get("class", "")) == "vovinam" and int(c.get("level", 0)) == 2, "[Enter] starts the practice at level 2 (%s)" % str(c))
+	sm.set("story_context", {})
+	cl.launch("vovinam")
+	pl.teleport(vm + Vector3(10.0, 0.2, 0.0), 0.0)
+	cl._input(_enter())
+	_check(not cl.picker_open() and _ctx().is_empty(), "off the marker the picker closes and starts nothing")
+	_check(not cl.launch("nope") and not cl.picker_open(), "no picker for an unknown class")
+
+
 ## Review B1: the bed's sleep confirm closes when the player walks off, under a cinematic and with the phone open, and
 ## its [Enter] then sleeps nothing; at the bed [Enter] sleeps the slot away (the night beat).
 func _sleep_confirm() -> void:
@@ -115,11 +141,23 @@ func _sleep_confirm() -> void:
 
 
 func _enter() -> InputEventKey:
+	return _key(KEY_ENTER)
+
+
+func _key(code: Key) -> InputEventKey:
 	var k := InputEventKey.new()
-	k.physical_keycode = KEY_ENTER
-	k.keycode = KEY_ENTER
+	k.physical_keycode = code
+	k.keycode = code
 	k.pressed = true
 	return k
+
+
+## A stage that restarts in place (StageShell's host with shell_retry(), Màn 3).
+class FakeShellStage extends Node:
+	var retries: int = 0
+
+	func shell_retry() -> void:
+		retries += 1
 
 
 func _ctx() -> Dictionary:
@@ -170,6 +208,15 @@ func _statics() -> void:
 	_check(int(t1["C"]) == 75 and int(t1["B"]) == 75 and int(t1["A"]) == 100 and int(t1["S"]) == 125, "pay table level 1: %s" % str(t1))
 	_check(int(Payouts.class_table(1, true)["S"]) == 188 and int(Payouts.class_table(3)["A"]) == 150, "tiết chính x1,5 and level 3")
 	_check(StoryClasses.next_perk("vovinam", 2) == [3, "Phản đòn chuẩn"] and StoryClasses.next_perk("vovinam", 6).is_empty(), "the next perk")
+	var rw: Dictionary = StoryClasses.reward("vovinam", 2)
+	_check(String(rw.get("kind", "")) == "item" and String(rw.get("id", "")) == "decor.vovinam_2" and String(rw.get("name", "")) == StoryClasses.reward_name("vovinam", 2)
+		and String(StoryClasses.reward("do_an", 3).get("kind", "")) == "perk" and StoryClasses.reward("do_an", 6).is_empty(), "the one reward table: StoryClasses.reward (%s)" % str(rw))
+	Perks.enabled = true
+	Perks.hold("test.class_pay", {"class_pay": 1.15})
+	var tp: Dictionary = Payouts.class_table(1)
+	Perks.release("test.class_pay")
+	Perks.enabled = false
+	_check(int(tp["S"]) == 144 and int(tp["A"]) == 115, "Perks class_pay (Linh rank 3) x1,15 on the class pay (%s)" % str(tp))
 	var hub: Array = (sm.get("_rank_labels") as Dictionary).keys()
 	hub.sort()
 	var note: Node = (sm.get("modal_layer") as Node).find_child("HubClassesNote", true, false) if sm.get("modal_layer") else null
@@ -185,6 +232,12 @@ func _explore() -> void:
 		and not bool(c.get("practice_ok", true)) and not bool(c.get("slot", true)) and not bool(c.get("story", true)), "the class context: %s" % str(c))
 	_check(not StoryStage.in_story(4) and StoryStage.context_for(4).is_empty(), "a class is not a story beat for the stage")
 	_check(not bool(sd.call("launch_class", "nope", -1, xf)), "an unknown class is refused")
+	sd.set("class_result", {"id": "stale", "won": true})
+	_check(bool(sd.call("launch_class", "vovinam", {"late": true, "free_misses": 1, "class": "nope"})), "launch_class(id, extras)")
+	c = _ctx()
+	_check(bool(c.get("late", false)) and int(c.get("free_misses", 0)) == 1 and String(c.get("class", "")) == "vovinam" and int(c.get("level", 0)) == 1
+		and (sd.get("class_result") as Dictionary).is_empty(), "extras reach story_context without replacing its keys; the last result is cleared (%s)" % str(c))
+	sd.call("launch_class", "vovinam", -1, xf)
 	var w0: int = int(sm.get("wallet"))
 	var r: Dictionary = _report(4, "A")
 	_check(int(r.get("coins", -1)) == 100 and String(r.get("class", "")) == "vovinam", "the pass pays class_pay A level 1 = 100, no RANK_COINS (%s)" % str(r.get("coins")))
@@ -213,6 +266,14 @@ func _explore() -> void:
 	r = _report(5, "C", false)
 	_check(int(r.get("coins", -1)) == 0 and Progress.level("class.can_tin") == 0 and _btn("retry").visible and _btn("roam").visible and _btn("roam").text == "VỀ CAMPUS", "a fail: no pay, THỬ LẠI / VỀ CAMPUS")
 	_check(String(sm.call("result_banner_title", r)) == "TRƯỢT MÔN" and _keys() == ["Enter THỬ LẠI", "V VỀ CAMPUS"], "a class fail reads TRƯỢT MÔN (not TOANG!), keys %s" % str(_keys()))
+	_check(String(sd.call("class_fail_line")) == "Căn tin cấp 1 · chưa đạt.", "KHÁM PHÁ fail line: %s" % String(sd.call("class_fail_line")))
+	var rows: Array = sd.call("class_card_actions", 5, r)
+	_check(bool((rows[0] as Dictionary).get("retry", false)) and not bool((rows[1] as Dictionary).get("retry", false)), "the retry row is marked for StageShell")
+	var fake := FakeShellStage.new()
+	root.add_child(fake)
+	_key_fn("Enter").call()
+	_check(fake.retries == 1 and String(sd.get("last_nav")) == "retry_in_place" and String(_ctx().get("class", "")) == "can_tin", "THỬ LẠI restarts the stage in place, the context kept")
+	fake.queue_free()   # (not free(): GameFX themes a new root child deferred)
 	_key_fn("V").call()
 	_check(String(sd.get("last_nav")) == "roam" and _ctx().is_empty(), "the fail's way back")
 
@@ -243,6 +304,7 @@ func _story() -> void:
 	_report(5, "B", false)
 	_check(String(sd.call("slot_of", 4)) == "" and String(sd.get("step")) == "d4_free" and _btn("retry").visible, "a fail keeps the slot")
 	_check(_keys() == ["Enter THỬ LẠI", "V VỀ THẾ GIỚI MỞ"], "a story fail's keys: %s" % str(_keys()))
+	_check(String(sd.call("class_fail_line")).ends_with("Buổi ban ngày vẫn còn."), "a story fail with the slot unused: %s" % String(sd.call("class_fail_line")))
 	sd.call("back_to_roam")
 	sd.call("launch_class", "can_tin", -1, xf)
 	_report(5, "A")
@@ -291,6 +353,8 @@ func _free_days() -> void:
 	sd.call("leave_class")
 	sd.call("end_free_beat")
 	_check(String(sd.get("tod")) == "night" and String(sd.call("take_time_card")) == "TỐI NGÀY TỰ DO 1", "the free day's evening")
+	_check(bool(sd.call("use_slot", "ally", "linh")) and String(sd.get("tod")) == "night", "a hangout at night on the free day keeps the night (%s)" % String(sd.get("tod")))
+	_check(StoryRoam.bed_label(StoryMissions.FREE_DAY_BEAT, true) == "Đi ngủ (sang ngày tự do mới)", "the free day's night bed")
 	sd.call("end_free_beat")
 	_check(String(sd.get("tod")) == "morning" and int((sd.get("flags") as Dictionary).get("free_days", 0)) == 2 and String(sd.call("day_chip_text")) == "NGÀY TỰ DO 2", "the next free day")
 	_check(String(sd.get("ending")) == "A", "the ending stays recorded")
@@ -342,6 +406,11 @@ func _process(_d: float) -> bool:
 			_check(not (cl.markers["lop_hoc"] as Node3D).visible and cl.night_door.visible, "at night the atrium door is Đồ án")
 			var rx: Transform3D = cl.return_xf("can_tin")
 			_check(rx.origin.distance_to((cl.markers["can_tin"] as Node3D).global_position) < 9.0, "the return spot is beside the class")
+			_check(not BE6Site.in_keep_clear((cl.markers["do_an"] as Node3D).global_position), "the home class marker stands outside the spawn's keep-clear circle")
+			_check(cl._dir != null, "the class markers cache the director")
+			fr.call("set_time_of_day", "morning")
+			cl._refresh(false)
+			_picker(cl)
 			fr.queue_free()
 			_next(2)
 		2:
@@ -367,6 +436,17 @@ func _process(_d: float) -> bool:
 				and list.find_child("Home_do_an", true, false) != null and list.find_child("Sleep", true, false) != null, "the Hôm nay page lists the classes and sleep")
 			var head: Label = list.get_child(0) as Label
 			_check(head != null and head.text == "HÔM NAY · NGÀY 3 · CÒN 5 NGÀY", "the page head: %s" % (head.text if head else "-"))
+			sr.busy = true
+			var bl := VBoxContainer.new()
+			root.add_child(bl)
+			TodayPage.build(bl, sr.phone)
+			var slb: Button = bl.find_child("Sleep", true, false) as Button
+			var rdb: Button = bl.find_child("Ride_vovinam", true, false) as Button
+			_check(slb != null and slb.disabled and rdb != null and rdb.disabled and bl.find_child("Blocked", true, false) != null, "busy: the page's Ngủ and xe ôm are off with the reason")
+			TodayPage._sleep(sr.phone)
+			_check(String(sd.get("step")) == "d3_free" and not bool(sd.call("slot_used")), "busy: the phone's Ngủ sleeps nothing")
+			sr.busy = false
+			bl.queue_free()
 			(list.find_child("Guide_vovinam", true, false) as Button).pressed.emit()
 			_check(sr.picked_class == "vovinam" and sr.picked_target == sr.classes.markers["vovinam"], "Chỉ đường picks the class")
 			list.queue_free()
