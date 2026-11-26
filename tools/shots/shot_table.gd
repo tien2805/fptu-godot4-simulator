@@ -1126,4 +1126,6 @@ const SHOTS: Array = [
 		"place": "Nguyen Van Tang \"312\", across the road", "desc": "SV13.6: the hot-pot restaurant face on, red pillars, dark fascia, its shade tree, morning"},
 	{"id": "w10s_gate_front_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 560.9, 0.1, -267.1], "pos": ["abs", 560.9, 1.7, -267.1], "look": ["abs", 565.5, 1.4, -273.7], "fov": 70.0, "after": [["perf"]],
 		"place": "Duong Hang Tre \"173\", across the lane", "desc": "SV13.8: the white sunburst gate face on, concrete pillars, morning"},
+	{"id": "w10s_carts_day", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 2136.5, 0.1, 206.5], "pos": ["abs", 2136.5, 1.6, 206.5], "look": ["abs", 2143.8, 1.0, 203.1], "fov": 70.0, "after": [["perf"]],
+		"place": "Nguyen Xien, east side", "desc": "The banh mi cart with the nuoc mia and ca vien chien carts beside it, morning"},
 ]

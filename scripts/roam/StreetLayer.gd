@@ -208,6 +208,7 @@ var _s_plot: PackedVector2Array = PackedVector2Array()
 var _s_plot_bb: Rect2 = Rect2()
 var _hard: Array = []                         # [Vector2 centre, float radius]: the hard discs of this build
 var _resv: DiscIndex = null                   # Wave 10: the Street View items' own ground (only ground props keep off)
+var _banhmi: Array = []                       # [p, d, nrm] of the NX east bánh mì cart (the side carts stand by it)
 ## Wave 10, the SV13.6 / 13.8 items built: [String kind, Vector2 map point] (kind coconut, shed, tree, hotpot, gate).
 var sv_items: Array = []
                    # [Vector3 pos, Basis, float w, float h, String text]
@@ -1189,7 +1190,9 @@ func _dress_front(f: Dictionary) -> void:
 	var prev: int = -1
 	var y0: float = 3.5 if awn != "" else 2.75
 	var big: bool = zone == "nvt" or zone == "nx"
+	var tops: Array[float] = []
 	for k: int in range(nb):
+		tops.append(0.0)
 		var bc: Vector2 = a + dir * (bw * (float(k) + 0.5))
 		var e: Array = _pick(table, rng)
 		var cell: int = int(e[0])
@@ -1203,14 +1206,17 @@ func _dress_front(f: Dictionary) -> void:
 			var bh: float = clampf(bw * 0.3, 0.8, 1.5) if big else clampf(bw * 0.26, 0.7, 1.1)
 			_board(g, bc + n * 0.09, n3, bw * 0.5 - 0.1, y0, y0 + bh, _bd(cell), SW_DGREY)
 			stats["boards"] = int(stats.get("boards", 0)) + 1
+			tops[k] = y0 + bh
 			if zone == "nvt" and h >= 6.4 and rng.randf() < 0.3:
 				var e2: Array = _pick(table, rng)
 				_board(g, bc + n * 0.09, n3, bw * 0.5 - 0.25, 4.7, 4.7 + clampf(bw * 0.24, 0.7, 1.1), _bd(int(e2[0])), SW_DGREY)
 				stats["boards"] = int(stats.get("boards", 0)) + 1
+				tops[k] = 4.7 + clampf(bw * 0.24, 0.7, 1.1)
 		if k % lb_every == 0 and h >= 6.0:
 			var lp: Vector2 = a + dir * (bw * float(k) + 0.35)
 			_lightbox(g, lp, n, dir, 3.6, 5.8, int(e[3]))
 			stats["lightboxes"] = int(stats.get("lightboxes", 0)) + 1
+	_ac_units(g, f, nb, bw, tops)
 	# freestanding standing sign at the road edge (Nguyễn Xiển, one front in two)
 	if zone == "nx" and rng.randf() < 0.5 and free > 1.6:
 		var sp: Vector2 = mid + n * (free - 0.7)
@@ -1280,6 +1286,63 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 				_put("aboard", p + n * 1.1, atan2(dir.x, dir.y), Color.WHITE, base, 0.4, int(f["bid"]))
 
 
+## Wave 10 (14.6): air-conditioner outdoor units on the upper floors of a dressed front, one bay in two or so, always
+## above 2.6 m and above the bay's signboards, at the bay's far end (the lightboxes hang at the near end); merged into
+## the cell mesh. tops: the top of each bay's highest board (0 when none).
+func _ac_units(g: Geo, f: Dictionary, nb: int, bw: float, tops: Array[float]) -> void:
+	var h: float = f["height"]
+	if h < 6.0 or bw < 2.2:
+		return
+	var a: Vector2 = f["a"]
+	var dir: Vector2 = f["dir"]
+	var n: Vector2 = f["n"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(int(f["bid"]) % 1000000007, int(f["edge"]) + 7919))
+	for k: int in range(nb):
+		if rng.randf() > 0.45:
+			continue
+		var ay: float = maxf(maxf(tops[k], 3.6) + 0.35, 5.1)
+		if h >= 10.0 and rng.randf() < 0.5:
+			ay = 8.5
+		if ay + 0.55 > h - 0.35:
+			continue
+		var ap: Vector2 = a + dir * (bw * float(k + 1) - 0.7) + n * 0.17
+		g.obox(_v3(ap), _v3(n), 0.4, 0.16, ay, ay + 0.55, _uv(R_AC), _sw(SW_LGREY))
+		stats["ac_units"] = int(stats.get("ac_units", 0)) + 1
+
+
+## Wave 10 (14.6): a trà đá rack beside a quarter of the stool sets (picked by place, not by the front's rng): a small
+## cabinet with the wifi-password card taped on its road side, the big orange jug and a row of glasses on top. sp is the
+## set (every stool set placed by _put), dir its long axis; the card faces the nearer carriageway.
+func _tra_da(sp: Vector2, dir: Vector2, own: int) -> void:
+	if posmod(hash(Vector2i(roundi(sp.x * 10.0), roundi(sp.y * 10.0))), 4) != 0:
+		return
+	var n: Vector2 = _left(dir)
+	if not MapBuilder._near_carriageway(sp + n * 5.0, 0.0) and MapBuilder._near_carriageway(sp - n * 5.0, 0.0):
+		n = -n
+	stats["tra_da_sets"] = int(stats.get("tra_da_sets", 0)) + 1
+	for o: Vector2 in [Vector2(1.25, -0.3), Vector2(-1.25, -0.3), Vector2(0.8, -1.0), Vector2(-0.8, -1.0)]:   # beside, at the wall
+		var q: Vector2 = sp + dir * o.x + n * o.y
+		if not _ground_ok(q, 0.35, own):
+			continue
+		var clear: bool = true
+		for i: int in range(maxi(0, placed.size() - 16), placed.size() - 1):   # this front's props, the set itself aside
+			if (placed[i][0] as Vector2).distance_to(q) < float(placed[i][2]) + 0.35:
+				clear = false
+		if not clear:
+			continue
+		var g: Geo = _g(q)
+		var f3: Vector3 = _v3(n)
+		g.obox(_v3(q), f3, 0.3, 0.2, 0.0, 0.72, _sw(SW_LBLUE), _sw(SW_LGREY))
+		g.face(_v3(q + n * 0.205), f3, 0.11, 0.3, 0.52, _uv(R_WIFI))
+		g.obox(_v3(q - dir * 0.13), f3, 0.13, 0.13, 0.72, 1.1, _sw(SW_ORANGE), _sw(SW_ORANGE))
+		g.obox(_v3(q - dir * 0.13), f3, 0.09, 0.09, 1.1, 1.16, _sw(SW_RED), _sw(SW_RED))
+		for k: int in range(3):
+			g.obox(_v3(q + dir * (0.07 + 0.07 * float(k))), f3, 0.025, 0.025, 0.72, 0.82, _sw(SW_WHITE), _sw(SW_WHITE))
+		stats["tra_da"] = int(stats.get("tra_da", 0)) + 1
+		return
+
+
 static func _stool_col(rng: RandomNumberGenerator) -> Color:
 	var r: float = rng.randf()
 	if r < 0.45:
@@ -1330,6 +1393,8 @@ func _put(kind: String, p: Vector2, yaw: float, col: Color, base: bool, r: float
 		(e[3] as Array).append(col)
 	placed.append([p, kind, r, own])
 	stats[kind] = int(stats.get(kind, 0)) + 1
+	if kind == "set":
+		_tra_da(p, Vector2(sin(yaw), cos(yaw)), own)
 	return true
 
 
@@ -1638,7 +1703,7 @@ func _pole(g: Geo, p: Vector2, across: Vector2, face: Vector2, transformer: bool
 		g.obox(_v3(p + face * 0.2), f3, 0.9, 0.3, 6.1, 6.2, _sw(SW_DGREY), _sw(SW_DGREY))
 		stats["transformers"] = int(stats.get("transformers", 0)) + 1
 	if stencil:
-		g.face(_v3(p + face * 0.165), f3, 0.17, 1.6, 2.8, _uv(R_STENCIL))
+		g.face(_v3(p + face * 0.165), f3, 0.17, 1.6, 2.3, _uv(R_STENCIL_P))   # Wave 10: the portrait cell, not squashed
 	stats["poles"] = int(stats.get("poles", 0)) + 1
 
 
@@ -1872,6 +1937,7 @@ func _build_nx_east() -> void:
 			stats["nx_dropped"] = int(stats.get("nx_dropped", 0)) + 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7700
+	var nx_pts: Array = []
 	for key: int in [0, 1]:
 		var sp: Array = spots[key]
 		var n: int = (plan[key] as Array).size()
@@ -1880,9 +1946,48 @@ func _build_nx_east() -> void:
 			var e: Array = sp[mini(sp.size() - 1, int((float(j) + 0.5) * float(sp.size()) / float(n)))]
 			var what: String = plan[key][j]
 			_stall_item(what, e[0], e[1], e[2], rng)
+			nx_pts.append(e[0])
 			_mark(int(e[3]), int(e[4]), float(e[5]) - 2.0, float(e[5]) + 2.0)
 			if what == "stall" and key == 0:
 				stats["nx_north_stalls"] = int(stats.get("nx_north_stalls", 0)) + 1
+	_side_carts(nx_pts)
+
+
+## Wave 10 (14.6): the nước mía and cá viên chiên carts beside the bánh mì cart, long side to the road, their fronts
+## (new atlas cells) facing it; 1.9 m clear of every other NX item and 1 m of every ground prop.
+func _side_carts(nx_pts: Array) -> void:
+	if _banhmi.is_empty():
+		return
+	var p: Vector2 = _banhmi[0]
+	var d: Vector2 = _banhmi[1]
+	var nrm: Vector2 = _banhmi[2]
+	stats["nx_banhmi_at"] = "%.1f %.1f %.2f %.2f" % [p.x, p.y, nrm.x, nrm.y]   # for the shot rows and the report
+	var cells: Array = [R_CART_MIA, R_CART_CV]
+	var names: Array[String] = ["nx_cart_mia", "nx_cart_cv"]
+	var j: int = 0
+	for o: float in [2.0, -2.0, 2.6, -2.6, 3.2, -3.2, 3.8, -3.8]:
+		if j == 2:
+			return
+		var q: Vector2 = p + d * o
+		if not _ground_ok(q, 0.9) or _occ_free_of(q, nx_pts, 1.9) == false:
+			continue
+		var clear: bool = true
+		for e: Array in placed:
+			if (e[0] as Vector2).distance_to(q) < float(e[2]) + 0.8:
+				clear = false
+				break
+		if clear and _put("cart", q, atan2(nrm.x, nrm.y), Color.WHITE, true, 1.0):
+			_g(q).face(_v3(q - nrm * 0.41), _v3(-nrm), 0.78, 0.3, 1.08, _uv(cells[j]))
+			stats[names[j]] = 1
+			nx_pts.append(q)
+			j += 1
+
+
+static func _occ_free_of(q: Vector2, pts: Array, r: float) -> bool:
+	for c: Vector2 in pts:
+		if c.distance_to(q) < r:
+			return false
+	return true
 
 
 func _occ_hit(si: int, side: int, s: float, r: float) -> bool:
@@ -1905,6 +2010,7 @@ func _stall_item(what: String, p: Vector2, d: Vector2, nrm: Vector2, rng: Random
 			_put("cart", p, yaw, Color.WHITE, true, 1.0)
 			_add_col(p, d, Vector3(1.6, 1.1, 0.8), 0.0)
 			g.face(_v3(p + nrm * 0.42, 0.0), _v3(-nrm), 0.75, 1.25, 1.6, _stl(9))
+			_banhmi = [p, d, nrm]
 		"kiosk":
 			var n3: Vector3 = _v3(-nrm)
 			g.obox(_v3(p), n3, 1.0, 0.75, 0.0, 2.4, _sw(SW_CREAM), _sw(SW_BROWN))

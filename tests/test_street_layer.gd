@@ -83,6 +83,12 @@ func _initialize() -> void:
 	# north-east side of "173 Hàng Tre"; each near its Street View spot and on its side of the road (read from the map
 	# data, not from the layer)
 	_check(not s.has("sv_skipped"), "no SV item skipped (%s)" % str(s.get("sv_skipped", "")))
+	# Wave 10 brief item 4 (the 14.6 details): AC units on the upper floors, trà đá racks (with the wifi card) at about a
+	# quarter of the stool sets, the nước mía and cá viên chiên carts beside the bánh mì cart
+	_check(int(s.get("ac_units", 0)) > 200, "AC units on the upper floors (%d)" % int(s.get("ac_units", 0)))
+	var racks: int = int(s.get("tra_da", 0))
+	_check(racks >= 20 and racks * 2 <= int(s.get("set", 0)), "trà đá racks at about a quarter of the stool sets (%d racks, %d sets)" % [racks, int(s.get("set", 0))])
+	_check(int(s.get("nx_cart_mia", 0)) == 1 and int(s.get("nx_cart_cv", 0)) == 1, "the nước mía and cá viên carts beside the bánh mì cart")
 	var sv_want: Dictionary = {"sv_coconut": 1, "sv_shed": 2, "sv_hotpot": 1, "sv_gate": 1, "sv_hotpot_tree": 1}
 	for k: String in sv_want.keys():
 		_check(int(s.get(k, 0)) == int(sv_want[k]), "SV item %s: %d (want %d)" % [k, int(s.get(k, 0)), int(sv_want[k])])
@@ -363,6 +369,13 @@ func _initialize() -> void:
 			if int(e[0]) < 0 or int(e[0]) >= StreetLayer.BOARDS or int(e[1]) >= StreetLayer.BOARDS or int(e[3]) < 0 or int(e[3]) >= StreetLayer.LIGHTBOXES:
 				tab_ok = false
 	_check(tab_ok, "sign tables inside the atlas")
+	var rect_ok: bool = true
+	for r: Rect2 in [StreetLayer.R_STENCIL_P, StreetLayer.R_CART_MIA, StreetLayer.R_CART_CV, StreetLayer.R_GATE,
+			StreetLayer.R_COCONUT, StreetLayer.R_WIFI, StreetLayer.R_AC, StreetLayer.R_HOTPOT, StreetLayer._nat(7)]:
+		var px: Rect2 = r if r.size.x > 1.0 else Rect2(r.position * StreetLayer.ATLAS_PX, r.size * StreetLayer.ATLAS_PX)
+		if px.position.x < 0.0 or px.position.y < 1024.0 or px.end.x > StreetLayer.ATLAS_PX.x or px.end.y > StreetLayer.ATLAS_PX.y:
+			rect_ok = false
+	_check(rect_ok, "the Wave 10 cells inside the new atlas strip (y 1024 .. 1280)")
 	var tex: Texture2D = StreetLayer.atlas_material().albedo_texture
 	_check(tex != null and tex.get_width() == 2048 and tex.get_height() == 1280, "atlas loads 2048 x 1280")
 	# texture memory: S3TC where the compressor exists (both atlases about 2.8 MB), else the RGBA8 fallback (about 14 MB)
