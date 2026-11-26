@@ -6,6 +6,8 @@
 #     on the bike; the panel lists the other found stops nearest first;
 #   - the fare: a short wallet refuses and costs nothing; a ride costs 10 Cóc Vàng, shows the card, puts the player at
 #     the other stop (FreeRoam.travel_to) with the bike parked beside it, gives the controls back, moves the clock on;
+#   - rides start from the panel ([Enter] on a row): the panel closes and the controls stay off through the card and
+#     the dismount (on foot and on the bike), an [E] under the card does nothing, the controls come back with the card;
 #   - refused while a mission holds the HUD and at two stars; at one star a seen player is refused, an unseen one rides
 #     and loses the star.
 # Run:  bash tools/gdtest.sh tests/test_bus_stops.gd
@@ -57,6 +59,16 @@ func _put(p: Vector3) -> void:
 	var pl: ThirdPersonController = fr.get("player")
 	pl.global_position = p + Vector3(0.0, 0.3, 0.0)
 	pl.velocity = Vector3.ZERO
+
+
+## Selects the panel row titled name.
+func _select(host: ShopHost, name: String) -> bool:
+	var ui: ShopUI = host.ui()
+	for i: int in ui.rows.size():
+		if String(ui.rows[i].get("title", "")) == name:
+			ui.sel = i
+			return true
+	return false
 
 
 func _run() -> void:
@@ -122,10 +134,16 @@ func _run() -> void:
 	bike.global_position = pa + Vector3(2.0, 0.0, 0.0)
 	bike.visible = true
 	var clock0: int = int(fr.get("clock_offset_min"))
-	var res: String = bus.ride(String(a["id"]), String(b["id"]))
 	var pl: ThirdPersonController = fr.get("player")
-	_check(res == "" and Progress.wallet() == 90 and bus.riding and bus.card.visible and not pl.controls_enabled,
-		"a ride: 10 Cóc Vàng, the card, the controls off (%s)" % res)
+	_check(bus.open_panel(String(a["id"])) and _select(host, String(b["name"])), "the panel at %s, the row of %s" % [a["name"], b["name"]])
+	var res: String = host.ui().run_action("enter")
+	_check(res == "" and Progress.wallet() == 90 and bus.riding and bus.card.visible and not pl.controls_enabled and not host.ui().is_open(),
+		"a ride from the panel: 10 Cóc Vàng, the panel closed, the card, the controls off (%s)" % res)
+	var why_card: String = bus.refusal()
+	bus.open_panel(String(a["id"]))
+	_check(why_card == BusStops.T_MISSION and not host.ui().is_open(), "an [E] under the card opens nothing")
+	await _wait(1500)
+	_check(bus.riding and bus.travelled and not pl.controls_enabled, "after the arrival, still under the card: the controls stay off")
 	_check(bus.last_card.begins_with("VèoBus: ") and bus.last_card.find(String(b["name"]).trim_prefix("Trạm ")) > 0, "the card: %s" % bus.last_card)
 	await _wait(3000)
 	var q: Vector3 = pl.global_position
@@ -148,9 +166,23 @@ func _run() -> void:
 		wd.seen = true
 		_check(bus.ride(String(b["id"]), String(a["id"])) == BusStops.T_SEEN and Progress.wallet() == 90, "one star, seen: refused")
 		wd.seen = false
-		_check(bus.ride(String(b["id"]), String(a["id"])) == "" and wd.stars == 0 and Progress.wallet() == 80,
+		# this one on the bike, from the panel
+		bike.global_position = pl.global_position + Vector3(1.5, -0.3, 0.0)   # within MOUNT_RANGE
+		fr.call("mount_bike")
+		await _wait(200)
+		wd.stars = 1
+		wd.seen = false                       # the director looks again every tick: unseen, right before [E]
+		var why_b: String = bus.refusal()
+		var opened: bool = bus.open_panel(String(b["id"]))
+		_check(bool(fr.get("mounted")) and opened and host.ui().is_open() and _select(host, String(a["name"])),
+			"on the bike: the panel at %s (mounted %s, refusal \"%s\", open %s)" % [b["name"], fr.get("mounted"), why_b, host.ui().is_open()])
+		_check(host.ui().run_action("enter") == "" and wd.stars == 0 and Progress.wallet() == 80,
 			"one star, unseen: the ride goes and the star is lost")
-		await _wait(3000)
+		_check(bus.riding and not pl.controls_enabled and bike.is_controls_locked, "on the bike: the player and the bike locked under the card")
+		await _wait(1500)
+		_check(bus.riding and not bool(fr.get("mounted")) and not pl.controls_enabled, "dismounted at the stop, still locked under the card")
+		await _wait(1500)
+		_check(not bus.riding and pl.controls_enabled and not bike.is_controls_locked, "the card goes: the controls back, the bike unlocked")
 	holder.queue_free()
 	_finish()
 

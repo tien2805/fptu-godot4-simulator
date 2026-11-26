@@ -57,7 +57,8 @@ var _card_title: Label
 var _card_line: Label
 var _tick_t: float = 0.0
 var _ids: Array[int] = []
-var _controls_was: bool = true
+var _bike_lock_was: bool = false
+var riding_locked_bike: bool = false
 
 
 ## The stops of the map (cached per MapData): {id, name, pos: Vector2}.
@@ -174,6 +175,8 @@ func discover_all() -> int:
 # ---------------------------------------------------------------------------
 ## Why a ride cannot start now ("" = it can). Pure: the star rule's clearing happens in ride().
 func refusal() -> String:
+	if riding:
+		return T_MISSION                      # an [E] under the card
 	if HudSlots.quiet() or roam.get("cine_player") != null:
 		return T_MISSION
 	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
@@ -231,10 +234,7 @@ func _rows(from_id: String, ui: ShopUI) -> Array[Dictionary]:
 		out.append({"title": String(d["name"]), "right": km, "desc": "Một chuyến VèoBus tới %s, khoảng %d phút." % [
 			String(d["name"]), trip_minutes(float(d["dist"]))], "price": "Vé %d Cóc Vàng" % fare,
 			"actions": [{"key": "enter", "label": T_RIDE, "fn": func() -> String:
-				var res: String = ride(from_id, String(d["id"]))
-				if res == "" and is_instance_valid(ui):
-					ui.close()
-				return res}]})
+				return ride(from_id, String(d["id"]))}]})
 	if out.is_empty():
 		out.append({"title": T_NONE, "right": "", "desc": "", "price": "", "dim": true, "actions": []})
 	return out
@@ -258,6 +258,8 @@ static func trip_minutes(dist_m: float) -> int:
 
 
 ## Rides from one found stop to another. "" when the ride started (the card shows), else why not (nothing spent).
+## The ride owns the controls: it closes the shop panel first (ShopUI.close gives them back), then locks the player and,
+## when mounted, the bike until the card goes; the dismount under the card (travel_to) does not unlock them.
 func ride(from_id: String, to_id: String) -> String:
 	if riding:
 		return T_MISSION
@@ -285,10 +287,12 @@ func ride(from_id: String, to_id: String) -> String:
 	ride_from = from_id
 	ride_to = to_id
 	rides += 1
-	var pl: Object = roam.get("player")
-	if pl != null:
-		_controls_was = bool(pl.get("controls_enabled"))
-		pl.set("controls_enabled", false)
+	var host: Node = get_parent()
+	if host != null and host.has_method("ui"):
+		var ui: ShopUI = host.call("ui")
+		if ui != null and ui.is_open():
+			ui.close()
+	_lock(true)
 	_show_card(String(a["name"]).trim_prefix("Trạm "), String(b["name"]).trim_prefix("Trạm "))
 	return ""
 
@@ -349,6 +353,7 @@ func _arrive() -> void:
 	var plan: Dictionary = ride_plan if not ride_plan.is_empty() else plan_for(ride_from, ride_to)
 	if bool(plan.get("ok", false)):
 		roam.call("travel_to", plan)
+		_lock(true)                           # dismount_bike gave the player the controls back
 	var mins: int = trip_minutes((bp - (a["pos"] as Vector2)).length() if not a.is_empty() else 0.0)
 	var sr: Variant = roam.get("story_roam")
 	var tr: Variant = (sr as Object).get("travel") if sr is Object and is_instance_valid(sr) else null
@@ -367,10 +372,28 @@ func _end_ride() -> void:
 	if card != null:
 		HudSlots.curtain(card, false)
 		card.visible = false
-	if roam != null and is_instance_valid(roam):
-		var pl: Object = roam.get("player")
-		if pl != null and is_instance_valid(pl):
-			pl.set("controls_enabled", not bool(roam.get("mounted")))
+	_lock(false)
+
+
+## on: the player's controls off and, when mounted, the bike locked. off: the player back (not when mounted), the bike's
+## lock as it was before the ride.
+func _lock(on: bool) -> void:
+	if roam == null or not is_instance_valid(roam):
+		return
+	var pl: Variant = roam.get("player")
+	var bk: Variant = roam.get("bike")
+	var mounted: bool = bool(roam.get("mounted"))
+	if pl is Object and is_instance_valid(pl):
+		(pl as Object).set("controls_enabled", false if on else not mounted)
+	if bk is Object and is_instance_valid(bk):
+		if on and mounted:
+			if not riding_locked_bike:
+				_bike_lock_was = bool((bk as Object).get("is_controls_locked"))
+				riding_locked_bike = true
+			(bk as Object).set("is_controls_locked", true)
+		elif not on and riding_locked_bike:
+			(bk as Object).set("is_controls_locked", _bike_lock_was)
+			riding_locked_bike = false
 
 
 ## Map pins of the found stops (small green circles, no label).
