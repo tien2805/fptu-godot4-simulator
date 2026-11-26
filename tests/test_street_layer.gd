@@ -276,6 +276,17 @@ func _initialize() -> void:
 	_check(StreetLayer.density_set == "đông" and layer.market_extra.visible, "[F10] again: phố đông")
 	ls.free()
 	LookSwitch.drive = LookSwitch.DRIVE_AUTO
+	# Wave 10: the sign energy follows every night set ([F10] on the night row), through the street row's apply_fn
+	var night0: String = LookSwitch.night_set
+	var atlas: StandardMaterial3D = StreetLayer.atlas_material()
+	for nid: String in LookSwitch.NIGHT_SETS.keys():
+		LookSwitch.pick("night", nid, false)
+		var want: float = float((LookSwitch.NIGHT_SETS[nid] as Dictionary)["signs"])
+		_check(is_equal_approx(ViceStyle.sign_energy, want) and is_equal_approx(atlas.emission_energy_multiplier, ViceStyle.sign_energy),
+			"night set %s: the sign atlas at the sign energy (%.2f, want %.2f)" % [nid, atlas.emission_energy_multiplier, want])
+		_check(StreetLayer._bulb_mat != null and is_equal_approx(StreetLayer._bulb_mat.emission_energy_multiplier, StreetLayer.BULB_K * want),
+			"night set %s: the market bulbs follow (%.2f)" % [nid, StreetLayer._bulb_mat.emission_energy_multiplier if StreetLayer._bulb_mat else -1.0])
+	LookSwitch.pick("night", night0, false)
 	_check(layer.market != null and layer.market.is_in_group(&"vice_neon") and not layer.market.visible, "the market is night only (vice_neon, hidden)")
 	# POIs
 	var owned: int = 0

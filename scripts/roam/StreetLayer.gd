@@ -84,6 +84,7 @@ const DENSITY_SETS: Dictionary = {"đông": "đủ quán xá", "thưa": "bớt q
 const DENSITY_ORDER: Array[String] = ["đông", "thưa"]
 const DENSITY_DEFAULT: String = "đông"
 const BASE_SHARE: float = 0.6
+const BULB_K: float = 1.25             # the market bulbs' energy per sign energy (2.0 at night set B, 1.6)
 const SHOP_KINDS: Array[String] = ["cafe", "restaurant", "food_court", "convenience", "supermarket", "pharmacy",
 	"hairdresser", "bank", "post_office", "furniture", "curtain", "interior_decoration", "bed", "rice", "car_repair",
 	"hardware", "seafood", "bakery", "books", "garden_centre"]
@@ -362,7 +363,23 @@ static func owns_poi(p: Dictionary, m: MapData = null) -> bool:
 
 ## The LookSwitch row "phố" ([Shift+F10] after "tòa"): phố đông / phố thưa, saved as look/street. Safe to repeat.
 static func register_look_row() -> void:
-	LookSwitch.add_row("street", "phố", DENSITY_SETS, func(id: String) -> void: StreetLayer.set_density(id), DENSITY_DEFAULT)
+	LookSwitch.add_row("street", "phố", DENSITY_SETS, func(id: String) -> void: StreetLayer._on_look(id), DENSITY_DEFAULT)
+
+
+## The look row's apply_fn. LookSwitch._apply calls it after ViceStyle.set_night_energies on every pick (night picks
+## included), so the density set and the signs' night energy both follow [F10] with no edit to ViceStyle / LookSwitch.
+static func _on_look(id: String) -> void:
+	set_density(id)
+	sync_sign_energy()
+
+
+## The street layer's emitters at the night set's sign energy: the atlas (boards, lightboxes, stall signs, banners and
+## stencils are all on it) at ViceStyle.sign_energy, the market's string lights at BULB_K times it (2.0 at set B).
+static func sync_sign_energy() -> void:
+	if _atlas_mat != null:
+		_atlas_mat.emission_energy_multiplier = ViceStyle.sign_energy
+	if _bulb_mat != null:
+		_bulb_mat.emission_energy_multiplier = BULB_K * ViceStyle.sign_energy
 
 
 ## Picks a density set ("đông" | "thưa") and applies it to every live layer at once. false for an unknown set.
@@ -2352,7 +2369,7 @@ static func _bulb_material() -> StandardMaterial3D:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.emission_enabled = true
 	m.emission = Color(1.0, 0.78, 0.4)
-	m.emission_energy_multiplier = 2.0
+	m.emission_energy_multiplier = BULB_K * ViceStyle.sign_energy
 	_bulb_mat = m
 	return m
 
