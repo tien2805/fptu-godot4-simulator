@@ -147,6 +147,10 @@ func _bind_roles() -> void:
 		phone_guard = gs[pi]
 	asleep = sleeper != null and not sleeper.ai
 	_attach_role_props()
+	if ResourceLoader.exists("res://scripts/audio/GuardRingtone.gd"):
+		for guard: Variant in gs:
+			if guard is Node3D and is_instance_valid(guard):
+				GuardRingtone.attach(guard)  # W10 sound2
 
 
 func _on_wave_started(i: int) -> void:

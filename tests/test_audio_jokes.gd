@@ -10,6 +10,9 @@
 #     far away or at night), the horn's dog (a live dog when one is near, else sometimes a far bark), the school drum on
 #     campus, the gecko, the far dog, the rooster at dawn, the neighbour's radio, silence in a cinematic / the room, calm
 #     in a mission, the voice cap;
+#   - GuardRingtone: attach(guard) once (meta), the shared 40 to 60 s schedule, the ringtone and the "reng reng..." tag
+#     on the guard, none from an alerted, knocked-out or beaten guard nor in a cinematic, a ring cut when he is alerted,
+#     easy_only, GUARD_RING=0, and the three stealth missions call it.
 # Never reads or writes the owner's user:// files (owner files are looked up in empty temp folders).
 # Run:  bash tools/gdtest.sh tests/test_audio_jokes.gd
 extends SceneTree
@@ -44,6 +47,7 @@ func _initialize() -> void:
 	root.add_child(world)
 	await _megaphone()
 	await _jokes()
+	await _ringtone()
 	world.queue_free()
 	await process_frame
 	WeaponAudio.sfx_dir = WeaponAudio.SFX_DIR
@@ -431,3 +435,101 @@ func _voices() -> void:
 	# the pool, the song, the singer, the neighbour's radio (+ one megaphone when a vendor is near)
 	_check(n == AudioJokes.POOL + 3, "the jokes own %d 3D players (the pool, the song, the singer, the radio)" % n)
 	print("  jokes voices: %d (+1 megaphone near a vendor)" % n)
+
+
+# ---------------------------------------------------------------------------
+# GuardRingtone
+# ---------------------------------------------------------------------------
+const FAKE_GUARD: String = "extends Node3D\nvar is_alerted := false\nvar down := false\nvar beaten := false\nfunc is_down() -> bool:\n\treturn down\nfunc is_defeated() -> bool:\n\treturn beaten\n"
+
+
+var ring_ms: int = 5000
+var ring_rs: Array[GuardRingtone] = []
+
+
+func _step(secs: float) -> void:
+	for k: int in int(round(secs / GuardRingtone.POLL_S)):
+		ring_ms += int(GuardRingtone.POLL_S * 1000.0)
+		GuardRingtone.test_now_ms = ring_ms
+		for r: GuardRingtone in ring_rs:
+			r.tick()
+
+
+func _ringtone() -> void:
+	GuardRingtone.reset()
+	GuardRingtone.test_now_ms = ring_ms
+	var roam: Node3D = _mk(FAKE_ROAM) as Node3D
+	world.add_child(roam)
+	var gs: Array[Node3D] = []
+	for i: int in 3:
+		var g: Node3D = _mk(FAKE_GUARD) as Node3D
+		roam.add_child(g)
+		g.position = Vector3(float(i) * 6.0, 0.0, 0.0)
+		gs.append(g)
+	var r0: GuardRingtone = GuardRingtone.attach(gs[0])
+	_check(r0 != null and r0.get_parent() == gs[0] and GuardRingtone.attach(gs[0]) == r0, "attach(guard) adds one phone, once")
+	_check(GuardRingtone.attach(null) == null, "attach(null) is a no-op")
+	var rs: Array[GuardRingtone] = [r0, GuardRingtone.attach(gs[1]), GuardRingtone.attach(gs[2])]
+	await process_frame
+	_check(r0.player.bus == WeaponAudio.bus() and r0.tag.text == GuardRingtone.TAG and not r0.tag.visible, "the phone plays in 3D on the World bus, its tag hidden")
+	ring_rs = rs
+	_step(GuardRingtone.GAP_S.x - 1.0)
+	_check(GuardRingtone.rings == 0, "no ring before %.0f s" % GuardRingtone.GAP_S.x)
+	for k: int in int((GuardRingtone.GAP_S.y - GuardRingtone.GAP_S.x + 1.5) / GuardRingtone.POLL_S):
+		if GuardRingtone.rings > 0:
+			break
+		_step(GuardRingtone.POLL_S)
+	var ringing: Array = rs.filter(func(r: GuardRingtone) -> bool: return r.ringing())
+	_check(GuardRingtone.rings == 1 and ringing.size() == 1, "one guard's phone rings within %.0f s (one at a time)" % GuardRingtone.GAP_S.y)
+	var rr: GuardRingtone = ringing[0] if not ringing.is_empty() else r0
+	_check(rr.tag.visible and rr.player.stream != null and rr.player.stream == CineAudio.sfx(GuardRingtone.CUE),
+		"the ringtone_synth cue and the \"reng reng...\" tag")
+	_step(GuardRingtone.RING_S + 0.5)
+	_check(not rr.ringing() and not rr.tag.visible, "the ring ends after %.1f s" % GuardRingtone.RING_S)
+	_step(GuardRingtone.GAP_S.x - GuardRingtone.RING_S - 1.5)
+	_check(GuardRingtone.rings == 1, "the shared gap holds for every guard")
+	_step(GuardRingtone.GAP_S.y - GuardRingtone.GAP_S.x + 3.0)
+	_check(GuardRingtone.rings == 2, "the next ring 40 to 60 s later")
+	# alerted, knocked out, beaten: no call
+	for g: Node3D in gs:
+		g.set("is_alerted", true)
+	_step(GuardRingtone.GAP_S.y * 2.0)
+	_check(GuardRingtone.rings == 2, "no ring from an alerted guard")
+	gs[0].set("is_alerted", false)
+	gs[0].set("down", true)
+	gs[1].set("is_alerted", false)
+	gs[1].set("beaten", true)
+	_step(GuardRingtone.GAP_S.y * 2.0)
+	_check(GuardRingtone.rings == 2, "no ring from a knocked-out or beaten guard")
+	gs[2].set("is_alerted", false)
+	roam.set("cine_player", Node.new())
+	_step(GuardRingtone.GAP_S.y * 2.0)
+	_check(GuardRingtone.rings == 2, "no ring during a cinematic")
+	(roam.get("cine_player") as Node).free()
+	roam.set("cine_player", null)
+	_step(1.0)
+	_check(GuardRingtone.rings == 3 and rs[2].ringing(), "the free guard rings once the cinematic is over")
+	gs[2].set("is_alerted", true)
+	_step(GuardRingtone.POLL_S)
+	_check(not rs[2].ringing() and not rs[2].tag.visible, "a ring is cut when the guard is alerted")
+	gs[2].set("is_alerted", false)
+	GuardRingtone.easy_only = true
+	var was_easy: bool = Difficulty.easy
+	Difficulty.set_easy(false)
+	_step(GuardRingtone.GAP_S.y * 2.0)
+	_check(GuardRingtone.rings == 3 and not GuardRingtone.enabled(), "easy_only: silent on Thường")
+	Difficulty.set_easy(true)
+	_step(1.0)
+	_check(GuardRingtone.rings == 4, "easy_only: rings on Dễ")
+	Difficulty.set_easy(was_easy)
+	GuardRingtone.easy_only = false
+	_check(OS.get_environment("GUARD_RING") == "0" or GuardRingtone.enabled(), "on by default (GUARD_RING=0 turns it off)")
+	# the three stealth missions give their guards the phone
+	for mf: String in ["MissionYardSneak", "MissionBasementStealth", "MissionTowerStealth"]:
+		var src: String = FileAccess.get_file_as_string("res://scripts/story/missions/%s.gd" % mf)
+		_check(src.contains("GuardRingtone.attach(") and src.contains("# W10 sound2") and src.contains("ResourceLoader.exists(\"res://scripts/audio/GuardRingtone.gd\")"),
+			"%s attaches the ringtone behind ResourceLoader.exists" % mf)
+	ring_rs.clear()
+	roam.queue_free()
+	await process_frame
+	GuardRingtone.reset()
