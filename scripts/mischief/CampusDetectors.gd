@@ -1,17 +1,17 @@
 # File: res://scripts/mischief/CampusDetectors.gd
 # The campus page of the notebook (Wave 10 stream mischief2, spec 2026-11-17-waves-8-9-master-design.md 9.3, "Trang
 # campus", 780 CV; plan docs/superpowers/plans/2026-11-26-w10-mischief2.md T3). Detectors in the PrankDetectors pattern,
-# each with its own reaction (react(ctx), called by PrankReactions.play). Campus points are campus-local (FPTUCampusBuilder)
-# through the roam's campus_xf.
-#   XinVia       the emote "Cúi chào" within 4 m of the toad statue of the courtyard: "ting", a glint in its eyes. The bow
-#                that ticks the line (the campus page open) holds Perks "prank.xin_via" once: class_free_miss topped up to
-#                1 in total (via_value: the max with Linh's, never the sum), until the next class or stage result, a slot,
-#                a new day, a change of StoryDirector.active, a load or a new story (another roam scene), the menu (a
-#                scene that is neither the roam nor a class) (XinViaWatch, under /root/StageManager: it outlives the
-#                roam). Later bows only ting.
+# each with its own reaction (react(ctx), called by PrankReactions.play). Campus points are campus-local
+# (FPTUCampusBuilder) through the roam's campus_xf.
+#   XinVia       the emote "Cúi chào" within 4 m of the toad statue of the courtyard: "ting", a glint in its eyes. The
+#                bow that ticks the line (the campus page open) holds Perks "prank.xin_via" once: class_free_miss topped
+#                up to 1 in total (via_value: the max with Linh's, never the sum), until the next class or stage result,
+#                a slot, a new day, a change of StoryDirector.active, a load or a new story (another roam scene), the
+#                menu (a scene that is neither the roam nor a class) (XinViaWatch, under /root/StageManager: it outlives
+#                the roam). Later bows only ting.
 #   TamHoSen     on foot within 7 m of the lotus pond's centre: one star, Chú Bảy's whistle from the gate, Lu barks.
-#   NguGat       the emote "Ngủ gật" in the canteen while cô Tư (built here while the player is near) turns every 5 to 7 s
-#                with a 0.6 s head tell; only seconds slept behind her back count, 20 in total; caught: the ladle.
+#   NguGat       the emote "Ngủ gật" in the canteen while cô Tư (built here while the player is near) turns every 5 to 7
+#                s with a 0.6 s head tell; only seconds slept behind her back count, 20 in total; caught: the ladle.
 #   ThayOi       on campus with a Mr.T officer after him (WantedDirector.count_role("mr_t")), then escaped with 2 stars.
 #   TrongTruong  [E] three times at the bronze drum within 8 s: nearby pedestrians pour out cheering, the hall's speaker
 #                calls them back (no extra actors).
@@ -315,10 +315,10 @@ class TamHoSen extends PrankDetectors.Detector:
 		book.later(0.8, func() -> void: book.say(near_gate + Vector3(0.0, 2.2, 0.0), "Ê! Lên khỏi hồ coi con!", 3.0))
 
 
-## "Ngủ gật ở căn tin": cô Tư stands at the canteen counter (LADY_LOCAL off the canteen centre) while the player is within
-## BUILD_M. Her cycle: her back to the room BACK_MIN..BACK_MAX s, a TELL_S head turn, then LOOK_S facing him. The emote
-## ngu_gat within SLEEP_M of the canteen centre counts its seconds (at 2 Hz) while she is not looking; asleep when she
-## looks: the ladle on the pot, the hero jumps, the count starts again. NEED_S in total: done.
+## "Ngủ gật ở căn tin": cô Tư stands at the canteen counter (LADY_LOCAL off the canteen centre) while the player is
+## within BUILD_M. Her cycle: her back to the room BACK_MIN..BACK_MAX s, a TELL_S head turn, then LOOK_S facing him. The
+## emote ngu_gat within SLEEP_M of the canteen centre counts its seconds (at 2 Hz) while she is not looking; asleep when
+## she looks: the ladle on the pot, the hero jumps, the count starts again. NEED_S in total: done.
 class NguGat extends PrankDetectors.Detector:
 	const BUILD_M: float = 35.0
 	const FREE_M: float = 55.0
@@ -340,7 +340,7 @@ class NguGat extends PrankDetectors.Detector:
 		super.arm(b)
 		ticks = true
 		_rng.seed = 6161
-		listen(b, &"scene_cut", _free)
+		listen(b, &"scene_cut", _hide)
 
 	func canteen() -> Vector3:
 		return CampusDetectors.world(book, FPTUCampusBuilder.canteen_center())
@@ -349,6 +349,7 @@ class NguGat extends PrankDetectors.Detector:
 		return CampusDetectors.world(book, FPTUCampusBuilder.canteen_center() + LADY_LOCAL)
 
 	func _build() -> void:
+		PerfOverlay.mark("Sổ tay: cô Tư căn tin")
 		lady = Node3D.new()
 		lady.name = "CoTu"
 		var model: Node3D = CharacterBuilder.build({"preset": "cook", "female": true, "seed": 6262})
@@ -369,6 +370,16 @@ class NguGat extends PrankDetectors.Detector:
 			lady.queue_free()
 		lady = null
 		slept = 0.0
+
+	## A cut: she hides and stops (kept for after it, no rebuild); the count starts again.
+	func _hide() -> void:
+		if is_instance_valid(lady):
+			lady.visible = false
+			lady.process_mode = Node.PROCESS_MODE_DISABLED
+		slept = 0.0
+
+	func shown() -> bool:
+		return is_instance_valid(lady) and lady.visible
 
 	## Back: she faces away from the canteen centre; tell: half turned; look: facing the player.
 	func _set_phase(ph: String) -> void:
@@ -406,6 +417,11 @@ class NguGat extends PrankDetectors.Detector:
 		if d > FREE_M:
 			_free()
 			return
+		if not lady.visible:
+			if book.cut_active():
+				return
+			lady.visible = true
+			lady.process_mode = Node.PROCESS_MODE_INHERIT
 		while book.clock >= phase_end:
 			match phase:
 				"back":
@@ -555,8 +571,10 @@ class TrongTruong extends PrankDetectors.Detector:
 
 
 ## "Siuuu giữa lớp võ": by day the class stands in formation (eight peers in two rows of four facing the master) at
-## formation_local() while the player is within BUILD_M (built at the 2 Hz tick, freed beyond FREE_M, at night or in a
-## cut). Siuuu (EmoteDirector.started "siuuu") within R of the formation centre: done.
+## formation_local() while the player is within BUILD_M: one rig per 2 Hz tick (PerfOverlay.mark around each cold
+## build), the squad complete after PEERS + 1 ticks. Hidden (its rigs' processing stopped) beyond FREE_M, at night or
+## in a cut, and shown again with the same rigs: never rebuilt. Siuuu (EmoteDirector.started "siuuu") within R of the
+## formation centre, the squad complete and shown: done.
 class Photobomb extends PrankDetectors.Detector:
 	const BUILD_M: float = 120.0
 	const FREE_M: float = 140.0
@@ -565,39 +583,57 @@ class Photobomb extends PrankDetectors.Detector:
 	var squad: Node3D = null
 	var peers: Array[Node3D] = []
 	var master: Node3D = null
+	var builds: int = 0                   # rigs built (tests: one per tick, none again after a hide)
 
 	func arm(b: MischiefBook) -> void:
 		super.arm(b)
 		ticks = true
 		listen(b.emotes(), &"started", _on_started)
-		listen(b, &"scene_cut", _free)
+		listen(b, &"scene_cut", _hide)
 
 	func centre() -> Vector3:
 		return CampusDetectors.world(book, CampusDetectors.formation_local())
 
+	func complete() -> bool:
+		return master != null and peers.size() == PEERS
+
+	func shown() -> bool:
+		return is_instance_valid(squad) and squad.visible
+
 	func tick() -> void:
 		var d: float = MischiefBook.flat(book.ppos(), centre())
+		var want: bool = d <= (FREE_M if shown() else BUILD_M) and not book.night() and not book.cut_active()
+		if not want:
+			_hide()
+			return
 		if squad == null:
-			if d <= BUILD_M and not book.night() and not book.cut_active():
-				_build()
-		elif d > FREE_M or book.night():
-			_free()
+			squad = Node3D.new()
+			squad.name = "VovinamClass"
+			book.add_child(squad)
+			squad.global_position = centre()
+		if not squad.visible:
+			squad.visible = true
+			squad.process_mode = Node.PROCESS_MODE_INHERIT
+		if not complete():
+			_build_next()
 
-	func _build() -> void:
-		squad = Node3D.new()
-		squad.name = "VovinamClass"
-		book.add_child(squad)
+	## One rig: the next peer, the master last.
+	func _build_next() -> void:
 		var bs: Basis = CampusDetectors.xf(book).basis
 		var c: Vector3 = centre()
-		squad.global_position = c
 		var face: Vector3 = bs * Vector3(1.0, 0.0, 0.0)     # campus +x: toward the master
 		var side: Vector3 = bs * Vector3(0.0, 0.0, 1.0)
-		for k: int in PEERS:
+		var k: int = peers.size()
+		if k < PEERS:
+			PerfOverlay.mark("Sổ tay: lớp võ %d" % k)
 			var row: int = k / 4
 			var col: int = k % 4
 			var at: Vector3 = c + side * ((float(col) - 1.5) * 1.6) - face * (float(row) * 1.8)
 			peers.append(_person("vovinam", at, at + face, 7100 + k * 13, "Peer_%d" % k))
-		master = _person("master", c + face * 3.4, c, 7200, "Master")
+		else:
+			PerfOverlay.mark("Sổ tay: lớp võ thầy")
+			master = _person("master", c + face * 3.4, c, 7200, "Master")
+		builds += 1
 
 	func _person(preset: String, at: Vector3, look: Vector3, seed_v: int, nm: String) -> Node3D:
 		var root := Node3D.new()
@@ -611,15 +647,14 @@ class Photobomb extends PrankDetectors.Detector:
 		CharacterBuilder.play(m, "stance")
 		return root
 
-	func _free() -> void:
-		if is_instance_valid(squad):
-			squad.queue_free()
-		squad = null
-		peers.clear()
-		master = null
+	## Out of sight: hidden, its AnimationPlayers stopped with it (PROCESS_MODE_DISABLED); the rigs stay for later.
+	func _hide() -> void:
+		if is_instance_valid(squad) and squad.visible:
+			squad.visible = false
+			squad.process_mode = Node.PROCESS_MODE_DISABLED
 
 	func _on_started(emote_id: String) -> void:
-		if emote_id != "siuuu" or squad == null or book.night() or book.mounted() or done():
+		if emote_id != "siuuu" or not complete() or not shown() or book.night() or book.mounted() or done():
 			return
 		if MischiefBook.flat(book.ppos(), centre()) <= R:
 			fire({"at": book.ppos()})
@@ -702,27 +737,34 @@ class BanCuaLu extends PrankDetectors.Detector:
 	var butts0: int = 0
 	var entry: int = 0
 	var feeds: int = 0                    # tests
+	var _lu: Node3D = null                # found at the 2 Hz tick (and on arm), not on every Interact query (M3)
 
 	func arm(b: MischiefBook) -> void:
 		super.arm(b)
 		ticks = true
 		entry = Interact.add(b, _lu_pos, RADIUS, _label, feed, {"priority": 1})
+		find_lu()
 
 	func powers() -> AllyPowers:
 		var r: Node = book.roam
 		var n: Node = r.get_node_or_null("PrankWheel/AllyPowers") if r else null
 		return n as AllyPowers
 
-	## Lu now: AllyPowers' follower, else a node of the group "lu" (world2 places him), else null.
-	func lu() -> Node3D:
+	## Looks Lu up: AllyPowers' follower, else a node of the group "lu" (world2 places him), else null.
+	func find_lu() -> Node3D:
+		_lu = null
 		var ap: AllyPowers = powers()
 		if ap and is_instance_valid(ap.lu):
-			return ap.lu
-		if book.is_inside_tree():
+			_lu = ap.lu
+		elif book.is_inside_tree():
 			var g: Node = book.get_tree().get_first_node_in_group("lu")
 			if g is Node3D:
-				return g
-		return null
+				_lu = g
+		return _lu
+
+	## Lu as last found (null once freed).
+	func lu() -> Node3D:
+		return _lu if is_instance_valid(_lu) else null
 
 	func fed() -> bool:
 		return fed_until >= 0.0 and book.clock < fed_until
@@ -731,12 +773,13 @@ class BanCuaLu extends PrankDetectors.Detector:
 		var l: Node3D = lu()
 		return l.global_position + Vector3(0.0, 0.4, 0.0) if l else null
 
+	## Nothing on a closed campus page: the 15 CV are never asked there (review S6).
 	func _label() -> String:
-		return "" if fed() or lu() == null else T_FEED % PRICE
+		return "" if fed() or lu() == null or not MischiefBook.page_open("campus") else T_FEED % PRICE
 
 	func feed() -> bool:
 		var l: Node3D = lu()
-		if l == null or fed() or book.mounted() or book.refused():
+		if l == null or fed() or book.mounted() or book.refused() or not MischiefBook.page_open("campus"):
 			return false
 		if not Progress.spend(PRICE, "Cá viên cho Lu"):
 			if book.roam and book.roam.has_method("flash_hint"):
@@ -752,6 +795,7 @@ class BanCuaLu extends PrankDetectors.Detector:
 		return true
 
 	func tick() -> void:
+		find_lu()
 		if done() or not fed():
 			return
 		var ap: AllyPowers = powers()

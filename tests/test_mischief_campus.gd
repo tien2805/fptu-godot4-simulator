@@ -61,7 +61,7 @@ var active: bool = false
 		story_stub.name = "StoryDirector"
 		root.add_child(story_stub)
 		story_dir = story_stub
-	sections = [_rows, _locks, _xin_via, _xin_via_release, _xin_via_rules, _pond, _ngu_gat, _thay_oi, _drum, _photobomb, _khong_dat_xe, _lu]
+	sections = [_rows, _locks, _xin_via, _xin_via_release, _xin_via_rules, _pond, _ngu_gat, _thay_oi, _drum, _photobomb, _khong_dat_xe, _lu, _lu_locked]
 
 
 func _process(_d: float) -> bool:
@@ -359,6 +359,16 @@ func _ngu_gat() -> void:
 		seen_look = seen_look or d.looking()
 	_check(seen_look, "ngu_gat: within 8.5 s she turns to look")
 	emotes.active = false
+	# a cut hides her on its first frame and keeps her (no rebuild after it)
+	var lady: Node3D = d.lady
+	var cine := Node.new()
+	roam.cine_player = cine
+	book.advance(0.01)
+	_check(is_instance_valid(lady) and not d.shown() and lady.process_mode == Node.PROCESS_MODE_DISABLED, "ngu_gat: a cut hides her on its first frame, stopped")
+	roam.cine_player = null
+	cine.free()
+	_ticks(1)
+	_check(d.lady == lady and d.shown(), "ngu_gat: after the cut the same cô Tư is back")
 
 
 ## On campus with Mr.T after him, then lost him with two stars: done; one star, or Mr.T never there, is not.
@@ -407,9 +417,41 @@ func _photobomb() -> void:
 	_ticks(1)
 	_check(d.squad == null, "photobomb: nobody at 130 m")
 	tpc.teleport(c + Vector3(0.0, 0.0, 60.0), 0.0)
+	var t_build: int = Time.get_ticks_usec()
 	_ticks(1)
-	if not _check(is_instance_valid(d.squad) and d.peers.size() == 8 and is_instance_valid(d.master), "photobomb: eight peers and the master in formation"):
+	var worst_us: int = Time.get_ticks_usec() - t_build
+	_check(is_instance_valid(d.squad) and d.builds == 1 and d.peers.size() == 1, "photobomb: one rig on the first tick (%d)" % d.builds)
+	tpc.teleport(c + Vector3(1.0, 0.0, 2.0), 0.0)
+	emotes.started.emit("siuuu")
+	_check(not _done("photobomb"), "photobomb: Siuuu before the class is complete is not it")
+	for k: int in 7:
+		var tk: int = Time.get_ticks_usec()
+		_ticks(1)
+		worst_us = maxi(worst_us, Time.get_ticks_usec() - tk)
+	_check(d.builds == 8 and not d.complete(), "photobomb: one rig per tick (%d after 8 ticks)" % d.builds)
+	_ticks(1)
+	if not _check(d.complete() and d.builds == 9 and is_instance_valid(d.master), "photobomb: eight peers and the master in formation after 9 ticks"):
 		return
+	# review S5: the squad's cost, reported (not gated): the worst build tick, and per frame its animation mixers
+	var mixers: Array[Node] = d.squad.find_children("*", "AnimationMixer", true, false)
+	var frames_n: int = 300
+	var t_mix: int = Time.get_ticks_usec()
+	for f: int in frames_n:
+		for mx: Node in mixers:
+			(mx as AnimationMixer).advance(1.0 / 60.0)
+	var mix_us: float = float(Time.get_ticks_usec() - t_mix) / float(frames_n)
+	print("  photobomb squad: worst build tick %d us (one rig), %d mixers %.1f us per frame (headless CPU)" % [worst_us, mixers.size(), mix_us])
+	var first: Node3D = d.peers[0]
+	var cine := Node.new()
+	roam.cine_player = cine
+	book.advance(0.01)
+	_check(not d.shown() and d.squad.process_mode == Node.PROCESS_MODE_DISABLED, "photobomb: a cut hides the class on its first frame, stopped")
+	emotes.started.emit("siuuu")
+	_check(not _done("photobomb"), "photobomb: Siuuu while the class is hidden is not it")
+	roam.cine_player = null
+	cine.free()
+	_ticks(1)
+	_check(d.shown() and d.builds == 9 and d.peers[0] == first, "photobomb: after the cut the same rigs are back (%d builds)" % d.builds)
 	tpc.teleport(c + Vector3(9.0, 0.0, 0.0), 0.0)
 	emotes.started.emit("siuuu")
 	_check(not _done("photobomb"), "photobomb: Siuuu 9 m off is not in the formation")
@@ -418,7 +460,13 @@ func _photobomb() -> void:
 	_check(_done("photobomb"), "photobomb: Siuuu in the formation: done")
 	roam.tod_preset = "night"
 	_ticks(1)
-	_check(d.squad == null, "photobomb: the class goes home at night")
+	_check(not d.shown(), "photobomb: the class goes home at night")
+	roam.tod_preset = "morning"
+	tpc.teleport(c + Vector3(0.0, 0.0, 300.0), 0.0)
+	_ticks(1)
+	tpc.teleport(c + Vector3(0.0, 0.0, 60.0), 0.0)
+	_ticks(1)
+	_check(d.shown() and d.builds == 9, "photobomb: back by day with the same rigs (%d builds)" % d.builds)
 
 
 ## Gate to gate on the bike, never under 40 km/h.
@@ -478,6 +526,34 @@ func _lu() -> void:
 	ap.butts = 2
 	_ticks(1)
 	_check(_done("ban_cua_lu"), "ban_cua_lu: Lu head-butts a pursuer on campus: done")
+	ap.lu.free()
+	ap.lu = null
+	pw.free()
+
+
+## Review S6: on a closed campus page Lu offers no [E] and the 15 CV are never charged.
+func _lu_locked() -> void:
+	print("  ban_cua_lu (closed page)")
+	_fresh(false)
+	var d: CampusDetectors.BanCuaLu = book.detector("ban_cua_lu")
+	var pw := Node.new()
+	pw.name = "PrankWheel"
+	roam.add_child(pw)
+	var ap := AllyPowers.new()
+	ap.name = "AllyPowers"
+	ap.manual = true
+	ap.roam = roam
+	pw.add_child(ap)
+	var p: Vector3 = _at(CampusDetectors.pond_local()) + Vector3(0.0, 0.0, 12.0)
+	tpc.teleport(p, 0.0)
+	ap.lu = StoryShiba.new()
+	roam.add_child(ap.lu)
+	ap.lu.global_position = p + Vector3(1.0, 0.0, 0.0)
+	_ticks(1)
+	var sm: Node = root.get_node("StageManager")
+	sm.set("wallet", 40)
+	_check(d.lu() == ap.lu and String(Interact.best(tpc.global_position, false, roam).get("label", "")) != CampusDetectors.T_FEED % d.PRICE, "ban_cua_lu: a closed page offers no [E]")
+	_check(not d.feed() and not d.fed() and int(sm.get("wallet")) == 40, "ban_cua_lu: a closed page charges nothing")
 	ap.lu.free()
 	ap.lu = null
 	pw.free()
