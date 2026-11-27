@@ -134,7 +134,7 @@ const VAN_LINES: Dictionary = {
 var heat: float = 0.0
 var stars: int = 0
 var peak_stars: int = 0                  # the most stars since the level was last 0
-var last_clear: String = ""             # "escape" (the stars ran out) or "clear" (clear()), set before cleared
+var last_clear: String = ""             # "escape" (the stars ran out), "clear" (clear()) or "fine", set before cleared
 var state: String = "free"
 var player: ThirdPersonController
 var roam: Node
@@ -682,7 +682,7 @@ func near_story_marker(p: Vector3, r: float) -> bool:
 ## At the slow tick: a pursuer bike within BIKE_CATCH_R of the riding player; BIKE_CATCH_S in all (any pursuer) pulls
 ## him over.
 func _bike_catch_step() -> void:
-	if stars == 0 or state != "free" or not catch_enabled or traffic == null or not mounted() or star1_safe():
+	if stars == 0 or state != "free" or not catch_enabled or traffic == null or not mounted() or star1_safe() or room_now():
 		bike_catch_t = 0.0
 		return
 	var idx: int = traffic.pursuer_near(target_pos(), BIKE_CATCH_R)
@@ -736,8 +736,7 @@ func pay_fine(o: Officer = null) -> bool:
 	if roam != null and roam.has_method("flash_hint"):
 		roam.call("flash_hint", T_FINE)
 	fined.emit(FINE_CV)
-	clear()
-	last_clear = "fine"
+	clear("fine")                            # "fine" is set before cleared: no getaway (mischief2's CatDuoi reads it)
 	return true
 
 
@@ -789,9 +788,11 @@ func _box_step() -> void:
 func _van_step() -> void:
 	if van_idx >= 0 and (traffic == null or not traffic.is_police_riding(van_idx)):
 		van_idx = -1                         # stopped (lost him) or recycled: a fresh one comes at the next maintain
+		_van_quiet()
 	if van_idx >= 0 and (stars < 3 or state != "free" or is_campus(target)):
 		traffic.release_vehicle(van_idx)
 		van_idx = -1
+		_van_quiet()
 	van_sees = false
 	if van_idx < 0:
 		_van_say_tick()
@@ -812,8 +813,9 @@ func _van_say(body: Node3D) -> void:
 	van_says += 1
 	if ResourceLoader.exists(MEGAPHONE):
 		if _van_mega == null or not is_instance_valid(_van_mega) or (_van_mega as Node).get_parent() != body:
+			_van_quiet()
 			var m: Script = load(MEGAPHONE)
-			_van_mega = m.call("attach", body, van_line)
+			_van_mega = m.call("attach", body, "")   # no cry of its own: it speaks only the say() lines below
 		if _van_mega != null:
 			_van_mega.call("say", van_line)
 			return
@@ -837,6 +839,16 @@ func _van_say(body: Node3D) -> void:
 	_van_label.text = van_line
 	_van_label.visible = true
 	_van_label_left = VAN_SAY_SHOW_S
+
+
+## The van is gone or released: its Megaphone is freed (it would go on speaking), the fallback line hidden.
+func _van_quiet() -> void:
+	if _van_mega != null and is_instance_valid(_van_mega):
+		(_van_mega as Node).queue_free()
+	_van_mega = null
+	if _van_label != null and is_instance_valid(_van_label):
+		_van_label.visible = false
+	_van_label_left = 0.0
 
 
 func _van_say_tick() -> void:
@@ -973,8 +985,8 @@ func report_sighting(pos: Vector3) -> void:
 	_update_search()
 
 
-## Empty the level (end of community service; tests).
-func clear() -> void:
+## Empty the level (end of community service; tests); why goes to last_clear before cleared ("clear", or "fine").
+func clear(why: String = "clear") -> void:
 	heat = 0.0
 	stars = 0
 	seen = false
@@ -982,7 +994,7 @@ func clear() -> void:
 	_on_stars_changed()                      # also resets the second wave and releases the bikes
 	_update_search()
 	peak_stars = 0
-	last_clear = "clear"
+	last_clear = why
 	cleared.emit()
 
 
@@ -1217,6 +1229,7 @@ func _on_police_arrived(idx: int, at: Vector3) -> void:
 func _release_bikes() -> void:
 	pending_bikes.clear()
 	van_idx = -1
+	_van_quiet()
 	box.clear()
 	if traffic:
 		traffic.release_police()
@@ -1225,7 +1238,7 @@ func _release_bikes() -> void:
 ## Busted (spec section 5): an officer able to grab stays within CATCH_R of the player for CATCH_S while the player is on his
 ## feet, or reaches a knocked-down player (the comic tackle). Never while riding (player hidden) or with catch_enabled off.
 func _check_catch(delta: float) -> void:
-	if not catch_enabled or player == null or not player.visible:
+	if not catch_enabled or player == null or not player.visible or room_now():   # room_now: 19 m up in his room
 		catch_t = 0.0
 		return
 	var p: Vector3 = player.global_position

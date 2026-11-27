@@ -246,6 +246,25 @@ func _part_w10() -> void:
 	_check(wanted.in_room and wanted.room_now(), "the roam meta in_room is read at the slow tick")
 	wanted.tick(1.0)
 	_check(absf(wanted.heat - 1.75) < 0.01, "the meta: five times the fade (3 - 1.25 s x 1 = %.2f)" % wanted.heat)
+	# review S6: an officer right under him (flat 0.5 m) never catches him in his room
+	wanted.add_heat(4.0)
+	var under: Officer = wanted.spawn_officer("guard", player.global_position + Vector3(0.5, 0.0, 0.0))
+	if under:
+		under.state = Officer.State.CHASE
+	var b_room: int = wanted.busts
+	wanted.call("_check_catch", 2.0)
+	_check(under != null and under.can_catch() and wanted.busts == b_room and wanted.catch_t == 0.0 and wanted.state == "free",
+		"in his room nobody catches him (an officer 0.5 m flat below, 2 s)")
+	stub.remove_meta(&"in_room")
+	wanted.tick(WantedDirector.SLOW_S)
+	wanted.catch_t = 0.0
+	wanted.call("_check_catch", 0.5)
+	_check(absf(wanted.catch_t - 0.5) < 0.01, "out of the room the same officer starts the catch (%.2f s)" % wanted.catch_t)
+	wanted.catch_t = 0.0
+	if under:
+		wanted.call("_despawn", under)
+	stub.set_meta(&"in_room", true)
+	wanted.tick(WantedDirector.SLOW_S)
 	stub.remove_meta(&"in_room")
 	wanted.tick(WantedDirector.SLOW_S)
 	_check(not wanted.in_room, "the meta gone: the room is off")
@@ -301,8 +320,13 @@ func _part_fine() -> void:
 	wanted.fined.connect(func(a: int) -> void: fines.append(a))
 	var b0: int = wanted.busts
 	var e0: int = escapes.size()
+	var why_at_cleared: Array[String] = []
+	var on_cleared := func() -> void: why_at_cleared.append(wanted.last_clear)
+	wanted.cleared.connect(on_cleared)
 	wanted.add_heat(4.0)
 	wanted.call("_caught", "dan_phong", null)
+	wanted.cleared.disconnect(on_cleared)
+	_check(why_at_cleared == ["fine"], "the fine's cleared already reads last_clear \"fine\" (%s)" % str(why_at_cleared))
 	_check(fines == [WantedDirector.FINE_CV] and wanted.fines == 1 and int(sm.get("wallet")) == 20 and wanted.stars == 0 and wanted.busts == b0,
 		"a catch at 1 star: the 50 CV fine on the spot, the stars clear, no bust (wallet %d)" % int(sm.get("wallet")))
 	_check(wanted.last_clear == "fine" and escapes.size() == e0, "the fine is no escape")

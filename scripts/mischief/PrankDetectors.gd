@@ -210,7 +210,7 @@ class CatDuoi extends Detector:
 			return
 		seen = false
 		var w: WantedDirector = book.wanted()
-		if w and w.state != "free":
+		if w and (w.state != "free" or w.last_clear == "fine"):   # w10-world2: a paid fine is no getaway
 			return
 		fire({"headline": "CẮT ĐUÔI THÀNH CÔNG", "officers": w.officers() if w else []})
 

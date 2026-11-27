@@ -171,6 +171,10 @@ func _part_b(t: int) -> void:
 		_check(wanted.van_says >= 1 and wanted.van_line == String(WantedDirector.VAN_LINES[""]), "the van names the offence (%d)" % wanted.van_says)
 		var lbl: Label3D = traffic.vehicles[vi].body.get_node_or_null("VanLine") as Label3D if vi >= 0 else null
 		_check(ResourceLoader.exists(WantedDirector.MEGAPHONE) or (lbl != null and lbl.text == wanted.van_line), "no Megaphone yet: the Label3D line over the van")
+		if ResourceLoader.exists(WantedDirector.MEGAPHONE):
+			var mg: Object = wanted._van_mega
+			_check(mg != null and is_instance_valid(mg) and String(mg.get("cry")) == "" and (mg as Node).get_parent() == traffic.vehicles[vi].body,
+				"the van's Megaphone has no cry of its own: it speaks only the offence lines (say)")
 		_check(wanted.officer_load() <= WantedDirector.MAX_OFFICERS, "the aunty and the van count toward MAX_OFFICERS")
 		wanted.three_star_t = WantedDirector.SECOND_WAVE_S - 0.01
 	if has_meta("t3") and t == int(get_meta("t3")) + 340:
@@ -181,6 +185,12 @@ func _part_b(t: int) -> void:
 			if int(a[0]) == wanted.van_idx:
 				van_off = true
 		_check(wanted.van_idx >= 0 and not van_off, "the van never gets off")
+		var mg2: Object = wanted._van_mega
+		wanted.stars = 2
+		wanted._van_step()
+		_check(wanted.van_idx < 0 and wanted._van_mega == null and (mg2 == null or not is_instance_valid(mg2) or (mg2 as Node).is_queued_for_deletion()),
+			"down to 2 stars the van is released and its Megaphone freed: no more lines")
+		wanted.stars = 3
 		_check(wanted.officer_load() <= WantedDirector.MAX_OFFICERS and traffic._police_count() <= RoamTraffic.POLICE_MAX, "under the caps (%d officers, %d bodies)" % [wanted.officer_load(), traffic._police_count()])
 		var w2 := WantedDirector.new()
 		w2.name = "WantedNoTraffic"
