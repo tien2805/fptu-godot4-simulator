@@ -88,8 +88,6 @@ const PURSUE_TURN: float = 3.0              # rad / s
 const PURSUE_ACCEL: float = 6.0
 const DAN_PHONG_SPEED: float = 11.1         # 40 km/h, on the lanes and in the chase
 const DAN_PHONG_PAINT := Color("#B9C93C")
-const DAN_PHONG_SHIRT := Color("#6E8B3D")
-const ARMBAND_RED := Color("#D62828")
 const LOA_VAN_SPEED: float = 6.0
 const LOA_VAN_PAINT := Color("#E9E4CF")
 const SIREN_MS: int = 166                   # red / blue swap
@@ -270,8 +268,7 @@ func _make_vehicle(kind: int) -> Vehicle:
 		Kind.DAN_PHONG:
 			c.pursuer = true
 			PropBuilder.build_scooter(b, Vector3.ZERO, 0.0, DAN_PHONG_PAINT, {"baked": true, "name": "Scooter", "traffic_lamps": true})
-			CharacterBuilder.build_baked_rider(b, Vector3(0.0, 0.32, 0.12), {"preset": "guard", "shirt_color": DAN_PHONG_SHIRT, "seed": _rng.randi()})
-			_add_armband(b)
+			CharacterBuilder.build_baked_rider(b, Vector3(0.0, 0.32, 0.12), {"preset": "dan_phong", "seed": _rng.randi()})   # street's preset
 		Kind.LOA_VAN:
 			c.pursuer = true
 			PropBuilder.build_car(b, LOA_VAN_PAINT, true)
@@ -986,30 +983,6 @@ func _exclude_from_cameras(body: CollisionObject3D) -> void:
 		(player.get("cam_ray") as RayCast3D).add_exception(body)
 	if bike and bike.get("spring_arm"):
 		(bike.get("spring_arm") as SpringArm3D).add_excluded_object(body.get_rid())
-
-
-## w10-world2: the dân phòng's red armband on the seated rider's left upper arm (one shared mesh).
-static var _armband_mesh: CylinderMesh = null
-
-
-func _add_armband(b: Node3D) -> void:
-	if _armband_mesh == null:
-		_armband_mesh = CylinderMesh.new()
-		_armband_mesh.top_radius = 0.075
-		_armband_mesh.bottom_radius = 0.075
-		_armband_mesh.height = 0.09
-		_armband_mesh.radial_segments = 8
-		_armband_mesh.rings = 1
-		var m := StandardMaterial3D.new()
-		m.albedo_color = ARMBAND_RED
-		m.roughness = 0.8
-		_armband_mesh.material = m
-	var mi := MeshInstance3D.new()
-	mi.name = "Armband"
-	mi.mesh = _armband_mesh
-	mi.position = Vector3(-0.24, 1.38, 0.1)
-	mi.rotation = Vector3(0.0, 0.0, 0.25)
-	b.add_child(mi)
 
 
 ## w10-world2: the van's roof loudspeaker: a post and two horns, front and back (one shared mesh set).

@@ -215,7 +215,9 @@ func _start_ladder() -> void:
 
 func _ladder(t: int) -> void:
 	if t == 2:
-		_check(watch != null and watch.role == "dan_phong" and watch.model.find_child("Armband", true, false) != null, "the dân phòng wears the red armband")
+		_check(watch != null and watch.role == "dan_phong" and String(Officer.PRESETS["dan_phong"]["preset"]) == "dan_phong"
+			and String(Officer.PRESETS["to_truong"]["preset"]) == "to_truong" and watch.model.find_child("Armband", true, false) == null,
+			"the dân phòng and the cô tổ trưởng wear street's presets (the armband is the preset's own: one band)")
 		_check(aunty != null and aunty.role == "to_truong" and aunty.model.find_child("Broom", true, false) != null, "the cô tổ trưởng carries a broom")
 		_check(aunty != null and not aunty.can_catch() and watch.can_catch(), "the aunty never catches, the dân phòng can")
 	if t == 100:

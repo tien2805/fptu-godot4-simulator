@@ -152,7 +152,7 @@ func _part_b(t: int) -> void:
 		if dp:
 			var c: RoamTraffic.Vehicle = traffic.vehicles[wanted.pending_bikes[0]]
 			_check(is_equal_approx(c.cruise, RoamTraffic.DAN_PHONG_SPEED) and c.pursuer and not c.police and c.body.get_node_or_null("SirenR") == null
-				and c.body.get_node_or_null("Armband") != null, "the dân phòng scooter: 40 km/h, a pursuer, no siren, the armband rider")
+				and c.body.get_node_or_null("Armband") == null, "the dân phòng scooter: 40 km/h, a pursuer, no siren, street's dan_phong rider (one band)")
 			_check(WantedDirector.label_for(1, false) == WantedDirector.LABEL_WATCH, "the HUD line: DÂN PHÒNG ĐANG TÌM")
 	if t > 6 and t < 900 and wanted.count_role("dan_phong") == 1 and not has_meta("b1"):
 		set_meta("b1", true)

@@ -57,8 +57,8 @@ const PRESETS: Dictionary = {
 	"guard": {"preset": "guard"},
 	"mr_t": {"preset": "lecturer", "seed": 1995, "glasses": true},
 	"police": {"preset": "cop"},
-	"dan_phong": {"preset": "guard", "shirt_color": Color("#6E8B3D")},
-	"to_truong": {"preset": "casual", "female": true, "shirt_color": Color("#9C5B8F"), "seed": 1961},
+	"dan_phong": {"preset": "dan_phong"},   # street's preset: the olive uniform, the helmet, its own red armband
+	"to_truong": {"preset": "to_truong", "female": true, "seed": 1961},   # street's preset: the floral blouse
 }
 const LINES: Dictionary = {
 	"guard": ["Đứng lại!", "Bảo vệ đây, đứng yên đó!", "Chạy đi đâu, cổng khoá rồi!"],
@@ -120,7 +120,6 @@ var winded: bool = false
 var swats: int = 0
 var _burst_left: float = BURST_S
 var _swat_cd: float = 0.0
-static var _band_mesh: CylinderMesh = null
 static var _broom_meshes: Array[Mesh] = []
 
 
@@ -163,10 +162,8 @@ func setup(r: String, wanted_node: Node, player_node: Node3D, seed_v: int) -> vo
 	bubble.visible = false
 	add_child(bubble)
 	_shout_t = 0.6 if role == "mr_t" else _rng.randf_range(1.0, 3.0)
-	if role == "dan_phong":
-		_attach_prop("shoulder_l", _armband(), Vector3(0.0, -0.13, 0.0))
-	elif role == "to_truong":
-		_attach_prop("hand_r", _broom(), Vector3.ZERO)
+	if role == "to_truong":
+		_attach_prop("hand_r", _broom(), Vector3.ZERO)   # the armband is the dan_phong preset's own
 
 
 func _physics_process(delta: float) -> void:
@@ -535,26 +532,7 @@ func _attach_prop(key: String, prop: Node3D, at: Vector3) -> void:
 		prop.position += at
 	else:
 		model.add_child(prop)
-		prop.position = Vector3(-0.24, 1.32, 0.0) if key == "shoulder_l" else Vector3(0.3, 0.95, -0.2)
-
-
-## The red armband round the left upper arm (pivot -Y runs down the arm).
-static func _armband() -> Node3D:
-	if _band_mesh == null:
-		_band_mesh = CylinderMesh.new()
-		_band_mesh.top_radius = 0.062
-		_band_mesh.bottom_radius = 0.062
-		_band_mesh.height = 0.085
-		_band_mesh.radial_segments = 8
-		_band_mesh.rings = 1
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#D62828")
-		m.roughness = 0.8
-		_band_mesh.material = m
-	var mi := MeshInstance3D.new()
-	mi.name = "Armband"
-	mi.mesh = _band_mesh
-	return mi
+		prop.position = Vector3(0.3, 0.95, -0.2)   # about the right hand
 
 
 ## A Vietnamese broom (chổi đót): a 1.1 m bamboo handle and a fan of straw, held in the right hand.
