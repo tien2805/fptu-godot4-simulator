@@ -10,7 +10,11 @@
 #   plaza()           spawn + fwd * 7 + right * 3 (the Màn 1 hotspot spot): race hotspot, karaoke table
 #   lift()            the existing anchor "be6_lift" (spawn - fwd * 1 + right * 10): lift panel prank, room entry
 #   guard_booth()     door + fwd * 9 - right * 11: the guard, the "dắt xe" rule, a barrier
-#   playground()      door + fwd * 16 + right * 18, the centre of a PLAYGROUND_SIZE pad (playground_basis() orients it)
+#   playground()      door + fwd * 6 - right * 30, the centre of a PLAYGROUND_SIZE pad (playground_basis() orients it):
+#                     the open forecourt west of the tower (Wave 10 home moved it off the carriageway; spec 2.6 had
+#                     door + fwd * 16 + right * 18, which lies on the road in front of BE6)
+#   notice_board      (OFFSETS only, raw("notice_board"), not placed): door + fwd * 0.3 + right * 3, the [E] point of the
+#                     lobby notice board (BE6Builder builds the board on the wall behind it)
 #   bike_rows()       two row centres, door + fwd * 12 - right * 16 and - right * 20; bike_slots(): 8 bikes per row
 #   stall_banh_mi()   door + fwd * 14 + right * 8
 #   stall_tra_da()    door + fwd * 13 - right * 6
@@ -50,11 +54,12 @@ const OFFSETS: Dictionary = {
 	"plaza": ["spawn", 7.0, 3.0],
 	"lift": ["spawn", -1.0, 10.0],
 	"guard_booth": ["door", 9.0, -11.0],
-	"playground": ["door", 16.0, 18.0],
+	"playground": ["door", 6.0, -30.0],   # W10 home: was fwd 16, right 18, on the carriageway (y 0.05)
 	"bike_row_1": ["door", 12.0, -16.0],
 	"bike_row_2": ["door", 12.0, -20.0],
 	"stall_banh_mi": ["door", 14.0, 8.0],
 	"stall_tra_da": ["door", 13.0, -6.0],
+	"notice_board": ["door", 0.3, 3.0],   # W10 home: the lobby notice board's [E] point (its mesh is on the wall behind)
 }
 
 static var _placed: Dictionary = {}   # name -> Vector3, for the roam of _placed_for

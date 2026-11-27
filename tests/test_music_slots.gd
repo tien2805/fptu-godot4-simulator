@@ -8,7 +8,8 @@
 #     generated or WAV music stream);
 #   - MusicDirector crossfades (test streams stand in for owner files), same-slot no-op, fading back in, silence for a
 #     missing file; tension -> volume and low-pass cutoff (curve and the live bus filter);
-#   - roam_day / roam_night from every time-of-day preset (sunset = day);
+#   - roam_day / roam_night from every time-of-day preset (sunset = day); Wave 10: the mounted roam slot, the bike
+#     radio answering first, the radio slots (their plain slot's file, the tension filter, a resume point of their own);
 #   - NightMusic with a fake level: stealth / tense / chase / hidden / escape from the stalker states, the kit, doors and
 #     the optional alarm; 1.2 s crossfades; hidden ducks to silence; a track resumes where it left off; lazy loading.
 # Never writes to user://music. Test streams are silent WAV loops built here (not game music).
@@ -42,6 +43,14 @@ class FakeLevel extends Node:
 	var doors_unlocked: bool = false
 	var kit: FakeKit = FakeKit.new()
 	var stalkers: Array = [FakeStalker.new(), FakeStalker.new()]
+
+
+class FakeRadio extends RefCounted:
+	var answer: String = ""
+	var asked: Array = []
+	func slot_for(tod: String, mounted: bool) -> String:
+		asked = [tod, mounted]
+		return answer
 
 
 class FakeAlarmLevel extends FakeLevel:
@@ -203,6 +212,26 @@ func _curves() -> void:
 		var want: String = "roam_night" if k == "night" else "roam_day"
 		_check(MusicDirector.roam_slot(k) == want, "time of day %s -> %s" % [k, want])
 	_check(MusicDirector.roam_slot("outdoor") == "roam_day", "alias outdoor -> roam_day")
+	# Wave 10 (sound2): the mounted roam slot; without a radio it is today's roam track, a radio answers first
+	_check(MusicDirector.radio == null, "no bike radio registered in this test")
+	for k2: String in presets.keys():
+		_check(MusicDirector.roam_slot(k2, true) == MusicDirector.roam_slot(k2, false), "mounted, no radio: %s -> the same roam slot" % k2)
+	var fake := FakeRadio.new()
+	MusicDirector.radio = fake
+	fake.answer = "radio:stage1_race"
+	_check(MusicDirector.roam_slot("night", true) == "radio:stage1_race" and fake.asked == ["night", true], "mounted: the radio answers first")
+	fake.answer = ""
+	_check(MusicDirector.roam_slot("night", false) == "roam_night", "the radio passes: the roam track")
+	MusicDirector.radio = null
+	# radio slots: the plain slot's file, gain and cache; tension and resume of their own
+	for rs: String in RadioData.all_slots():
+		_check(MusicDirector.SLOTS.has(rs) or MusicDirector.all_slots().has(rs), "radio song %s is a catalogue slot" % rs)
+		_check(MusicDirector.slot_file("radio:" + rs) == MusicDirector.slot_file(rs), "radio:%s resolves to %s's file" % [rs, rs])
+	_check(MusicDirector.src_slot("radio:radio/dem_tim/x") == "radio/dem_tim/x" and MusicDirector.src_slot("menu") == "menu", "src_slot strips the radio prefix")
+	_check(MusicDirector.tension_slot("radio:menu") and MusicDirector.tension_slot("roam_day") and not MusicDirector.tension_slot("menu"),
+		"the roam and radio slots join the tension filter")
+	_check(MusicDirector.resumes("radio:menu") and not MusicDirector.resumes("menu"), "a radio slot resumes, the plain slot does not")
+	_check(not MusicDirector.SLOTS.has("roam_wanted") and MusicDirector.OPTIONAL_SLOTS.has("roam_wanted"), "roam_wanted is an optional owner slot")
 
 
 func _crossfade() -> void:

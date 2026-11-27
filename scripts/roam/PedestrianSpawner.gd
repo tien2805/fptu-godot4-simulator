@@ -36,6 +36,9 @@ const IMP_TARGET: Array[int] = [150, 120, 60]
 ## Kiểu đi của người mới theo khu nơi họ xuất hiện: xác suất [walk, jog, stroll].
 const PROFILE_MIX: Array = [[0.9, 0.0, 0.1], [0.7, 0.15, 0.15], [0.85, 0.1, 0.05]]
 const NIGHT_FACTOR: float = 0.3
+## Wave 10 (spec 14.7): looks that never jog, and looks with a fixed way of walking.
+const NO_JOG: Array[String] = ["lecturer", "van_phong", "ganh_hang", "ve_so", "co_do_bo", "to_truong", "bao_ve", "dan_phong"]
+const PROFILE_OF: Dictionary = {"chay_bo": "jog", "ong_cu": "stroll"}
 const CHECK_EVERY: float = 0.25
 const BUILDS_PER_CHECK: int = 2
 const IMP_SPAWNS_PER_CHECK: int = 12
@@ -49,6 +52,9 @@ const VIEW_SOFT_OVER: int = 2 * TRIM_SLACK
 const VIEW_HARD_OVER: int = 4 * TRIM_SLACK
 const TELEPORT_M: float = 120.0
 const POOL_MAX: int = 24
+## Wave 10 (review B1): bare bodies kept from walkers the full pool lets go (their look's model dropped), for the pool
+## misses to wear (_redress_body), so the pool keeps its looks for the hits.
+const SPARE_MAX: int = 16
 const HOTSPOT_CLEAR: float = 3.0
 const SPAWN_CLEAR: float = 8.0
 const LINE_GAP_S: float = 4.0
@@ -59,6 +65,7 @@ const LOG_MAX: int = 64
 
 var graph: PedWalkGraph
 var impostors: CrowdImpostors
+var seated_ms: float = -1.0        # Wave 10: setup's SeatedPeople.prepare_all time (-1 before setup)
 var md: MapData
 var player: Node3D
 var bike: Node3D
@@ -70,13 +77,16 @@ var promoted: int = 0
 var demoted: int = 0
 var pool_hits: int = 0              # lần dựng dùng lại người trong pool
 var pool_evicted: int = 0           # người cũ nhất bị giải phóng vì pool đầy
+var pool_redressed: int = 0         # Wave 10 (review B1): pool misses served by an old body, spare or pooled (_redress_body)
 var promotions: Array = []         # test: {wid, identity, from, to, via ("under" | "view")}
 var demotions: Array = []          # test: {wid, identity, pos}
 var _peds: Array = []
 var _pool: Dictionary = {}         # v -> Array[Pedestrian] đã tách khỏi cây
+var _lineup: Array = []            # Wave 10: the bodies of lineup() (shots only)
 ## Mọi người trong pool, cũ trước. Biến thể gắn với khu (v = khu x 8 + k): pool đầy thì người cũ nhất bị giải phóng để
 ## người của khu mới vào, nếu không sau lần đổi khu đầu tiên pool nằm lì biến thể khu cũ và không bao giờ trúng nữa.
 var _pool_order: Array = []
+var _spare: Array = []             # Wave 10 (review B1): bare bodies (no model), detached; see SPARE_MAX
 var _spot_probe: CapsuleShape3D     # capsule cỡ người đi đường cho phép kiểm chỗ đứng (free_spot_at)
 var _no_rids: Array[RID] = []
 var _by_zone: Array = [[], [], []] # khu -> biến thể của khu (CrowdImpostors.variants())
@@ -115,6 +125,7 @@ func setup(map_data: MapData, player_node: Node3D, opts: Dictionary = {}) -> voi
 	impostors.name = "Impostors"
 	add_child(impostors)
 	impostors.setup(graph, {"cap": IMP_CAP, "seed": int(opts.get("seed", 2026)) + 1})
+	seated_ms = SeatedPeople.prepare_all()   # Wave 10 (review S1): StreetLayer's seated people, baked with the crowd
 	_bubble = Label3D.new()
 	_bubble.name = "SpeechBubble"
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -272,11 +283,12 @@ func _process(delta: float) -> void:
 
 ## Người trong pool đã tách khỏi cây: giải phóng khi spawner rời cây (đổi cảnh) để không rò Node.
 func _exit_tree() -> void:
-	for p: Variant in _pool_order:
+	for p: Variant in _pool_order + _spare:
 		if is_instance_valid(p):
 			(p as Node).queue_free()
 	_pool.clear()
 	_pool_order.clear()
+	_spare.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -380,15 +392,19 @@ func _spawn_impostor(center: Vector3, r_min: float, r_max: float) -> bool:
 	return impostors.add({"wid": int(ident["wid"]), "identity": ident, "node": node, "prev": node, "pos": graph.node_pos(node), "speed": sp})
 
 
-## Danh tính mới: một biến thể của khu (8 biến thể mỗi khu), kiểu đi theo PROFILE_MIX, wseed và wid riêng.
+## Danh tính mới: một biến thể của khu (16 biến thể mỗi khu), kiểu đi theo PROFILE_MIX, wseed và wid riêng. Wave 10: the
+## jogger always jogs, the old man always strolls, and the looks in NO_JOG (a pole, a board, a suit...) never jog.
 func _new_identity(zone: int) -> Dictionary:
 	var list: Array = _by_zone[zone]
 	var ident: Dictionary = (list[_rng.randi_range(0, list.size() - 1)] as Dictionary).duplicate()
 	var mix: Array = PROFILE_MIX[zone]
 	var r: float = _rng.randf()
 	var profile: String = "walk" if r < float(mix[0]) else ("jog" if r < float(mix[0]) + float(mix[1]) else "stroll")
-	if String(ident["preset"]) == "lecturer" and profile == "jog":
+	var preset: String = String(ident["preset"])
+	if preset in NO_JOG and profile == "jog":
 		profile = "walk"
+	if PROFILE_OF.has(preset):
+		profile = String(PROFILE_OF[preset])
 	ident["profile"] = profile
 	ident["wseed"] = _rng.randi() % 1000000
 	ident["wid"] = _next_wid
@@ -405,8 +421,10 @@ func _spawn_ped(node: int, prev: int, at: Vector3, ident: Dictionary) -> Pedestr
 		_pool_order.erase(p)
 		pool_hits += 1
 	else:
-		p = Pedestrian.new()
-		p.name = "Ped_%d" % spawned
+		p = _redress_body(v)
+		if p == null:
+			p = Pedestrian.new()
+			p.name = "Ped_%d" % spawned
 	p.setup(graph, node, ident)
 	p.prev_node = prev
 	p.player = player
@@ -457,8 +475,52 @@ func _demote(p: Pedestrian, center: Vector3) -> void:
 	_release(p)
 
 
+## Wave 10 (review B1): a pool miss takes a pooled body of another look, which setup() dresses in the new look (a new
+## model on the old CharacterBody3D), instead of making a new Pedestrian. A new body's second physics frame cost 6-9 ms
+## in the bike chase (its first motion test in the world, main too), a pooled body's nothing; with 16 looks a zone a miss
+## is common. The body taken: the oldest of a look of another zone (the zone left behind), else the oldest whose look
+## has another one pooled, else the oldest. A bare spare body (_retire) goes first. null when there is none.
+func _redress_body(v: int) -> Pedestrian:
+	if not _spare.is_empty():
+		pool_redressed += 1
+		return _spare.pop_back()
+	if _pool_order.is_empty():
+		return null
+	var zone: int = v / CrowdImpostors.VARIANTS_PER_ZONE
+	var pick: Pedestrian = null
+	for q: Variant in _pool_order:
+		if int((q as Pedestrian).identity.get("v", -1)) / CrowdImpostors.VARIANTS_PER_ZONE != zone:
+			pick = q
+			break
+	if pick == null:
+		for q: Variant in _pool_order:
+			if (_pool[int((q as Pedestrian).identity.get("v", -1))] as Array).size() > 1:
+				pick = q
+				break
+	if pick == null:
+		pick = _pool_order[0]
+	_pool_order.erase(pick)
+	(_pool[int(pick.identity.get("v", -1))] as Array).erase(pick)
+	pool_redressed += 1
+	return pick
+
+
+## Wave 10 (review B1): a walker the full pool lets go: its body is kept bare (the model freed at the end of the frame)
+## for a later pool miss while there are fewer than SPARE_MAX, else it is freed.
+func _retire(p: Pedestrian) -> void:
+	if _spare.size() >= SPARE_MAX:
+		_free_ped(p)
+		return
+	if p.model != null:
+		p.remove_child(p.model)
+		p.model.queue_free()
+		p.model = null
+	_spare.append(p)
+
+
 ## Bỏ một người đi đường khỏi đám: vào pool của biến thể (tách khỏi cây); pool đầy thì giải phóng người cũ nhất trong
 ## pool trước (FIFO). Người kẹt (stuck_out) hoặc không rõ biến thể thì giải phóng luôn.
+## Wave 10 (review B1): the walker let go keeps its body bare for a pool miss (_retire) while there are spares to fill.
 func _release(p: Pedestrian) -> void:
 	_peds.erase(p)
 	if _bubble_ped == p and _bubble:
@@ -471,7 +533,7 @@ func _release(p: Pedestrian) -> void:
 		var old: Pedestrian = _pool_order.pop_front()
 		(_pool[int(old.identity.get("v", -1))] as Array).erase(old)
 		pool_evicted += 1
-		_free_ped(old)
+		_retire(old)
 	remove_child(p)
 	if not _pool.has(v):
 		_pool[v] = []
@@ -536,6 +598,46 @@ func _log(arr: Array, e: Dictionary) -> void:
 	arr.append(e)
 	if arr.size() > LOG_MAX:
 		arr.pop_front()
+
+
+## Wave 10 shots (the w10s_lineup_* rows): the crowd looks named in presets ("ong_cu", or "shipper@2" for the second
+## look of that preset in variants()) built exactly as near pedestrians are (model_opts, the relaxed idle, pose_params) and
+## stood in a row dist m in front of the player, facing him; no walking, no physics. Replaces the previous line-up.
+func lineup(presets: Array, spacing: float = 1.1, dist: float = 3.4) -> int:
+	for b: Variant in _lineup:
+		if is_instance_valid(b):
+			(b as Node).queue_free()
+	_lineup.clear()
+	if player == null:
+		return 0
+	var yaw: float = float(player.call("facing_yaw")) if player.has_method("facing_yaw") else player.global_rotation.y
+	var xf := Transform3D(Basis(Vector3.UP, yaw), player.global_position)
+	var vs: Array = CrowdImpostors.variants()
+	for i: int in range(presets.size()):
+		var parts: PackedStringArray = String(presets[i]).split("@")
+		var want: int = int(parts[1]) if parts.size() > 1 else 1
+		var ident: Dictionary = {}
+		for v: Dictionary in vs:
+			if String(v["preset"]) == parts[0]:
+				want -= 1
+				if want == 0:
+					ident = v
+					break
+		if ident.is_empty():
+			continue
+		var o: Dictionary = Pedestrian.model_opts(ident)
+		o["name"] = "Lineup_%d" % i
+		var body: Node3D = CharacterBuilder.build(o)
+		add_child(body)
+		body.global_position = xf.origin - xf.basis.z * dist + xf.basis.x * ((float(i) - float(presets.size() - 1) * 0.5) * spacing)
+		body.rotation.y = atan2(-xf.basis.z.x, -xf.basis.z.z)
+		CharacterBuilder.set_speed(body, 0.0)
+		CharacterBuilder.set_param(body, "relax", 1.0)
+		var pp: Dictionary = Pedestrian.pose_params(ident)
+		for k: String in pp.keys():
+			CharacterBuilder.set_param(body, k, float(pp[k]))
+		_lineup.append(body)
+	return _lineup.size()
 
 
 func _on_hit(ped: Pedestrian, kind: String) -> void:

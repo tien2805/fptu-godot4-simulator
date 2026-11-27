@@ -10,6 +10,7 @@
 #   vo_be6   "Sới võ sân bóng mini" (w10-world2, spec 11.1): vo_hem's shape (three students, then the "Võ sư Hắc Phong"
 #            (hp x2.5) with one more student on Thường; Dễ: two, then the master alone, hp x2) on the mini pitch south of
 #            BE6 (3836, -665), the far end of the map.
+# Wave 10 fight2: a row's optional third field is its archetype (default "clone"); vo_cau's Lì is a brute on Thường only.
 # API: like SideRace: setup({"roam", "id"}), start(), advance(dt) (auto_tick false in tests), stop(); fight (MeleeFight);
 #   signals started(id), finished(id, result {"rank", "time", "hp", "kos"}), failed(id, reason "ko").
 class_name SideVovinam
@@ -25,12 +26,12 @@ const FIGHTS: Dictionary = {
 	# w8-fight fix round (review B1, the honest bots: 0.53 fails a run over 32 seeds, every KO in the students' wave, so
 	# the master's own row could not move it): Môn sinh Tẹo beside Ba Đòn on Thường (the Wave 7 vo_cau lever); Dễ as before.
 	"vo_hem": {"title": "Lò võ đầu hẻm", "at": Vector2(1774.0, -17.0),
-		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0]], [["Võ sư Ba Đòn", 2.5], ["Môn sinh Tẹo", 1.0]]],
+		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0, "brute"]], [["Võ sư Ba Đòn", 2.5], ["Môn sinh Tẹo", 1.0]]],
 		"waves_easy": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0]], [["Võ sư Ba Đòn", 2.0]]]},
 	"vo_cau": {"title": "Thách đấu dưới chân cầu", "at": Vector2(1905.0, -44.0),
-		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]],
-			[["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
-		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]],
+		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0, "brute"]],
+			[["Môn sinh Gắt", 1.2, "armed"], ["Môn sinh Gỏn", 1.2, "thrower"]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
+		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2, "armed"], ["Môn sinh Gỏn", 1.2, "thrower"]],
 			[["Võ sư Lưỡng Long", 2.5]]]},
 	"vo_be6": {"title": "Sới võ sân bóng mini", "at": Vector2(3836.0, -665.0),
 		"waves": [[["Môn sinh Bin", 1.0], ["Môn sinh Bơ", 1.0], ["Môn sinh Bắp", 1.0]], [["Võ sư Hắc Phong", 2.5], ["Môn sinh Bon", 1.0]]],
@@ -139,7 +140,7 @@ func start() -> void:
 		for i: int in w.size():
 			var e: Array = w[i]
 			var lat: float = (float(i) - (w.size() - 1) * 0.5) * 2.2
-			spawns.append({"archetype": "clone", "at": c + fwd * RING_M + side * lat,
+			spawns.append({"archetype": String(e[2]) if e.size() > 2 else "clone", "at": c + fwd * RING_M + side * lat,
 				"opts": {"label": String(e[0]), "hp_scale": float(e[1]) * float(Difficulty.pick(HP_K[0], HP_K[1])) * perk_hp_k(id), "stats": stats_for(float(e[1]) >= 2.0),
 					"body": {"shirt_color": BLUE, "trousers_color": BLUE, "seed": 4100 + k}}})
 			k += 1

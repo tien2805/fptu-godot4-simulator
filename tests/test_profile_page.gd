@@ -174,6 +174,8 @@ static func register_static() -> void:
 	# w10-world2's group "road" (Chuyện bên đường, registered through RoamExtras): every roadside story won
 	for st: Dictionary in RoamEvents.STORIES:
 		Progress.mark(RoamEvents.GROUP, String(st["id"]))
+	for g: Dictionary in GagProps.GAGS:   # w10-mischief2's group "gag" (Trò vặt, 12; MischiefBook.register_groups)
+		Progress.mark(GagProps.GROUP, String(g["id"]))
 	ProfilePage.check_milestones()   # (the last card's mark already checked through the bus)
 	paid = _wallet() - w5
 	var un: PackedStringArray = Progress.unlocked()

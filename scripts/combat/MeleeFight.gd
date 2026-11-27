@@ -15,6 +15,12 @@
 #       "seed": 1,                              # enemy AI randomness
 #       "props": [{"kind": "chair", "at": Vector3(...), "yaw": 0.0}, ...]})   # Q2 improvised weapons on the floor ("chair",
 #                                               #   "tray", "helmet", "lid"; [E] picks one up), spawned at prepare() / start()
+#       "street_spots": true,                   # Wave 10 fight2: at start() the street's objects round the player
+#                                               #   (StreetLayer.finisher_spots, when it exists, within 3 m of his height)
+#                                               #   become environmental finishers (fight.env: Finishers; freed at the end).
+#                                               #   Left out: on only for a free-roam fight (free_roam_fight(): a roam, no
+#                                               #   story mission running in it, no StoryMission above the fight); a story
+#                                               #   fight never gets the street's (its arena has its own, ArenaDressing)
 #   fight.add_prop("tray", Vector3(...)) -> ImprovisedWeapon   # one more at any time after setup (retry() puts them back)
 #   fight.add_wave([                            # call once per wave, in order
 #       {"archetype": "courier", "at": Vector3(...), "yaw": 0.0,          # yaw optional: default faces the player
@@ -24,7 +30,9 @@
 #   #   (Callable(look) -> rigged Node3D: masks, cardigans), "label", "stats" (archetype overrides), "hp_scale".
 #   #   Archetypes: "courier" (helmet rider), "clone" (identical student, give it a sheep mask via body_fn), "dolly"
 #   #   (mini-boss: fast, side-steps, flees at 30 % HP; fled counts as beaten), "soi_xam" (Phase C mini-boss: fast 4-hit
-#   #   combos, LED-eye glow before every attack, a howl buff at 50 % HP; gets the boss bar).
+#   #   combos, LED-eye glow before every attack, a howl buff at 50 % HP; gets the boss bar); Wave 10: "armed" (a stool,
+#   #   or a tray with stats {"prop": "tray"}: every swing red; drops it, adopt_prop), "brute" (light hits do not stagger
+#   #   him), "thrower" (keeps 6 m off and lobs slippers).
 #   #   Optional spawn key "make": Callable() -> MeleeEnemy subclass to spawn instead (SwordDuel: KatanaBoss).
 #   #   The first enemy whose stats have "boss" becomes combat.boss (the HUD's boss bar) until it is removed.
 #   fight.won.connect(...)                      # last wave beaten (every enemy knocked out or fled); the knocked-out
@@ -98,6 +106,11 @@ var _prepared: bool = false
 ## Q2 improvised weapons: the setup's "props" spec and the spawned ones.
 var props_spec: Array = []
 var props: Array = []
+## Wave 10 fight2: the environmental finishers (Finishers, child "Finishers"): ArenaDressing adds the arena's objects
+## (env.add_spot); a free-roam fight ("street_spots", see free_roam_fight()) adds the street's at start().
+var env: Finishers
+var street_spots: bool = false
+var _street_auto: bool = true            # no "street_spots" in the setup: free_roam_fight() decides at start()
 
 
 func setup(opts: Dictionary) -> void:
@@ -118,12 +131,18 @@ func setup(opts: Dictionary) -> void:
 	start_line = String(opts.get("start_line", ""))
 	fight_seed = int(opts.get("seed", 1))
 	props_spec = opts.get("props", [])
+	_street_auto = not opts.has("street_spots")
+	street_spots = bool(opts.get("street_spots", false))
 	Impact.prepare(self)                     # Q2: the clock and the sound layers ready before the first hit
 	if combat == null and player != null:
 		combat = PlayerCombat.new()
 		combat.name = "FightCombat"
 		add_child(combat)
 		combat.setup({"player": player, "weapons": weapons})
+	if env == null:
+		env = Finishers.new()
+		add_child(env)
+	env.setup(combat)
 
 
 func add_wave(spawns: Array) -> void:
@@ -149,6 +168,13 @@ func start() -> void:
 	state = "running"
 	combat.fight_active = true
 	combat.revive()
+	combat.flow.reset_fight()                # Wave 10 fight2: a fight's flow and its best start at 0 (a retry keeps the best)
+	combat.env_fin = env
+	if _street_auto:
+		street_spots = free_roam_fight()
+	if street_spots and env and player:
+		env.clear_proxies()
+		env.street_proxies(player.global_position)
 	combat.last_fn = _is_last
 	_spawn_props()
 	_lock_weapons(true)
@@ -187,10 +213,18 @@ func retry() -> void:
 	player.teleport(_cp["pos"], float(_cp["yaw"]))
 	combat.revive()
 	combat.drop_prop()
-	for p: Variant in props:
-		if is_instance_valid(p):
+	for i: int in range(props.size() - 1, -1, -1):
+		var p: Variant = props[i]
+		if is_instance_valid(p) and (p as Node).has_meta("dropped"):
+			combat.props.erase(p)            # Wave 10: an armed foe's dropped weapon goes; he respawns with his own
+			(p as Node).queue_free()
+			props.remove_at(i)
+		elif is_instance_valid(p):
 			(p as ImprovisedWeapon).reset()
 	combat.last_fn = _is_last
+	if env:
+		env.reset()
+		combat.env_fin = env
 	state = "running"
 	ko_total = 0
 	combat.fight_active = true
@@ -371,8 +405,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _finish() -> void:
+	if env:
+		env.clear_proxies()
 	if combat:
 		combat.fight_active = false
+		if combat.env_fin == env:
+			combat.env_fin = null
 		if combat.last_fn == Callable(self, "_is_last"):
 			combat.last_fn = Callable()
 		if combat.boss != null and enemies.has(combat.boss):
@@ -418,7 +456,25 @@ func _is_last(e: Object) -> bool:
 	return true
 
 
-## An improvised weapon on the floor at `at` ("chair" | "tray" | "helmet" | "lid"), pickable with [E].
+## Wave 10 fight2: a fight in free roam, the one kind that takes the street's finisher spots: it has a roam, the roam runs
+## no story mission (FreeRoam.story_mission_active) and no StoryMission is above the fight (a duel, a warm-up, a brawl).
+func free_roam_fight() -> bool:
+	if roam == null or not is_instance_valid(roam):
+		return false
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return false
+	var n: Node = get_parent()
+	while n != null:
+		var sc: Script = n.get_script() as Script
+		while sc != null:
+			if sc.get_global_name() == &"StoryMission":
+				return false
+			sc = sc.get_base_script()
+		n = n.get_parent()
+	return true
+
+
+## An improvised weapon on the floor at `at` ("chair" | "tray" | "helmet" | "lid" | "stool"), pickable with [E].
 func add_prop(kind: String, at: Vector3, yaw: float = 0.0) -> ImprovisedWeapon:
 	var p := ImprovisedWeapon.new()
 	p.setup(kind)
@@ -432,6 +488,18 @@ func add_prop(kind: String, at: Vector3, yaw: float = 0.0) -> ImprovisedWeapon:
 	if combat:
 		combat.add_prop(p)
 	return p
+
+
+## Wave 10 fight2: an armed foe's weapon he dropped (MeleeEnemy._drop_held) becomes one of the fight's props, pickable
+## with [E]; a retry or stop frees it.
+func adopt_prop(p: ImprovisedWeapon) -> void:
+	if p.get_parent() != self:
+		p.reparent(self)
+	p.set_meta("dropped", true)
+	if not props.has(p):
+		props.append(p)
+	if combat:
+		combat.add_prop(p)
 
 
 func _spawn_props() -> void:
@@ -497,6 +565,8 @@ func _exit_tree() -> void:
 	if combat and is_instance_valid(combat):
 		if combat.last_fn == Callable(self, "_is_last"):
 			combat.last_fn = Callable()
+		if combat.env_fin == env:
+			combat.env_fin = null
 		if combat.held_prop != null and props.has(combat.held_prop):
 			combat.drop_prop()
 		for p: Variant in props:

@@ -4,7 +4,8 @@
 # tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity and a few
 # free-roam states, in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
 # long radio line, a long prompt, a long mission info line with its meter, a phone toast, a long objective, five stars, a
-# long place name, the vehicle name, the stamina bar, the turn panel), and then walks every visible CanvasLayer:
+# long place name, the vehicle name, the stamina bar, the turn panel, a fight's full flow counter beside the HP panel), and
+# then walks every visible CanvasLayer:
 #   - every drawn unit (a panel, a button, a bar, a custom-drawn widget, a label by the tight rect of its text) must lie
 #     inside the viewport, and no two units may intersect;
 #   - HudSlots.problems() must be empty (the slot owner's own check);
@@ -60,6 +61,7 @@ var done: bool = false
 var failures: Array[String] = []
 var states: int = 0
 var units_checked: int = 0
+var flow_seen: int = 0              # states whose units held the full flow counter (CombatFlow)
 var tmp: Array[String] = []
 var dump: bool = false
 
@@ -175,7 +177,9 @@ func _run() -> void:
 	for p: String in tmp:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
-	print("  %d states, %d units checked" % [states, units_checked])
+	print("  %d states, %d units checked, the flow counter in %d" % [states, units_checked, flow_seen])
+	if flow_seen == 0 and OS.get_environment("HUD_OVERLAP_ONLY") == "":
+		failures.append("no state showed the fight's flow counter (CombatFlow): the guard did not measure it")
 	if failures.is_empty():
 		print("✅ SUCCESS: NO HUD ELEMENT COVERS ANOTHER IN STORY FREE ROAM OR IN ANY STORY MISSION (1280x720 and 1280x800)")
 		_finish(0)
@@ -259,6 +263,15 @@ func _force(in_mission: bool) -> void:
 			g.turn_slot.visible = true
 	if scene != null and is_instance_valid(scene) and "objective_label" in scene and scene.get("objective_label") is Label:
 		(scene.get("objective_label") as Label).text = LONG_OBJECTIVE   # a lair scene's objective
+	_force_flow()
+
+
+## Wave 10 fight2: in a running fight the flow counter at its widest (full: gold, 34 px, "x12" on Thường) beside the HP panel.
+func _force_flow() -> void:
+	for n: Node in root.find_children("*", "CombatHUD", true, false):
+		var h: CombatHUD = n as CombatHUD
+		if h.visible and h.combat != null and h.combat.fight_active and h.combat.flow.enabled:
+			h.combat.flow.add(maxi(h.combat.flow.threshold - h.combat.flow.count, 1))
 
 
 ## A villain intro card (it pauses the tree) or a chase's letterboxed cameo is a short cinematic moment over a frozen
@@ -282,6 +295,7 @@ func _check_state(id: String, in_mission: bool) -> void:
 		await frames(4)
 		_force(in_mission)      # the layers refresh their own text every few frames: force again, then lay out
 		await create_timer(0.45).timeout          # the place name fades in over 0.3 s
+		_force_flow()                             # a hit in the wait empties the flow
 		await frames(2)
 		HudSlots.layout_now()
 		_check_now("%s @%dx%d" % [id, sz.x, sz.y], in_mission)
@@ -422,6 +436,10 @@ func _check_now(tag: String, in_mission: bool) -> void:
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	var units: Array = _units()
 	units_checked += units.size()
+	for u: Array in units:
+		if String((u[0] as Node).name) == "CombatFlow":
+			flow_seen += 1
+			break
 	if dump:
 		print("  [%s] %d units" % [tag, units.size()])
 		for u: Array in units:

@@ -17,6 +17,8 @@
 #       "hold": Callable() -> bool})     # true = not ready yet: the demonstration goes on (beats and all) until false
 #                                         #   (the partner still getting up after a throw)
 #   d.start(); d.stop()
+#   Drill.any_running() -> bool       a drill started and not ended or freed (Wave 10 fight2: the flow, the ground and the
+#                                     environmental finishers are off then; the plain finisher stays)
 #   d.note(event, n := 1)                 # a game event: counts toward the open call's "need" (other events are ignored)
 #   d.close_miss()                        # the host saw the call fail now (the partner's punch landed): missed at once
 #   d.advance(dt)                         # its clock (auto_tick = false: the host or a test ticks it)
@@ -83,6 +85,8 @@ var _beat_t: float = 0.0
 var _refeed_t: float = 0.0
 var _repeat_next: bool = false
 var _t2: float = 0.0                     # t when the open call's "then" stage began
+## Wave 10 fight2: the drills started and not ended (any_running()).
+static var _live: Array = []
 
 
 func setup(opts: Dictionary) -> void:
@@ -111,7 +115,21 @@ func window_s(c: Dictionary) -> float:
 	return float(c.get("beats", 0)) * beat_s()
 
 
+## A drill runs somewhere (one started and not ended, stopped or freed): PlayerCombat's flow and ground finisher and
+## Finishers are off then. Freed drills are dropped from the list on the way.
+static func any_running() -> bool:
+	for i: int in range(_live.size() - 1, -1, -1):
+		var d: Variant = _live[i]
+		if not is_instance_valid(d):
+			_live.remove_at(i)
+		elif (d as Drill).running():
+			return true
+	return false
+
+
 func start() -> void:
+	if not _live.has(self):
+		_live.append(self)
 	index = -1
 	clock = 0.0
 	n_answered = 0
@@ -133,6 +151,11 @@ func start() -> void:
 
 func stop() -> void:
 	phase = Phase.DONE
+	_live.erase(self)
+
+
+func _exit_tree() -> void:
+	_live.erase(self)
 
 
 func skip() -> void:
@@ -321,6 +344,7 @@ func _next() -> void:
 
 func _end() -> void:
 	phase = Phase.DONE
+	_live.erase(self)
 	finished.emit(tally())
 
 

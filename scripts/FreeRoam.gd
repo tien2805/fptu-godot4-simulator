@@ -1279,7 +1279,7 @@ func set_time_of_day(preset: String) -> void:
 func roam_music() -> void:
 	var fx: Node = get_node_or_null("/root/GameFX")
 	if fx and fx.has_method("music_play"):
-		fx.call("music_play", MusicDirector.roam_slot(tod_preset), 0.3 if mounted else 0.15)
+		fx.call("music_play", MusicDirector.roam_slot(tod_preset, mounted), 0.3 if mounted else 0.15)
 
 
 func _music_director() -> Node:
@@ -1743,6 +1743,7 @@ func story_mission_active() -> bool:
 ## Weapons and the wheel are off while riding (W-D9: on foot only), during a cinematic / replay (tree paused or
 ## StageManager.cinematic_active), while the map is open or the player is hidden.
 func mayhem_blocked() -> bool:
+	if bool(get_meta(&"mayhem_off", false)): return true   # W10 home: inside Phòng 0611
 	if mounted or cine_player != null or player == null or not player.visible:
 		return true
 	if map_overlay and map_overlay.visible:

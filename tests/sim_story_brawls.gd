@@ -16,6 +16,11 @@
 #     250-400 ms late held until the bun lands (15 % nothing); it never picks up the improvised weapons or flips tables
 #     (the sloppy player does not read the props);
 #   - Wave 8: knocked down, it presses [Space] for the tech roll on TECH_P (0.8, fix round) of them, a reaction after the roll opens;
+#   - Wave 10 fight2: the [E] prompts of the flow takedown (the flow full: x12 on Thường) and the ground finisher are
+#     read like a tell: pressed a reaction after they show, 15 % of the reads wrong (no press, read again a reaction
+#     later), on its own generator; each seed logs how often the flow was full, per fight (a try), the takedowns, the
+#     ground finishers and the finishers done, the environmental ones by kind (the fight's Finishers.played, held from
+#     the start: the fight is freed at the win); the summary adds them up;
 #   - walker: walks the path at 85-100 % of the allowed pace, stops 1-2.5 s now and then (15 % per 3 s), looks back
 #     once in a while (a 180 degree turn for 0.6 s), waits while the controls are off (the corridor blackout).
 extends SceneTree
@@ -36,6 +41,10 @@ const TECH_P: float = 0.8
 var tech_rng := RandomNumberGenerator.new()
 var b_down_t: float = -1.0           # seconds on the floor of this knock-down (-1 = up)
 var b_tech_at: float = -1.0          # press [Space] at this floor time (-1 = no press this time)
+## Wave 10 fight2: the [E] prompt read (flow takedown, ground finisher); its own generator, seeded from the run's.
+var e_rng := RandomNumberGenerator.new()
+var f_e_kind: String = ""            # the prompt being read ("" = none)
+var f_e_t: float = 0.0               # its reaction left
 var fr: Node3D
 var m: StoryMission
 var started: bool = false
@@ -94,6 +103,13 @@ func _run_all() -> void:
 		var dd: float = 0.0
 		var clean_t: Array[float] = []
 		var letters: Array[String] = []
+		var full_n: int = 0                    # Wave 10: the flow full (x12 on Thường, x8 on Dễ) over every try
+		var full_max: int = 0                  # ... the most in one try (a run's reaches / its tries, rounded up)
+		var tries: int = 0
+		var tk_n: int = 0
+		var gr_n: int = 0
+		var fn_n: int = 0
+		var env_n: Dictionary = {}           # the environmental finishers by kind over every run
 		for r: int in runs:
 			var res: Dictionary = await _run(String(id), seed0 + r)
 			fl.append(int(res["fails"]))
@@ -102,13 +118,24 @@ func _run_all() -> void:
 			letters.append(String(res["rank"]))
 			if int(res["fails"]) == 0:
 				clean_t.append(float(res["time"]))
-			print("SIM %s %s seed %d: fails %d time %.1f dmg %.0f ko %d rank %s %.0f" % [id, tag, seed0 + r, res["fails"], res["time"],
-				res["dmg"], res["ko"], res["rank"], res["score"]])
+			var tr: int = int(res["fails"]) + 1
+			tries += tr
+			full_n += int(res["full"])
+			full_max = maxi(full_max, ceili(float(res["full"]) / float(tr)))
+			tk_n += int(res["tk"])
+			gr_n += int(res["gr"])
+			fn_n += int(res["fn"])
+			for k: Variant in (res["env"] as Dictionary).keys():
+				env_n[k] = int(env_n.get(k, 0)) + int(res["env"][k])
+			print("SIM %s %s seed %d: fails %d time %.1f dmg %.0f ko %d rank %s %.0f | flow full %d in %d tries, takedowns %d, ground %d, finishers %d (env %s)" % [id, tag,
+				seed0 + r, res["fails"], res["time"], res["dmg"], res["ko"], res["rank"], res["score"], res["full"], tr, res["tk"], res["gr"], res["fn"], str(res["env"])])
 		var tot: int = 0
 		for f: int in fl:
 			tot += f
 		print("SIM %s %s SUMMARY: fails %s mean %.2f max %d | mean time %.1f s | clean times %s | mean dmg %.0f | ranks %s" % [id, tag,
 			str(fl), float(tot) / float(fl.size()), fl.max(), tt / runs, str(clean_t), dd / runs, " ".join(PackedStringArray(letters))])
+		print("SIM %s %s FLOW: full %.2f per fight (%d in %d tries, at most %d a fight) | takedowns %d | ground finishers %d | finishers %d (env %s)" % [id, tag,
+			float(full_n) / float(maxi(tries, 1)), full_n, tries, full_max, tk_n, gr_n, fn_n, str(env_n)])
 	Difficulty.set_easy(false)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
 	finished = true
@@ -132,6 +159,11 @@ func _anchors() -> Dictionary:
 func _run(id: String, sd: int) -> Dictionary:
 	rng.seed = sd * 7919 + (1 if Difficulty.easy else 0)
 	tech_rng.seed = rng.seed + 104729
+	e_rng.seed = rng.seed + 15485863
+	var cc: PlayerCombat = fr.get("combat")
+	var tk0: int = cc.takedowns if cc else 0
+	var gr0: int = cc.grounds if cc else 0
+	var fn0: int = cc.finishers if cc else 0
 	var b: Dictionary = StoryMissions.beat(id)
 	var anchors: Dictionary = _anchors()
 	var o: Dictionary = {"manual": true, "manual_replay": true, "seed": sd, "anchors": anchors}
@@ -168,10 +200,15 @@ func _run(id: String, sd: int) -> Dictionary:
 	_reset_bot()
 	var fails: int = 0
 	var try_t: float = 0.0
+	var envp: Dictionary = {}                # the fight's Finishers.played (a reference: the fight is freed at the win)
+	var env_ref: bool = false
 	while not done_flag and fails < MAX_TRIES:
 		await physics_frame
 		if m == null or not is_instance_valid(m):
 			break
+		if not env_ref and m is MissionFight and (m as MissionFight).fight and (m as MissionFight).fight.env:
+			envp = (m as MissionFight).fight.env.played   # the environmental finishers of every try, by kind
+			env_ref = true
 		if m.replay != null:
 			m.replay.step(DT)
 			continue
@@ -192,12 +229,17 @@ func _run(id: String, sd: int) -> Dictionary:
 			_reset_bot()
 	var rk: Dictionary = m.rank_eval.duplicate() if is_instance_valid(m) else {}
 	var st2: Dictionary = m.stats.duplicate() if is_instance_valid(m) else {}
+	var full: int = cc.flow.reached if cc and m is MissionFight else 0   # a retry keeps it: every try of the run
+	var tk: int = (cc.takedowns - tk0) if cc else 0
+	var gr: int = (cc.grounds - gr0) if cc else 0
+	var fn: int = (cc.finishers - fn0) if cc else 0
+	envp = envp.duplicate()
 	if is_instance_valid(m):
 		m.abort()
 	for k2: int in 3:
 		await physics_frame
 	return {"fails": fails, "time": float(st2.get("time", 0.0)), "dmg": float(st2.get("dmg", 0.0)), "ko": int(st2.get("ko", 0)),
-		"rank": String(rk.get("letter", "")), "score": float(rk.get("score", 0.0))}
+		"rank": String(rk.get("letter", "")), "score": float(rk.get("score", 0.0)), "full": full, "tk": tk, "gr": gr, "env": envp, "fn": fn}
 
 
 func _diag() -> String:
@@ -224,6 +266,8 @@ func _reset_bot() -> void:
 	f_plan.clear()
 	f_atk_t = 0.0
 	f_fin_t = -1.0
+	f_e_kind = ""
+	f_e_t = 0.0
 	w_pause = 0.0
 	w_look = 0.0
 	w_roll_t = 0.0
@@ -336,6 +380,23 @@ func _fight(mf: MissionFight) -> void:
 					f_plan.clear()
 			return
 	c.block_override = false
+	# Wave 10 fight2: "[E] Hạ nhanh" (the flow full, x12 on Thường) and "[E] Giáng chỏ" (a foe lying in reach), read like a tell: a
+	# reaction after the prompt shows, then [E] on the first free frame; 15 % of the reads wrong (no press: read again)
+	var ek: String = String(c.e_action().get("kind", ""))
+	if ek == "flow" or ek == "ground":
+		if ek != f_e_kind:
+			f_e_kind = ek
+			f_e_t = e_rng.randf_range(0.25, 0.4) + (0.3 if e_rng.randf() < 0.15 else 0.0)
+		f_e_t -= DT
+		if f_e_t <= 0.0 and c.state == PlayerCombat.St.IDLE:
+			if e_rng.randf() < 0.15:
+				f_e_t = e_rng.randf_range(0.25, 0.4)
+			else:
+				f_e_kind = ""
+				c.finisher_override = true
+				return
+	else:
+		f_e_kind = ""
 	var target: MeleeEnemy = null
 	var bd: float = INF
 	for e2: Variant in alive:

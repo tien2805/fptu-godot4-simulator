@@ -56,6 +56,19 @@ func _initialize() -> void:
 			_check(st == null and not md.players[md.cur].playing, "%s has no file -> silence" % s)
 		for p2: AudioStreamPlayer in md.players:
 			_check(not (p2.stream is AudioStreamGenerator) and not (p2.stream is AudioStreamWAV), "%s: no generated stream" % s)
+	# Wave 10 (sound2): the bike radio's slots play their plain slot's file (or silence), never a generated stream
+	for rs: String in RadioData.all_slots():
+		var r_slot: String = MusicDirector.RADIO_PREFIX + rs
+		_check(MusicDirector.slot_file(r_slot) == MusicDirector.slot_file(rs), "%s uses %s's file" % [r_slot, rs])
+		if MusicDirector.slot_file(rs) != "":
+			continue
+		fx.call("music_play", r_slot, 0.3)
+		md._process(0.05)
+		_check(md.slot == r_slot and md.current_stream() == null and not md.players[md.cur].playing, "%s without a file -> silence" % r_slot)
+	fx.call("music_play", "radio:silence", 0.3)
+	_check(md.current_stream() == null, "the off-air radio slot is silence")
+	fx.call("music_play", "menu", 0.4)
+	md._process(0.05)
 	_check(is_equal_approx(md.tension, 0.4), "music_play passes the tension")
 	fx.call("music_tension", 0.9)
 	_check(is_equal_approx(md.tension, 0.9), "music_tension reaches the director")

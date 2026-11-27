@@ -8,13 +8,21 @@
 #   doorbell     the intercom's two-tone chime
 #   pop          the confetti popper
 #   throw        a soft swish (a slipper thrown back)
+# Wave 10 (stream mischief2), the street and campus pages and the gags:
+#   horn         a scooter's two-tone beep (ket_xe's chorus)        clank   a parked bike falling (domino)
+#   drum         the school drum's boom (trong_truong)              bark    a dog's two barks (the dogs, gag 11)
+#   chime        a wind chime's tinkle (gag 11)                     drill   a concrete drill on the line (gag 9)
+#   ting         a coin's ting (xin_via, gag 12)                    squeal  a loudspeaker's feedback (gag 7)
+#   burp         the penguin bin's burp (gag 6)                     rumble  the massage chair (gag 10)
+#   ladle        a ladle on a steel pot (ngu_gat caught)
 # PrankSfx.stream(cue) caches the AudioStreamWAV; PrankSfx.play(node, cue, at, db, pitch) plays it on a pooled 3D player
 # owned by `node` (MischiefBook / PrankTools make one pool each with make_pool). No autoload identifiers here.
 class_name PrankSfx
 extends RefCounted
 
 const RATE: int = 22050
-const CUES: Array[String] = ["stamp", "ding", "whistle", "splash", "slide", "doorbell", "pop", "throw"]
+const CUES: Array[String] = ["stamp", "ding", "whistle", "splash", "slide", "doorbell", "pop", "throw",
+	"horn", "clank", "drum", "bark", "chime", "drill", "ting", "squeal", "burp", "rumble", "ladle"]
 const POOL: int = 4
 
 static var _cache: Dictionary = {}
@@ -101,6 +109,36 @@ static func _synth(cue: String) -> PackedFloat32Array:
 			_tone(out, 420.0, 0.06, 0.4, 50.0, rng, 0.0)
 		"throw":
 			_noise(out, 0.22, 0.35, 8.0, rng, 2, 0.0)
+		"horn":
+			_buzz(out, 420.0, 0.16, 0.35)
+			_buzz(out, 520.0, 0.22, 0.35)
+		"clank":
+			_noise(out, 0.05, 0.6, 50.0, rng, 0, 0.0)
+			_bell(out, 520.0, 0.3, 0.5)
+		"drum":
+			_noise(out, 0.04, 0.5, 60.0, rng, 0, 0.0)
+			_tone(out, 74.0, 0.7, 0.95, 5.0, rng, 0.12)
+		"bark":
+			for k: int in 2:
+				_noise(out, 0.03, 0.4, 60.0, rng, 0, 0.0)
+				_buzz(out, 470.0 - 40.0 * float(k), 0.1, 0.4)
+				_silence(out, 0.09)
+		"chime":
+			for f: float in [2093.0, 2637.0, 3136.0]:
+				_bell(out, f, 0.22, 0.3)
+		"drill":
+			_drill(out, 1.3, rng)
+		"ting":
+			_bell(out, 2637.0, 0.6, 0.45)
+		"squeal":
+			_sweep(out, 2400.0, 3300.0, 0.7, 0.35)
+		"burp":
+			_buzz(out, 96.0, 0.5, 0.5)
+		"rumble":
+			_drill(out, 0.8, rng)
+		"ladle":
+			_bell(out, 880.0, 0.12, 0.5)
+			_bell(out, 660.0, 0.45, 0.5)
 	return out
 
 
@@ -158,6 +196,26 @@ static func _trill(out: PackedFloat32Array, f: float, secs: float, amp: float, r
 		ph += TAU * ff / RATE
 		var env: float = minf(1.0, t * 80.0) * minf(1.0, (secs - t) * 60.0)
 		out.append((sin(ph) + 0.05 * rng.randf_range(-1.0, 1.0)) * amp * env)
+
+
+## A buzzy voice (the horn, the bark, the burp): the fundamental and two harmonics, a soft edge each side.
+static func _buzz(out: PackedFloat32Array, f: float, secs: float, amp: float) -> void:
+	var ph: float = 0.0
+	for i: int in int(secs * RATE):
+		var t: float = float(i) / RATE
+		ph += TAU * f * (1.0 + 0.03 * sin(TAU * 7.0 * t)) / RATE
+		var env: float = minf(1.0, t * 120.0) * minf(1.0, (secs - t) * 40.0)
+		out.append((sin(ph) + 0.5 * sin(2.0 * ph) + 0.3 * sin(3.0 * ph)) * amp * 0.55 * env)
+
+
+## A drill or a shaking motor: low-passed noise chopped at 32 Hz.
+static func _drill(out: PackedFloat32Array, secs: float, rng: RandomNumberGenerator) -> void:
+	var lp: float = 0.0
+	for i: int in int(secs * RATE):
+		var t: float = float(i) / RATE
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.35)
+		var env: float = minf(1.0, t * 30.0) * minf(1.0, (secs - t) * 20.0) * (0.55 + 0.45 * sin(TAU * 32.0 * t))
+		out.append(lp * 0.6 * env)
 
 
 static func _sweep(out: PackedFloat32Array, f0: float, f1: float, secs: float, amp: float) -> void:

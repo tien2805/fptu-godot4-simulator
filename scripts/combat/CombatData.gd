@@ -67,6 +67,18 @@ const FINISHER_IMPACT: float = 0.35
 const FINISHER_DMG: float = 35.0         # archetypes whose finisher does not knock out (Dolly)
 const SLOWMO_SCALE: float = 0.3
 const SLOWMO_REAL_S: float = 0.3
+## Wave 10 fight2 (spec 16.5): the flow takedown ([E] with the FlowMeter full, on a foe who is up within FINISHER_RANGE):
+## a kick that knocks him out at FLOW_IMPACT, FLOW_S in all (invulnerable, as the finisher).
+const FLOW_S: float = 0.55
+const FLOW_IMPACT: float = 0.2
+## ... the ground finisher ([E] on a foe lying after a knock-down, within FINISHER_RANGE; once per knock-down): GROUND_S
+## long, the impact at GROUND_IMPACT: a knockout under GROUND_KO_FRAC of his HP (not a boss, nor a foe a finisher does not
+## knock out), else GROUND_DMG. He stays down until it lands: the last foe no longer makes the player wait for his get-up.
+## A boss is the ground finisher's on Dễ only (MeleeEnemy.can_be_grounded).
+const GROUND_S: float = 0.8
+const GROUND_IMPACT: float = 0.45
+const GROUND_KO_FRAC: float = 0.4
+const GROUND_DMG: float = 30.0
 ## Pedestrians / officers in free roam (Phase W rules, W-D3): the unarmed reach and arc, combo window.
 const PED_REACH: float = 1.6
 const PED_HALF_DEG: float = 50.0
@@ -110,6 +122,16 @@ const HEAVY_MIX_CAP: float = 0.55
 const ENEMY_LIGHT: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_LIGHT_ALT: Dictionary = {"clip": "punch_l", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 const ENEMY_HEAVY: Dictionary = {"clip": "kick", "from": 0.15, "hit_at": 0.5, "dur": 0.6, "hit": 0.2}
+## Wave 10 fight2: the armed foe's overhead swing (after the 0.5 s red telegraph, like any heavy) and the thrower's lob
+## (the slipper leaves his hand at "hit").
+const ENEMY_PROP: Dictionary = {"clip": "chop", "from": 0.1, "hit_at": 0.5, "dur": 0.6, "hit": 0.2}
+const ENEMY_THROW: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
+## The thrower's slipper: the arc's height; a kick (any heavy) meets one on its way down within SLIPPER_KICK_M in front
+## and sends it back to him in SLIPPER_BACK_S, where it hits like SLIPPER_BACK.
+const SLIPPER_ARC_M: float = 1.4
+const SLIPPER_KICK_M: float = 2.4
+const SLIPPER_BACK_S: float = 0.4
+const SLIPPER_BACK: Dictionary = {"kind": "slipper_back", "dmg": 12.0, "stagger": 40.0, "push": 0.6, "breaks_block": true}
 ## Archetypes (B-D2). look = CharacterBuilder opts (callers merge their own "body" opts over it: helmet colours, masks...).
 const ARCHETYPES: Dictionary = {
 	"courier": {"hp": 70.0, "stagger_max": 60.0, "speed": 3.8, "circle_speed": 1.3, "circle_r": 3.0, "reach": 1.3,
@@ -138,8 +160,33 @@ const ARCHETYPES: Dictionary = {
 			"cooldown": 0.7, "think": 0.7, "chain": 1},
 		"howl_line": "Sói Xám nổi điên rồi!", "sfx": ["howl"], "label": "Sói Xám",
 		"look": {"preset": "rider", "body": "hoodie", "helmet_color": Color("#7D848C"), "seed": 2020, "female": false, "backpack": false}},
+	## Wave 10 fight2: three foes that play differently (MeleeEnemy reads the keys).
+	## "armed": a tray or a stool in his hand (stats "prop": an ImprovisedWeapon kind), every swing a red, unblockable heavy
+	## ("always_heavy": the 0.5 s telegraph) with 1.9 m of reach. Dazed, knocked down (a throw too) or out, he drops it (the
+	## player can pick it up) and fights on with the "unarmed" stats.
+	"armed": {"hp": 55.0, "stagger_max": 50.0, "speed": 3.3, "circle_speed": 1.1, "circle_r": 3.4, "reach": 1.9,
+		"light_dmg": 8.0, "heavy_dmg": 16.0, "heavy_chance": 0.25, "always_heavy": true, "windup": 0.22, "recover": 1.0, "chain": 1,
+		"block_chance": 0.1, "dodge_chance": 0.0, "think": Vector2(0.7, 1.5), "cooldown": Vector2(1.1, 2.2),
+		"taunt_chance": 0.2, "flee_at": 0.0, "finisher_ko": true, "prop": "stool",
+		"unarmed": {"reach": 1.3, "always_heavy": false},
+		"look": {"preset": "student_m", "seed": 4242, "female": false, "backpack": false, "glasses": false}},
+	## "brute": big and slow. A hit under "poise" damage does not stagger him (it hurts, he keeps coming); the kick (any
+	## block-breaking hit), a counter or a throw does.
+	"brute": {"hp": 90.0, "stagger_max": 80.0, "speed": 2.9, "circle_speed": 0.9, "circle_r": 3.0, "reach": 1.4,
+		"light_dmg": 10.0, "heavy_dmg": 24.0, "heavy_chance": 0.3, "windup": 0.25, "recover": 1.1, "chain": 1,
+		"block_chance": 0.05, "dodge_chance": 0.0, "think": Vector2(0.7, 1.5), "cooldown": Vector2(1.0, 2.0),
+		"taunt_chance": 0.2, "flee_at": 0.0, "finisher_ko": true, "poise": 20.0, "scale": 1.15,
+		"look": {"preset": "student_m", "seed": 5151, "female": false, "backpack": false, "glasses": false}},
+	## "thrower": keeps about 6 m away (circle_r: he backs off when the player comes closer) and lobs slippers ("ranged":
+	## a fly-second arc that hits within hit_r of where it lands; block it, roll, or kick it back). Under "min" he punches.
+	"thrower": {"hp": 40.0, "stagger_max": 40.0, "speed": 3.4, "circle_speed": 1.4, "circle_r": 6.0, "reach": 1.3,
+		"light_dmg": 7.0, "heavy_dmg": 16.0, "heavy_chance": 0.15, "windup": 0.25, "recover": 0.8, "chain": 1,
+		"block_chance": 0.1, "dodge_chance": 0.1, "think": Vector2(0.7, 1.4), "cooldown": Vector2(0.9, 1.8),
+		"taunt_chance": 0.3, "flee_at": 0.0, "finisher_ko": true,
+		"ranged": {"dmg": 9.0, "fly": 0.6, "min": 2.0, "max": 9.0, "hit_r": 0.8},
+		"look": {"preset": "student_m", "seed": 6262, "female": false, "backpack": false, "glasses": true}},
 }
-const HOWL_S: float = 1.4               # Sói Xám's howl (armoured)
+const HOWL_S: float = 1.4              # Sói Xám's howl (armoured)
 const DODGE_SIDE_S: float = 0.3          # enemy side-step (Dolly)
 const DODGE_SIDE_SPEED: float = 6.0
 
@@ -182,6 +229,20 @@ const T_THROW: String = "QUẬT NGÃ"
 const T_PROP_BREAK: String = "GÃY RỒI"
 const T_PICKUP: String = "[E] Nhặt %s"
 const T_THROW_PROMPT: String = "[E] Ném"
+## Wave 10 fight2: the flow ("x12" beside the HP bar) and its takedown.
+const T_FLOW_COUNT: String = "x%d"
+const T_FLOW_PROMPT: String = "[E] Hạ nhanh"
+const T_FLOW: String = "HẠ NHANH"
+## ... the ground finisher and the environmental finishers (Finishers.KINDS): their [E] prompt and their popup.
+const T_GROUND_PROMPT: String = "[E] Giáng chỏ"
+const T_GROUND: String = "GIÁNG CHỎ!"
+const T_ENV_PROMPT: Dictionary = {"bin": "[E] Úp thùng rác", "cart": "[E] Úp xe bánh mì", "stools": "[E] Quật vào ghế",
+	"bike": "[E] Quật vào xe máy", "fridge": "[E] Quật vào tủ lạnh", "rack": "[E] Quật vào giá khay", "wall": "[E] Ép vào tường",
+	"behind": "[E] Khóa ngủ"}
+const T_ENV: Dictionary = {"bin": "VÀO THÙNG!", "cart": "TRẮNG NHƯ BỘT!", "stools": "SẬP GHẾ!", "bike": "BÍP BÍP!",
+	"fridge": "LON LĂN TỨ TUNG!", "rack": "MƯA KHAY!", "wall": "ĐẬP TƯỜNG", "behind": "NGỦ NGON NHÉ"}
+## ... a slipper kicked back at its thrower.
+const T_KICK_BACK: String = "TRẢ DÉP!"
 const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
 # ----- sounds (CineAudio A1 cues, WeaponAudio Phase W cues) -----
@@ -222,9 +283,14 @@ static func archetype(id: String) -> Dictionary:
 static func play_clip(model: Node3D, clip: String, dur: float, from: float = 0.0, hit_at: float = -1.0, hit_t: float = -1.0) -> void:
 	if model == null:
 		return
-	CharacterBuilder.play(model, clip, dur)
 	var an: Node = CharacterBuilder.get_animator(model)
 	var ap: AnimationPlayer = an.get("player") as AnimationPlayer if an else null
+	# Wave 10 (batch 3): a blade clip the body cannot play from the library plays today's clip (AnimLibrary.FALLBACK)
+	if AnimLibrary.FALLBACK.has(clip) and AnimLibrary.lib_anim(ap, clip) == "":
+		clip = String(AnimLibrary.FALLBACK[clip])
+		if clip == "":
+			return
+	CharacterBuilder.play(model, clip, dur)
 	# Wave 8 (AnimLibrary): a baked library clip fits with its own start and impact (CLIPS "from" / "hit"); the move's
 	# from / hit_at belong to today's pack clip, so the hit lands at the same game time on either clip
 	var lib_e: Dictionary = AnimLibrary.entry_of(String(ap.current_animation)) if ap else {}
@@ -260,7 +326,7 @@ static func pose(pose_name: String, u: float) -> Dictionary:
 			if not _pose_cache.has(pose_name):
 				_pose_cache[pose_name] = _static_pose(pose_name)
 			return _pose_cache[pose_name]
-		"stunned", "taunt", "dodge_lean", "hip_throw", "winded":
+		"stunned", "taunt", "dodge_lean", "hip_throw", "winded", "grab":   # grab: Wave 10 fight2, the sleeper hold
 			return CineMoves.code_pose(pose_name, u)
 		"react_front", "react_back", "react_l", "react_r":
 			return _react_pose(pose_name, u)

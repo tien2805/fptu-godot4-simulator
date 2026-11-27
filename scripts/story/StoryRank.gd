@@ -147,6 +147,7 @@ static func evaluate(beat_id: String, stats: Dictionary, info: Dictionary = {}) 
 		wsum += float(l["weight"])
 		acc += float(l["weight"]) * float(l["k"])
 	var score: float = 100.0 * acc / wsum if wsum > 0.0 else 0.0
+	if info.has("best_flow"): lines.append({"key": "flow", "label": "Chuỗi tốt nhất", "value": "x%d" % int(info["best_flow"]), "k": 1.0, "weight": 0.0})
 	return {"letter": letter_of(score), "score": score, "lines": lines, "beat": beat_id}
 
 
