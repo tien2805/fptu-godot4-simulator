@@ -7,6 +7,10 @@
 # second guard when the player reaches the first gap (floor z < CUT_Z[1]), the third (the long beat by the lift) past the
 # middle wall (z < CUT_Z[2]); under the 4 m ceiling: CUT_OPTS.
 # points: start (+ start_yaw), goal, goal_r, patrols [[at, route]], centre, leash.
+# w10-d7sneak, Thường only: being seen is a CATCH_S window first ("Bị phát hiện!" in red, a record scratch, the guard's
+# "Có biến!" as he turns): out of every alerted guard's sight when it ends (back behind a display wall) = the guards'
+# fight as before; still seen = caught, "TOANG!", retry = the patrol again. The fight never failed here (the guards have no
+# cover on this floor and stall behind the walls: 0-2 shots per fight, the sloppy bot's mean was 0.00). Dễ: unchanged.
 class_name MissionTowerStealth
 extends MissionSneak
 
@@ -14,12 +18,19 @@ const T_LIFT: String = "Thang máy"
 ## Floor-local z the player passes for guard i's cut (guard 0: at the start).
 const CUT_Z: Array[float] = [INF, 8.0, -4.0]
 const CUT_OPTS: Dictionary = {"up": 1.6, "dist": 7.0}
+## Thường: the caught window (the telegraph: at least 0.5 s), its popup and the fail's reason.
+const CATCH_S: float = 1.0
+const T_CATCH: String = "Bị phát hiện! Núp sau vách ngay!"
+const T_CAUGHT: String = "Bảo vệ tóm được rồi!"
 
 var guide: BasementGuide = null
 var beat_fx: D7Beat = null
 ## The patrol's guards in route order (this attempt's) and the cuts done this attempt.
 var guards: Array[Node3D] = []
 var cut_done: Array[bool] = [false, false, false]
+## Thường: the caught window left (-1 = none) and the guard who saw the player.
+var catch_t: float = -1.0
+var catcher: Node3D = null
 
 
 func _start() -> void:
@@ -66,7 +77,38 @@ func floor_z() -> float:
 	return (lt.floor_xf("mannequins").affine_inverse() * player.global_position).z if lt else player.global_position.z
 
 
+## Thường: the first sighting opens the caught window instead of the fight (Dễ: the fight at once).
+func _on_spotted(g: Node3D) -> void:
+	if Difficulty.easy or spotted or catch_t >= 0.0 or state != "running":
+		if catch_t < 0.0:
+			super._on_spotted(g)
+		return
+	catch_t = CATCH_S
+	catcher = g
+	popup(T_CATCH, CATCH_S + 0.3, WARN)
+	play_cue("record_scratch")
+
+
+## An alerted guard has a clear line to the player now (his own 10 Hz sight).
+func seen_now() -> bool:
+	if fight == null:
+		return false
+	for e: Variant in fight.alive():
+		if e is Gunman and (e as Gunman).is_alerted and (e as Gunman).sees:
+			return true
+	return false
+
+
 func _lair_tick(dt: float) -> void:
+	if catch_t >= 0.0:
+		catch_t -= dt
+		if catch_t > 0.0 or state != "running":
+			return
+		catch_t = -1.0
+		if seen_now():
+			fail(T_CAUGHT)
+			return
+		super._on_spotted(catcher)   # slipped behind a wall: the floor knows, the guards' fight
 	super._lair_tick(dt)
 	if state != "running" or spotted or beat_fx == null:
 		return
@@ -87,4 +129,6 @@ func _lair_tick(dt: float) -> void:
 
 func _reset() -> void:
 	super._reset()
+	catch_t = -1.0
+	catcher = null
 	_fresh_cuts()
