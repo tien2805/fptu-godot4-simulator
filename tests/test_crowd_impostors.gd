@@ -10,17 +10,26 @@
 # Wave 10 task 8: the ground blobs (BlobShadow): the dark mixed unshaded quad, one per body and resized on a second call;
 # a walker's hidden while launched and back when knocked out; a traffic vehicle's sized to its footprint; the far crowd's
 # one MultiMesh, one blob per impostor under it.
+# Wave 10 fix round: a near walker's props merged into one mesh per parent (CharacterBuilder.merge_rigid, review B1):
+# every look's visual nodes within MERGED_VIS_MAX (main had 11.9 a walker at BE6), the far tier's bake of it unchanged
+# (triangles, surfaces, bounds), a second build of the look merging from the cache, and Pedestrian.setup doing it; a
+# walker's blob drawn past the tier swap (review M2).
 # Chạy:  godot --headless --path . --script tests/test_crowd_impostors.gd
 extends SceneTree
 
 var done: bool = false
+## Visual nodes of one near walker's model after merge_rigid, the average and the worst look (measured in the fix round:
+## see _merge_ok's print).
+const MERGED_VIS_AVG: float = 9.0
+const MERGED_VIS_MAX: int = 10
 
 
 func _initialize() -> void:
 	CharacterBuilder.ps2 = true      # mặc định của game là vice (người PS2); test --script không có GameFX
 	CharacterBuilder.toon = false
 	CharacterBuilder.head_scale_default = 1.0
-	if not _variants_ok() or not _faces_ok() or not _looks_ok() or not _stride_ok() or not _crowd_ok() or not _blobs_ok():
+	if not _variants_ok() or not _faces_ok() or not _looks_ok() or not _stride_ok() or not _crowd_ok() or not _blobs_ok() \
+			or not _merge_ok():
 		return
 	print("✅ SUCCESS: CROWD IMPOSTORS")
 	done = true
@@ -312,6 +321,12 @@ func _blobs_ok() -> bool:
 			"a walker's blob: shown, hidden while launched, back when knocked out, one after a re-setup (%s %s %s %d)" % [shown, hidden, back, one]):
 		return false
 	var walker: String = "%.2f x %.2f to %.0f m" % [pb.scale.x, pb.scale.z, pb.visibility_range_end]
+	# review M2: drawn (fully: the fade is past the range end) up to where the walker turns into an impostor, plus the
+	# camera's trail
+	if not _check(pb.visibility_range_end >= PedestrianSpawner.DEMOTE_R + 5.0,
+			"a walker's blob is drawn to %.0f m, past the tier swap at %.0f m (the impostor's blob takes over there)" % [pb.visibility_range_end, PedestrianSpawner.DEMOTE_R]):
+		p.free()
+		return false
 	p.free()
 	var rt := RoamTraffic.new()
 	var sizes: Array = []
@@ -325,6 +340,104 @@ func _blobs_ok() -> bool:
 	rt.free()
 	print("  blobs: walker %s, vehicles %s" % [walker, str(sizes)])
 	return _check(ok, "every traffic vehicle has a blob sized to its footprint (%s)" % str(sizes))
+
+
+func _visual(n: Node) -> int:
+	var k: int = 1 if n is VisualInstance3D else 0
+	for c: Node in n.get_children():
+		k += _visual(c)
+	return k
+
+
+func _tris(m: ArrayMesh) -> int:
+	var t: int = 0
+	for si: int in range(m.get_surface_count()):
+		var il: int = m.surface_get_array_index_len(si)
+		t += (il if il > 0 else m.surface_get_array_len(si)) / 3
+	return t
+
+
+## Review B1: every look built as a near walker (Pedestrian.model_opts), once as built and once merged.
+func _merge_ok() -> bool:
+	var vs: Array = CrowdImpostors.variants()
+	var sum0: int = 0
+	var sum1: int = 0
+	var worst: int = 0
+	var bad: Array = []
+	var t_us: int = 0
+	var removed_all: int = 0
+	for v: Dictionary in vs:
+		var o: Dictionary = Pedestrian.model_opts(v)
+		var a: Node3D = CharacterBuilder.build(o)
+		var b: Node3D = CharacterBuilder.build(o)
+		var t0: int = Time.get_ticks_usec()
+		var removed: int = CharacterBuilder.merge_rigid(b)
+		t_us += Time.get_ticks_usec() - t0
+		removed_all += removed
+		var v0: int = _visual(a)
+		var v1: int = _visual(b)
+		sum0 += v0
+		sum1 += v1
+		worst = maxi(worst, v1)
+		var ma: ArrayMesh = CharacterBuilder.bake(a)
+		var mb: ArrayMesh = CharacterBuilder.bake(b)
+		var ba: AABB = ma.get_aabb()
+		var bb: AABB = mb.get_aabb()
+		if _tris(ma) != _tris(mb) or ma.get_surface_count() != mb.get_surface_count() \
+				or (ba.position - bb.position).length() > 0.001 or (ba.size - bb.size).length() > 0.001:
+			bad.append("%s %d: removed %d, tris %d / %d, surfaces %d / %d, aabb %s / %s" % [v["preset"], int(v["v"]), removed, _tris(ma), _tris(mb), ma.get_surface_count(), mb.get_surface_count(), ba, bb])
+		a.free()
+		b.free()
+	var avg0: float = float(sum0) / float(vs.size())
+	var avg1: float = float(sum1) / float(vs.size())
+	print("  merge_rigid: %.1f -> %.1f visual nodes a look (worst %d), %.2f ms a look cold" % [avg0, avg1, worst, float(t_us) / 1000.0 / float(vs.size())])
+	if not _check(removed_all > 0 and bad.is_empty(), "the merged look bakes to the same triangles, surfaces and bounds as built (%d nodes merged away) %s" % [removed_all, str(bad)]):
+		return false
+	if not _check(avg1 <= MERGED_VIS_AVG and worst <= MERGED_VIS_MAX, "a near walker's look has %.1f visual nodes on average (<= %.1f), %d at worst (<= %d)" % [avg1, MERGED_VIS_AVG, worst, MERGED_VIS_MAX]):
+		return false
+	# the second build of a look reuses the merged meshes (no new cache entry, the same mesh)
+	var o2: Dictionary = Pedestrian.model_opts(vs[0])
+	var c1: Node3D = CharacterBuilder.build(o2)
+	CharacterBuilder.merge_rigid(c1)
+	var n_cache: int = CharacterBuilder._rigid_cache.size()
+	var c2: Node3D = CharacterBuilder.build(o2)
+	CharacterBuilder.merge_rigid(c2)
+	var m1: Array = []
+	var m2: Array = []
+	for n: Node in c1.find_children("Props", "MeshInstance3D", true, false):
+		m1.append((n as MeshInstance3D).mesh)
+	for n: Node in c2.find_children("Props", "MeshInstance3D", true, false):
+		m2.append((n as MeshInstance3D).mesh)
+	c1.free()
+	c2.free()
+	if not _check(not m1.is_empty() and m1 == m2 and CharacterBuilder._rigid_cache.size() == n_cache, "a second build of a look merges from the cache (%d merged meshes, shared %s)" % [m1.size(), m1 == m2]):
+		return false
+	# Pedestrian.setup merges its model; the rig's pivots (face mesh, head, hands) are left for the animator
+	var line := PackedVector2Array([Vector2(0.0, 7200.0), Vector2(30.0, 7200.0)])
+	var g: PedWalkGraph = PedWalkGraph.from_lines([line])
+	var p := Pedestrian.new()
+	p.setup(g, 0, vs[0])
+	var props: int = p.model.find_children("Props", "MeshInstance3D", true, false).size()
+	var face: Node3D = CharacterBuilder.get_pivot(p.model, "face_mesh")
+	var face_ok: bool = face != null and p.model.is_ancestor_of(face)
+	var pv: int = _visual(p.model)
+	if not _check(props > 0 and face_ok and pv <= MERGED_VIS_MAX, "Pedestrian.setup merges its model's props (%d merged meshes, %d visual nodes, the face mesh kept)" % [props, pv]):
+		p.free()
+		return false
+	# a body re-dressed in another look (PedestrianSpawner._redress_body): the old model leaves at once, the new look's
+	# merged model is the only one, the capsule and the blob stay
+	var old: Node3D = p.model
+	var cap: Node = p.get_node_or_null("Capsule")
+	var vb: Dictionary = vs[vs.size() - 1]
+	p.setup(g, 0, vb)
+	var models: int = 0
+	for c: Node in p.get_children():
+		if c.get_meta("ped_key", "") != "":
+			models += 1
+	var key_ok: bool = String(p.model.get_meta("ped_key", "")).begins_with(String(vb["preset"]) + "|")
+	var ok_r: bool = p.model != old and old.get_parent() == null and old.is_queued_for_deletion() and models == 1 and key_ok and p.get_node_or_null("Capsule") == cap and p.get_node_or_null(BlobShadow.NODE_NAME) != null and _visual(p.model) <= MERGED_VIS_MAX
+	p.free()
+	return _check(ok_r, "a pooled body re-dressed in another look wears only the new look's merged model (%d models, key %s, old one leaving %s)" % [models, str(key_ok), str(old.is_queued_for_deletion())])
 
 
 func _check(ok: bool, msg: String) -> bool:

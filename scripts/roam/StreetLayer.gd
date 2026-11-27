@@ -1357,8 +1357,9 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 	var count: int = int(ln / spacing + rng.randf())
 	# Wave 10: the spec's band (one set per 25 m on a primary to tertiary road, one per 60 m on the others, outside the
 	# denser nx / nvt / lane zones), summed per band for test_street_layer
+	var bk: String = ""
 	if spacing >= 25.0:
-		var bk: String = "band25" if spacing == 25.0 else "band60"
+		bk = "band25" if spacing == 25.0 else "band60"
 		stats[bk + "_m"] = float(stats.get(bk + "_m", 0.0)) + ln
 		stats[bk + "_sets"] = int(stats.get(bk + "_sets", 0)) + count
 		stats[bk + "_fronts"] = int(stats.get(bk + "_fronts", 0)) + 1
@@ -1368,7 +1369,14 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 	var dir: Vector2 = f["dir"]
 	var n: Vector2 = f["n"]
 	var zone: String = f["zone"]
+	# review S2: the band's slots that placed something (placed grew), after the narrow fronts' empty slots and every
+	# refusal of _ground_ok / _footprint_ok
+	var mark: int = placed.size()
+	var landed: int = 0
 	for i: int in range(count):
+		if placed.size() > mark:
+			landed += 1
+		mark = placed.size()
 		var u: float = (float(i) + rng.randf_range(0.2, 0.8)) / float(maxi(count, 1)) * ln
 		var p: Vector2 = a + dir * u
 		var base: bool = rng.randf() < BASE_SHARE
@@ -1405,6 +1413,10 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 				_put("bin", p + n * 0.5, atan2(n.x, n.y), Color.WHITE, base, 0.45, int(f["bid"]))
 			else:
 				_put("aboard", p + n * 1.1, atan2(dir.x, dir.y), Color.WHITE, base, 0.4, int(f["bid"]))
+	if placed.size() > mark:
+		landed += 1
+	if bk != "":
+		stats[bk + "_placed"] = int(stats.get(bk + "_placed", 0)) + landed
 
 
 ## Wave 10 (14.6): air-conditioner outdoor units on the upper floors of a dressed front, one bay in two or so, always
@@ -1896,6 +1908,8 @@ func _wire(g: Geo, a: Vector3, b: Vector3, sag: float) -> void:
 ## west pole every fourth span), Nguyễn Văn Tăng both sides (every 30 m, crossing every third span), the lanes one side.
 func _build_power_lines() -> void:
 	for si: int in range(_streets.size()):
+		if _abort:
+			return
 		var st: Dictionary = _streets[si]
 		var zone: String = st["zone"]
 		var w: float = st["w"]
@@ -2505,6 +2519,8 @@ func _sv_gate() -> void:
 
 func _build_lanes_places() -> void:
 	for si: int in range(_streets.size()):
+		if _abort:
+			return
 		var st: Dictionary = _streets[si]
 		var id: int = st["id"]
 		if id != SO12_ID and id != HANG_TRE_ID:
@@ -2713,6 +2729,8 @@ func _build_gap_fences() -> void:
 	if gate is Array:
 		_fence_avoid = [[Vector2(float(gate[0]), float(gate[1])), GATE_FENCE_CLEAR]]
 	for si: int in range(_streets.size()):
+		if _abort:
+			return
 		var st: Dictionary = _streets[si]
 		if st["zone"] != "nx":
 			continue
@@ -2840,7 +2858,7 @@ func _lot_ok(q: PackedVector2Array, fc: Vector2, nrm: Vector2, depth: float) -> 
 			return false
 		if _areas.inside(p, 0) or _keep.hits(p, 0.0):
 			return false
-	return true
+	return not _keep.poly_hits(q)   # review M6: a small disc between the probes of a deep lot
 
 
 func _emit_lot(lot: PackedVector2Array, lv: int, fc: Vector2, d: Vector2, nrm: Vector2, lw: float, walls_mat: Material, si: int, side: int) -> Dictionary:
@@ -2909,6 +2927,8 @@ func _build_market() -> void:
 	var spots: Array = []
 	var z: float = z0 + 3.0
 	while z < z1 - 2.0:
+		if _abort:
+			return
 		var x: float = x0 + 2.5
 		while x < x1 - 2.0:
 			var p := Vector2(x, z)
@@ -2925,6 +2945,8 @@ func _build_market() -> void:
 	var trucks: int = 0
 	var truck_at: PackedStringArray = []
 	for i: int in range(spots.size()):
+		if _abort:
+			return
 		if stalls >= 60:
 			break
 		var p: Vector2 = spots[i][3]
@@ -3018,6 +3040,8 @@ static func _bulb_material() -> StandardMaterial3D:
 func _build_poi_signs() -> void:
 	var n: int = 0
 	for p: Dictionary in md.pois():
+		if _abort:
+			return
 		if not _owns(p):
 			continue
 		var text: String = str(p.get("display", ""))
@@ -3727,6 +3751,28 @@ class DiscIndex:
 				if not hash.has(k):
 					hash[k] = []
 				(hash[k] as Array).append(i)
+
+	## Wave 10 (review M6): true when the polygon q holds a keep-clear disc's centre or comes within its radius.
+	func poly_hits(q: PackedVector2Array) -> bool:
+		var bb := Rect2(q[0], Vector2.ZERO)
+		for p: Vector2 in q:
+			bb = bb.expand(p)
+		var seen: Dictionary = {}
+		for gx: int in range(floori(bb.position.x / cell), floori(bb.end.x / cell) + 1):
+			for gy: int in range(floori(bb.position.y / cell), floori(bb.end.y / cell) + 1):
+				var k := Vector2i(gx, gy)
+				if not hash.has(k):
+					continue
+				for i: int in hash[k]:
+					if seen.has(i):
+						continue
+					seen[i] = true
+					if Geometry2D.is_point_in_polygon(c[i], q):
+						return true
+					for e: int in range(q.size()):
+						if Geometry2D.get_closest_point_to_segment(c[i], q[e], q[(e + 1) % q.size()]).distance_to(c[i]) < r[i]:
+							return true
+		return false
 
 	## True when a disc of radius extra at p touches a keep-clear disc.
 	func hits(p: Vector2, extra: float) -> bool:

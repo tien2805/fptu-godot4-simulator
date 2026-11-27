@@ -735,16 +735,22 @@ static func _rig_torso_extras_ps2(model: Node3D, sk: Skeleton3D, rig: Dictionary
 	if outfit.get("fpt_polo", false):
 		var logo: Texture2D = _tex("char_fpt_logo.png")
 		if logo:
-			var qm := QuadMesh.new()
-			qm.size = Vector2(0.07, 0.035)
-			var lm := StandardMaterial3D.new()
-			lm.albedo_texture = logo
-			lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			lm.alpha_scissor_threshold = 0.5
-			lm.roughness = 0.9
+			# Wave 10 (review B1): one quad and one material for every polo (cached), so a walker's chest props can merge
+			# (merge_rigid) and its merged mesh is shared
+			if not _mesh_cache.has("logo_quad_ps2"):
+				var qm := QuadMesh.new()
+				qm.size = Vector2(0.07, 0.035)
+				_mesh_cache["logo_quad_ps2"] = qm
+			if not _mat_cache.has("fpt_logo_ps2"):
+				var lm := StandardMaterial3D.new()
+				lm.albedo_texture = logo
+				lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				lm.alpha_scissor_threshold = 0.5
+				lm.roughness = 0.9
+				_mat_cache["fpt_logo_ps2"] = lm
 			var mi := MeshInstance3D.new()
-			mi.mesh = qm
-			mi.material_override = lm
+			mi.mesh = _mesh_cache["logo_quad_ps2"]
+			mi.material_override = _mat_cache["fpt_logo_ps2"]
 			var n: Vector3 = f["logo_n"]   # pháp tuyến mặt ngực (hướng -Z), mặt quad (+Z cục bộ) quay theo
 			var up: Vector3 = Vector3(0.0, -n.z, n.y)
 			mi.basis = Basis(up.cross(n), up, n)
@@ -1630,6 +1636,103 @@ static func _mesh_instances(root: Node) -> Array[MeshInstance3D]:
 		for c: Node in n.get_children():
 			stack.append(c)
 	return out
+
+
+## Wave 10 (review B1): a near walker's rigid props merged into one mesh per parent node (Pedestrian.setup calls it on
+## its fresh model): the boxes, straps and cylinders in ChestFit / TorsoFit / HipsFit, a hand pivot's prop, the glasses,
+## the hair and a hat. A plain Node3D whose whole subtree is rigid (ChestFit, HatFit, Pivot_coffee) goes into its
+## parent's mesh with it, so a bone attachment ends with one "Props" mesh instead of a node per box (each moving node
+## costs a transform notification and a render update every frame, about 3.8 us). Left alone: the skinned body, the
+## skeleton's own children, the rig's pivots and the face mesh (animated / re-textured), and every node with a script, a
+## draw range, an overlay, a hidden state or a meta other than helmet_part (that one only lets CineActor / StoryCast take
+## a cast member's helmet off; a walker's helmet stays on, so it merges too). The merged meshes are cached by their parts
+## (the same meshes, materials and transforms), so each of the 48 crowd looks merges once. The far crowd's bake, the
+## player and the story cast never call it. Returns the number of nodes removed.
+static var _rigid_cache: Dictionary = {}
+
+static func merge_rigid(root: Node3D) -> int:
+	var keep: Dictionary = {}
+	for v: Variant in (root.get_meta("rig", {}) as Dictionary).values():
+		if v is Node:
+			keep[v] = true
+	var removed: int = 0
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var parts: Array = []
+		var taken: Array[Node] = []
+		var nodes: int = 0
+		for c: Node in n.get_children():
+			var mark: int = parts.size()
+			var got: int = -1
+			if c is Node3D and not (n is Skeleton3D):
+				got = _rigid(c, (c as Node3D).transform, parts, keep)
+			if got > 0:
+				taken.append(c)
+				nodes += got
+			else:
+				parts.resize(mark)
+				stack.append(c)
+		if nodes < 2:
+			continue
+		var key: Array = []
+		for part: Array in parts:
+			var mi: MeshInstance3D = part[0]
+			var src: Mesh = part[1]
+			var mats: Array = []
+			for si: int in range(src.get_surface_count()):
+				mats.append(mi.get_active_material(si).get_instance_id())
+			key.append([src.get_instance_id(), mats, part[2]])
+		var mesh: ArrayMesh = _rigid_cache.get(key, null)
+		if mesh == null:
+			mesh = _merge_by_material(parts)
+			if _rigid_cache.size() >= 512:
+				_rigid_cache.clear()
+			_rigid_cache[key] = mesh
+		for c: Node in taken:
+			n.remove_child(c)
+			c.free()
+		var out := MeshInstance3D.new()
+		out.name = "Props"
+		out.mesh = mesh
+		n.add_child(out)
+		removed += nodes - 1
+	return removed
+
+
+## merge_rigid: the node count of n's subtree when all of it can merge, its meshes appended to out as [mi, mesh,
+## transform in the merging parent's frame]; -1 when not.
+static func _rigid(n: Node, xf: Transform3D, out: Array, keep: Dictionary) -> int:
+	if keep.has(n) or n.get_script() != null:
+		return -1
+	for m: StringName in n.get_meta_list():
+		if m != &"helmet_part":
+			return -1
+	var cls: String = n.get_class()
+	if cls == "MeshInstance3D":
+		var mi: MeshInstance3D = n
+		if mi.mesh == null or mi.skin != null or not mi.visible or mi.material_overlay != null or mi.transparency > 0.0 \
+				or mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON or mi.layers != 1 \
+				or mi.visibility_range_begin > 0.0 or mi.visibility_range_end > 0.0:
+			return -1
+		for si: int in range(mi.mesh.get_surface_count()):
+			if mi.get_active_material(si) == null:
+				return -1
+		out.append([mi, mi.mesh, xf])
+	elif cls == "Node3D":
+		if n.get_child_count() == 0 or not (n as Node3D).visible:
+			return -1
+	else:
+		return -1
+	var count: int = 1
+	for c: Node in n.get_children():
+		if not (c is Node3D):
+			return -1
+		var k: int = _rigid(c, xf * (c as Node3D).transform, out, keep)
+		if k < 0:
+			return -1
+		count += k
+	return count
 
 # ===========================================================================
 # TRANG PHỤC THEO PRESET

@@ -44,6 +44,16 @@ static func clip_of(k: int) -> String:
 	return String((SLEEPER_LOOK if k == SLEEPER else LOOKS[k])[3])
 
 
+## Wave 10 (review S1): every look and the sleeper prepared at once, behind the load with the far crowd's bakes
+## (PedestrianSpawner.setup), so StreetLayer's commit steps for them are cache hits instead of 12-53 ms hitches while the
+## player is already walking. Returns the ms it took.
+static func prepare_all() -> float:
+	var t0: int = Time.get_ticks_usec()
+	for k: int in range(-1, LOOKS.size()):
+		prepare(k)
+	return float(Time.get_ticks_usec() - t0) / 1000.0
+
+
 ## Bakes look k once (main thread, about 10 ms) and cuts it to two or three surfaces: the face and the floral cloth kept with
 ## their own material (_kept); every other surface flattened into vertex colours (plain: the albedo; UV-textured, the PS2 hair: the texel under each vertex;
 ## triplanar cloth: the texture's mean) and merged natively (SurfaceTool), transparent decals (a logo quad) dropped. Cached

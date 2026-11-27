@@ -20,6 +20,9 @@ const RADIUS: float = 0.28
 ## Wave 10 (plan task 8): the blob on the ground under a walker (round: the body never turns, the model does); the far
 ## crowd (CrowdImpostors) draws the same blob, so it does not change at a tier swap.
 const BLOB_SIZE := Vector2(0.8, 0.8)
+## Wave 10 (review M2): the walker's blob is drawn this far past PedestrianSpawner.DEMOTE_R (the camera trails the
+## player), so it is still fully shown where the walker turns into an impostor, whose blob takes over on the same spot.
+const BLOB_REACH_OVER: float = 10.0
 const HEIGHT: float = 1.7
 const GRAVITY: float = 20.0
 ## Khoảng tốc độ (m/s) theo kiểu đi (spec Amendment: người chạy bộ ~2.5 m/s, người tản bộ ~0.8 m/s).
@@ -191,7 +194,7 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		cs.shape = cap
 		cs.position = Vector3(0.0, HEIGHT * 0.5, 0.0)
 		add_child(cs)
-	_blob = BlobShadow.under(self, BLOB_SIZE, BlobShadow.WALKER_Y)
+	_blob = BlobShadow.under(self, BLOB_SIZE, BlobShadow.WALKER_Y, PedestrianSpawner.DEMOTE_R + BLOB_REACH_OVER)
 	_blob.visible = true
 	var key: String = "%s|%d|%s|%d" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-")), int(identity.get("face", -1))]
 	if model != null and String(model.get_meta("ped_key", "")) == key:
@@ -201,10 +204,14 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		_shadows(true)
 		return
 	if model != null:
-		model.free()
+		# Wave 10 (review B1): a pooled body re-dressed in another look (PedestrianSpawner._redress_body): the old look's
+		# model leaves now and is freed at the end of the frame
+		remove_child(model)
+		model.queue_free()
 	var o: Dictionary = model_opts(identity)
 	o["name"] = "Model"
 	model = CharacterBuilder.build(o)
+	CharacterBuilder.merge_rigid(model)   # Wave 10 (review B1): the look's props as one mesh per bone attachment
 	model.set_meta("ped_key", key)
 	add_child(model)
 	CharacterBuilder.set_param(model, "relax", 1.0)

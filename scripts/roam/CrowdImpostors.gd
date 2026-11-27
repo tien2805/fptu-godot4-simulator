@@ -270,13 +270,16 @@ func flush() -> void:
 	var used := PackedInt32Array()
 	used.resize(_mm.size())
 	used.fill(0)
+	# Wave 10: the blob is round (BlobShadow.blob_xform with no turn), so one basis serves every impostor
+	var bb: Basis = BlobShadow.blob_xform(Vector3.ZERO, 0.0, Pedestrian.BLOB_SIZE).basis
+	var by := Vector3(0.0, BlobShadow.WALKER_Y, 0.0)
 	for i: int in range(_wid.size()):
 		var v: int = _v[i]
 		var k: int = used[v]
 		used[v] = k + 1
 		var b: Basis = Basis(Vector3.UP, _yaw[i]).scaled(_scales[v])
 		(_mm[v] as MultiMesh).set_instance_transform(k, Transform3D(b, _pos[i] + Vector3(0.0, float(_lift[v]), 0.0)))
-		_blob_mm.set_instance_transform(i, BlobShadow.blob_xform(_pos[i], _yaw[i], Pedestrian.BLOB_SIZE, BlobShadow.WALKER_Y))
+		_blob_mm.set_instance_transform(i, Transform3D(bb, _pos[i] + by))
 	for v2: int in range(_mm.size()):
 		(_mm[v2] as MultiMesh).visible_instance_count = used[v2]
 	_blob_mm.visible_instance_count = _wid.size()

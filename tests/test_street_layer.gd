@@ -22,6 +22,10 @@ var keep: Array = []
 var hard: Array = []
 ## Fake keep-out discs (the mechanism of keepouts(); BE6Home, HideSpots, RoamEvents, GagProps do not exist yet): one on
 ## the Nguyễn Văn Tăng strip ("263"), one on Đường Số 17 (a corridor side street that Wave 10 brings in).
+## review S2: the share of the 25 m / 60 m band's planned slots that must place a prop. Measured in the fix round: 79 %
+## (19 of 24) and 83 % (105 of 127); the floor sits 2.5 sigma of the 24-slot band under that, so it holds the street's
+## real thinning (narrow fronts, keep-clear refusals) and fails when most placements start to be refused.
+const BAND_PLACED_MIN: float = 0.6
 const FAKE_HARD: Array = [[Vector2(1258.0, -14.0), 15.0], [Vector2(1400.0, -73.0), 12.0]]
 
 
@@ -235,6 +239,11 @@ func _initialize() -> void:
 		var tol: float = 3.0 * sqrt(float(s.get(bk + "_var", 0.0))) + 1.0
 		print("  %s: %d ground sets on %.2f km of eligible frontage (%d fronts), one per %.1f m (%.1f +- %.1f expected)" % [bk, bn, bm / 1000.0, nf, bm / float(maxi(bn, 1)), bm / want, tol])
 		_check(bm > 500.0 and absf(float(bn) - bm / want) <= tol, "one ground set per %.0f m of eligible frontage (%d on %.2f km, %.1f +- %.1f)" % [want, bn, bm / 1000.0, bm / want, tol])
+		# review S2: and what lands of it (a slot that placed at least one prop), thinned by the narrow fronts' empty slots
+		# and the keep-clear refusals; the floor is BAND_PLACED_MIN of the planned slots
+		var bp: int = int(s.get(bk + "_placed", 0))
+		print("  %s: %d of the %d slots placed a prop (%.0f %%), one per %.1f m" % [bk, bp, bn, 100.0 * float(bp) / float(maxi(bn, 1)), bm / float(maxi(bp, 1))])
+		_check(bp > 0 and float(bp) >= BAND_PLACED_MIN * float(bn), "at least %.0f %% of the %s slots place a prop (%d of %d)" % [BAND_PLACED_MIN * 100.0, bk, bp, bn])
 	_check(int(s.get("boards", 0)) > 300, "signboards (%d)" % int(s.get("boards", 0)))
 	_check(int(s.get("lightboxes", 0)) > 60, "lightboxes (%d)" % int(s.get("lightboxes", 0)))
 	_check(int(s.get("awnings", 0)) > 60, "awnings (%d)" % int(s.get("awnings", 0)))

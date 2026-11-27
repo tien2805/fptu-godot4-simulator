@@ -36,8 +36,8 @@ static var _quad: PlaneMesh
 
 ## A blob under body: footprint size (x across, y along the body's local Z) in metres, y over the body's origin (Y, or
 ## WALKER_Y for people). Called again on the same body it resizes the blob it has. Returns the blob (a MeshInstance3D
-## named NODE_NAME).
-static func under(body: Node3D, size: Vector2, y: float = Y) -> MeshInstance3D:
+## named NODE_NAME). reach > 0: its draw range in metres instead of the size's (a walker's reaches its tier swap).
+static func under(body: Node3D, size: Vector2, y: float = Y, reach: float = 0.0) -> MeshInstance3D:
 	var mi: MeshInstance3D = body.get_node_or_null(NODE_NAME) as MeshInstance3D
 	if mi == null:
 		mi = MeshInstance3D.new()
@@ -50,7 +50,7 @@ static func under(body: Node3D, size: Vector2, y: float = Y) -> MeshInstance3D:
 		body.add_child(mi)
 	mi.position = Vector3(0.0, y, 0.0)
 	mi.scale = Vector3(size.x * SPREAD, 1.0, size.y * SPREAD)
-	mi.visibility_range_end = clampf(VIS_PER_M * maxf(size.x, size.y), VIS_MIN, VIS_MAX)
+	mi.visibility_range_end = reach if reach > 0.0 else clampf(VIS_PER_M * maxf(size.x, size.y), VIS_MIN, VIS_MAX)
 	return mi
 
 
