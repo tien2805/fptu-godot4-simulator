@@ -2,8 +2,8 @@
 # Free-roam street drift races at night (plan 2026-11-01-w4-endings.md T5a), on the Day 2 race tech: a DriftCourse path on
 # the real, measured Rạch Hầm roads, RouteGuide chevrons / next-turn panel / radar route, the bike's drift and nitro (drift
 # corners charge it, as in the Day 2 race). Against the clock: a countdown, then the time to the finish line; every drift
-# second takes DRIFT_BONUS_S off the scored time (up to BONUS_CAP of the par). Off the road for OFF_COURSE_S: back to the
-# last gate. Off the bike for OFF_BIKE_S: the race is given up. Rank S / A / B / C against the route's par (the Day 2
+# second takes DRIFT_BONUS_S off the scored time (up to BONUS_CAP of the par). Off the road for OFF_COURSE_S, or pinned
+# in one spot for STALL_S (w10-world2): back to the last gate. Off the bike for OFF_BIKE_S: the race is given up. Rank S / A / B / C against the route's par (the Day 2
 # rival's full-pace time, DriftCourse.pace_time) x RANK_K.
 #   dua_cau   "Nước rút Nguyễn Xiển": from the Đường số 20 lap line down Nguyễn Xiển to the Rạch Hầm bridge (one way).
 #   dua_vong  "Vòng Đỗ Thế Diện": one lap of the Nguyễn Văn Tăng / Đỗ Thế Diện loop with the hairpin, from Đường số 20.
@@ -52,6 +52,11 @@ const COUNTDOWN_S: float = 3.0
 const OFF_COURSE_M: float = 3.0
 const OFF_COURSE_S: float = 1.2
 const OFF_BIKE_S: float = 2.0
+## w10-world2 fix round (M5): pinned in one spot this long (within STALL_M) while racing: back to the last gate too. The
+## living street of dua_beverly is 5 m wide and its palms stand inside the off-course margin, so a bike nosed into one
+## never counted as off the road (a sim bot sat there 400 s).
+const STALL_S: float = 3.0
+const STALL_M: float = 2.0
 const DRIFT_BONUS_S: float = 0.5
 const BONUS_CAP: float = 0.15
 ## Scored time / par at most this for the rank (the player's bike tops out near 83 % of the rival's pace profile).
@@ -66,6 +71,8 @@ const T_NOT_IN: String = "chưa về"
 
 const HUD_S: float = 0.1
 var _hud_t: float = 0.0   # HUD refresh countdown (_hud_tick)
+var _stall_at := Vector2(INF, INF)   # where the bike was when the stall clock last restarted
+var _stall_t: float = 0.0
 var _pod_t: float = 0.0   # podium standings refresh countdown
 var _traffic_off: bool = false
 var id: String = ""
@@ -206,6 +213,8 @@ func start() -> void:
 	t = 0.0
 	drift_s = 0.0
 	resets = 0
+	_stall_at = Vector2(INF, INF)
+	_stall_t = 0.0
 	state = "countdown"
 	count_t = COUNTDOWN_S
 	_cap = float(bike.get("speed_cap"))
@@ -284,6 +293,14 @@ func _track(dt: float) -> void:
 		return
 	_off_bike_t = 0.0
 	var p: Vector3 = bike.global_position
+	if Vector2(p.x, p.z).distance_to(_stall_at) > STALL_M:
+		_stall_at = Vector2(p.x, p.z)
+		_stall_t = 0.0
+	else:
+		_stall_t += dt
+		if _stall_t >= STALL_S:
+			reset_to_gate()
+			return
 	var v: Vector2 = course.project_near(Vector2(p.x, p.z), s_p)
 	s_p = v.x
 	d_p = v.y
@@ -307,6 +324,8 @@ func reset_to_gate() -> void:
 	var gs: float = course.gates[gate_i - 1] if gate_i > 0 else 0.0
 	resets += 1
 	_off_t = 0.0
+	_stall_at = Vector2(INF, INF)
+	_stall_t = 0.0
 	_place(gs)
 	s_p = gs
 	d_p = 0.0

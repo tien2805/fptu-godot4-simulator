@@ -433,6 +433,13 @@ func _process(_d: float) -> bool:
 			for i2: int in 80:
 				r2.advance(DT)
 			_check(r2.resets == 1 and is_equal_approx(r2.s_p, g), "off the road 1.2 s: back to the last gate (%d, %.0f)" % [r2.resets, r2.s_p])
+			# w10-world2 fix round (M5): pinned on the course (a palm inside the margin) STALL_S: back to the last gate too
+			for i3: int in int(SideRace.STALL_S / DT) - 10:
+				r2.advance(DT)
+			var not_yet: bool = r2.resets == 1
+			for i4: int in 20:
+				r2.advance(DT)
+			_check(not_yet and r2.resets == 2 and is_equal_approx(r2.s_p, g), "pinned in one spot %.0f s: back to the last gate (%d)" % [SideRace.STALL_S, r2.resets])
 			if rv2:
 				_check(rv2.max_gap(r2.s_p) <= SideRaceRivals.REGROUP_BEHIND_M + 0.5, "after the reset every rival is near again (%.1f m, %d regroups)" % [rv2.max_gap(r2.s_p), rv2.regroups])
 			_check(_clean(" ".join(PackedStringArray(r2.texts()))), "race HUD plain text")
