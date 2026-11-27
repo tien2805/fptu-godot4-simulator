@@ -7,8 +7,7 @@
 #     wrong (the guard against a heavy, a dodge or nothing against a light);
 #   - between tells it walks to the nearest opponent (3.5 m/s, facing him) and throws light punches in reach every
 #     0.35-0.6 s, a heavy now and then (15 %), the finisher on a dazed one 65 % of the time.
-# Wave 10 fight2: a thrower's slipper leaving his hand is a tell at any distance, answered like a light (the guard; 15 %
-# wrong: a dodge or nothing); his wind-up is not one. The bot never kicks one back.
+# Wave 10 fight2: a thrower's slipper in the air is a tell at any distance, answered like a light; the bot never kicks it back.
 # Wave 8: knocked down, it presses [Space] for the tech roll on TECH_P (0.8, fix round) of them, a reaction after the roll opens.
 # A knockout fails the attempt like in the game; the bot starts the fight again from its spot until it wins (at most
 # MAX_TRIES), so the number per seed is the fails before the win.

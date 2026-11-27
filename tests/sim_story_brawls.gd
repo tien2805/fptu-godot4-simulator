@@ -103,8 +103,8 @@ func _run_all() -> void:
 		var dd: float = 0.0
 		var clean_t: Array[float] = []
 		var letters: Array[String] = []
-		var x8_n: int = 0                    # Wave 10: the flow's x8 reaches over every try of every run
-		var x8_max: int = 0                  # ... the most in one try (a run's reaches / its tries, rounded up)
+		var full_n: int = 0                    # Wave 10: the flow full (x12 on Thường, x8 on Dễ) over every try
+		var full_max: int = 0                  # ... the most in one try (a run's reaches / its tries, rounded up)
 		var tries: int = 0
 		var tk_n: int = 0
 		var gr_n: int = 0
@@ -120,22 +120,22 @@ func _run_all() -> void:
 				clean_t.append(float(res["time"]))
 			var tr: int = int(res["fails"]) + 1
 			tries += tr
-			x8_n += int(res["x8"])
-			x8_max = maxi(x8_max, ceili(float(res["x8"]) / float(tr)))
+			full_n += int(res["full"])
+			full_max = maxi(full_max, ceili(float(res["full"]) / float(tr)))
 			tk_n += int(res["tk"])
 			gr_n += int(res["gr"])
 			fn_n += int(res["fn"])
 			for k: Variant in (res["env"] as Dictionary).keys():
 				env_n[k] = int(env_n.get(k, 0)) + int(res["env"][k])
 			print("SIM %s %s seed %d: fails %d time %.1f dmg %.0f ko %d rank %s %.0f | flow full %d in %d tries, takedowns %d, ground %d, finishers %d (env %s)" % [id, tag,
-				seed0 + r, res["fails"], res["time"], res["dmg"], res["ko"], res["rank"], res["score"], res["x8"], tr, res["tk"], res["gr"], res["fn"], str(res["env"])])
+				seed0 + r, res["fails"], res["time"], res["dmg"], res["ko"], res["rank"], res["score"], res["full"], tr, res["tk"], res["gr"], res["fn"], str(res["env"])])
 		var tot: int = 0
 		for f: int in fl:
 			tot += f
 		print("SIM %s %s SUMMARY: fails %s mean %.2f max %d | mean time %.1f s | clean times %s | mean dmg %.0f | ranks %s" % [id, tag,
 			str(fl), float(tot) / float(fl.size()), fl.max(), tt / runs, str(clean_t), dd / runs, " ".join(PackedStringArray(letters))])
 		print("SIM %s %s FLOW: full %.2f per fight (%d in %d tries, at most %d a fight) | takedowns %d | ground finishers %d | finishers %d (env %s)" % [id, tag,
-			float(x8_n) / float(maxi(tries, 1)), x8_n, tries, x8_max, tk_n, gr_n, fn_n, str(env_n)])
+			float(full_n) / float(maxi(tries, 1)), full_n, tries, full_max, tk_n, gr_n, fn_n, str(env_n)])
 	Difficulty.set_easy(false)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
 	finished = true
@@ -229,7 +229,7 @@ func _run(id: String, sd: int) -> Dictionary:
 			_reset_bot()
 	var rk: Dictionary = m.rank_eval.duplicate() if is_instance_valid(m) else {}
 	var st2: Dictionary = m.stats.duplicate() if is_instance_valid(m) else {}
-	var x8: int = cc.flow.reached if cc and m is MissionFight else 0   # a retry keeps it: every try of the run
+	var full: int = cc.flow.reached if cc and m is MissionFight else 0   # a retry keeps it: every try of the run
 	var tk: int = (cc.takedowns - tk0) if cc else 0
 	var gr: int = (cc.grounds - gr0) if cc else 0
 	var fn: int = (cc.finishers - fn0) if cc else 0
@@ -239,7 +239,7 @@ func _run(id: String, sd: int) -> Dictionary:
 	for k2: int in 3:
 		await physics_frame
 	return {"fails": fails, "time": float(st2.get("time", 0.0)), "dmg": float(st2.get("dmg", 0.0)), "ko": int(st2.get("ko", 0)),
-		"rank": String(rk.get("letter", "")), "score": float(rk.get("score", 0.0)), "x8": x8, "tk": tk, "gr": gr, "env": envp, "fn": fn}
+		"rank": String(rk.get("letter", "")), "score": float(rk.get("score", 0.0)), "full": full, "tk": tk, "gr": gr, "env": envp, "fn": fn}
 
 
 func _diag() -> String:
