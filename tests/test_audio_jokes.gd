@@ -123,6 +123,12 @@ func _megaphone() -> void:
 	await _wait(0.8)
 	_check(m.words_spoken == w1, "silent during a story mission")
 	roam.set("mission", false)
+	roam.set_meta(&"in_room", true)
+	await _wait(0.4)
+	var w1r: int = m.words_spoken
+	await _wait(0.8)
+	_check(m.words_spoken == w1r and m.quiet(), "silent in the room (home's in_room meta)")
+	roam.remove_meta(&"in_room")
 	m.crying = false
 	await _wait(Megaphone.GAP_S + 1.5)
 	var w2: int = m.words_spoken
@@ -138,7 +144,7 @@ func _megaphone() -> void:
 # ---------------------------------------------------------------------------
 # AudioJokes
 # ---------------------------------------------------------------------------
-const FAKE_AMB: String = "extends Node3D\nvar roam: Node = null\nvar quiet_cine := false\nvar in_room := false\nvar ducked := false\nvar night := false\nvar zone := \"road\"\nvar test_pos := Vector3.ZERO\nfunc listener() -> Vector3:\n\treturn test_pos\n"
+const FAKE_AMB: String = "extends Node3D\nvar roam: Node = null\nvar quiet_cine := false\nvar in_room := false\nvar ducked := false\nvar night := false\nvar zone := \"road\"\nvar test_pos := Vector3.ZERO\nvar _streams: Dictionary = {}\nfunc listener() -> Vector3:\n\treturn test_pos\n"
 const FAKE_ROAM2: String = "extends Node3D\nvar cine_player = null\nvar tod_preset := \"noon\"\nvar wanted: Object = null\nvar bike: Node = null\nvar pedestrians: Node = null\nvar blocked := false\nvar hints: Array = []\nfunc story_mission_active() -> bool:\n\treturn false\nfunc mayhem_blocked() -> bool:\n\treturn blocked\nfunc flash_hint(t: String) -> void:\n\thints.append(t)\nfunc free_spot_at(p: Vector3, _y: float) -> Variant:\n\treturn p\n"
 const FAKE_WANTED: String = "extends Node\nvar heat := 0.0\nvar state := \"free\"\nvar calls: Array = []\nfunc add_heat(a: float, _at: Vector3 = Vector3.ZERO, c: String = \"\") -> void:\n\tcalls.append([a, c])\n\theat += a\n"
 const FAKE_PEDS: String = "extends Node\nvar list: Array = []\nfunc pedestrians() -> Array:\n\treturn list\n"
@@ -197,6 +203,7 @@ func _jokes() -> void:
 	roam2.set("bike", bike)
 	amb = _mk(FAKE_AMB) as Node3D
 	amb.set("roam", roam2)
+	amb.set("_streams", AmbienceSynth.build(AmbienceSynth.SHOTS))   # what RoamAmbience's worker adopts
 	world.add_child(amb)
 	j = AudioJokes.make(amb) as AudioJokes
 	j.test_now_ms = now_ms
@@ -318,13 +325,17 @@ func _vendor(peds: Node) -> void:
 	world.add_child(plain)
 	plain.global_position = at + Vector3(3.0, 0.0, 0.0)
 	var seller: Node3D = _mk(FAKE_PED) as Node3D
-	seller.set("identity", {"preset": "banh_mi", "seed": 3})
+	seller.set("identity", {"preset": "ganh_hang", "seed": 3})
 	world.add_child(seller)
 	seller.global_position = at + Vector3(12.0, 0.0, 0.0)
 	_check(j.is_vendor(seller) and not j.is_vendor(plain), "a vendor preset is a vendor")
 	var by_seed: Node3D = _mk(FAKE_PED) as Node3D
 	by_seed.set("identity", {"preset": "", "seed": AudioJokes.VENDOR_EVERY * 4})
-	_check(j.is_vendor(by_seed), "else one walker in %d by its seed" % AudioJokes.VENDOR_EVERY)
+	_check(j.is_vendor(by_seed), "else one walker in %d by its seed, only with no preset at all" % AudioJokes.VENDOR_EVERY)
+	by_seed.set("identity", {"preset": "student", "seed": AudioJokes.VENDOR_EVERY * 4})
+	var taxi: bool = j.is_vendor(by_seed)
+	by_seed.set("identity", {"preset": "xe_om", "seed": 3})
+	_check(not taxi and not j.is_vendor(by_seed), "a student or a xe om driver never cries bánh mì")
 	by_seed.free()
 	(peds.get("list") as Array).append_array([plain, seller])
 	_run(0.5)
@@ -336,6 +347,26 @@ func _vendor(peds: Node) -> void:
 	var mg: Megaphone = j.megaphone
 	_run(0.5)
 	_check(j.megaphone == mg, "one megaphone at a time, kept while near")
+	# the cry rests: three cries, then 30 to 60 s quiet, then the cry again
+	await _wait(0.1)
+	while mg.speaking():
+		await process_frame
+	mg.lines_done = j._cry_base + AudioJokes.CRIES_PER_SPELL
+	_run(0.5)
+	_check(not mg.crying and j._rest_until > now_ms, "after %d cries the vendor rests" % AudioJokes.CRIES_PER_SPELL)
+	var wr: int = mg.words_spoken
+	await _wait(Megaphone.GAP_S + 0.6)
+	_check(mg.words_spoken == wr, "quiet while it rests")
+	_run(AudioJokes.CRY_REST.y + 1.0)
+	await _wait(0.15)
+	_check(mg.crying and mg.line == mg.cry, "the cry comes back after the rest")
+	# no vendor cries on campus
+	amb.set("zone", "campus")
+	_run(0.5)
+	_check(j.megaphone == null, "no vendor megaphone on campus")
+	amb.set("zone", "residential")
+	_run(0.5)
+	_check(j.vendor == seller, "off campus: the vendor again")
 	seller.global_position = at + Vector3(AudioJokes.VENDOR_DROP_R + 5.0, 0.0, 0.0)
 	_run(0.5)
 	_check(j.vendor != seller, "dropped beyond %.0f m" % AudioJokes.VENDOR_DROP_R)
@@ -421,7 +452,7 @@ func _drum_animals() -> void:
 	_check(j.geckos > g0 and j.barks > b0, "a gecko and a far dog at night (%d, %d)" % [j.geckos - g0, j.barks - b0])
 	var gp: AudioStreamPlayer3D = null
 	for p: AudioStreamPlayer3D in j.pool:
-		if p.stream == j._bank["gecko"]:
+		if p.stream == j.shot_stream("gecko"):
 			gp = p
 	var gd: float = Vector2(gp.global_position.x, gp.global_position.z).length() if gp != null else 0.0
 	_check(gp != null and gd > 8.0 and gd < 15.0, "the gecko calls from 8 to 15 m away (%.1f m)" % gd)
@@ -450,6 +481,12 @@ func _neighbor() -> void:
 	_check(not j.neighbor.playing, "off at night")
 	amb.set("night", false)
 	_run(0.5)
+	amb.set("ducked", true)
+	_run(0.5)
+	_check(not j.neighbor.playing, "off during a story mission")
+	amb.set("ducked", false)
+	_run(0.5)
+	_check(j.neighbor.playing, "back on after the mission")
 	amb.set("quiet_cine", true)
 	_run(0.5)
 	_check(not j.neighbor.playing, "off in a cinematic")
@@ -501,7 +538,8 @@ func _ringtone() -> void:
 	_check(GuardRingtone.attach(null) == null, "attach(null) is a no-op")
 	var rs: Array[GuardRingtone] = [r0, GuardRingtone.attach(gs[1]), GuardRingtone.attach(gs[2])]
 	await process_frame
-	_check(r0.player.bus == WeaponAudio.bus() and r0.tag.text == GuardRingtone.TAG and not r0.tag.visible, "the phone plays in 3D on the World bus, its tag hidden")
+	_check(r0.player.bus == WeaponAudio.bus() and r0.tag.text == GuardRingtone.TAG and not r0.tag.visible and not r0.tag.no_depth_test,
+		"the phone plays in 3D on the World bus, its tag hidden (and depth-tested: never through walls)")
 	ring_rs = rs
 	_step(GuardRingtone.GAP_S.x - 1.0)
 	_check(GuardRingtone.rings == 0, "no ring before %.0f s" % GuardRingtone.GAP_S.x)

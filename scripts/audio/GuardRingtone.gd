@@ -83,6 +83,7 @@ static func _gap_ms() -> int:
 
 
 func _ready() -> void:
+	CineAudio.sfx(CUE)   # built once (cached) while the mission loads, not on the first ring mid-mission
 	player = AudioStreamPlayer3D.new()
 	player.name = "Phone"
 	player.bus = WeaponAudio.bus()
@@ -95,7 +96,7 @@ func _ready() -> void:
 	tag.name = "Tag"
 	tag.text = TAG
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.no_depth_test = true
+	tag.no_depth_test = false   # review S5: in line of sight only (the 3D ring is the tell, not a tag through walls)
 	tag.fixed_size = false
 	tag.pixel_size = 0.006
 	tag.font_size = 44

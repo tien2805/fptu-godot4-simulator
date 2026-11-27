@@ -36,8 +36,12 @@ const CART_ID: String = "tra_da"
 const STOOLS: int = 4
 const VENDOR_R: float = 45.0
 const VENDOR_DROP_R: float = 70.0
-const VENDOR_PRESETS: Array[String] = ["ve_so", "ganh_hang", "banh_mi", "xe_om"]
+## The street stream's vendor presets; a walker with no preset at all falls back to one in VENDOR_EVERY by its seed.
+const VENDOR_PRESETS: Array[String] = ["ve_so", "ganh_hang"]
 const VENDOR_EVERY: int = 5
+## The cry rests (spec 15.10, no nagging): CRIES_PER_SPELL cries, then CRY_REST seconds of quiet.
+const CRIES_PER_SPELL: int = 3
+const CRY_REST: Vector2 = Vector2(30.0, 60.0)
 const HONK_R: float = 25.0
 const CRY_BANH_MI: String = "Bánh mì Sài Gòn đặc biệt thơm bơ"
 const CRY_BANH_MI_LONG: String = "Bánh mì đây, bánh mì Sài Gòn đặc biệt thơm bơ, nóng giòn đây, ai bánh mì không"
@@ -58,7 +62,8 @@ const GAG_PROPS: String = "res://scripts/mischief/GagProps.gd"
 const POOL: int = 3
 ## Softened by "Giảm hù dọa" (the night dogs, the feedback squeal, the gecko in the dark).
 const SCARY: Array[String] = ["far_dog", "bark", "squeal", "gecko"]
-const SINGER_LINE: String = "Em ơi em có biết không anh đứng đây chờ em mãi trong chiều mưa bay"
+## Invented words (no real song's line): they only give the blip singer its tones.
+const SINGER_LINE: String = "Ly trà đá vỉa hè sao ngọt thế, quạt máy quay đều cả xóm la đà"
 
 var amb: Node = null
 var roam: Node = null
@@ -75,6 +80,8 @@ var neighbor: AudioStreamPlayer3D
 var pool: Array[AudioStreamPlayer3D] = []
 var megaphone: Megaphone = null
 var vendor: Node3D = null
+var _cry_base: int = 0
+var _rest_until: int = -1
 ## Counters (tests, reports).
 var kicks: int = 0
 var drums: int = 0
@@ -88,7 +95,6 @@ var honks: int = 0
 var test_now_ms: int = -1
 var test_dogs: Callable = Callable()
 var _pool_next: int = 0
-var _bank: Dictionary = {}
 var _kick_until: int = -1
 var _trombone_at: int = -1
 var _next_squeal: int = 0
@@ -119,7 +125,6 @@ static func make(a: Node) -> Node:
 
 func _ready() -> void:
 	_rng.seed = 1507
-	_bank = AmbienceSynth.build(AmbienceSynth.SHOTS)   # five short one-shots (about 50 ms of synthesis, once)
 	StoryAudio.warm(["record_scratch", "sad_trombone"])   # the kick's meme cues on workers (a 45 ms synth on first play)
 	MissionSfx.stream("bark")   # the dog answering the horn (4 ms, built at load, not on the first honk)
 	DialogueVoice.warm(["generic", "hero_f", Megaphone.VOICE])
@@ -437,7 +442,8 @@ func kick() -> void:
 # The neighbour's radio
 # ---------------------------------------------------------------------------
 func _neighbor_tick(pos: Vector3) -> void:
-	var on: bool = neighbor.stream != null and not is_night() and pos.distance_to(neighbor.global_position) < NEIGHBOR_R
+	var on: bool = neighbor.stream != null and not is_night() and not calm() \
+		and pos.distance_to(neighbor.global_position) < NEIGHBOR_R
 	if on and not neighbor.playing:
 		neighbor.play()
 	elif not on and neighbor.playing:
@@ -448,9 +454,10 @@ func _neighbor_tick(pos: Vector3) -> void:
 # The vendor's megaphone
 # ---------------------------------------------------------------------------
 func _vendor_tick(pos: Vector3) -> void:
-	if is_night():
+	if is_night() or _zone() == "campus":
 		_drop_vendor()
 		return
+	_cry_rest()
 	if vendor != null and (not is_instance_valid(vendor) or not vendor.is_inside_tree()
 			or vendor.global_position.distance_to(pos) > VENDOR_DROP_R):
 		_drop_vendor()
@@ -474,6 +481,23 @@ func _vendor_tick(pos: Vector3) -> void:
 		vendor = best
 		var cry: String = CRY_VE_SO if _preset(best) == "ve_so" else CRY_BANH_MI
 		megaphone = Megaphone.attach(best, cry)
+		_cry_base = 0
+		_rest_until = -1
+
+
+## Three cries, then 30 to 60 s of quiet, then the cry again (a honk still gets its answer while it rests).
+func _cry_rest() -> void:
+	if megaphone == null or not is_instance_valid(megaphone):
+		return
+	var now: int = _now()
+	if megaphone.crying and megaphone.lines_done - _cry_base >= CRIES_PER_SPELL and not megaphone.speaking():
+		megaphone.crying = false
+		_rest_until = now + int(_rng.randf_range(CRY_REST.x, CRY_REST.y) * 1000.0)
+	elif not megaphone.crying and _rest_until >= 0 and now >= _rest_until:
+		_rest_until = -1
+		megaphone.crying = true
+		_cry_base = megaphone.lines_done
+		megaphone.say(megaphone.cry)
 
 
 func _preset(p: Node) -> String:
@@ -481,10 +505,14 @@ func _preset(p: Node) -> String:
 	return String((ident as Dictionary).get("preset", "")) if ident is Dictionary else ""
 
 
-## A vendor walker: a vendor preset (street stream's presets), else one walker in VENDOR_EVERY by its seed.
+## A vendor walker: a vendor preset (street stream's presets); only a walker with no preset at all falls back to one in
+## VENDOR_EVERY by its seed (a student or an office worker never cries bánh mì).
 func is_vendor(p: Node) -> bool:
-	if _preset(p) in VENDOR_PRESETS:
+	var pr: String = _preset(p)
+	if pr in VENDOR_PRESETS:
 		return true
+	if pr != "":
+		return false
 	var ident: Variant = p.get(&"identity")
 	return ident is Dictionary and absi(int((ident as Dictionary).get("seed", 1))) % VENDOR_EVERY == 0
 
@@ -591,6 +619,12 @@ func _animals_tick(now: int, pos: Vector3) -> void:
 # ---------------------------------------------------------------------------
 # The pool
 # ---------------------------------------------------------------------------
+## A synth one-shot (AmbienceSynth.SHOTS): built on RoamAmbience's worker task with its beds, not on the load path.
+func shot_stream(cue: String) -> AudioStream:
+	var bank: Variant = amb.get(&"_streams") if amb != null and is_instance_valid(amb) else null
+	return (bank as Dictionary).get(cue, null) if bank is Dictionary else null
+
+
 func _next_pool() -> AudioStreamPlayer3D:
 	var p: AudioStreamPlayer3D = pool[_pool_next]
 	_pool_next = (_pool_next + 1) % pool.size()
@@ -599,8 +633,8 @@ func _next_pool() -> AudioStreamPlayer3D:
 
 func _play_pool(cue: String, at: Vector3, db: float) -> void:
 	var st: AudioStream = null
-	if _bank.has(cue):
-		st = _bank[cue]
+	if cue in AmbienceSynth.SHOTS:
+		st = shot_stream(cue)   # null until RoamAmbience adopted its worker build: the cue is skipped
 	elif cue == "bark":
 		st = MissionSfx.stream("bark")
 	else:

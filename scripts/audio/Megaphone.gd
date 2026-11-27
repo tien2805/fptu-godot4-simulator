@@ -91,11 +91,11 @@ func say(text: String) -> void:
 		_timer.start(0.05)
 
 
-## true while the roam above it is in a cinematic or a story mission.
+## true while the roam above it is in a cinematic, a story mission or the room (home's in_room meta).
 func quiet() -> bool:
 	if _roam == null or not is_instance_valid(_roam):
 		return false
-	if _roam.get(&"cine_player") != null:
+	if _roam.get(&"cine_player") != null or bool(_roam.get_meta(&"in_room", false)):
 		return true
 	return _roam.has_method(&"story_mission_active") and bool(_roam.call(&"story_mission_active"))
 

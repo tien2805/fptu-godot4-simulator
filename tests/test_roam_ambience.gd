@@ -57,16 +57,24 @@ func _initialize() -> void:
 		quit(1)
 
 
+## Every name under user:// (sub-folders too, a few levels deep), so a write anywhere shows.
 func _user_files() -> PackedStringArray:
 	var out := PackedStringArray()
-	var d: DirAccess = DirAccess.open("user://")
-	if d != null:
-		for f: String in d.get_files():
-			out.append(f)
-		for s: String in d.get_directories():
-			out.append(s + "/")
+	_list_into("user://", "", 3, out)
 	out.sort()
 	return out
+
+
+func _list_into(root: String, rel: String, depth: int, out: PackedStringArray) -> void:
+	var d: DirAccess = DirAccess.open(root + rel)
+	if d == null:
+		return
+	for f: String in d.get_files():
+		out.append(rel + f)
+	for s: String in d.get_directories():
+		out.append(rel + s + "/")
+		if depth > 1:
+			_list_into(root, rel + s + "/", depth - 1, out)
 
 
 func _rms(buf: PackedFloat32Array) -> float:
@@ -139,7 +147,7 @@ func _ambience() -> void:
 	roam.add_child(a)
 	await process_frame
 	(a.get_node("Tick") as Timer).stop()
-	_check(a.adopt(true) and a._streams.size() == AmbienceSynth.BEDS.size(), "the beds come from the worker (%d)" % a._streams.size())
+	_check(a.adopt(true) and a._streams.size() == AmbienceSynth.BEDS.size() + AmbienceSynth.SHOTS.size() and a._streams.has("gecko"), "the beds and the jokes' one-shots come from the worker (%d)" % a._streams.size())
 	_check(not a._streams.has("amb_city_day") and not a._streams.has("amb_walla"), "no owner layer without the owner's files")
 	# campus by day: cicadas fade in
 	roam.set("at", Vector3(0.0, 0.0, 0.0))

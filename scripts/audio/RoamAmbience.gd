@@ -132,7 +132,7 @@ func _new_emitter() -> AudioStreamPlayer3D:
 
 ## The beds on one worker task (and the owner layers' files, read there too).
 func _start_build() -> void:
-	var names: Array = AmbienceSynth.BEDS.duplicate()
+	var names: Array = AmbienceSynth.BEDS + AmbienceSynth.SHOTS   # the jokes' one-shots too (AudioJokes.shot_stream)
 	var files: Dictionary = {}
 	for l: String in OWNER_LAYERS:
 		var f: String = WeaponAudio.owner_file(l)
