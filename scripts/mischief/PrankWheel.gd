@@ -88,7 +88,7 @@ static func key_label() -> String:
 
 func blocked() -> bool:
 	var b: MischiefBook = book()
-	if b == null or not b.armed() or b.modal_open() or roam == null or not is_instance_valid(roam):
+	if b == null or not b.armed() or b.modal_open() or b.in_room() or roam == null or not is_instance_valid(roam):
 		return true
 	if roam.has_method("mayhem_blocked") and bool(roam.call("mayhem_blocked")):
 		return true

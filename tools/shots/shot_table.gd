@@ -1120,6 +1120,20 @@ const SHOTS: Array = [
 	{"id": "fight2_brute", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(0.0, 1.9, 2.4), "look": Vector3(0.0, 1.0, -1.7), "fov": 55.0, "hud": true, "settle": 240, "closes": true,
 		"steps": [["call", "", "show_view", ["brute"]]],
 		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The brute beside a clone: one size up, no stagger from a jab"},
+	# --- w10-mischief2 ---
+	# The Sổ tay's two new pages (spec 9.3): the street page with two lines stamped, the campus page with two
+	{"id": "notebook_street", "group": "w10-mischief2", "scene": "story", "beat": "d4_canteen", "history": true, "ranks": RANKS, "session": "mischief2_phone",
+		"cam": "player", "hud": true, "tp": ["a:canteen", 1.2, 0, -5.5], "face": ["a:canteen", 0, 0, 0],
+		"steps": [["prank", "mark", "loa_phuong,siuuu_sanh,bam_chuong,domino,dua_xe_buyt"]],
+		"late": [["prank", "page", "street"], ["call", "sr.phone", "open"], ["call", "sr.phone", "show_page", ["notebook"]]],
+		"after": [["call", "sr.phone", "close"], ["prank", "page", "be6"]],
+		"place": "FPTU canteen marker", "desc": "The Sổ tay street page (Wave 10): its lines, Domino xe máy stamped (Đua với xe buýt below the fold)"},
+	{"id": "notebook_campus", "group": "w10-mischief2", "scene": "story", "beat": "d4_canteen", "history": true, "ranks": RANKS, "session": "mischief2_phone",
+		"cam": "player", "hud": true, "tp": ["a:canteen", 1.2, 0, -5.5], "face": ["a:canteen", 0, 0, 0],
+		"steps": [["prank", "mark", "loa_phuong,siuuu_sanh,bam_chuong,domino,dua_xe_buyt,vo_chuoi,xin_via,trong_truong"]],
+		"late": [["prank", "page", "campus"], ["call", "sr.phone", "open"], ["call", "sr.phone", "show_page", ["notebook"]]],
+		"after": [["call", "sr.phone", "close"], ["prank", "page", "be6"]],
+		"place": "FPTU canteen marker", "desc": "The Sổ tay campus page (Wave 10): eight lines, Xin vía Cóc Vàng and Trống trường stamped"},
 	# --- w10-home --- (BE6 home: the podium, the lobby, the playground; "be6_door" points are spawn = door + 6 fwd)
 	{"id": "home_forecourt_day", "group": "w10-home", "tod": "morning", "cam": "free", "tp": ["be6_door", 0, 0, 8], "pos": ["be6_door", -16, 2.4, 16], "look": ["be6_door", 4, 2.6, -5], "fov": 70.0,
 		"place": "BE6 forecourt", "desc": "The BE6 podium, canopy, booth and lift annex from the street, morning"},

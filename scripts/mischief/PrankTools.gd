@@ -165,6 +165,7 @@ func _check_peel(peel: Node3D) -> bool:
 func _slipped(what: String, at: Vector3, who: Node3D) -> void:
 	slips[what] = int(slips[what]) + 1
 	book.sound("slide", at, 0.0)
+	book.slipped.emit(what, at, who)
 	if who and what == "ped":
 		book.later_for(who, 0.6, func(x: Node3D) -> void: book.say(x, "Ai ăn chuối vứt bậy vậy?!", 2.2))
 	var w: WantedDirector = book.wanted()
