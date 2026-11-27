@@ -151,6 +151,8 @@ func can_start(id: String) -> bool:
 	var sp: Dictionary = spot(id)
 	if sp.is_empty() or current != null or roam == null:
 		return false
+	if RoamEvents.running(roam):
+		return false   # w10-world2: a roadside story is playing
 	if story_active() and int(director.get("day")) < 1:
 		return false
 	if story != null and not story_active():
