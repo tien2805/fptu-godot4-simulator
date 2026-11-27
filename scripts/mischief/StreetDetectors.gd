@@ -1,10 +1,10 @@
 # File: res://scripts/mischief/StreetDetectors.gd
 # The street page of the notebook (Wave 10 stream mischief2, spec 2026-11-17-waves-8-9-master-design.md 9.3, "Trang
-# đường phố", 850 CV). Detectors in the PrankDetectors pattern (arm / tick at the book's 2 Hz / signals, fire = tick_off),
-# each with its own reaction (react(ctx), called by PrankReactions.play):
+# đường phố", 850 CV). Detectors in the PrankDetectors pattern (arm / tick at the book's 2 Hz / signals, fire =
+# tick_off), each with its own reaction (react(ctx), called by PrankReactions.play):
 #   VoChuoi    three people slip on the player's peels (MischiefBook.slipped, from PrankTools), at least one an Officer
-#   KetXe      six or more RoamTraffic vehicles stopped in a queue within 40 m, one of them held by the player or his bike,
-#              for 10 s
+#   KetXe      six or more RoamTraffic vehicles stopped in a queue within 40 m, one of them held by the player or his
+#              bike, for 10 s
 #   SauRieng   one stink cloud (WeaponDirector.mayhem "durian", its 6 s) holding five or more stopped vehicles at once
 #   AnVa       the emote "Nằm ăn vạ" within 6 m in front of a vehicle under 15 km/h, with five bystanders filming
 #              (Pedestrian react "film", which EmoteEffects.gather starts)
@@ -14,7 +14,8 @@
 #              canal (MapData.water) before she catches you, on foot
 #   DuaXeBuyt  by a bus stop (BusStops.stops) a scripted VèoBus pulls in, then leaves for the nearest stop 250 to 1200 m
 #              away on its RoadNav route at 11 m/s; reach that stop first
-# Reads RoamTraffic's public fields only (vehicles, vehicles_near, Vehicle.speed / blocked_by / dir / pos / body / kind).
+# Reads RoamTraffic's public fields only (vehicles, vehicles_near, Vehicle.speed / blocked_by / dir / pos / body /
+# kind).
 class_name StreetDetectors
 extends RefCounted
 
@@ -578,7 +579,7 @@ class CuopChoi extends PrankDetectors.Detector:
 ## scripted VèoBus (PropBuilder.build_bus, not a RoamTraffic vehicle) stands at the stop, leaves DOOR_S s later for the
 ## nearest other stop TARGET_MIN to TARGET_MAX m away on its RoadNav route at BUS_V m/s; reaching WIN_M of that stop
 ## first ticks the line. The bus moves every frame only while it runs (the book's advance); the checks run at 2 Hz.
-## No new bus once the line is done.
+## No new bus once the line is done, and none while the street page is closed.
 class DuaXeBuyt extends PrankDetectors.Detector:
 	const START_M: float = 12.0
 	const WAIT_S: float = 1.0
@@ -627,7 +628,8 @@ class DuaXeBuyt extends PrankDetectors.Detector:
 		var q := Vector2(p.x, p.z)
 		match state:
 			"idle":
-				if done() or book.clock < cool_until:
+				if done() or book.clock < cool_until or not MischiefBook.page_open("street"):
+					near_t = 0.0                  # a closed street page: no bus, no hint (review S6)
 					return
 				var s: Dictionary = _stop_near(q)
 				near_t = near_t + MischiefBook.TICK_S if not s.is_empty() else 0.0

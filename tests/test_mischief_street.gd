@@ -47,7 +47,7 @@ func _initialize() -> void:
 
 
 func _sections() -> Array[Callable]:
-	return [_rows, _refuse, _vo, _ket, _sau, _anva, _satnut, _domino, _domino_hit, _cuop, _bus, _bus_lost]
+	return [_rows, _refuse, _vo, _ket, _sau, _anva, _satnut, _domino, _domino_hit, _domino_road, _domino_locked, _cuop, _bus, _bus_lost, _bus_locked]
 
 
 func _process(_d: float) -> bool:
@@ -346,22 +346,82 @@ func _cine_gap(q: Vector2) -> float:
 	return best
 
 
-## Four rows (both BE6 rows, Chợ Gò Công, the FPTU gate) of eight; [E] kicks an end bike: they fall one by one, two
-## stars, the line; refused inside the room; a fallen row stands up again once the player is away.
+## The baked stage box holding q (0.6 m margin), else "".
+func _stage_box(q: Vector2) -> String:
+	for key: Variant in CineStageBake.TABLE.keys():
+		var e: Array = CineStageBake.TABLE[key]
+		if e.is_empty():
+			continue
+		var parts: PackedStringArray = String(key).split("|")
+		var sz: PackedStringArray = parts[3].split(",")
+		var loc: Vector3 = CineStage.entry_xf(e).affine_inverse() * Vector3(q.x, 0.0, q.y)
+		if absf(loc.x) < float(sz[0]) * 0.5 + 0.6 and absf(loc.z) < float(sz[1]) * 0.5 + 0.6:
+			return parts[0]
+	return ""
+
+
+## The carriageway segments (roads with lanes) within r of c: [a, b, half width].
+func _road_segs(c: Vector2, r: float) -> Array:
+	var out: Array = []
+	for rd: Dictionary in roam.md.roads():
+		if int(rd.get("lanes", 0)) <= 0:
+			continue
+		var pts: PackedVector2Array = MapData.poly(rd.get("points", []))
+		for i: int in range(pts.size() - 1):
+			if Geometry2D.get_closest_point_to_segment(c, pts[i], pts[i + 1]).distance_to(c) < r:
+				out.append([pts[i], pts[i + 1], float(rd.get("width", 6.0)) * 0.5])
+	return out
+
+
+## How far q is from the nearest carriageway edge (negative: on it).
+func _road_gap(q: Vector2, segs: Array) -> float:
+	var best: float = INF
+	for sg: Array in segs:
+		best = minf(best, Geometry2D.get_closest_point_to_segment(q, sg[0], sg[1]).distance_to(q) - float(sg[2]))
+	return best
+
+
+## Three rows (both BE6 rows, Chợ Gò Công) of eight: every bike 1 m or more off the carriageway; in BE6 no bike in a stage
+## box, a keep-clear circle or BE6Home.keepout; Chợ Gò Công 45 m from every stage point. [E] kicks an end bike: they
+## fall one by one, two stars, the line; refused inside the room; a fallen row stands up again once the player is away.
 func _domino() -> void:
 	print("  domino")
 	var d: StreetDetectors.Domino = book.detector("domino")
 	var rows: DominoRows = d.rows if d else null
-	if not _check(rows != null and rows.rows.size() == 4, "domino: four rows (%d)" % (rows.rows.size() if rows else -1)):
+	if not _check(rows != null and rows.rows.size() == 3, "domino: three rows (%d)" % (rows.rows.size() if rows else -1)):
 		return
+	var bad: Array[String] = []
 	for r: int in rows.rows.size():
 		var c: Vector3 = rows.rows[r]["centre"]
+		var nm: String = String(rows.rows[r]["name"])
 		_check((rows.rows[r]["stand"] as Array).size() == DominoRows.BIKES, "domino: eight bikes in row %d" % r)
-		_check(_cine_gap(Vector2(c.x, c.z)) >= DominoRows.MIN_CINE_M, "domino: row %s keeps %.0f m from the stages (%.1f)" % [String(rows.rows[r]["name"]), DominoRows.MIN_CINE_M, _cine_gap(Vector2(c.x, c.z))])
-	var be6: Array[Vector3] = BE6Site.bike_rows()
-	_check(MischiefBook.flat(rows.rows[0]["centre"], be6[0]) < 0.01 and MischiefBook.flat(rows.rows[1]["centre"], be6[1]) < 0.01, "domino: the BE6 rows stand at BE6Site.bike_rows()")
+		var segs: Array = _road_segs(Vector2(c.x, c.z), 60.0)
+		for k: int in DominoRows.BIKES:
+			var bp: Vector3 = rows.bike_pos(r, k)
+			var q := Vector2(bp.x, bp.z)
+			var rg: float = _road_gap(q, segs)
+			if rg < 1.0:
+				bad.append("%s/%d road %.2f" % [nm, k, rg])
+			if nm.begins_with("be6"):
+				var box: String = _stage_box(q)
+				if box != "" or BE6Site.in_keep_clear(bp):
+					bad.append("%s/%d stage %s" % [nm, k, box])
+				var i: int = 0
+				for ko: Array in BE6Home.keepout(roam.md):
+					if q.distance_to(ko[0]) < float(ko[1]):
+						bad.append("%s/%d home disc %d" % [nm, k, i])
+					i += 1
+			elif _cine_gap(q) < 45.0:
+				bad.append("%s/%d cine %.1f" % [nm, k, _cine_gap(q)])
+	_check(bad.is_empty(), "domino: every bike off the road and clear of the stages and home: %s" % str(bad))
+	var f: Vector3 = BE6Site.fwd()
+	_check(MischiefBook.flat(rows.rows[0]["centre"], BE6Site.raw("bike_row_1") - f * DominoRows.BE6_BACK) < 0.01
+		and MischiefBook.flat(rows.rows[1]["centre"], BE6Site.raw("bike_row_2") - f * DominoRows.BE6_BACK) < 0.01,
+		"domino: the BE6 rows stand at BE6Site's bike rows, BE6_BACK toward the tower")
 	_check(MischiefBook.flat(rows.rows[2]["centre"], Vector3(1962.7, 0.0, -83.0)) < 25.0, "domino: a row by the Chợ Gò Công stop")
-	_check(MischiefBook.flat(rows.rows[3]["centre"], Vector3(16.1, 0.0, 99.5)) < 25.0, "domino: a row by the FPTU main gate")
+	var dm: Vector3 = rows.rows[2]["centre"]
+	var plan: Vector2 = DominoRows.SITES[0][1]
+	_check(Vector2(dm.x, dm.z).distance_to(plan) < 0.001, "domino: the roam's free spot gives a row its height only (review M7)")
 	var axis: Vector3 = rows.rows[2]["axis"]
 	var end0: Vector3 = rows.bike_pos(2, 0)
 	tpc.teleport(end0 - axis * 0.9, 0.0)
@@ -390,12 +450,27 @@ func _domino() -> void:
 	_check(not rows.fallen(2) and rows.bike_xform(2, 0).basis.y.y > 0.999, "domino: the row stands up again with the player away")
 
 
-## The bike through a row at 30 km/h or more topples it; slower does not.
+## The bike through an end bike at 30 km/h or more topples the row; slower does not; through its middle, or past it 1.2 m
+## beyond the end bike, it does not.
 func _domino_hit() -> void:
 	print("  domino (hit)")
 	var rows: DominoRows = (book.detector("domino") as StreetDetectors.Domino).rows
-	var bs: Basis = rows.rows[3]["basis"]
-	var end0: Vector3 = rows.bike_pos(3, 0)
+	var bs: Basis = rows.rows[2]["basis"]
+	var end0: Vector3 = rows.bike_pos(2, 0)
+	var mid: Vector3 = (rows.bike_pos(2, 3) + rows.bike_pos(2, 4)) * 0.5
+	roam.mounted = true
+	fbike.current_speed_ms = 50.0 / 3.6
+	for path: Array in [[mid + bs.z * 4.0, mid - bs.z * 4.0], [end0 - bs.x * 1.2 + bs.z * 4.0, end0 - bs.x * 1.2 - bs.z * 4.0]]:
+		roam.mounted = false
+		_steps(0.3)
+		roam.mounted = true
+		fbike.global_position = path[0]
+		_steps(0.3)
+		fbike.global_position = path[1]
+		_steps(0.3)
+	_check(rows.topples == 0, "domino: 50 km/h through the middle of a row, or 1.2 m past its end bike, topples nothing")
+	roam.mounted = false
+	_steps(0.3)
 	roam.mounted = true
 	fbike.global_position = end0 + bs.z * 4.0
 	fbike.current_speed_ms = 20.0 / 3.6
@@ -408,9 +483,65 @@ func _domino_hit() -> void:
 	_steps(0.3)
 	fbike.global_position = end0 - bs.z * 4.0
 	_steps(0.3)
-	_check(rows.topples == 1 and String(rows.rows[3]["state"]) != "stand", "domino: 35 km/h through the end bike topples the row")
+	_check(rows.topples == 1 and String(rows.rows[2]["state"]) != "stand", "domino: 35 km/h through the end bike topples the row")
 	_steps(3.0)
-	_check(_done("domino") and rows.fallen(3), "domino: the hit row falls, the line is done")
+	_check(_done("domino") and rows.fallen(2), "domino: the hit row falls, the line is done")
+	roam.mounted = false
+	fbike.current_speed_ms = 0.0
+
+
+## Review B2: riding out of the spawn on the spawn road (every lane of every carriageway near BE6, kerb to kerb, both
+## ways, at 60 km/h) never topples a BE6 row.
+func _domino_road() -> void:
+	print("  domino (spawn road)")
+	var rows: DominoRows = (book.detector("domino") as StreetDetectors.Domino).rows
+	var sp: Vector3 = BE6Site.spawn().origin
+	var segs: Array = _road_segs(Vector2(sp.x, sp.z), 90.0)
+	_check(not segs.is_empty(), "domino: a carriageway by the spawn")
+	fbike.current_speed_ms = 60.0 / 3.6
+	var rides: int = 0
+	for sg: Array in segs:
+		var a: Vector2 = sg[0]
+		var b: Vector2 = sg[1]
+		var dir: Vector2 = (b - a).normalized()
+		var nrm := Vector2(-dir.y, dir.x)
+		for off: float in [-float(sg[2]) + 0.3, -float(sg[2]) * 0.5, 0.0, float(sg[2]) * 0.5, float(sg[2]) - 0.3]:
+			for way: int in [1, -1]:
+				var p0: Vector2 = (a if way > 0 else b) + nrm * off
+				var p1: Vector2 = (b if way > 0 else a) + nrm * off
+				roam.mounted = false
+				_steps(0.3)
+				roam.mounted = true
+				var n: int = maxi(1, int(ceil(p0.distance_to(p1) / (60.0 / 3.6 * 0.25))))
+				for i: int in n + 1:
+					var q: Vector2 = p0.lerp(p1, float(i) / float(n))
+					fbike.global_position = Vector3(q.x, 0.0, q.y)
+					_steps(0.25, 0.25)
+				rides += 1
+	roam.mounted = false
+	fbike.current_speed_ms = 0.0
+	print("  spawn road: %d carriageway segments, %d rides, %d topples" % [segs.size(), rides, rows.topples])
+	_check(rides > 0 and rows.topples == 0, "domino: %d rides along the spawn road topple nothing (%d)" % [rides, rows.topples])
+
+
+## Review B2 / S6: on a closed street page no kick, no hit.
+func _domino_locked() -> void:
+	print("  domino (closed page)")
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_street_locked_%d.cfg" % n_profile)
+	var rows: DominoRows = (book.detector("domino") as StreetDetectors.Domino).rows
+	_check(not MischiefBook.page_open("street") and not rows.can_topple(2), "domino: a closed page, no topple")
+	var end0: Vector3 = rows.bike_pos(2, 0)
+	tpc.teleport(end0 - (rows.rows[2]["axis"] as Vector3) * 0.9, 0.0)
+	_check(String(Interact.best(tpc.global_position, false, roam).get("label", "")) != DominoRows.KICK_LABEL, "domino: a closed page offers no kick")
+	var bs: Basis = rows.rows[2]["basis"]
+	roam.mounted = true
+	fbike.current_speed_ms = 40.0 / 3.6
+	fbike.global_position = end0 + bs.z * 4.0
+	_steps(0.3)
+	fbike.global_position = end0 - bs.z * 4.0
+	_steps(0.3)
+	_check(rows.topples == 0, "domino: a closed page, a hit topples nothing")
 	roam.mounted = false
 	fbike.current_speed_ms = 0.0
 
@@ -526,6 +657,15 @@ func _bus_lost() -> void:
 	_check(d.state == "idle" and d.bus == null, "dua_xe_buyt: a cinematic takes the bus away")
 	(roam.cine_player as Node).free()
 	roam.cine_player = null
+
+
+## Review S6: on a closed street page no bus pulls in, no hint.
+func _bus_locked() -> void:
+	print("  dua_xe_buyt (closed page)")
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("profile_street_bus_locked_%d.cfg" % n_profile)
+	var d: StreetDetectors.DuaXeBuyt = book.detector("dua_xe_buyt")
+	_check(not _bus_start(d) and d.bus == null and d.state == "idle", "dua_xe_buyt: a closed page, no bus")
 
 # ---------------------------------------------------------------------------
 func _finish() -> void:

@@ -2,16 +2,18 @@
 # "Domino xe máy" (Wave 10 stream mischief2, spec 2026-11-17-waves-8-9-master-design.md 9.3, plan
 # docs/superpowers/plans/2026-11-26-w10-mischief2.md T2): rows of BIKES parked scooters that fall one by one like
 # dominoes. A child of MischiefBook, made by StreetDetectors.Domino; the book's advance(dt) drives it.
-#   Sites (SITES): BE6Site.bike_rows() (both rows of the BE6 forecourt, BE6Site.BIKE_GAP apart along fwd; home places
-#   no bikes there), the Chợ Gò Công stop (a kerb spot 11 m from the stop, beside its side road) and the FPTU main gate
-#   (the D1 kerb 12 m out of the gate, outside the campus plot and the Landmarks gate disc). Every site keeps
-#   MIN_CINE_M from the baked cinematic stage points (the BE6 rows: BE6Site's own keep-clear placement).
-#   Mesh: one MultiMesh for the paint and one for the rest of a row (the FPTUCampusBuilder.BIKE_PARTS scooter merged into
-#   two vertex-coloured meshes, built once), no colliders. visibility_range_end VIS_M.
-#   A topple: the bike rides through a row at HIT_KMH or more (the segment it covered since the last 4 Hz tick passes
-#   within HIT_R of a bike), or [E] "Đá đổ hàng xe" at an end bike on foot (Interact). The row falls from the nearer
-#   end, bike after bike every STEP_S, each clank a step higher; an owner runs out: "Xe tao!!!"; two stars
-#   (WantedDirector, up to STAR_HEAT[1]). Signal toppled(row, how) (the Domino detector ticks the line on it).
+#   Sites: the two BE6 rows (BE6Site.raw("bike_row_1/2") moved BE6_BACK m toward the tower: every bike at least 1 m
+#   off the carriageway of the real road table; home places no bikes there) and the Chợ Gò Công stop (SITES: a kerb
+#   spot 11 m from the stop, beside its side road). The roam's find_free_spot only gives a row its ground height (y),
+#   never moves it. No row lies in a baked stage box or a keep-clear circle; the rows hide on the frame a cut starts
+#   (MischiefBook.scene_cut). tests/test_mischief_street.gd checks the road gap, the boxes and BE6Home.keepout.
+#   Mesh: one MultiMesh for the paint and one for the rest of a row (the FPTUCampusBuilder.BIKE_PARTS scooter merged
+#   into two vertex-coloured meshes, built once), no colliders. visibility_range_end VIS_M.
+#   A topple (the street page open): the bike rides into an END bike of a row at HIT_KMH or more (the segment it
+#   covered since the last 4 Hz tick enters HIT_BOX around bike 0 or bike BIKES - 1), or [E] "Đá đổ hàng xe" at an
+#   end bike on foot (Interact). A ride along a road beside a row, or through its middle, topples nothing. The row
+#   falls from the hit end, bike after bike every STEP_S, each clank a step higher; an owner runs out: "Xe tao!!!"; two
+#   stars (WantedDirector, up to STAR_HEAT[1]). Signal toppled(row, how) (the Domino detector ticks the line on it).
 #   A fallen row stands up again RESET_S later once the player is AWAY_M away.
 # Work: a 4 Hz tick (TICK_S), per frame only while a row falls. Hidden while MischiefBook.cut_active() (a cinematic,
 # a story mission); refused while MischiefBook.refused() (the room, mayhem_blocked, the bike's other refusals).
@@ -24,7 +26,9 @@ signal toppled(row: int, how: String)
 const BIKES: int = 8
 const GAP: float = 0.9
 const HIT_KMH: float = 30.0
-const HIT_R: float = 1.3
+## The hit box around an end bike, in the row's frame: x along the row, y along the bike (nose and tail).
+const HIT_BOX: Vector2 = Vector2(0.8, 1.35)
+const HIT_STEP: float = 0.2
 const KICK_R: float = 1.9
 const STEP_S: float = 0.22
 const FALL_S: float = 0.3
@@ -34,14 +38,16 @@ const RESET_S: float = 40.0
 const AWAY_M: float = 35.0
 const TICK_S: float = 0.25
 const VIS_M: float = 90.0
-const MIN_CINE_M: float = 8.0
+## The BE6 rows sit this far toward the tower from BE6Site's bike_row points (their nose ends stay 1 m off the road;
+## 2.4 m and more reach home's podium keepout).
+const BE6_BACK: float = 2.2
 const OWNER_LINE: String = "Xe tao!!!"
 const KICK_LABEL: String = "Đá đổ hàng xe"
-## Map sites outside BE6: [name, centre (map x, z), row axis (map x, z)]. Measured on the map (road kerb, building
-## clearance, the stage points); tests/test_mischief_street.gd checks them.
+## Map sites outside BE6: [name, centre (map x, z), row axis (map x, z)]. Measured on the map (road kerb 1.26 m,
+## building clearance, 45 m from every stage point); tests/test_mischief_street.gd checks them. (The FPTU gate row of
+## the first build was dropped: its kerb lies under 45 m from the gate's stage points.)
 const SITES: Array = [
-	["cho_go_cong", Vector2(1954.2, -76.0), Vector2(0.63255, 0.774519)],
-	["fptu_gate", Vector2(18.8, 111.2), Vector2(-0.742268, -0.670103)],
+	["cho_go_cong", Vector2(1954.51, -76.253), Vector2(0.63255, 0.774519)],
 ]
 const PART_COLS: Dictionary = {
 	"tire": Color("#15181C"), "steel": Color("#9AA3AD"), "dark": Color("#23262B"), "lamp": Color("#FFF4C2"),
@@ -69,7 +75,7 @@ static func planned() -> Array:
 	var out: Array = []
 	var f: Vector3 = BE6Site.fwd()
 	for k: int in [1, 2]:
-		out.append(["be6_%d" % k, BE6Site.raw("bike_row_%d" % k), f])
+		out.append(["be6_%d" % k, BE6Site.raw("bike_row_%d" % k) - f * BE6_BACK, f])
 	for s: Array in SITES:
 		var c: Vector2 = s[1]
 		var a: Vector2 = s[2]
@@ -81,16 +87,13 @@ func _ready() -> void:
 	name = "DominoRows"
 	_build_meshes()
 	var roam: Node = book.roam if book else null
-	var be6: Array[Vector3] = BE6Site.bike_rows(roam)
 	var plan: Array = planned()
 	for i: int in plan.size():
 		var centre: Vector3 = plan[i][1]
-		if i < 2:
-			centre = be6[i]
-		elif roam != null and roam.has_method("find_free_spot"):
+		if roam != null and roam.has_method("find_free_spot"):
 			var s: Variant = roam.call("find_free_spot", centre, 0.0, 3)
 			if s is Vector3:
-				centre = s
+				centre.y = (s as Vector3).y          # the ground height only: the measured spot stays
 		_add_row(String(plan[i][0]), centre, plan[i][2], i)
 	if book:
 		book.scene_cut.connect(_on_cut)
@@ -205,7 +208,7 @@ static func _merge(paint: bool) -> ArrayMesh:
 # ---------------------------------------------------------------------------
 func can_topple(r: int) -> bool:
 	return r >= 0 and r < rows.size() and String(rows[r]["state"]) == "stand" and not _hidden and book != null \
-		and is_instance_valid(book) and book.armed() and not book.refused()
+		and is_instance_valid(book) and book.armed() and not book.refused() and MischiefBook.page_open("street")
 
 
 ## [E] at an end bike (on foot): the row falls away from the kicker.
@@ -305,25 +308,32 @@ func _tick() -> void:
 			_stand_up(r)
 
 
+## The bike's path since the last tick hits a row when a point of it (sampled every HIT_STEP m) lies in the box of an
+## end bike: HIT_BOX.x along the row (the bike's half width and a rider), HIT_BOX.y along the bike (its half length and
+## a rider). A ride along a road beside the row, or through its middle, hits nothing.
 func _check_hit(p0: Vector3, p1: Vector3) -> void:
-	var a := Vector2(p0.x, p0.z)
-	var b := Vector2(p1.x, p1.z)
+	var n: int = maxi(1, int(ceil(MischiefBook.flat(p0, p1) / HIT_STEP)))
 	for r: int in rows.size():
 		if String(rows[r]["state"]) != "stand":
 			continue
 		var c: Vector3 = rows[r]["centre"]
-		if Geometry2D.get_closest_point_to_segment(Vector2(c.x, c.z), a, b).distance_to(Vector2(c.x, c.z)) > GAP * BIKES * 0.5 + HIT_R:
+		var a := Vector2(p0.x, p0.z)
+		var b := Vector2(p1.x, p1.z)
+		var reach: float = GAP * BIKES * 0.5 + HIT_BOX.length()
+		if Geometry2D.get_closest_point_to_segment(Vector2(c.x, c.z), a, b).distance_to(Vector2(c.x, c.z)) > reach:
 			continue
-		var best: int = -1
-		var bd: float = HIT_R
-		for k: int in BIKES:
-			var q: Vector3 = bike_pos(r, k)
-			var d: float = Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.z), a, b).distance_to(Vector2(q.x, q.z))
-			if d <= bd:
-				bd = d
-				best = k
-		if best >= 0:
-			topple(r, 1 if best < BIKES / 2 else -1, "hit")
+		var inv: Transform3D = Transform3D(rows[r]["basis"], c).affine_inverse()
+		for k: int in [0, BIKES - 1]:                  # only an end bike starts the fall
+			var e: Vector3 = ((rows[r]["stand"] as Array)[k] as Transform3D).origin
+			var hit: bool = false
+			for i: int in n + 1:
+				var q: Vector3 = inv * p0.lerp(p1, float(i) / float(n))
+				if absf(q.x - e.x) <= HIT_BOX.x and absf(q.z - e.z) <= HIT_BOX.y:
+					hit = true
+					break
+			if hit:
+				topple(r, 1 if k == 0 else -1, "hit")
+				break
 
 
 func _animate(r: int) -> void:
