@@ -25,8 +25,9 @@
 #     the whole crossing checked ahead (now and 0.4 s later), unread = the beams as they are now (a warn looks dark, a
 #     sweep's way is not followed), 15 % wrong = judged 0.7 s early; it goes after the reaction;
 #   - showroom sneaker: the zigzag through the display walls' gaps at 2.3 m/s (no footstep noise), every leg judged against
-#     the guards' real sight: read 65 % = his patrol followed ahead with a margin, unread = as now, 15 % goes anyway; seen:
-#     the gun bot on the showroom's grid, then the lift;
+#     the guards' real sight: read 65 % = his patrol followed ahead with a margin, unread = as now, 15 % goes anyway;
+#     Thường's caught window (MissionTowerStealth.CATCH_S) read 65 % and not wrong 85 %: after the reaction a sprint back
+#     to the leg's start, else it walks on; slipped (or Dễ): the gun bot on the showroom's grid, then the lift;
 #   - forklift (sim_day3's joust, ported as _forklift): out of his charges after the reaction, rams a stalled / forks-up
 #     boss when it fits;
 #   - rider (sim_bike_chase_d2's sloppy bot on the deck ring, ported as _parking): kicks in reach, dodges the wind-ups it
@@ -170,6 +171,8 @@ func _run(mission: String, s: int) -> Dictionary:
 	pk_lost = 0.0
 	pk_min = 999.0
 	pk_tele = 0
+	e_shots = 0
+	e_hits = 0
 	_reset_bot()
 	while not done_flag and fails < MAX_TRIES:
 		await physics_frame
@@ -208,6 +211,8 @@ func _run(mission: String, s: int) -> Dictionary:
 	var info: String = " fails at %s" % str(causes) if not causes.is_empty() else ""
 	for k2: Variant in info_d.keys():
 		info += " %s=%s" % [str(k2), str(info_d[k2])]
+	if mission == "mannequins":
+		info += " e_shots=%d e_hits=%d" % [e_shots, e_hits]
 	if mission == "parking":
 		info += " stab_lost=%.0f stab_min=%.0f tele=%d" % [pk_lost, pk_min, pk_tele]
 	if not st.is_empty():
@@ -550,6 +555,7 @@ func _extra_reset() -> void:
 	n_judged = false
 	n_go_t = -1.0
 	n_seen_said = false
+	n_caught = false
 	v_plan.clear()
 	v_t = 0.0
 	if m and m is MissionBossGuns:
@@ -1319,6 +1325,12 @@ var n_go_t: float = -1.0
 var n_read: bool = true
 var n_wrong: bool = false
 var n_seen_said: bool = false
+## Thường's caught window (w10-d7sneak): read 65 % and not wrong 85 % = after the reaction it sprints back to the leg's
+## start (behind the wall it judged the leg from); else it walks on.
+var n_caught: bool = false
+var n_c_read: bool = false
+var n_c_go: float = 0.0
+var n_c_back := Vector3.ZERO
 
 
 func _n_pt(i: int) -> Vector3:
@@ -1406,6 +1418,21 @@ func _showroom() -> void:
 			to.y = 0.0
 			print("        guard at %s fwd %s d %.1f ang %.0f patrol %d i %d wait %.1f" % [str(tw.level.floor_xf("mannequins").affine_inverse() * g.feet()),
 				str(g.forward()), to.length(), rad_to_deg(g.forward().angle_to(to.normalized())), g.patrol.size(), int(g.get("_patrol_i")), float(g.get("_wait"))])
+	if mn.catch_t >= 0.0:
+		if not n_caught:
+			n_caught = true
+			n_c_read = _reads() and not _wrong()
+			n_c_go = _react()
+			n_c_back = _n_pt(n_i - 1) if n_i > 0 else (mn.pts["start"] as Vector3)
+			if verbose:
+				print("      caught window at wp %d read %s" % [n_i, str(n_c_read)])
+		if n_c_read:
+			n_c_go -= DT
+			if n_c_go <= 0.0:
+				_step_to(n_c_back, ThirdPersonController.SPRINT_SPEED)
+		elif n_moving and n_i < N_PATH.size():
+			_step_to(_n_pt(n_i), N_SPEED)
+		return
 	if mn.spotted and not f.alive().is_empty():
 		_gun(f)
 		return
