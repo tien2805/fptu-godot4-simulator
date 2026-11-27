@@ -167,6 +167,11 @@ var build_ms: float = 0.0
 var main_ms: float = 0.0
 var _t0: int = 0
 var _task: int = -1
+## Wave 10 (plan task 9): set when the layer is freed while its worker still builds (PREDELETE); the worker stops at its
+## next phase, building, front, street or cell, so the wait in PREDELETE is a few ms instead of the rest of the build.
+var _abort: bool = false
+## How long the last PREDELETE waited for its worker, in ms (-1 until one waited; test hook).
+static var predelete_wait_ms: float = -1.0
 var _built: bool = false
 var _market_geo: Array = []
 var _fence_avoid: Array = []                  # [[centre, radius]] the gap fences keep out of
@@ -278,8 +283,11 @@ func is_built() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
+		var tw: int = Time.get_ticks_usec()
+		_abort = true
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+		predelete_wait_ms = float(Time.get_ticks_usec() - tw) / 1000.0
 
 
 ## True when the map-plane point is in the street layer's scope: the vinhomes disc (+ VIN_MARGIN), within VGP_REACH of a
@@ -556,43 +564,83 @@ func _build_data(threaded: bool) -> void:
 	var ms: Dictionary = {}
 	_prep_buildings()
 	t = _lap(ms, "_prep_buildings", t)
+	if _abort:
+		return
 	_prep_areas()
 	t = _lap(ms, "_prep_areas", t)
+	if _abort:
+		return
 	_prep_streets()
 	t = _lap(ms, "_prep_streets", t)
+	if _abort:
+		return
 	_prep_route()
 	t = _lap(ms, "_prep_route", t)
+	if _abort:
+		return
 	_find_fronts()
 	t = _lap(ms, "_find_fronts", t)
+	if _abort:
+		return
 	_build_sv_items()
 	t = _lap(ms, "_build_sv_items", t)
+	if _abort:
+		return
 	_build_infill()
 	t = _lap(ms, "_build_infill", t)
+	if _abort:
+		return
 	for f: Dictionary in _fronts:
+		if _abort:
+			return
 		_dress_front(f)
 	t = _lap(ms, "_dress_fronts", t)
+	if _abort:
+		return
 	_build_power_lines()
 	t = _lap(ms, "_build_power_lines", t)
+	if _abort:
+		return
 	_build_junction()
 	t = _lap(ms, "_build_junction", t)
+	if _abort:
+		return
 	_build_banners()
 	t = _lap(ms, "_build_banners", t)
+	if _abort:
+		return
 	_build_billboards()
 	t = _lap(ms, "_build_billboards", t)
+	if _abort:
+		return
 	_build_nx_east()
 	t = _lap(ms, "_build_nx_east", t)
+	if _abort:
+		return
 	_build_lanes_places()
 	t = _lap(ms, "_build_lanes_places", t)
+	if _abort:
+		return
 	_build_gap_fences()
 	t = _lap(ms, "_build_gap_fences", t)
+	if _abort:
+		return
 	_build_ginza()
 	t = _lap(ms, "_build_ginza", t)
+	if _abort:
+		return
 	_build_market()
 	t = _lap(ms, "_build_market", t)
+	if _abort:
+		return
 	_build_poi_signs()
 	t = _lap(ms, "_build_poi_signs", t)
+	if _abort:
+		return
 	_clip_cells()
 	t = _lap(ms, "_clip_cells", t)
+	if _abort:
+		return
 	stats["phase_ms"] = ms
 	if threaded:
 		call_deferred("_finish_build")
@@ -743,6 +791,8 @@ func _prep_keep(extra_keep: Array) -> void:
 func _prep_buildings() -> void:
 	_bld = BldIndex.new(HASH_M)
 	for b: Dictionary in md.buildings():
+		if _abort:
+			return
 		var raw: Array = b.get("outer", [])
 		if raw.is_empty():
 			continue
@@ -968,6 +1018,8 @@ func _find_fronts() -> void:
 	var be6: Variant = md.landmark("be6_center")
 	var be6_c: Vector2 = Vector2(float(be6[0]), float(be6[1])) if be6 is Array else Vector2(INF, INF)
 	for i: int in range(_bld.polys.size()):
+		if _abort:
+			return
 		var id: int = _bld.ids[i]
 		var b: Dictionary = _bld_by_id[id]
 		var style: String = str(b.get("style", ""))
@@ -2698,6 +2750,8 @@ func _build_ginza() -> void:
 func _build_infill() -> void:
 	var walls_mat: Material = null
 	for si: int in range(_streets.size()):
+		if _abort:
+			return
 		var st: Dictionary = _streets[si]
 		if st["zone"] != "nvt":
 			continue
@@ -2822,6 +2876,10 @@ func _close_run(run: Array, _si: int, _side: int) -> void:
 
 # --- night market -----------------------------------------------------------------------------------------------------
 
+const TRUCK_HW: float = 2.5   # the market food truck's half length (x) and half width (z)
+const TRUCK_HD: float = 1.1
+
+
 ## The Light Park night market: 60 stalls (40 in "phố thưa"), red canopies, umbrellas, three food trucks, string lights;
 ## night only (group vice_neon); never on a carriageway, 8 m clear of the bus stops.
 func _build_market() -> void:
@@ -2856,13 +2914,19 @@ func _build_market() -> void:
 	spots.sort_custom(_spot_before)
 	var stalls: int = 0
 	var trucks: int = 0
+	var truck_at: PackedStringArray = []
 	for i: int in range(spots.size()):
 		if stalls >= 60:
 			break
 		var p: Vector2 = spots[i][3]
 		# one stall in three is an extra (phố đông only), so phố thưa thins the market instead of cutting rows off
-		# a truck is 5 m long: both ends clear of the kerb and every wall too
-		var truck: bool = trucks < 3 and i % 9 == 4 and _ground_ok(p + Vector2(2.5, 0.0), 0.6) and _ground_ok(p - Vector2(2.5, 0.0), 0.6)
+		# a truck is 5 x 2.2 m: Wave 10, every corner and side 0.5 m clear of the kerb and every wall, pulled in across its
+		# row (up to 2 m, rows are 6 m apart) when the spot itself leaves a corner on the kerb
+		var tq: Vector2 = _truck_spot(p) if trucks < 3 and i % 9 == 4 else Vector2(INF, INF)
+		var truck: bool = tq.x != INF
+		if truck:
+			p = tq
+			truck_at.append("%.2f %.2f" % [p.x, p.y])
 		var is_extra: bool = stalls % 3 == 2 and not truck
 		var g: Geo = extra if is_extra else base
 		if truck:
@@ -2890,6 +2954,31 @@ func _build_market() -> void:
 	stats["market_stalls"] = stalls
 	stats["market_base"] = stalls - stalls / 3
 	stats["market_trucks"] = trucks
+	stats["market_truck_at"] = "; ".join(truck_at)
+
+
+## Wave 10: the food truck's footprint points (its 5 x 2.2 m box: the corners, the ends and the sides) around p.
+static func truck_points(p: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for x: float in [-TRUCK_HW, 0.0, TRUCK_HW]:
+		for z: float in [-TRUCK_HD, 0.0, TRUCK_HD]:
+			out.append(p + Vector2(x, z))
+	return out
+
+
+## Wave 10: the spot nearest p (p itself, then 0.5 .. 2 m across the row) where every footprint point of the truck is on
+## free ground 0.5 m from a carriageway (_ground_ok r 0.35 + its 0.15); INF when none.
+func _truck_spot(p: Vector2) -> Vector2:
+	for d: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0]:
+		var q: Vector2 = p + Vector2(0.0, d)
+		var ok: bool = true
+		for t: Vector2 in truck_points(q):
+			if not _ground_ok(t, 0.35):
+				ok = false
+				break
+		if ok:
+			return q
+	return Vector2(INF, INF)
 
 
 ## Market spots [road distance, z, x, point]: nearest the road first, then by row and column.
@@ -3112,6 +3201,8 @@ func _clip_cells() -> void:
 	var dropped: int = 0
 	var hard: int = 0
 	for key: Vector2i in _geo.keys():
+		if _abort:
+			return
 		var cell_c := Vector2((float(key.x) + 0.5) * CELL_M, (float(key.y) + 0.5) * CELL_M)
 		var geo: Geo = _geo[key]
 		for q: Vector2 in _s_cine:

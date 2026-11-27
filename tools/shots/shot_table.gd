@@ -723,7 +723,7 @@ const SHOTS: Array = [
 		"place": "Vincom Mega Mall", "desc": "The mall front across its plaza, night"},
 	{"id": "nx_day", "group": "w8-city", "tod": "morning", "cam": "bike", "tp": ["route", 2560, 0, 0, 0], "face": ["route", 2560, 0, 0, 20], "after": [["perf"]],
 		"place": "Nguyen Xien road", "desc": "Riding on Nguyen Xien from the bike camera, HUD off, morning"},
-	{"id": "nx_shops_day", "group": "w8-city", "tod": "morning", "cam": "free", "tp": ["route", 2570, 5, 0, 0], "pos": ["route", 2560, 5.8, 1.6, 0], "look": ["route", 2560, 6.0, 1.4, 50], "fov": 65.0, "after": [["perf"]],
+	{"id": "nx_shops_day", "group": "w8-city", "tod": "morning", "cam": "free", "tp": ["route", 2570, 5, 0, 0], "pos": ["route", 2568, 5.8, 1.6, 0], "look": ["route", 2568, 6.0, 1.4, 50], "fov": 65.0, "after": [["perf"]],
 		"place": "Nguyen Xien, shophouse pavement", "desc": "Street level along the Nguyen Xien shophouses, morning"},
 	{"id": "nx_traffic_day", "group": "w8-city", "tod": "morning", "tp": ["route", 2500, 6, 0, 0], "face": ["route", 2500, 0, 0, 30], "tp_wait": 150,
 		"steps": [["cam_vehicle", Vector3(2.2, 1.3, 3.2), 0.8, 55.0]], "after": [["perf"]],

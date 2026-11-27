@@ -114,6 +114,24 @@ func _sitters_ok(layer: StreetLayer) -> void:
 	_check(prep_ms < 40.0, "one seated look bakes and flattens cold in %.1f ms (< 40)" % prep_ms)
 
 
+## Wave 10 task 9: the market's three food trucks with every corner, end and side 0.5 m clear of a carriageway.
+func _trucks_ok(layer: StreetLayer) -> void:
+	var at: String = String(layer.stats.get("market_truck_at", ""))
+	var worst: float = INF
+	var n: int = 0
+	for e: String in at.split("; ", false):
+		var xz: PackedStringArray = e.split(" ")
+		var p := Vector2(float(xz[0]), float(xz[1]))
+		n += 1
+		for t: Vector2 in StreetLayer.truck_points(p):
+			var m: float = 0.0
+			while m < 3.0 and not MapBuilder._near_carriageway(t, m + 0.05):
+				m += 0.05
+			worst = minf(worst, m)
+	print("  market trucks at %s: the nearest footprint point %.2f m from a carriageway" % [at, worst])
+	_check(n == int(layer.stats.get("market_trucks", -1)) and n == 3 and worst >= 0.45, "three market trucks, every footprint point 0.5 m off the kerb (%d, %.2f m)" % [n, worst])
+
+
 ## Wave 10 task 7: finisher_spots() reads the live layer: the bánh mì cart found at its spot; one of each kind found where
 ## it was placed; every entry a known kind with its prop mesh, within r, nearest first; none in the BE6 disc; nothing at
 ## r 0; the café sets with people on them and the courier's bike left out; phố thưa only the base instances.
@@ -248,6 +266,7 @@ func _initialize() -> void:
 	_check(int(s.get("nx_cart_mia", 0)) == 1 and int(s.get("nx_cart_cv", 0)) == 1, "the nước mía and cá viên carts beside the bánh mì cart")
 	_sitters_ok(layer)
 	_finishers_ok(layer)
+	_trucks_ok(layer)
 	var sv_want: Dictionary = {"sv_coconut": 1, "sv_shed": 2, "sv_hotpot": 1, "sv_gate": 1, "sv_hotpot_tree": 1}
 	for k: String in sv_want.keys():
 		_check(int(s.get(k, 0)) == int(sv_want[k]), "SV item %s: %d (want %d)" % [k, int(s.get(k, 0)), int(sv_want[k])])
@@ -553,6 +572,14 @@ func _initialize() -> void:
 	_check(not img.is_compressed() or StreetLayer._atlas_bytes < 4 * 1048576, "compressed atlases under 4 MB (%d bytes)" % StreetLayer._atlas_bytes)
 	_check(StreetLayer.atlas_material().has_meta("vice_soft_emitter") and not StreetLayer.atlas_material().emission_enabled, "atlas is a soft emitter, off by day")
 	layer.free()
+	# Wave 10 task 9: a layer freed while its worker builds (leaving the scene during the build) waits a few ms in
+	# PREDELETE (the abort flag, checked between phases, buildings, fronts, streets and cells), not the rest of the build.
+	# queue_free is the game's path (free() refuses an object a worker is inside); it goes at the end of the first frame,
+	# about 0.6 s into a build of 1.6 s or more, and the wait is read back in _process.
+	var doomed: StreetLayer = StreetLayer.attach(null) as StreetLayer
+	OS.delay_msec(600)
+	StreetLayer.predelete_wait_ms = -1.0
+	doomed.queue_free()
 	# the attach path: the data on a worker, the commit sliced over frames from the layer's own _process (then off)
 	sliced = StreetLayer.attach(null) as StreetLayer
 	root.add_child(sliced)
@@ -569,6 +596,9 @@ func _process(_delta: float) -> bool:
 	if not sliced.is_built() and frames < 3000:
 		return false
 	var st: Dictionary = sliced.stats
+	var wait_ms: float = StreetLayer.predelete_wait_ms
+	print("  freed about 600 ms into its worker build: PREDELETE waited %.1f ms" % wait_ms)
+	_check(wait_ms >= 0.0 and wait_ms < 60.0, "a layer freed mid-build waits under 60 ms for its worker (%.1f ms)" % wait_ms)
 	print("  attach: build_ms %s main_ms %s commit_frames %s commit_worst_ms %s" % [st.get("build_ms"), st.get("main_ms"), st.get("commit_frames"), st.get("commit_worst_ms")])
 	_check(sliced.is_built(), "attach builds the layer")
 	_check(int(st.get("commit_frames", 0)) > 3, "the commit is sliced over frames (%d)" % int(st.get("commit_frames", 0)))
