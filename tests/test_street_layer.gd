@@ -223,6 +223,18 @@ func _initialize() -> void:
 	print("  stats ", layer.stats)
 	var s: Dictionary = layer.stats
 	_check(int(s.get("fronts", 0)) > 300, "fronts found (%d)" % int(s.get("fronts", 0)))
+	# Wave 10 task 10: the density band of the spec, one ground set per 25 m of eligible frontage (free >= 1.4 m) on a
+	# primary to tertiary road and one per 60 m on the others; the nx / nvt / lane zones are denser on purpose. Each front
+	# rounds len / spacing up or down at random (unbiased, variance f (1 - f) of its fraction f), so the total is held to
+	# 3 sigma of the summed variance.
+	for bk: String in ["band25", "band60"]:
+		var bm: float = float(s.get(bk + "_m", 0.0))
+		var bn: int = int(s.get(bk + "_sets", 0))
+		var nf: int = int(s.get(bk + "_fronts", 0))
+		var want: float = 25.0 if bk == "band25" else 60.0
+		var tol: float = 3.0 * sqrt(float(s.get(bk + "_var", 0.0))) + 1.0
+		print("  %s: %d ground sets on %.2f km of eligible frontage (%d fronts), one per %.1f m (%.1f +- %.1f expected)" % [bk, bn, bm / 1000.0, nf, bm / float(maxi(bn, 1)), bm / want, tol])
+		_check(bm > 500.0 and absf(float(bn) - bm / want) <= tol, "one ground set per %.0f m of eligible frontage (%d on %.2f km, %.1f +- %.1f)" % [want, bn, bm / 1000.0, bm / want, tol])
 	_check(int(s.get("boards", 0)) > 300, "signboards (%d)" % int(s.get("boards", 0)))
 	_check(int(s.get("lightboxes", 0)) > 60, "lightboxes (%d)" % int(s.get("lightboxes", 0)))
 	_check(int(s.get("awnings", 0)) > 60, "awnings (%d)" % int(s.get("awnings", 0)))

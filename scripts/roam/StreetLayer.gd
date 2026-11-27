@@ -1355,6 +1355,15 @@ func _front_ground(f: Dictionary, rng: RandomNumberGenerator) -> void:
 		spacing = 14.0
 	var ln: float = f["len"]
 	var count: int = int(ln / spacing + rng.randf())
+	# Wave 10: the spec's band (one set per 25 m on a primary to tertiary road, one per 60 m on the others, outside the
+	# denser nx / nvt / lane zones), summed per band for test_street_layer
+	if spacing >= 25.0:
+		var bk: String = "band25" if spacing == 25.0 else "band60"
+		stats[bk + "_m"] = float(stats.get(bk + "_m", 0.0)) + ln
+		stats[bk + "_sets"] = int(stats.get(bk + "_sets", 0)) + count
+		stats[bk + "_fronts"] = int(stats.get(bk + "_fronts", 0)) + 1
+		var fr: float = fposmod(ln / spacing, 1.0)
+		stats[bk + "_var"] = float(stats.get(bk + "_var", 0.0)) + fr * (1.0 - fr)
 	var a: Vector2 = f["a"]
 	var dir: Vector2 = f["dir"]
 	var n: Vector2 = f["n"]
