@@ -214,7 +214,7 @@ Cách thoát:
 - **Núp:** khắp BE6, trong trường, ở trạm xe buýt và quán xá có thùng rác xanh, bụi cây, bàn trà đá; khi đang có
   sao, đứng cạnh bấm **[E] "Núp"**, bấm [E] lần nữa để ra. Núp lúc không ai thấy thì sao giảm nhanh hơn; núp ngay
   trước mặt người đuổi thì bị lôi ra.
-- **Thay đồ:** mở tủ đồ trong phòng 0611 để xóa truy nã khi có tối đa 2 sao (không được lúc đang bị thấy; 5 phút mới thay lại được một lần).
+- **Thay đồ:** mở tủ đồ trong phòng 0611 để bớt 2 sao truy nã (3 sao còn 1; không được lúc đang bị thấy; 5 phút mới thay lại được một lần).
 - **Về phòng:** ở trong phòng 0611 không ai thấy bạn, sao giảm nhanh hơn.
 
 Bị bắt thì lần lượt chịu một trong hai hình phạt: nhặt rác ở lề đường gần chỗ bị bắt, hoặc viết **"Bản kiểm điểm"**:
