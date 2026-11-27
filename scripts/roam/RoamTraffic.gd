@@ -18,6 +18,10 @@
 # (pursuing, still police_state "ride": sirens and counts unchanged) toward police_slot_fn's point (the box-in slots) or a
 # point PURSUE_GAP_M behind him; it never gets off while he rides; he gets off: the rider gets off too; outrun beyond
 # PURSUE_LOSE_M: the bike stops (WantedDirector sends a fresh one). pursuer_near() is WantedDirector's catch query.
+# The chase (review S5): it leaves its lane only with a clear line to him, it stops in a stop zone (a stink cloud, a
+# banana) and while he is more than PURSUE_DY_M above or below the road (a deck, a bridge: it rides at ROAD_Y, and
+# pursuer_near ignores him there); one ray to its goal at 4 Hz: a wall stops it at once, PURSUE_WALL_S of it and it gives
+# up (stops, a fresh bike comes on the lanes), and a bike held by a wall is out of the catch.
 # w10-world2 (spec 10.3) the ladder's vehicles, all "pursuers" (pursuer, counted by POLICE_MAX, never civil traffic):
 # Kind.DAN_PHONG (a green-yellow scooter at DAN_PHONG_SPEED, a green-uniform rider with a red armband; chases and gets off
 # like a police bike, no siren) and Kind.LOA_VAN (the car body with a roof loudspeaker at LOA_VAN_SPEED; never chases,
@@ -83,6 +87,10 @@ const POLICE_MAX: int = 8
 const PURSUE_M: float = 20.0                # w10-world2: a riding player this close: the bike leaves its lane and chases
 const PURSUE_LOSE_M: float = 45.0           # ... outrun beyond this: it stops
 const PURSUE_SPEED: float = 15.0            # 54 km/h off the lane (the player bike tops 22.5 m/s)
+const PURSUE_DY_M: float = 1.5              # review S5: the player this far above / below the road (a deck, a bridge): no chase
+const PURSUE_CHECK_S: float = 0.25          # the 4 Hz wall check of a chasing bike (one ray to its goal)
+const PURSUE_WALL_S: float = 2.0            # its way blocked this long: it gives up (stops; a fresh bike comes on the lanes)
+const PURSUE_RAY_Y: float = 0.8
 const PURSUE_GAP_M: float = 3.5             # no slot: a point this far behind-beside the player
 const PURSUE_TURN: float = 3.0              # rad / s
 const PURSUE_ACCEL: float = 6.0
@@ -143,6 +151,9 @@ class Vehicle:
 	var pursuer: bool = false            # w10-world2: any wanted vehicle (POLICE, DAN_PHONG, LOA_VAN): never civil traffic
 	var police_state: String = ""        # "ride" toward the player | "parked" (rider got off) | ""
 	var pursuing: bool = false           # w10-world2: off the lane, chasing the riding player (police_state stays "ride")
+	var wall: bool = false               # review S5: the 4 Hz ray to its goal hit the static world (it waits, then gives up)
+	var wall_t: float = 0.0
+	var ray_t: float = 0.0
 	var best_d: float = INF              # closest distance to the player so far (no-progress dismount)
 	var no_prog_t: float = 0.0
 	var siren_r: Node3D = null           # cached siren lamps (police)
@@ -294,6 +305,9 @@ func _park(c: Vehicle) -> void:
 	c.idle_t = 0.0
 	c.police_state = ""
 	c.pursuing = false
+	c.wall = false
+	c.wall_t = 0.0
+	c.ray_t = 0.0
 	var rider: Node3D = c.body.get_node_or_null("Rider") as Node3D
 	if rider:
 		rider.visible = true
@@ -829,8 +843,10 @@ func _police_progress(c: Vehicle, delta: float) -> void:
 			c.speed = 0.0
 		return
 	if target_mounted():
-		if d <= PURSUE_M:
+		if d <= PURSUE_M and level_ok(t3.y) and _clear_at_4hz(c, Vector2(t3.x, t3.z), delta):
 			c.pursuing = true                # w10-world2: he rides: chase him off the lane, never get off
+			c.wall = false
+			c.wall_t = 0.0
 			pursue_starts += 1
 			if c.kind == Kind.POLICE:
 				c.cruise = PURSUE_SPEED
@@ -901,6 +917,19 @@ func _pursue(c: Vehicle, delta: float) -> void:
 		var g: Variant = police_slot_fn.call(c.idx)
 		if g is Vector2:
 			goal = g
+	c.ray_t -= delta
+	if c.ray_t <= 0.0:
+		c.ray_t = PURSUE_CHECK_S
+		c.wall = _wall_between(c.pos, goal)
+		c.wall_t = c.wall_t + PURSUE_CHECK_S if c.wall else 0.0
+		if c.wall:
+			c.speed = 0.0                    # stop at once: braking at 15 m/s would carry it into the wall
+		if c.wall_t >= PURSUE_WALL_S - 1e-6:
+			c.pursuing = false               # no way through: it stops (recycled out of view) and a fresh one comes
+			c.police_state = ""
+			c.halted = true
+			c.speed = 0.0
+			return
 	var to: Vector2 = goal - c.pos
 	var gd: float = to.length()
 	if gd > 0.05:
@@ -909,6 +938,8 @@ func _pursue(c: Vehicle, delta: float) -> void:
 	var want: float = minf(c.cruise, gd * 2.0)
 	if c.dir.dot(to) < 0.0:
 		want = 0.0                           # the slot is behind: brake and turn
+	if c.wall or not level_ok(t3.y) or (not stop_zones.is_empty() and _in_stop_zone(c.pos)):
+		want = 0.0                           # a wall ahead, he is up on a deck, or a stink cloud / banana (Phase W)
 	c.speed = move_toward(c.speed, want, (PURSUE_ACCEL if want > c.speed else BRAKE) * delta)
 	c.pos += c.dir * c.speed * delta
 	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.y)), Vector3(c.pos.x, MapBuilder.ROAD_Y, c.pos.y))
@@ -917,17 +948,52 @@ func _pursue(c: Vehicle, delta: float) -> void:
 
 
 ## w10-world2: the nearest pursuer (a police bike riding at the player, on or off its lane) within r of p; -1 = none.
+## Never through a wall (a chasing bike whose ray is blocked) or with p up on a deck (the bikes ride at ROAD_Y).
 func pursuer_near(p: Vector3, r: float) -> int:
+	if not level_ok(p.y):
+		return -1
 	var p2 := Vector2(p.x, p.z)
 	var best: float = r
 	var out: int = -1
 	for c: Vehicle in vehicles:
-		if c.pursuer and c.kind != Kind.LOA_VAN and c.active and c.police_state == "ride":
+		if c.pursuer and c.kind != Kind.LOA_VAN and c.active and c.police_state == "ride" and not (c.pursuing and c.wall):
 			var d: float = c.pos.distance_to(p2)
 			if d <= best:
 				best = d
 				out = c.idx
 	return out
+
+
+## review S5: the pursuers ride at ROAD_Y: a target this far above or below it (a deck, a bridge) is out of their reach.
+static func level_ok(y: float) -> bool:
+	return absf(y - MapBuilder.ROAD_Y) <= PURSUE_DY_M
+
+
+## One ray at PURSUE_RAY_Y from a to b against the world: the traffic, the player and his bike do not count.
+func _wall_between(a: Vector2, b: Vector2) -> bool:
+	if not is_inside_tree() or a.distance_squared_to(b) < 0.01:
+		return false
+	var rq := PhysicsRayQueryParameters3D.create(Vector3(a.x, MapBuilder.ROAD_Y + PURSUE_RAY_Y, a.y),
+		Vector3(b.x, MapBuilder.ROAD_Y + PURSUE_RAY_Y, b.y))
+	var ex: Array[RID] = []
+	for v: Vehicle in vehicles:
+		if v.body:
+			ex.append(v.body.get_rid())
+	for n: Node3D in [player, bike]:
+		if n is CollisionObject3D:
+			ex.append((n as CollisionObject3D).get_rid())
+	rq.exclude = ex
+	rq.collide_with_areas = false
+	return not get_world_3d().direct_space_state.intersect_ray(rq).is_empty()
+
+
+## The lane bike may leave its lane: a clear line to the player, checked at 4 Hz (false between the checks).
+func _clear_at_4hz(c: Vehicle, goal: Vector2, delta: float) -> bool:
+	c.ray_t -= delta
+	if c.ray_t > 0.0:
+		return false
+	c.ray_t = PURSUE_CHECK_S
+	return not _wall_between(c.pos, goal)
 
 
 func is_police_riding(idx: int) -> bool:

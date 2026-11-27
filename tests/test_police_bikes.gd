@@ -10,7 +10,9 @@
 # Busting is off (catch_enabled = false) in A and B. C (w10-world2, spec 10.2): with the player riding, the bikes leave
 # their lanes within 20 m and chase him (police_state stays "ride", nobody gets off), and a bike within 6 m for 3 s
 # blows the whistle and pulls him over: he gets off, then the bust as "police"; at 2 stars the two nearest pursuing
-# bikes take the box-in slots (one ahead, one beside). D: at 1 star the dân phòng pulls him over and he pays the 50 CV
+# bikes take the box-in slots (one ahead, one beside). S5 (review): a chasing bike stops in a stop zone and below a deck
+# (no sight, no pull-over from below), a wall on its way holds it out of the catch and then it gives up, and a lane bike
+# never leaves its lane into a wall. D: at 1 star the dân phòng pulls him over and he pays the 50 CV
 # fine (the stars clear, no bust); with less than 50 CV the same catch is the bust.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  godot --headless --path . --script tests/test_police_bikes.gd
@@ -128,6 +130,8 @@ func _on_physics() -> void:
 			_part_b(t)
 		"c":
 			_part_c(t)
+		"s5":
+			_part_s5(t)
 		"d":
 			_part_d(t)
 
@@ -277,10 +281,87 @@ func _part_c(t: int) -> void:
 		wc.stamp.queue_free()
 		wc.stamp = null
 		wc.clear()
-		_start_d()
+		_start_s5()
 	if t == 2400 and not has_meta("c_done"):
 		_check(false, "the riding player was never pulled over (closest %.1f m, pursue starts %d)" % [min_d, traffic.pursue_starts])
 		_finish()
+
+
+## Review S5: a wall for the ray (built a frame ahead so the physics space has it), then the checks in one frame.
+func _start_s5() -> void:
+	var wall := StaticBody3D.new()
+	wall.name = "S5Wall"
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.6, 4.0, 8.0)
+	cs.shape = bs
+	wall.add_child(cs)
+	arena.add_child(wall)
+	wall.global_position = Vector3(6.0, 2.0, 2.0)
+	set_meta("s5_wall", wall)
+	_next("s5")
+
+
+## A chasing bike stops in a stop zone (a stink cloud, a banana) and while he is up on a deck, where it can neither see
+## nor pull him over; a wall on its way (the 4 Hz ray) holds it, keeps it out of the catch, then it gives up; a lane
+## bike never leaves its lane into a wall.
+func _part_s5(t: int) -> void:
+	if t != 3:
+		return
+	traffic.release_police()
+	wroam.set("mounted", true)
+	player.visible = false
+	rider_bike.global_position = Vector3(0.0, 0.0, 2.0)
+	var idx: int = traffic.spawn_police()
+	var c: RoamTraffic.Vehicle = traffic.vehicles[idx] if idx >= 0 else null
+	if c == null:
+		_check(false, "S5: no police bike to test")
+		_start_d()
+		return
+	var arm := func(at: Vector2) -> void:
+		c.halted = false
+		c.police_state = "ride"
+		c.pursuing = true
+		c.wall = false
+		c.wall_t = 0.0
+		c.ray_t = 0.0
+		c.pos = at
+		c.dir = (Vector2(0.0, 2.0) - at).normalized()
+		c.speed = 10.0
+	var run := func(n: int) -> void:
+		for k: int in n:
+			traffic._pursue(c, 1.0 / 60.0)
+	# a stop zone (Phase W) on its way
+	arm.call(Vector2(-10.0, 2.0))
+	traffic.add_stop_zone(Vector3(-10.0, 0.0, 2.0), 20.0, 5.0)
+	run.call(120)
+	_check(c.pursuing and c.speed < 0.01, "a chasing bike stops in a stink cloud or at a banana (speed %.2f)" % c.speed)
+	traffic.stop_zones.clear()
+	# he is up on a deck: it stops below, it does not see him, nobody pulls him over
+	arm.call(Vector2(-10.0, 2.0))
+	rider_bike.global_position = Vector3(0.0, 3.0, 2.0)
+	run.call(120)
+	wc.add_heat(13.0)
+	wc.target = wc.target_pos()
+	wc._box_step()
+	var deck_ok: bool = c.speed < 0.01 and traffic.pursuer_near(rider_bike.global_position, 100.0) < 0 and not wc.chase_sees
+	rider_bike.global_position = Vector3(0.0, 0.0, 2.0)
+	wc.target = wc.target_pos()
+	wc._box_step()
+	_check(deck_ok and traffic.pursuer_near(rider_bike.global_position, 100.0) == c.idx and wc.chase_sees,
+		"3 m up on a deck: the bike below stops, cannot see him, cannot pull him over; back on the road it can")
+	# a wall between the bike and its goal
+	arm.call(Vector2(10.0, 2.0))
+	run.call(1)
+	_check(c.wall and traffic.pursuer_near(rider_bike.global_position, 100.0) < 0, "a wall on its way: it holds and is out of the catch")
+	run.call(150)
+	_check(not c.pursuing and c.halted and c.police_state == "", "blocked for %.1f s it gives up (a fresh bike comes on the lanes)" % RoamTraffic.PURSUE_WALL_S)
+	c.ray_t = 0.0
+	_check(not traffic._clear_at_4hz(c, Vector2(3.5, 2.0), 1.0 / 60.0), "a lane bike does not leave its lane into a wall")
+	wc.clear()
+	traffic.release_police()
+	(get_meta("s5_wall") as Node).queue_free()
+	_start_d()
 
 
 func _start_d() -> void:
@@ -326,7 +407,7 @@ func _part_d(t: int) -> void:
 func _finish() -> void:
 	Engine.time_scale = 1.0
 	if fails.is_empty():
-		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback, the chase, box-in and pull-over of a riding player, the dân phòng, the van, the aunty, the fine)")
+		print("✅ SUCCESS: POLICE BIKES (spawn heading to the player, 12 m/s, dismount <= 15 m or on no progress, civil counts, shot rider dismounts, release, wanted counts, second wave, foot fallback, the chase, box-in and pull-over of a riding player, stop zones, decks and walls in the chase, the dân phòng, the van, the aunty, the fine)")
 		quit(0)
 	else:
 		print("❌ FAILED: %d issues" % fails.size())

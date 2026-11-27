@@ -155,7 +155,7 @@ func _check_peel(peel: Node3D) -> bool:
 	if tr:
 		for idx: int in tr.vehicles_near(at, SLIP_M):
 			var c: RoamTraffic.Vehicle = tr.vehicles[idx]
-			if c.kind == RoamTraffic.Kind.MOTO or c.kind == RoamTraffic.Kind.POLICE:
+			if c.kind == RoamTraffic.Kind.MOTO or c.kind == RoamTraffic.Kind.POLICE or c.kind == RoamTraffic.Kind.DAN_PHONG:   # w10-world2: the dân phòng scooter slips too
 				tr.add_stop_zone(at, 1.5, SCOOTER_STOP_S)
 				_slipped("vehicle", at, null)
 				return true

@@ -764,20 +764,21 @@ func police_slot(idx: int) -> Variant:
 
 
 ## At the slow tick: the box-in slots go to the two nearest pursuing police bikes (2+ stars, riding, streets); a bike
-## chasing him off its lane within SIGHT_R sees him (chase_sees).
+## chasing him off its lane within SIGHT_R sees him (chase_sees), never through a wall (its 4 Hz ray) or up to a deck.
 func _box_step() -> void:
 	box.clear()
 	chase_sees = false
 	if stars == 0 or traffic == null or not mounted() or state != "free":
 		return
 	var t2 := Vector2(target.x, target.z)
+	var lvl: bool = RoamTraffic.level_ok(target.y)
 	var near: Array = []
 	for v: Variant in traffic.vehicles:
 		var c: RoamTraffic.Vehicle = v
 		if not c.active or not c.pursuing:
 			continue
 		var d: float = c.pos.distance_to(t2)
-		chase_sees = chase_sees or d <= SIGHT_R
+		chase_sees = chase_sees or (lvl and not c.wall and d <= SIGHT_R)
 		if c.kind == RoamTraffic.Kind.POLICE and stars >= 2:
 			near.append([d, c.idx])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
