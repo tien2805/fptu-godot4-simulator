@@ -13,7 +13,8 @@
 #     him inside and sets them.
 #   - Fixtures ([E], only inside): the bed (refused while wanted, like the pink marker: StoryRoam.BLOCKED_HINT; then
 #     StoryRoam.use_room_bed(), else T_NOT_SLEEPY), the wardrobe
-#     (wanted.change_clothes() when world2 has it, then the phone's "wardrobe" page), the laptop "Làm đồ án"
+#     (wanted.change_clothes() when world2 has it, a hint if it cleared stars or, with stars, why not; then the phone's
+#     "wardrobe" page), the laptop "Làm đồ án"
 #     (StoryClasses.launch("do_an") of the story's classes, else free roam's), the folder "Hồ sơ" (the phone's
 #     "profile" page), the shelf (RoomDecor's keepsakes), the mini fridge (one free trà đá through Buffs a story day:
 #     the day goes in the story's flags "fridge_day", so it holds across free-roam reloads and rides the story's next
@@ -28,6 +29,10 @@ const T_SEEN: String = "Đang bị để ý, chưa lên được"
 const T_NOT_SLEEPY: String = "Chưa buồn ngủ"
 const T_BED: String = "Đi ngủ (kết thúc ngày)"
 const T_WARDROBE: String = "Tủ đồ"
+## w10-world2 fix round M7: the clothes change says whether it worked (and why not, while he has stars).
+const T_CLOTHES_OK: String = "Thay đồ xong · bớt %d sao"
+const T_CLOTHES_WAIT: String = "Vừa thay đồ rồi, %d giây nữa mới thay tiếp được"
+const T_CLOTHES_NO: String = "Lúc này thay đồ cũng không thoát được"
 const T_DESK: String = "Làm đồ án"
 const T_PROFILE: String = "Hồ sơ"
 const T_SHELF: String = "Xem kệ kỷ vật"
@@ -326,7 +331,13 @@ func use_bed() -> bool:
 func use_wardrobe() -> bool:
 	var w: Object = _wanted()
 	if w != null and w.has_method("change_clothes"):
-		w.call("change_clothes")
+		var before: int = int(w.get("stars"))
+		if bool(w.call("change_clothes")):
+			if before > int(w.get("stars")):
+				_hint(T_CLOTHES_OK % (before - int(w.get("stars"))))
+		elif before > 0:   # w10-world2 fix round M7: a refusal is not silent
+			var cd: float = float(w.call("clothes_cooldown")) if w.has_method("clothes_cooldown") else 0.0
+			_hint(T_CLOTHES_WAIT % ceili(cd) if cd > 0.0 else T_CLOTHES_NO)
 	_phone_page("wardrobe")
 	return true
 

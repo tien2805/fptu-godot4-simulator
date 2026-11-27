@@ -395,11 +395,14 @@ class StubDirector extends Node:
 class StubWanted extends WantedDirector:
 	var decay: Array = []
 	var changed: int = 0
+	var refuse: bool = false
 	func in_room_decay(on: bool) -> void:
 		decay.append(on)
 	func change_clothes() -> bool:
 		changed += 1
-		return true
+		return not refuse
+	func clothes_cooldown() -> float:
+		return 120.0 if refuse else 0.0
 
 
 var room: HomeRoom
@@ -582,6 +585,17 @@ func _room_inside() -> void:
 	if ph != null and bool(ph.call("is_open")):
 		_check(String(ph.get("page")) == "wardrobe", "the phone shows the wardrobe page (%s)" % ph.get("page"))
 		ph.call("close")
+	# w10-world2 fix round M7: with stars, a refused change says why (the cooldown left)
+	stub_w.stars = 2
+	stub_w.refuse = true
+	room.use_wardrobe()
+	_check(stub_w.changed == 2 and String(roam.get("_hint_flash")) == HomeRoom.T_CLOTHES_WAIT % 120,
+		"a refused clothes change shows the cooldown (%s)" % roam.get("_hint_flash"))
+	stub_w.refuse = false
+	stub_w.stars = 0
+	var ph2: Object = roam.call("active_phone")
+	if ph2 != null and bool(ph2.call("is_open")):
+		ph2.call("close")
 
 
 func _room_down() -> void:
