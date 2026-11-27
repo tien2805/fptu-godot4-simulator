@@ -13,7 +13,9 @@
 #      (Z z z), the plain finisher in front with nothing near, Dolly's knock-down by the cart (the finisher's outcome), never
 #      a boss; a stool stack scatters and stacks again on reset; the street contract through a stub (proxies at a free-roam
 #      fight's start, freed at its end), none without the static;
-#   E. the [E] order with all of them in reach: flow > env > finisher > throw > ground > prop > nothing.
+#   E. the [E] order with all of them in reach: flow > env > finisher > throw > ground > prop > nothing;
+#   F. while a Drill runs (Drill.any_running): the flow off (nothing counts, no takedown), no ground finisher, no
+#      environmental finisher and no gold rim (the sleeper hold from behind is the plain finisher); its stop gives them back.
 # Counts physics frames (Engine.max_fps = 60).
 # Run:  bash tools/gdtest.sh tests/test_fight_flow.gd
 extends SceneTree
@@ -173,6 +175,8 @@ func _on_physics() -> void:
 			_env(t)
 		"order":
 			_order(t)
+		"drill":
+			_drill(t)
 		"rank":
 			_rank()
 
@@ -595,6 +599,67 @@ func _order(t: int) -> void:
 		_drop(foes["up"])
 		tray.queue_free()
 		combat.env_fin = null
+		_next("drill")
+
+
+# ---------------------------------------------------------------------------
+# F: a Drill running
+# ---------------------------------------------------------------------------
+var drill: Drill
+var bin2: Node3D
+
+
+func _drill(t: int) -> void:
+	if t == 1:
+		_reset_player()
+		combat.env_fin = fin
+		combat.fight_active = true
+		combat.flow.reset_fight()
+		bin2 = Finishers.build("bin")
+		arena.add_child(bin2)
+		bin2.global_position = Vector3(1.3, 0.0, -1.2)
+		fin.add_spot("bin", bin2)
+		foes.clear()
+		foes["up"] = _enemy("clone", Vector3(0.0, 0.0, -1.2), {"hp": 100.0})
+		foes["lying"] = _enemy("clone", Vector3(-1.0, 0.0, 0.6), {"hp": 100.0})
+		_knock(foes["lying"])
+		drill = Drill.new()
+		drill.name = "TestDrill"
+		drill.auto_tick = false
+		arena.add_child(drill)
+		drill.setup({"calls": [{"id": "fin", "say": "Hạ gục!", "key": "E", "need": {"finisher": 1}, "beats": 0}], "demo_beats": 0})
+		_check(not Drill.any_running(), "no drill runs before start()")
+		drill.start()
+	if t == 3:
+		_check(Drill.any_running(), "a drill runs")
+		combat.flow.add(8)
+		_check(combat.flow.count == 0 and not combat.flow.enabled and combat.flow_target() == null, "no flow while it runs (x%d)" % combat.flow.count)
+		_check(combat.ground_target() == null and combat.e_action().is_empty(), "no ground finisher on the foe lying (%s)" % str(combat.e_action()))
+		(foes["up"] as MeleeEnemy).force_daze()
+	if t == 22:                                  # past a rim tick (TICK_S)
+		_check(fin.env_of(foes["up"]) == "" and String(combat.e_action().get("kind", "")) == "finisher", "a dazed foe by a bin: the plain finisher (%s)" % str(combat.e_action()))
+		(foes["up"] as MeleeEnemy).set_yaw(0.0)  # his back to the player
+		_check(fin.env_of(foes["up"]) == "" and String(combat.e_action().get("kind", "")) == "finisher", "behind him: still the plain finisher, no sleeper hold")
+		_check(fin.lit_count() == 0, "no gold rim while it runs (%d)" % fin.lit_count())
+		drill.stop()
+	if t == 42:
+		_check(not Drill.any_running(), "stopped: no drill runs")
+		_check(fin.env_of(foes["up"]) == "bin" and String(combat.e_action().get("kind", "")) == "env", "the bin finisher is back (%s)" % str(combat.e_action()))
+		_check(fin.lit_count() >= 2, "the gold rims are back (%d)" % fin.lit_count())
+		_check(combat.ground_target() == foes["lying"], "the ground finisher is back")
+		combat.flow.add(8)
+		_check(combat.flow.enabled and combat.flow.count == 8, "the flow counts again (x%d)" % combat.flow.count)
+		combat.flow.reset_fight()
+		drill.start()                            # a drill freed while it runs does not stay counted
+		_check(Drill.any_running(), "a drill runs again")
+		drill.queue_free()
+	if t == 44:
+		_check(not Drill.any_running(), "a drill freed while running: none runs")
+		_check(combat.flow.enabled, "the flow is back on after it")
+		_drop(foes["up"])
+		_drop(foes["lying"])
+		bin2.queue_free()
+		combat.env_fin = null
 		_next("rank")
 
 
@@ -615,7 +680,7 @@ func _rank() -> void:
 
 func _finish() -> void:
 	if fails.is_empty():
-		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, [E] order, rank line)")
+		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, [E] order, drill gating, rank line)")
 	else:
 		print("FAILED: %d checks" % fails.size())
 	quit(0 if fails.is_empty() else 1)

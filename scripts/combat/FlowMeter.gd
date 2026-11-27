@@ -69,6 +69,14 @@ func spend() -> void:
 	_idle = 0.0
 
 
+## A Drill starts (off) or ends (on) (PlayerCombat): off, the count goes back to 0 and nothing counts until on again.
+func set_enabled(on: bool) -> void:
+	enabled = on
+	if not on:
+		count = 0
+		_idle = 0.0
+
+
 func reset_fight() -> void:
 	count = 0
 	best = 0

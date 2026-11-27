@@ -66,7 +66,7 @@ func setup(c: PlayerCombat) -> void:
 
 ## The finishers are off while a Drill runs (Wave 10 fight2 task 7).
 static func allowed() -> bool:
-	return true
+	return not Drill.any_running()
 
 
 # ---------------------------------------------------------------------------

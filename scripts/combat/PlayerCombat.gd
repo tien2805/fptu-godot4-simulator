@@ -182,6 +182,9 @@ var _tech_shown: bool = true             # the "[Space] lăn dậy" popup of thi
 var flow := FlowMeter.new()
 var takedowns: int = 0
 var grounds: int = 0
+## Wave 10 fight2: a Drill runs (Drill.any_running(), checked each frame): the flow off, no ground finisher, and
+## Finishers.allowed() false (no environmental finisher, no rim); the plain finisher stays.
+var _drill_on: bool = false
 var _fin_impact: float = CombatData.FINISHER_IMPACT
 var _fin_len: float = CombatData.FINISHER_S
 var _act: Dictionary = {}                # e_action()'s answer, reused (read it at once)
@@ -455,7 +458,7 @@ func _do_e(act: Dictionary) -> void:
 ## Wave 10 fight2: the ground finisher's foe: the nearest lying after a knock-down within FINISHER_RANGE
 ## (MeleeEnemy.can_be_grounded), or null.
 func ground_target() -> Node3D:
-	if player == null:
+	if player == null or Drill.any_running():
 		return null
 	var best: Node3D = null
 	var bd: float = CombatData.FINISHER_RANGE
@@ -544,6 +547,9 @@ func _physics_process(delta: float) -> void:
 	invuln_left = maxf(0.0, invuln_left - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	since_damage += delta
+	if Drill.any_running() != _drill_on:     # Wave 10 fight2: no flow while a Drill runs (the dojo, the warm-ups)
+		_drill_on = not _drill_on
+		flow.set_enabled(not _drill_on)
 	flow.tick(delta)                         # Wave 10: the flow drops after FlowMeter.IDLE_S without a gain
 	if state != St.DOWN and since_damage >= regen_delay and hp < max_hp:
 		hp = minf(max_hp, hp + CombatData.REGEN_RATE * (1.0 if fight_active else Perks.mul("regen_rate")) * delta)   # w9-allies: Bánh mì, out of a fight only (spec 12.1)
