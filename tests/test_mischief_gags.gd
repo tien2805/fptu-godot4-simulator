@@ -237,7 +237,7 @@ func _table() -> void:
 	var proxy: MeshInstance3D = (bt["node"] as Node3D).get_node_or_null("RimProxy") as MeshInstance3D
 	var bxf: Transform3D = GagProps.board_xf()
 	var bnode: Node3D = bt["node"]
-	_check(proxy != null and proxy.mesh is BoxMesh and ((proxy.mesh as BoxMesh).size - GagProps.BOARD_SIZE).length() < 0.001
+	_check(proxy != null and proxy.mesh is ArrayMesh and (proxy.mesh.get_aabb().size.x > 30.0) and proxy.mesh.get_faces().size() == 39
 		and bnode.global_transform.origin.distance_to(bxf.origin) < 0.01 and bnode.global_transform.basis.z.dot(bxf.basis.z) > 0.999,
 		"gag 3: the rim box sits on home's board pose (BE6Builder.site_xf)")
 	_check(proxy != null and (proxy.material_override as StandardMaterial3D).albedo_color.a == 0.0

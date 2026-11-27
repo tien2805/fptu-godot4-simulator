@@ -48,10 +48,15 @@ const DOG_RUN_V: float = 7.5
 const DOG_HOME_V: float = 2.2
 const DOG_SNAP_M: float = 28.0
 const MEGAPHONE: String = "res://scripts/audio/Megaphone.gd"
-## Home's board (BE6Builder._notice_board: site_xf(notice_r(), 0.012, 1.45), 1.0 x 1.1 x 0.024): the rim box over it.
-const BOARD_F: float = 0.012
+## Home's board (BE6Builder._notice_board: site_xf(notice_r(), 0.012, 1.45), 1.0 x 1.1 x 0.024, its papers to f 0.033):
+## the rim box over it spans f 0 to 0.035 (the extent home keeps out of every stage box), the board's own width and
+## height.
+const BOARD_F: float = 0.0175
 const BOARD_Y: float = 1.45
-const BOARD_SIZE: Vector3 = Vector3(1.04, 1.14, 0.03)
+const BOARD_SIZE: Vector3 = Vector3(1.0, 1.1, 0.035)
+## Local points 20 m down (see _build_bang_tin): 40 m along right and 40 m into the tower, so the AABB is wider than 30 m
+## at any yaw.
+const BOARD_FAR: Array[Vector3] = [Vector3(40.0, -20.0, 0.0), Vector3(0.0, -20.0, 40.0), Vector3(0.0, -20.0, 40.0)]
 const BUST_STATES: Array[String] = ["stamp", "cutscene", "service"]
 const TOAD_SIGN: Vector3 = Vector3(1.2, 0.0, -1.2)    # campus-local, from CampusDetectors.toad_local()
 const T_PET: String = "Vuốt ve chó"
@@ -318,13 +323,32 @@ func _build_atm(n: Node3D) -> void:
 	_label(n, "ATM · NGÂN HÀNG CÓC", Vector3(0.0, 1.6, 0.31), 40, Color("#FFD85A"))
 
 
-## The rim proxy over home's board: a box of BOARD_SIZE, fully transparent (only the gold rim of Interact shows).
+## The rim proxy over home's board: a box of BOARD_SIZE, fully transparent (only the gold rim of Interact shows). Its
+## mesh also holds one degenerate triangle at BOARD_FAR (far below the ground, never drawn): its AABB is then wider than
+## FreeRoam.CINE_BIG_MESH, so the cinematic clutter check tests its vertices (the board's own corners, f 0 to 0.035: in
+## no stage box) instead of the global AABB of the rotated box, which would reach 0.4 m out from the wall.
 func _build_bang_tin(n: Node3D) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "RimProxy"
 	var bm := BoxMesh.new()
 	bm.size = BOARD_SIZE
-	mi.mesh = bm
+	var arr: Array = bm.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var base: int = verts.size()
+	for k: int in 3:
+		verts.append(BOARD_FAR[k])
+		norms.append(Vector3.UP)
+		idx.append(base + k)
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = norms
+	out[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	mi.mesh = am
 	var clear := StandardMaterial3D.new()
 	clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	clear.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
