@@ -18,7 +18,9 @@
 #   w10-world2 (spec 11.1): the five new starts (one spot each, plain titles, by day but dua_beverly), the milk-tea route
 #      on the roads and its drops at the three lobbies, the foot run (no start from the bike, its deadline on the HUD,
 #      back on the bike fails it), the Thường cargo (the HUD, a crash spills CRASH_SPILL, an empty order fails, the hint
-#      toast; Dễ none).
+#      toast; Dễ none). Fix round: the rings of these five starts and of the two new deliveries' drops keep their whole
+#      disk outside every baked cinematic stage box (CineStageBake) and BE6Site's keep-clear circles (M3); a CinePlayer
+#      entering the roam hides the rings at once (M1).
 # Run:  godot --headless --path . --script tests/test_side_activities.gd
 extends SceneTree
 
@@ -73,6 +75,59 @@ func _initialize() -> void:
 	StoryChapters.unlocks_path = TMP_U
 	StoryChapters.chapters_path = TMP_C
 	StoryChapters.backup_path = TMP_B
+	_ring_margins()
+
+
+## Fix round M3: the Wave 10 rings (start disks 3 m, drop disks DROP_M - 0.2) clear of every baked stage box (BoxShape3D
+## size in the stage frame) and of BE6Site's keep-clear circles. The margins are centimetres (the gate drop 0.2 m, the
+## lobby drops 0.1-0.3 m), so a rebake or a BE6Site change that moves either shows here.
+func _ring_margins() -> void:
+	var rings: Array = []   # [label, Vector2 centre, radius]
+	for sp: Dictionary in StorySideActivities.spots():
+		if W10_STARTS.has(String(sp["id"])):
+			var a: Vector3 = sp["at"]
+			rings.append(["start " + String(sp["id"]), Vector2(a.x, a.z), 3.0])
+	for did: String in ["giao_tra_sua", "giao_campus"]:
+		var i: int = 0
+		for q: Vector2 in SideDelivery.drops(did):
+			rings.append(["drop %s %d" % [did, i], q, SideDelivery.DROP_M - 0.2])
+			i += 1
+	_check(rings.size() >= 5 + 3, "the Wave 10 rings to guard (%d)" % rings.size())
+	var kc: Array = BE6Site.keep_clear()
+	var worst: float = INF
+	var worst_at: String = ""
+	var boxes: int = 0
+	for r: Array in rings:
+		var p: Vector2 = r[1]
+		var rad: float = float(r[2])
+		for k: String in CineStageBake.TABLE.keys():
+			var e: Array = CineStageBake.TABLE[k]
+			if e.size() < 10:
+				continue
+			var sz: PackedStringArray = k.split("|")[3].split(",")
+			var hw := Vector2(float(sz[0]) * 0.5, float(sz[1]) * 0.5)
+			var o := Vector3(float(e[0]), 0.0, float(e[2]))
+			var l: Vector3 = Basis(Vector3.UP, float(e[3])).inverse() * (Vector3(p.x, 0.0, p.y) - o)
+			var dx: float = maxf(absf(l.x) - hw.x, 0.0)
+			var dz: float = maxf(absf(l.z) - hw.y, 0.0)
+			var m: float = sqrt(dx * dx + dz * dz) - rad
+			boxes += 1
+			if m < worst:
+				worst = m
+				worst_at = "%s / stage %s" % [r[0], k.split("|")[0]]
+			if m < 0.0:
+				_check(false, "%s: its disk clears the stage box %s (%.2f m)" % [r[0], k.split("|")[0], m])
+		for c: Array in kc:
+			var mk: float = (c[0] as Vector2).distance_to(p) - float(c[1]) - rad
+			if mk < worst:
+				worst = mk
+				worst_at = "%s / BE6 keep-clear" % r[0]
+			if mk < 0.0:
+				_check(false, "%s: its disk clears BE6Site's keep-clear circle at %s (%.2f m)" % [r[0], c[0], mk])
+	print("  rings: %d Wave 10 rings against %d stage boxes and %d keep-clear circles, closest %.2f m (%s)" % [rings.size(),
+		CineStageBake.TABLE.size(), kc.size(), worst, worst_at])
+	_check(boxes > 0 and not kc.is_empty() and worst >= 0.0,
+		"the Wave 10 rings clear every baked stage box and BE6 keep-clear circle (closest %.2f m: %s)" % [worst, worst_at])
 
 
 func _part_a() -> void:
@@ -263,6 +318,15 @@ func _radar_part(fr: Node) -> void:
 	_check(sa.markers.is_empty(), "a cut frees the start rings on its first frame")
 	fr.set("cine_player", null)
 	cp.free()
+	# fix round M1: a hard cut from a timer or a deferred call: the CinePlayer entering the roam frees them at once
+	sa.advance(StorySideActivities.CHECK_S + 0.01)
+	var n_back: int = sa.markers.size()
+	var cp3 := CinePlayer.new()
+	fr.add_child(cp3)
+	var sync_gone: bool = sa.markers.is_empty()
+	fr.remove_child(cp3)
+	cp3.free()
+	_check(n_back >= 1 and sync_gone, "a CinePlayer entering the roam frees the start rings synchronously (%d back)" % n_back)
 	_check(_clean(StoryNightSecrets.RADAR_LABEL), "lantern label plain")
 	for k: String in StorySideActivities.RADAR_LABEL.keys():
 		_check(_clean(String(StorySideActivities.RADAR_LABEL[k])), "kind label plain (%s)" % k)
@@ -653,6 +717,13 @@ func _process(_d: float) -> bool:
 			fr.set("cine_player", null)
 			sa.cine_watch()
 			cp2.free()
+			var cp4 := CinePlayer.new()
+			fr.add_child(cp4)
+			var hid_sync: bool = not bcn.visible
+			fr.remove_child(cp4)
+			cp4.free()
+			sa.cine_watch()
+			_check(hid_sync and bcn.visible, "a CinePlayer entering the roam hides the drop ring at once (fix round M1)")
 			_check(hid and bcn != null and bcn.visible, "a cut hides the drop ring on its first frame, it shows again after")
 			_check(is_equal_approx(SideDelivery.limit_k("giao_campus"), SideDelivery.LIMIT_K_FOOT_NORMAL / SideDelivery.foot_perk())
 				and SideDelivery.foot_perk() >= 1.0 and SideDelivery.foot_perk() < 1.03,

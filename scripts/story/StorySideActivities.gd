@@ -13,7 +13,8 @@
 # starts only on foot, "foot" in its spot, and mounting fails it), dua_beverly (night, round the BE towers),
 # td_cong_truong (the D1 roundabout). A cut hides the rings on its first frame: CineWatch, a child that runs while the tree
 # is paused and last in the frame, frees the start rings the frame the roam's cine_player is set (the 0.25 s check puts
-# them back after the cut) and hides a running delivery's drop ring until the cut ends; one property read per frame. The
+# them back after the cut) and hides a running delivery's drop ring until the cut ends; one property read per frame. A
+# CinePlayer entering the roam does the same at once (a hard cut from a timer or a deferred call, fix round M1). The
 # rings are meshes only (no collider).
 # While one runs: busted by the police (WantedDirector state not "free", like story missions) fails it with reason "police";
 # holding [Backspace] QUIT_HOLD_S quits it (reason "quit"). The start toast says so.
@@ -103,6 +104,10 @@ func setup(r: Node, s: Node, d: Node) -> void:
 		_watch.process_mode = Node.PROCESS_MODE_ALWAYS
 		_watch.process_priority = 1000
 		add_child(_watch)
+	# Fix round M1: a hard cut started from a timer, a tween or a deferred call renders its first frame after CineWatch ran;
+	# the CinePlayer entering the roam hides the rings synchronously, inside play_cinematic (one type test per new child).
+	if roam != null and not roam.child_entered_tree.is_connected(_on_roam_child):
+		roam.child_entered_tree.connect(_on_roam_child)
 
 
 static func race_course(rid: String) -> DriftCourse:
@@ -422,16 +427,26 @@ func cine_watch() -> void:
 	if roam == null or (markers.is_empty() and _cine_hid == null and not (current is SideDelivery)):
 		return
 	if roam.get("cine_player") != null:
-		if not markers.is_empty():
-			_clear_markers()
-		var bc: Variant = current.get("beacon") if current is SideDelivery else null
-		if bc is Node3D and is_instance_valid(bc) and (bc as Node3D).visible:
-			(bc as Node3D).visible = false
-			_cine_hid = bc
+		_cine_hide()
 	elif _cine_hid != null:
 		if is_instance_valid(_cine_hid):
 			_cine_hid.visible = true
 		_cine_hid = null
+
+
+## A cut starts: the start rings freed, a running delivery's drop ring hidden (CineWatch shows it again after the cut).
+func _cine_hide() -> void:
+	if not markers.is_empty():
+		_clear_markers()
+	var bc: Variant = current.get("beacon") if current is SideDelivery else null
+	if bc is Node3D and is_instance_valid(bc) and (bc as Node3D).visible:
+		(bc as Node3D).visible = false
+		_cine_hid = bc
+
+
+func _on_roam_child(n: Node) -> void:
+	if n is CinePlayer:
+		_cine_hide()
 
 
 func _clear_markers() -> void:
