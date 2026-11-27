@@ -455,6 +455,8 @@ func _process(_d: float) -> bool:
 			var kinds1: Array = mf.fight.env.spots.map(func(s: Dictionary) -> String: return String(s["kind"]))
 			_check(kinds1.count("bike") == 4 and kinds1.count("cart") == 1 and kinds1.count("bin") == 1 and mf.fight.env.spots.size() == 6 and mf.fight.combat.env_fin == mf.fight.env,
 				"Wave 10: the bikes, the bánh mì table and a bin are environmental finishers (%s)" % str(kinds1))
+			_check(mf.fight.env.teach_until_ko and not mf.fight.env.open_now() and not mf.fight.street_spots and not mf.fight.free_roam_fight(),
+				"the teaching fight: no environmental finisher before the first knockout, no street spots in a story fight")
 			_check(mf.fight.waves.size() == 2 and (mf.fight.waves[1] as Array).size() == MissionFight.d1_backup(), "the escalation wave: %d reinforcements" % MissionFight.d1_backup())
 			mf.fight.combat.receive_attack(mf.fight.enemies[0], {"damage": 999.0})
 			_next(7)

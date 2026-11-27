@@ -13,7 +13,10 @@
 #      rác" next to a bin (he goes in legs up, the bin spent until a reset), a wall behind him, the sleeper hold from behind
 #      (Z z z), the plain finisher in front with nothing near, Dolly's knock-down by the cart (the finisher's outcome), never
 #      a boss; a stool stack scatters and stacks again on reset; the street contract through a stub (proxies at a free-roam
-#      fight's start, freed at its end), none without the static;
+#      fight's start, freed at its end), none without the static; a dazed boss lights no rim; the teaching fight's lock
+#      (teach_until_ko: the plain "[E] Hạ gục" and no rim until the fight's first knockout); the real StreetLayer: a
+#      free-roam fight at the bánh mì cart takes the street's spots, a fight while a story mission runs or under a
+#      StoryMission takes none, a spot 3 m above or below the fight is skipped;
 #   E. the [E] order with all of them in reach: flow > env > finisher > throw > ground > prop > nothing;
 #   F. while a Drill runs (Drill.any_running): the flow off (nothing counts, no takedown), no ground finisher, no
 #      environmental finisher and no gold rim (the sleeper hold from behind is the plain finisher); its stop gives them back.
@@ -239,24 +242,87 @@ func _takedown(t: int) -> void:
 		_drop(e)
 		e = _enemy("soi_xam", Vector3(0.0, 0.0, -1.4), {"hp": 400.0})
 		e2 = _enemy("dolly", Vector3(1.2, 0.0, -1.0), {"hp": 400.0})
-		combat.flow.count = combat.flow.threshold
 	if t == 6 + int(CombatData.FLOW_S * 60.0) + 44:
-		_check(combat.flow.full() and combat.flow_target() == null, "a boss and Dolly are never the flow takedown's foe")
+		_full_flow()                          # set in the frame of the check: a hit taken in between cannot drop it
+		_check(combat.flow.full() and combat.flow_target() == null, "a boss and Dolly are never the flow takedown's foe (%s)" % str(combat.e_action()))
 		_drop(e)
 		_drop(e2)
 		e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 400.0})
 		e.force_daze()
 		e2 = _enemy("clone", Vector3(0.0, 0.0, -6.0), {"hp": 400.0})
 	if t == 6 + int(CombatData.FLOW_S * 60.0) + 48:
+		_full_flow()
 		_check(String(combat.e_action().get("kind", "")) == "finisher" and combat.e_action().get("target") == e,
 			"a dazed foe gets the finisher, not the flow takedown (%s)" % str(combat.e_action()))
 		e2.global_position = Vector3(1.0, 0.0, -1.0)
 	if t == 6 + int(CombatData.FLOW_S * 60.0) + 50:
+		_full_flow()
+		e2.global_position = Vector3(1.0, 0.0, -1.0)
 		_check(String(combat.e_action().get("kind", "")) == "flow" and combat.e_action().get("target") == e2,
 			"with a foe up in reach too, the full flow takes him first (%s)" % str(combat.e_action()))
 		_drop(e)
 		_drop(e2)
 		_next("ground")
+
+
+## The real street (StreetLayer built off the tree, as test_street_layer does): a free-roam fight at the bánh mì cart.
+func _street_real() -> void:
+	var md: MapData = MapData.load_default()
+	if not _check(md != null, "map data loads"):
+		return
+	var layer: StreetLayer = StreetLayer.build(md, [], StreetLayer.keepouts(md))
+	StreetLayer.set_density("đông")
+	var bm: PackedStringArray = String(layer.stats.get("nx_banhmi_at", "")).split(" ")
+	var near: Array[Dictionary] = StreetLayer.finisher_spots(Vector2(float(bm[0]), float(bm[1])), 2.0) if bm.size() >= 2 else []
+	if _check(not near.is_empty() and String(near[0]["kind"]) == "cart", "the real street: the bánh mì cart is a finisher spot (%s)" % str(bm)):
+		var cart: Vector3 = (near[0]["xform"] as Transform3D).origin
+		var at := Vector3(cart.x + 1.2, cart.y, cart.z)
+		var stub := Node.new()
+		stub.set_script(load("res://tests/support/fight_roam_stub.gd"))
+		stub.name = "RoamStub"
+		arena.add_child(stub)
+		var mf := MeleeFight.new()
+		arena.add_child(mf)
+		mf.setup({"player": player, "combat": combat})
+		mf.roam = stub
+		mf.add_wave([{"archetype": "clone", "at": Vector3(0.0, 0.0, -8.0), "opts": {"ai": false}}])
+		player.teleport(at, 0.0)
+		mf.start()
+		var kinds: Array = mf.env.spots.map(func(d: Dictionary) -> String: return String(d["kind"]))
+		_check(mf.street_spots and kinds.has("cart") and mf.env.spots.all(func(d: Dictionary) -> bool: return bool(d["proxy"])),
+			"a free-roam fight at the cart: the street's spots as proxies (%s)" % str(kinds))
+		mf.stop()
+		stub.set("mission", true)
+		player.teleport(at, 0.0)
+		mf.start()
+		_check(not mf.street_spots and mf.env.spots.is_empty(), "while a story mission runs: no street spot (%d)" % mf.env.spots.size())
+		mf.stop()
+		mf.queue_free()
+		stub.set("mission", false)
+		var story := StoryMission.new()
+		var mf2 := MeleeFight.new()
+		story.add_child(mf2)
+		mf2.roam = stub
+		_check(not mf2.free_roam_fight(), "a fight under a StoryMission: no street spots, its roam free or not")
+		story.free()
+		var f := Finishers.new()
+		arena.add_child(f)
+		f.setup(combat)
+		var n_at: int = f.street_proxies(at)
+		f.clear_proxies()
+		var n_up: int = f.street_proxies(at + Vector3(0.0, Finishers.STREET_DY + 0.5, 0.0))
+		var n_dn: int = f.street_proxies(at - Vector3(0.0, Finishers.STREET_DY + 0.5, 0.0))
+		_check(n_at > 0 and n_up == 0 and n_dn == 0, "a spot %.0f m above or below the fight is skipped (%d at, %d above, %d below)" % [Finishers.STREET_DY, n_at, n_up, n_dn])
+		f.clear_proxies()
+		f.queue_free()
+		stub.queue_free()
+	layer.free()
+
+
+## The flow full now, in the frame of the check that needs it.
+func _full_flow() -> void:
+	combat.flow.count = 0
+	combat.flow.add(combat.flow.threshold)
 
 
 # ---------------------------------------------------------------------------
@@ -546,7 +612,63 @@ func _env(t: int) -> void:
 				combat.fight_active = true
 				_go(18)
 		18:
+			if st == 2:
+				for n: Variant in [e, e2]:
+					if is_instance_valid(n):
+						_drop(n as MeleeEnemy)
+				e = _enemy("soi_xam", Vector3(0.0, 0.0, -1.3), {"hp": 400.0})
+				e.force_daze()
+				_go(19)
+		19:
+			if st == int(Finishers.TICK_S * 60.0) + 6:
+				_check(e.is_dazed() and fin.env_of(e) == "" and not fin.lit and fin.lit_count() == 0,
+					"a dazed boss by the bin: no environmental finisher, no rim (%d lit)" % fin.lit_count())
+				_drop(e)
+				var mf := MeleeFight.new()
+				mf.name = "TeachFight"
+				arena.add_child(mf)
+				mf.setup({"player": player, "combat": combat})
+				mf.add_wave([{"archetype": "clone", "at": Vector3(0.0, 0.0, -8.0), "opts": {"ai": false}}])
+				mf.start()
+				mf.env.teach_until_ko = true
+				var b := Finishers.build("bin")
+				arena.add_child(b)
+				b.global_position = Vector3(-1.6, 0.0, -1.3)
+				mf.env.add_spot("bin", b)
+				mark["mf"] = mf
+				mark["bin"] = b
+				e = _enemy("clone", Vector3(0.0, 0.0, -1.3), {"hp": 100.0})
+				e.force_daze()
+				_go(20)
+		20:
+			if st == int(Finishers.TICK_S * 60.0) + 6:
+				var mf: MeleeFight = mark["mf"]
+				var act: Dictionary = combat.e_action()
+				_check(String(act.get("kind", "")) == "finisher" and act.get("target") == e and combat.hud.e_text == CombatData.T_FINISHER_PROMPT
+					and mf.env.lit_count() == 0, "the teaching fight before its first knockout: a dazed courier by the bin shows '%s', no rim (%s, %d lit)"
+					% [CombatData.T_FINISHER_PROMPT, str(act), mf.env.lit_count()])
+				mf.ko_total = 1
+				_go(21)
+		21:
+			if st == int(Finishers.TICK_S * 60.0) + 6:
+				var mf: MeleeFight = mark["mf"]
+				var act: Dictionary = combat.e_action()
+				_check(String(act.get("kind", "")) == "env" and String(act.get("env", "")) == "bin" and mf.env.lit_count() > 0,
+					"after the first knockout the bin finisher and its rim are open (%s, %d lit)" % [str(act), mf.env.lit_count()])
+				_drop(e)
+				mf.stop()
+				mf.queue_free()
+				(mark["bin"] as Node).queue_free()
+				_go(22)
+		22:
+			if st == 2:
+				_street_real()
+				_go(23)
+		23:
 			if st == 5:
+				_reset_player()
+				combat.env_fin = null
+				combat.fight_active = true
 				_next("order")
 
 

@@ -11,7 +11,8 @@
 #      player stood; a flipped table between blocks it (splat on the table), a hit costs food_dmg() and splats the screen.
 #      Every slam into a table splashes soup: "Á NÓNG!".
 # Wave 10 fight2: the environmental finishers (fight.env, Finishers): d1 marks the bikes and the bánh mì table (a cart)
-#   and adds a green bin; d4 adds a drinks fridge, a tray rack and a stack of plastic stools (fin_objects).
+#   and adds a green bin (none of them until the fight's first knockout: Finishers.teach_until_ko, the teaching fight);
+#   d4 adds a drinks fridge, a tray rack and a stack of plastic stools (fin_objects).
 # Every tuned number goes through Difficulty.pick(normal, easy). Tests read tables, flips, throws, blocked, food_hits,
 # soup_splashes, throwers and call try_flip() / tick(dt).
 class_name ArenaDressing
@@ -154,6 +155,8 @@ func _build_d1() -> void:
 		_mark("bike", root)
 	var t: Dictionary = _table(_spot(centre - fwd * 4.2 + r * 0.8, 2), StoryMission.yaw_of(r), false)
 	_mark("cart", t["root"], 0.6)
+	if fight and fight.env:
+		fight.env.teach_until_ko = true          # the teaching fight: "[E] Hạ gục" on the first dazed courier, no object yet
 	# the bin on the kerb between the right-hand bikes, off the couriers' lanes (the first wave comes from fwd, the second
 	# from -fwd): in the middle courier's lane it held him up, and the teaching fight's every-perk pass fell to 0.56 fails
 	_fin_object("bin", centre + r * 5.0 - fwd * 0.6, Vector3(0.6, 1.0, 0.6))

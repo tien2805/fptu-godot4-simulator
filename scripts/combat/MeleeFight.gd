@@ -15,9 +15,12 @@
 #       "seed": 1,                              # enemy AI randomness
 #       "props": [{"kind": "chair", "at": Vector3(...), "yaw": 0.0}, ...]})   # Q2 improvised weapons on the floor ("chair",
 #                                               #   "tray", "helmet", "lid"; [E] picks one up), spawned at prepare() / start()
-#       "street_spots": true,                   # Wave 10 fight2: default true with a roam: at start() the street's objects
-#                                               #   round the player (StreetLayer.finisher_spots, when it exists) become
-#                                               #   environmental finishers (fight.env: Finishers; freed at the end)
+#       "street_spots": true,                   # Wave 10 fight2: at start() the street's objects round the player
+#                                               #   (StreetLayer.finisher_spots, when it exists, within 3 m of his height)
+#                                               #   become environmental finishers (fight.env: Finishers; freed at the end).
+#                                               #   Left out: on only for a free-roam fight (free_roam_fight(): a roam, no
+#                                               #   story mission running in it, no StoryMission above the fight); a story
+#                                               #   fight never gets the street's (its arena has its own, ArenaDressing)
 #   fight.add_prop("tray", Vector3(...)) -> ImprovisedWeapon   # one more at any time after setup (retry() puts them back)
 #   fight.add_wave([                            # call once per wave, in order
 #       {"archetype": "courier", "at": Vector3(...), "yaw": 0.0,          # yaw optional: default faces the player
@@ -104,9 +107,10 @@ var _prepared: bool = false
 var props_spec: Array = []
 var props: Array = []
 ## Wave 10 fight2: the environmental finishers (Finishers, child "Finishers"): ArenaDressing adds the arena's objects
-## (env.add_spot); a free-roam fight ("street_spots", default on with a roam) adds the street's at start().
+## (env.add_spot); a free-roam fight ("street_spots", see free_roam_fight()) adds the street's at start().
 var env: Finishers
 var street_spots: bool = false
+var _street_auto: bool = true            # no "street_spots" in the setup: free_roam_fight() decides at start()
 
 
 func setup(opts: Dictionary) -> void:
@@ -127,7 +131,8 @@ func setup(opts: Dictionary) -> void:
 	start_line = String(opts.get("start_line", ""))
 	fight_seed = int(opts.get("seed", 1))
 	props_spec = opts.get("props", [])
-	street_spots = bool(opts.get("street_spots", roam != null))
+	_street_auto = not opts.has("street_spots")
+	street_spots = bool(opts.get("street_spots", false))
 	Impact.prepare(self)                     # Q2: the clock and the sound layers ready before the first hit
 	if combat == null and player != null:
 		combat = PlayerCombat.new()
@@ -165,6 +170,8 @@ func start() -> void:
 	combat.revive()
 	combat.flow.reset_fight()                # Wave 10 fight2: a fight's flow and its best start at 0 (a retry keeps the best)
 	combat.env_fin = env
+	if _street_auto:
+		street_spots = free_roam_fight()
 	if street_spots and env and player:
 		env.clear_proxies()
 		env.street_proxies(player.global_position)
@@ -446,6 +453,24 @@ func _is_last(e: Object) -> bool:
 	for x: Variant in enemies:
 		if x != e and is_instance_valid(x) and not (x as MeleeEnemy).is_defeated():
 			return false
+	return true
+
+
+## Wave 10 fight2: a fight in free roam, the one kind that takes the street's finisher spots: it has a roam, the roam runs
+## no story mission (FreeRoam.story_mission_active) and no StoryMission is above the fight (a duel, a warm-up, a brawl).
+func free_roam_fight() -> bool:
+	if roam == null or not is_instance_valid(roam):
+		return false
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return false
+	var n: Node = get_parent()
+	while n != null:
+		var sc: Script = n.get_script() as Script
+		while sc != null:
+			if sc.get_global_name() == &"StoryMission":
+				return false
+			sc = sc.get_base_script()
+		n = n.get_parent()
 	return true
 
 

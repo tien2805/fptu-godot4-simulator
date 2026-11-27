@@ -18,9 +18,12 @@
 #   env_of(enemy) -> kind | ""   the finisher a dazed foe gets now (a spot, else a wall, else behind);
 #   play(kind, enemy, from, result)  the canned beat at the finisher's impact.
 # The rims light only while a foe of the fight is dazed (a 4 Hz tick, TICK_S). The wall ray is cached TICK_S per foe.
-# Off (env_of "") while a Drill runs (allowed()). Free roam: street_spots(at, r) reads StreetLayer.finisher_spots(p: Vector2,
+# Off (env_of "", no rim) while a Drill runs (allowed()), and on the teaching fight (teach_until_ko: Day 1) until the
+# fight's first knockout, so a dazed courier first shows the taught "[E] Hạ gục". A boss never takes one and never lights
+# the rims. Free roam: street_spots(at, r) reads StreetLayer.finisher_spots(p: Vector2,
 # r) -> Array[Dictionary] {"kind": "bin"|"cart"|"stools"|"bike", "xform": Transform3D, "mesh": Mesh} only when that static
-# exists (the script's method list: has_method does not see a static); street_path is swapped by tests for a stub.
+# exists (the script's method list: has_method does not see a static); street_path is swapped by tests for a stub;
+# street_proxies() keeps those within STREET_DY of the fight's height (a tower duel never takes the street below).
 # No autoload referenced (class_name: compiled before them).
 class_name Finishers
 extends Node3D
@@ -33,6 +36,7 @@ const TICK_S: float = 0.25
 const BEHIND_DOT: float = -0.5
 const LEFTOVER_S: float = 4.0
 const STREET_R: float = 30.0
+const STREET_DY: float = 3.0
 const BIN_H: float = 1.0
 const SEAT_H: float = 0.6
 const SNUG_M: float = 0.35
@@ -57,6 +61,9 @@ var _bits: Array[Dictionary] = []        # leftovers {"node", "until"}: cans, tr
 var _horn: AudioStreamPlayer3D
 var _dirty: bool = true
 var _en: bool = true
+## The teaching fight (ArenaDressing d1): no environmental finisher and no rim until the fight's first knockout
+## (MeleeFight.ko_total; a retry starts at 0 again).
+var teach_until_ko: bool = false
 
 
 func setup(c: PlayerCombat) -> void:
@@ -67,6 +74,22 @@ func setup(c: PlayerCombat) -> void:
 ## The finishers are off while a Drill runs (Wave 10 fight2 task 7).
 static func allowed() -> bool:
 	return not Drill.any_running()
+
+
+## allowed(), and past the teaching fight's first knockout (teach_until_ko).
+func open_now() -> bool:
+	if not allowed():
+		return false
+	if teach_until_ko:
+		var f: Node = get_parent()
+		if f != null and "ko_total" in f and int(f.get("ko_total")) <= 0:
+			return false
+	return true
+
+
+## A foe that can take an environmental finisher: a MeleeEnemy, not a boss.
+static func takes_env(e: Variant) -> bool:
+	return is_instance_valid(e) and e is MeleeEnemy and not bool((e as MeleeEnemy).stats.get("boss", false))
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +170,8 @@ func street_proxies(at: Vector3, r: float = STREET_R) -> int:
 			continue
 		var d: Dictionary = v
 		var x: Variant = d.get("xform")
+		if x is Transform3D and absf((x as Transform3D).origin.y - at.y) > STREET_DY:
+			continue                             # far above or below the fight (a roof, the street under a tower)
 		if x is Transform3D and not add_proxy(String(d.get("kind", "")), x, d.get("mesh") as Mesh).is_empty():
 			n += 1
 	return n
@@ -193,9 +218,9 @@ func reset() -> void:
 ## The environmental finisher a dazed foe gets now: the nearest unspent object within REACH_M of its edge, else a wall
 ## behind him (away from the player), else "behind" when the player stands behind him; "" = the plain finisher.
 func env_of(e: Node3D) -> String:
-	if e == null or not is_instance_valid(e) or combat == null or combat.player == null or not allowed():
+	if e == null or not is_instance_valid(e) or combat == null or combat.player == null or not open_now():
 		return ""
-	if not (e is MeleeEnemy) or bool((e as MeleeEnemy).stats.get("boss", false)):
+	if not takes_env(e):
 		return ""
 	var sp: Dictionary = spot_for(e)
 	if not sp.is_empty():
@@ -509,9 +534,9 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick = TICK_S
 	var on: bool = false
-	if combat and allowed():
+	if combat and open_now():
 		for e: Variant in combat.enemies:
-			if is_instance_valid(e) and (e as Object).has_method("is_dazed") and bool((e as Object).call("is_dazed")):
+			if takes_env(e) and bool((e as MeleeEnemy).is_dazed()):   # a dazed boss lights nothing
 				on = true
 				break
 	_light(on)

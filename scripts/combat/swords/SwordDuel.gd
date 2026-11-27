@@ -139,7 +139,8 @@ func setup(opts: Dictionary) -> void:
 	fight.name = "DuelFight"
 	add_child(fight)
 	var fo: Dictionary = {"force_unarmed": true, "max_attackers": 1, "auto_checkpoint": true,
-		"start_line": String(opts.get("start_line", "")), "seed": int(opts.get("seed", 5))}
+		"start_line": String(opts.get("start_line", "")), "seed": int(opts.get("seed", 5)),
+		"street_spots": false}               # Wave 10 fight2: a story duel takes no street finisher spots
 	for k: String in ["roam", "player", "combat", "weapons"]:
 		if opts.has(k):
 			fo[k] = opts[k]
