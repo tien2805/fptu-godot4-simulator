@@ -256,7 +256,7 @@ static func running(r: Node) -> bool:
 
 ## The profile page's group (ProfilePage asks every RoamExtras script).
 static func register_groups() -> void:
-	Progress.register_group(GROUP, T_GROUP, STORIES.size(), GROUP_ORDER, func() -> int: return Progress.count(GROUP))
+	Progress.register_group(GROUP, T_GROUP, STORIES.size(), GROUP_ORDER)   # Progress counts the group itself
 
 
 ## Keep-out discs for StreetLayer: each person (and the bench), the drag's start ring.
