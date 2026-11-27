@@ -370,6 +370,7 @@ func _stage_body(me: MeleeEnemy, xf: Transform3D) -> void:
 	var b: Node3D = me.body
 	if b == null:
 		return
+	xf.basis = xf.basis.scaled(Vector3.ONE * me.body_scale)   # a brute stays big
 	var a: Transform3D = b.transform
 	if not me.is_inside_tree():
 		b.transform = xf

@@ -33,6 +33,13 @@
 # second heavy impact with the surface's sound, a knock-down off it (or a knockout). Throws: take_grab / take_throw (a
 # staggered, blocking or recovering enemy; bosses only when staggered): it flies ~3.5 m and lands knocked down; thrown into
 # another enemy, both fall.
+# Wave 10 fight2 archetypes (CombatData.ARCHETYPES): "armed" holds an ImprovisedWeapon (stats "prop") and every attack is
+# a red heavy (stats "always_heavy", the ENEMY_PROP swing); dazed, knocked down or out he drops it (_drop_held: the fight
+# adopts it as a pickable prop) and the "unarmed" stats apply. "brute" (stats "poise"): a hit under that damage hurts but
+# does not stagger him, unless it breaks the guard (the kick), is a counter or a knock-down. "thrower" (stats "ranged"):
+# with the token and the player between "min" and "max" away he lobs a slipper (_lob: a WINDUP, then ENEMY_THROW, then the
+# arc; it hits within hit_r of where it lands through receive_attack "ranged": blockable, never a perfect counter, the
+# roll's i-frames dodge it); kick_back() (PlayerCombat's heavy) sends it home (CombatData.SLIPPER_BACK).
 class_name MeleeEnemy
 extends CharacterBody3D
 
@@ -140,6 +147,27 @@ var _prev_vy: float = 0.0
 ## Wave 10 fight2: the ground finisher took this knock-down (one each); pinned = held lying until its impact.
 var grounded: bool = false
 var _pinned: bool = false
+## Wave 10 fight2 archetypes: the armed foe's weapon (null once dropped) and the drops; the brute's body scale; the
+## thrower's slipper (built once, hidden between throws), its flight and the counts (tests, sims).
+var held: ImprovisedWeapon = null
+var drops: int = 0
+var body_scale: float = 1.0
+var lobs: int = 0
+var kicked_back: int = 0
+var slip: MeshInstance3D = null
+var slip_on: bool = false
+var slip_back: bool = false
+var _slip_t: float = 0.0
+var _slip_len: float = 0.6
+var _slip_from: Vector3 = Vector3.ZERO
+var _slip_to: Vector3 = Vector3.ZERO
+var _slip_fall: bool = false
+var _slip_v: Vector3 = Vector3.ZERO
+var _slip_floor: float = 0.0
+static var _slip_mat: StandardMaterial3D = null
+static var _slip_mesh: BoxMesh = null
+static var _strap_mat: StandardMaterial3D = null
+static var _strap_mesh: BoxMesh = null
 
 
 ## Build the body and the collider (before add_child). See the header for opts.
@@ -194,6 +222,16 @@ func setup(arch: String, opts: Dictionary = {}) -> void:
 		_marks.append(float(stats["howl_at"]))
 	if stats.has("sfx"):
 		SwordAudio.warm(stats["sfx"])
+	body_scale = float(stats.get("scale", 1.0))
+	if body_scale != 1.0:
+		body.scale = Vector3.ONE * body_scale
+	if stats.has("prop"):
+		held = ImprovisedWeapon.new()
+		held.setup(String(stats["prop"]))
+		add_child(held)
+		held.hold(self, body)
+	if stats.has("ranged"):
+		_build_slipper()
 
 
 ## The LED eyes: the body's own "LedEye*" meshes (a body_fn look), else two small spheres in front of the head; one
@@ -326,8 +364,8 @@ func is_dazed() -> bool:
 func incoming() -> int:
 	if st == St.TELEGRAPH or (st == St.ATTACK and not hit_done and attack_kind == "heavy"):
 		return 2
-	if st == St.WINDUP or (st == St.ATTACK and not hit_done):
-		return 1
+	if st == St.WINDUP or (st == St.ATTACK and not hit_done) or (slip_on and not slip_back):
+		return 1                             # Wave 10: a slipper on its way counts until it lands
 	return 0
 
 
@@ -354,6 +392,8 @@ func _next_hit_t() -> float:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	st_t += delta
+	if slip_on or _slip_fall:
+		_tick_slipper(delta)
 	if st == St.FLED:
 		return
 	if stagger > 0.0 and st != St.DAZE and _t - _last_hit_t > CombatData.STAGGER_DECAY_DELAY:
@@ -393,7 +433,10 @@ func _physics_process(delta: float) -> void:
 		St.ATTACK:
 			face_player = false
 			if not hit_done and st_t >= _hit_t:
-				_strike()
+				if attack_kind == "throw":
+					_lob()
+				else:
+					_strike()
 			if st == St.ATTACK and st_t >= st_len:
 				_after_attack()
 		St.RECOVER, St.BLOCK, St.STAGGER, St.HOWL:
@@ -452,6 +495,8 @@ func _physics_process(delta: float) -> void:
 				_taunt_left -= delta
 				if _taunt_left <= 0.0:
 					pose.set_pose(guard_pose)
+	if held != null:
+		held.swing_u = _swing_u()
 	if st == St.APPROACH or st == St.CIRCLE or st == St.ENGAGE or st == St.HOLD or st == St.IDLE:
 		want += _separation(p, dist)
 	velocity.x = want.x + push_v.x
@@ -546,7 +591,10 @@ func _circle(delta: float, p: Node3D, dist: float) -> Vector3:
 		if _rng.randf() < 0.2:
 			_circle_dir = -_circle_dir
 		if ai and _cool_t <= 0.0 and combat.can_be_attacked() and _request_token():
-			_enter(St.ENGAGE)
+			if _can_lob(dist, p):
+				_begin_lob()                 # Wave 10 (thrower): from where he stands
+			else:
+				_enter(St.ENGAGE)
 		elif _taunt_left <= 0.0 and _rng.randf() < float(stats["taunt_chance"]):
 			_taunt_left = 1.6
 			pose.set_pose("taunt", 0.8)
@@ -649,7 +697,7 @@ func _choose_attack() -> void:
 	var hc: float = float(stats["heavy_chance"])
 	if not bool(stats.get("boss", false)) and bool(stats.get("heavy_mix", true)):
 		hc = CombatData.heavy_chance(hc)
-	attack_kind = "heavy" if _rng.randf() < hc else "light"
+	attack_kind = "heavy" if _rng.randf() < hc or bool(stats.get("always_heavy", false)) else "light"   # Wave 10: armed
 	chain_left = int(stats["chain"]) - 1 if attack_kind == "light" else 0
 	_begin_attack()
 
@@ -674,6 +722,10 @@ func force_attack(kind: String) -> void:
 	if not is_hostile() or st == St.DAZE or st == St.KNOCKDOWN or st == St.HELD:
 		return
 	_forced = true
+	if kind == "throw":                      # Wave 10 (thrower): a slipper now
+		if slip != null and not slip_on:
+			_begin_lob()
+		return
 	attack_kind = "light" if kind == "combo" else kind
 	chain_left = int(stats["chain"]) - 1 if kind == "combo" else 0
 	_begin_attack()
@@ -729,6 +781,10 @@ func _start_attack() -> void:
 	_enter(St.ATTACK)
 	hit_done = false
 	var a: Dictionary = CombatData.ENEMY_HEAVY if attack_kind == "heavy" else (CombatData.ENEMY_LIGHT_ALT if _alt else CombatData.ENEMY_LIGHT)
+	if attack_kind == "throw":
+		a = CombatData.ENEMY_THROW           # Wave 10: the thrower's lob
+	elif attack_kind == "heavy" and held != null:
+		a = CombatData.ENEMY_PROP            # ... the armed foe's swing
 	_alt = not _alt
 	_hit_t = float(a["hit"])
 	st_len = maxf(float(a["dur"]) / float(stats.get("attack_speed", 1.0)), _hit_t + 0.05)   # quicker follow-through (Sói Xám)
@@ -740,7 +796,7 @@ func _start_attack() -> void:
 		if d.length() > 0.05:
 			set_yaw(atan2(-d.x, -d.z))
 		var gap: float = d.length() - float(stats["reach"]) + 0.2
-		if gap > 0.05:
+		if gap > 0.05 and attack_kind != "throw":
 			push_v = facing_dir() * minf(sqrt(2.0 * PUSH_DECEL * minf(gap, 0.8)), 4.0)
 
 
@@ -857,6 +913,8 @@ func take_strike(info: Dictionary) -> String:
 		return "knockdown"
 	if st == St.TELEGRAPH or _armored():
 		return "hit"                         # armoured wind-up: the heavy still comes (dodge it)
+	if dmg < float(stats.get("poise", 0.0)) and not bool(info.get("breaks_block", false)) and kind != "counter":
+		return "hit"                         # Wave 10 (brute): a light hit hurts, it does not stop him
 	_stagger_for(float(info.get("stun", CombatData.STAGGER_S)))
 	return "hit"
 
@@ -926,6 +984,7 @@ func _stagger_for(secs: float) -> void:
 
 
 func _daze() -> void:
+	_drop_held()
 	_release_token()
 	_enter(St.DAZE)
 	CharacterBuilder.stop_clip(body)
@@ -936,6 +995,7 @@ func _daze() -> void:
 
 
 func _knockdown(away: Vector3) -> void:
+	_drop_held()
 	_release_token()
 	_enter(St.KNOCKDOWN)
 	_getting_up = false
@@ -951,6 +1011,7 @@ func _knockdown(away: Vector3) -> void:
 
 ## The one place a knockout is finalised: the Q3 rim leaves the body here (a retry spawns fresh, rimmed enemies).
 func _knock_out(away: Vector3) -> void:
+	_drop_held()
 	Readability.unrim(body)
 	_release_token()
 	_enter(St.KO)
@@ -1194,14 +1255,14 @@ func _end_tumble() -> void:
 	tumbling = false
 	_flip = 0.0
 	if body:
-		body.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO)
+		body.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * body_scale), Vector3.ZERO)
 
 
 ## The body turned by the flip about its hips (CombatData.TUMBLE_PIVOT), the yaw kept.
 func _pose_tumble() -> void:
 	if body == null:
 		return
-	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _flip)
+	var b := (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _flip)).scaled(Vector3.ONE * body_scale)
 	body.transform = Transform3D(b, CombatData.TUMBLE_PIVOT - b * CombatData.TUMBLE_PIVOT)
 
 
@@ -1331,6 +1392,203 @@ func take_throw(dir: Vector3, from: Vector3) -> String:
 	thrown = true
 	_slam_t = 1.0
 	return "thrown"
+
+
+# ---------------------------------------------------------------------------
+# WAVE 10 ARCHETYPES: the armed foe's weapon, the thrower's slipper
+# ---------------------------------------------------------------------------
+## The held weapon's swing for ImprovisedWeapon.swing_u: raised through the red telegraph, down through the impact.
+func _swing_u() -> float:
+	if st == St.TELEGRAPH:
+		return 0.2
+	if st == St.ATTACK and attack_kind == "heavy":
+		if not hit_done:
+			return 0.25 + 0.35 * clampf(st_t / maxf(_hit_t, 0.01), 0.0, 1.0)
+		return 0.6 + 0.4 * clampf((st_t - _hit_t) / maxf(st_len - _hit_t, 0.01), 0.0, 1.0)
+	return 0.0
+
+
+## The armed foe lets go of his weapon: on the floor in front of him, pickable (the fight adopts it: MeleeFight.adopt_prop),
+## and he fights on with the archetype's "unarmed" stats.
+func _drop_held() -> void:
+	if held == null or not is_instance_valid(held):
+		held = null
+		return
+	var p: ImprovisedWeapon = held
+	held = null
+	drops += 1
+	var un: Dictionary = stats.get("unarmed", {})
+	for k: String in un.keys():
+		stats[k] = un[k]
+	var at: Vector3 = global_position + facing_dir() * 0.6 if is_inside_tree() else position
+	p.drop_at(at, yaw)
+	if director != null and director.has_method("adopt_prop"):
+		director.call("adopt_prop", p)
+	elif combat:
+		combat.add_prop(p)
+	if combat:
+		combat._cue(String(p.data()["hit_cue"]), at + Vector3(0.0, 0.3, 0.0), -6.0)
+
+
+## The thrower may lob now: a slipper in hand, the player between the ranged "min" and "max", nothing solid between.
+func _can_lob(dist: float, p: Node3D) -> bool:
+	if slip == null or slip_on or p == null:
+		return false
+	var r: Dictionary = stats["ranged"]
+	return dist >= float(r.get("min", 2.0)) and dist <= float(r.get("max", 9.0)) and _clear_to(p)
+
+
+func _begin_lob() -> void:
+	attack_kind = "throw"
+	chain_left = 0
+	_blocked = false
+	_enter(St.WINDUP, float(stats["windup"]))
+
+
+## The release (ENEMY_THROW's "hit"): the slipper flies toward where the player stands now, on a "fly"-second arc.
+func _lob() -> void:
+	hit_done = true
+	attacks += 1
+	var p: Node3D = combat.player if combat else null
+	if p == null or slip == null:
+		return
+	lobs += 1
+	var r: Dictionary = stats["ranged"]
+	_slip_from = global_position + Vector3(0.0, 1.5, 0.0) + facing_dir() * 0.35
+	_slip_to = p.global_position + Vector3(0.0, 1.0, 0.0)
+	_slip_floor = p.global_position.y + 0.02
+	_slip_len = float(r.get("fly", 0.6))
+	_slip_t = 0.0
+	slip_on = true
+	slip_back = false
+	_slip_fall = false
+	slip.global_position = _slip_from
+	slip.visible = true
+	combat._cue("swish", _slip_from, -4.0)
+
+
+## The slipper's flight (only while one flies or falls): the arc out, the way back after a kick (it homes in on him),
+## then a short fall to the floor and gone.
+func _tick_slipper(delta: float) -> void:
+	_slip_t += delta
+	if _slip_fall:
+		_slip_v.y -= GRAVITY * delta
+		var q: Vector3 = slip.global_position + _slip_v * delta
+		if q.y <= _slip_floor:
+			q.y = _slip_floor
+			_slip_v = Vector3.ZERO
+		slip.global_position = q
+		if _slip_t >= 0.9:
+			_slip_end()
+		return
+	if not slip_back and not is_hostile():
+		_slip_end()                          # down or out before it landed: it never hits
+		return
+	if slip_back:
+		_slip_to = global_position + Vector3(0.0, 1.2, 0.0)
+	var u: float = clampf(_slip_t / maxf(_slip_len, 0.01), 0.0, 1.0)
+	var pos: Vector3 = _slip_from.lerp(_slip_to, u)
+	pos.y += sin(u * PI) * CombatData.SLIPPER_ARC_M * (0.4 if slip_back else 1.0)
+	slip.global_position = pos
+	slip.rotation.x += delta * 14.0
+	if u < 1.0:
+		return
+	if slip_back:
+		_slip_home()
+	else:
+		_slip_land()
+
+
+## The arc's end: the player within hit_r of it takes the hit through receive_attack ("ranged": the guard stops it, never a
+## perfect counter; the roll's i-frames dodge it).
+func _slip_land() -> void:
+	var p: Node3D = combat.player if combat else null
+	var r: Dictionary = stats["ranged"]
+	var res: String = "miss"
+	if p != null and Vector2(p.global_position.x - _slip_to.x, p.global_position.z - _slip_to.z).length() <= float(r.get("hit_r", 0.8)):
+		res = combat.receive_attack(self, {"damage": float(r.get("dmg", 9.0)), "kind": "ranged", "ranged": true})
+	results.append(res)
+	if results.size() > 32:
+		results.pop_front()
+	if res == "hit":
+		combat._cue("punch", _slip_to, -2.0)
+	_slip_drop(WeaponMath.flat_dir(_slip_to - _slip_from))
+
+
+## Kicked back, it reaches him: SLIPPER_BACK through the player's own strike (the flow, the impact, the result).
+func _slip_home() -> void:
+	if combat != null and combat.player != null:
+		var info: Dictionary = CombatData.SLIPPER_BACK.duplicate()
+		info["from"] = combat.player.global_position
+		combat._strike(self, info)
+	_slip_floor = global_position.y + 0.02
+	_slip_drop(WeaponMath.flat_dir(_slip_to - _slip_from))
+
+
+func _slip_drop(dir: Vector3) -> void:
+	slip_on = false
+	slip_back = false
+	_slip_fall = true
+	_slip_t = 0.0
+	_slip_v = -dir * 1.2 + Vector3(0.0, 2.0, 0.0)
+
+
+func _slip_end() -> void:
+	slip_on = false
+	slip_back = false
+	_slip_fall = false
+	if slip:
+		slip.visible = false
+
+
+## PlayerCombat's heavy (the kick) at its impact, from pp facing fwd: a slipper of this thrower on its way down within
+## SLIPPER_KICK_M in front goes back to him. true = kicked back.
+func kick_back(pp: Vector3, fwd: Vector3) -> bool:
+	if not slip_on or slip_back or slip == null or _slip_t < _slip_len * 0.4:
+		return false
+	var sp: Vector3 = slip.global_position
+	var d := Vector3(sp.x - pp.x, 0.0, sp.z - pp.z)
+	var l: float = d.length()
+	if l > CombatData.SLIPPER_KICK_M or (l > 0.3 and fwd.dot(d / l) < 0.0):
+		return false
+	kicked_back += 1
+	slip_back = true
+	_slip_from = sp
+	_slip_t = 0.0
+	_slip_len = CombatData.SLIPPER_BACK_S
+	return true
+
+
+## The slipper: a blue rubber flip-flop with a white strap (one mesh and material for every thrower), hidden until a lob.
+func _build_slipper() -> void:
+	if _slip_mesh == null:
+		_slip_mesh = BoxMesh.new()
+		_slip_mesh.size = Vector3(0.1, 0.03, 0.26)
+		_slip_mat = StandardMaterial3D.new()
+		_slip_mat.albedo_color = Color("#2E86C1")
+		_slip_mat.roughness = 0.7
+		_slip_mat.emission_enabled = true
+		_slip_mat.emission = Color("#5DADE2")
+		_slip_mat.emission_energy_multiplier = 0.6
+		_strap_mesh = BoxMesh.new()
+		_strap_mesh.size = Vector3(0.11, 0.03, 0.03)
+		_strap_mat = StandardMaterial3D.new()
+		_strap_mat.albedo_color = Color("#F4F6F7")
+	slip = MeshInstance3D.new()
+	slip.name = "Slipper"
+	slip.mesh = _slip_mesh
+	slip.material_override = _slip_mat
+	slip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	slip.top_level = true
+	slip.visible = false
+	add_child(slip)
+	var strap := MeshInstance3D.new()
+	strap.name = "Strap"
+	strap.mesh = _strap_mesh
+	strap.material_override = _strap_mat
+	strap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	strap.position = Vector3(0.0, 0.025, -0.04)
+	slip.add_child(strap)
 
 
 ## The fight is over (player down / fight stopped): stand down, no more attacks.

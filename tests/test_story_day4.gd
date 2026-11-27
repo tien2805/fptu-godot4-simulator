@@ -198,9 +198,11 @@ func _process(_d: float) -> bool:
 				if mf2.fight.wave == 1 and not mark.has("w2"):
 					mark["w2"] = true
 					var arch: Array = []
+					var tray: bool = false
 					for e: Variant in mf2.fight.enemies:
 						arch.append((e as MeleeEnemy).archetype_id)
-					_check(arch.has("dolly") and arch.size() == 3, "wave 2: Cừu Dolly and two clones (%s)" % str(arch))
+						tray = tray or ((e as MeleeEnemy).held != null and (e as MeleeEnemy).held.kind == "tray")
+					_check(arch == ["dolly", "armed", "clone"] and tray, "wave 2: Cừu Dolly and two clones, one armed with a tray (Wave 10) (%s)" % str(arch))
 					_food_fight_start(mf2)
 				if mark.has("w2") and not mark.has("food_done"):
 					if frames - int(mark.get("food_t0", frames)) >= 30:

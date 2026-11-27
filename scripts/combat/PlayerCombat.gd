@@ -160,6 +160,8 @@ var props: Array = []
 var held_prop: ImprovisedWeapon = null
 var prop_picks: int = 0
 var prop_breaks: int = 0
+## Wave 10 fight2: slippers kicked back at their thrower (MeleeEnemy.kick_back, on the heavy's impact).
+var kickbacks: int = 0
 ## The tiers of the landed strikes (last 32, tests).
 var tiers: Array[String] = []
 var _throw_target: Node3D = null
@@ -847,6 +849,13 @@ func _resolve_hit() -> void:
 			if _alive(e) and WeaponMath.in_cone(pp, fwd, half, reach, (e as Node3D).global_position):
 				_strike(e, info)
 				hit_any = true
+		for e3: Variant in enemies:                # Wave 10 fight2: the kick meets a thrower's slipper and sends it home
+			if is_instance_valid(e3) and e3 is MeleeEnemy and (e3 as MeleeEnemy).kick_back(pp, fwd):
+				kickbacks += 1
+				hit_any = true
+				_cue("bonk", pp + fwd * 0.8 + Vector3(0.0, 1.0, 0.0), -2.0)
+				if hud:
+					hud.popup(CombatData.T_KICK_BACK, CombatHUD.GOLD)
 	else:
 		var t: Node3D = null
 		if strike_target != null and _alive(strike_target) and WeaponMath.in_cone(pp, fwd, deg_to_rad(80.0), reach + 0.2, strike_target.global_position):
@@ -913,7 +922,7 @@ func _strike(e: Node3D, info: Dictionary) -> String:
 func strike_tier(kind: String, r: String) -> String:
 	if r == "ko":
 		return "finisher"
-	if kind == String(heavy_move["id"]) or kind == String(counter_move["id"]) or kind == "counter" or kind.begins_with("prop_"):
+	if kind == String(heavy_move["id"]) or kind == String(counter_move["id"]) or kind == "counter" or kind.begins_with("prop_") or kind == "slipper_back":
 		return "heavy"
 	if r == "knockdown" or r == "guard_break" or r == "daze" or r == "parried" or r == "howl" or r == "flee":
 		return "heavy"
@@ -1002,7 +1011,7 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 		return "dodged"
 	var heavy: bool = bool(info.get("heavy", false))
 	if (blocking or _guard_through_counter()) and not heavy and not bool(info.get("unblockable", false)):
-		if _t - _block_press_t <= CombatData.perfect_block_s() + 1e-4:
+		if _t - _block_press_t <= CombatData.perfect_block_s() + 1e-4 and not bool(info.get("ranged", false)):   # Wave 10: a thrown slipper is only blocked
 			_counter(attacker)
 			_log("enemy", attacker, "perfect")
 			return "perfect"

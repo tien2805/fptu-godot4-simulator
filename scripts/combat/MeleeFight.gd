@@ -27,7 +27,9 @@
 #   #   (Callable(look) -> rigged Node3D: masks, cardigans), "label", "stats" (archetype overrides), "hp_scale".
 #   #   Archetypes: "courier" (helmet rider), "clone" (identical student, give it a sheep mask via body_fn), "dolly"
 #   #   (mini-boss: fast, side-steps, flees at 30 % HP; fled counts as beaten), "soi_xam" (Phase C mini-boss: fast 4-hit
-#   #   combos, LED-eye glow before every attack, a howl buff at 50 % HP; gets the boss bar).
+#   #   combos, LED-eye glow before every attack, a howl buff at 50 % HP; gets the boss bar); Wave 10: "armed" (a stool,
+#   #   or a tray with stats {"prop": "tray"}: every swing red; drops it, adopt_prop), "brute" (light hits do not stagger
+#   #   him), "thrower" (keeps 6 m off and lobs slippers).
 #   #   Optional spawn key "make": Callable() -> MeleeEnemy subclass to spawn instead (SwordDuel: KatanaBoss).
 #   #   The first enemy whose stats have "boss" becomes combat.boss (the HUD's boss bar) until it is removed.
 #   fight.won.connect(...)                      # last wave beaten (every enemy knocked out or fled); the knocked-out
@@ -204,8 +206,13 @@ func retry() -> void:
 	player.teleport(_cp["pos"], float(_cp["yaw"]))
 	combat.revive()
 	combat.drop_prop()
-	for p: Variant in props:
-		if is_instance_valid(p):
+	for i: int in range(props.size() - 1, -1, -1):
+		var p: Variant = props[i]
+		if is_instance_valid(p) and (p as Node).has_meta("dropped"):
+			combat.props.erase(p)            # Wave 10: an armed foe's dropped weapon goes; he respawns with his own
+			(p as Node).queue_free()
+			props.remove_at(i)
+		elif is_instance_valid(p):
 			(p as ImprovisedWeapon).reset()
 	combat.last_fn = _is_last
 	if env:
@@ -442,7 +449,7 @@ func _is_last(e: Object) -> bool:
 	return true
 
 
-## An improvised weapon on the floor at `at` ("chair" | "tray" | "helmet" | "lid"), pickable with [E].
+## An improvised weapon on the floor at `at` ("chair" | "tray" | "helmet" | "lid" | "stool"), pickable with [E].
 func add_prop(kind: String, at: Vector3, yaw: float = 0.0) -> ImprovisedWeapon:
 	var p := ImprovisedWeapon.new()
 	p.setup(kind)
@@ -456,6 +463,18 @@ func add_prop(kind: String, at: Vector3, yaw: float = 0.0) -> ImprovisedWeapon:
 	if combat:
 		combat.add_prop(p)
 	return p
+
+
+## Wave 10 fight2: an armed foe's weapon he dropped (MeleeEnemy._drop_held) becomes one of the fight's props, pickable
+## with [E]; a retry or stop frees it.
+func adopt_prop(p: ImprovisedWeapon) -> void:
+	if p.get_parent() != self:
+		p.reparent(self)
+	p.set_meta("dropped", true)
+	if not props.has(p):
+		props.append(p)
+	if combat:
+		combat.add_prop(p)
 
 
 func _spawn_props() -> void:
