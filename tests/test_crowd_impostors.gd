@@ -7,6 +7,9 @@
 # "stride" (hai gối tách trước / sau), mỗi biến thể bake thành người cao 1,3-2,0 m với một MultiMesh cỡ bằng trần, người
 # nộm trượt theo cạnh đồ thị, số instance hiện = số người nộm, take_within (gần trước, giữ danh tính), remove_where,
 # remove_farthest, trần.
+# Wave 10 task 8: the ground blobs (BlobShadow): the dark mixed unshaded quad, one per body and resized on a second call;
+# a walker's hidden while launched and back when knocked out; a traffic vehicle's sized to its footprint; the far crowd's
+# one MultiMesh, one blob per impostor under it.
 # Chạy:  godot --headless --path . --script tests/test_crowd_impostors.gd
 extends SceneTree
 
@@ -17,7 +20,7 @@ func _initialize() -> void:
 	CharacterBuilder.ps2 = true      # mặc định của game là vice (người PS2); test --script không có GameFX
 	CharacterBuilder.toon = false
 	CharacterBuilder.head_scale_default = 1.0
-	if not _variants_ok() or not _faces_ok() or not _looks_ok() or not _stride_ok() or not _crowd_ok():
+	if not _variants_ok() or not _faces_ok() or not _looks_ok() or not _stride_ok() or not _crowd_ok() or not _blobs_ok():
 		return
 	print("✅ SUCCESS: CROWD IMPOSTORS")
 	done = true
@@ -223,6 +226,16 @@ func _crowd_ok() -> bool:
 		vis += imp.multimesh(v2).visible_instance_count
 	if not _check(vis == 30, "visible instances %d == impostors 30" % vis):
 		return false
+	# (a headless MultiMesh keeps no transforms: the blob's transform is checked through blob_xform)
+	var bm: MultiMesh = imp.blob_multimesh()
+	var bx: Transform3D = BlobShadow.blob_xform(imp.positions()[0], 0.7, Pedestrian.BLOB_SIZE, BlobShadow.WALKER_Y)
+	var bmi: MultiMeshInstance3D = imp.get_node_or_null("Blobs") as MultiMeshInstance3D
+	if not _check(bmi != null and bmi.multimesh == bm and bm.instance_count == 40 and bm.visible_instance_count == 30
+			and bm.mesh == BlobShadow.quad() and bmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			and bx.origin.is_equal_approx(imp.positions()[0] + Vector3(0.0, BlobShadow.WALKER_Y, 0.0))
+			and is_equal_approx(bx.basis.x.length(), Pedestrian.BLOB_SIZE.x * BlobShadow.SPREAD),
+			"the far crowd's blobs: one MultiMesh sized to the cap, 30 shown, each on the ground under its impostor"):
+		return false
 	var center := Vector3(0.0, 0.0, 7000.0)
 	var before: int = imp.count()
 	var got: Array = imp.take_within(center, 20.0, 5)
@@ -262,6 +275,56 @@ func _crowd_ok() -> bool:
 		return false
 	imp.queue_free()
 	return true
+
+
+func _blobs_ok() -> bool:
+	var m: StandardMaterial3D = BlobShadow.material()
+	if not _check(m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and m.blend_mode == BaseMaterial3D.BLEND_MODE_MIX
+			and m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and m.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED
+			and m.albedo_color.v < 0.01 and m.albedo_color.a > 0.5 and m.albedo_color.a < 0.95 and m.albedo_texture is GradientTexture2D
+			and bool(m.get_meta("vice_done", false)), "the blob material: black, mixed, unshaded, no depth write, a radial fade"):
+		return false
+	var holder := Node3D.new()
+	var mi: MeshInstance3D = BlobShadow.under(holder, Vector2(1.0, 2.0))
+	var mi2: MeshInstance3D = BlobShadow.under(holder, Vector2(2.0, 4.0))
+	if not _check(mi == mi2 and holder.get_child_count() == 1 and mi.mesh == BlobShadow.quad() and absf(mi.position.y - BlobShadow.Y) < 0.001
+			and mi.scale.is_equal_approx(Vector3(2.0 * BlobShadow.SPREAD, 1.0, 4.0 * BlobShadow.SPREAD))
+			and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and mi.visibility_range_end >= BlobShadow.VIS_MIN,
+			"under(): one blob per body, resized by a second call, no shadow, a draw range"):
+		return false
+	holder.free()
+	var line := PackedVector2Array([Vector2(0.0, 7100.0), Vector2(30.0, 7100.0)])
+	var g: PedWalkGraph = PedWalkGraph.from_lines([line])
+	var p := Pedestrian.new()
+	p.setup(g, 0, {"preset": "student", "seed": 3})
+	var pb: MeshInstance3D = p.get_node_or_null(BlobShadow.NODE_NAME) as MeshInstance3D
+	var shown: bool = pb != null and pb.visible and absf(pb.position.y - BlobShadow.WALKER_Y) < 0.001 and BlobShadow.WALKER_Y > MapBuilder.FOOTWAY_Y
+	p.launch(Vector3(0.0, 6.0, 2.0), 3.0)
+	var hidden: bool = pb != null and not pb.visible
+	p.knock_out(3.0, Vector3.FORWARD)
+	var back: bool = pb != null and pb.visible
+	p.setup(g, 0, {"preset": "student", "seed": 3})
+	var one: int = 0
+	for c: Node in p.get_children():
+		if c.name == BlobShadow.NODE_NAME:
+			one += 1
+	if not _check(shown and hidden and back and one == 1 and pb.scale.is_equal_approx(Vector3(Pedestrian.BLOB_SIZE.x * BlobShadow.SPREAD, 1.0, Pedestrian.BLOB_SIZE.y * BlobShadow.SPREAD)),
+			"a walker's blob: shown, hidden while launched, back when knocked out, one after a re-setup (%s %s %s %d)" % [shown, hidden, back, one]):
+		return false
+	var walker: String = "%.2f x %.2f to %.0f m" % [pb.scale.x, pb.scale.z, pb.visibility_range_end]
+	p.free()
+	var rt := RoamTraffic.new()
+	var sizes: Array = []
+	var ok: bool = true
+	for kind: int in [RoamTraffic.Kind.MOTO, RoamTraffic.Kind.CAR, RoamTraffic.Kind.BUS]:
+		var veh: Variant = rt._make_vehicle(kind)
+		var vb: MeshInstance3D = (veh.body as Node3D).get_node_or_null(BlobShadow.NODE_NAME) as MeshInstance3D
+		var sz: Vector3 = RoamTraffic.KIND_SIZE[kind]
+		ok = ok and vb != null and vb.scale.is_equal_approx(Vector3(sz.x * BlobShadow.SPREAD, 1.0, sz.z * BlobShadow.SPREAD))
+		sizes.append("%.1f x %.1f to %.0f m" % [vb.scale.x if vb else 0.0, vb.scale.z if vb else 0.0, vb.visibility_range_end if vb else 0.0])
+	rt.free()
+	print("  blobs: walker %s, vehicles %s" % [walker, str(sizes)])
+	return _check(ok, "every traffic vehicle has a blob sized to its footprint (%s)" % str(sizes))
 
 
 func _check(ok: bool, msg: String) -> bool:

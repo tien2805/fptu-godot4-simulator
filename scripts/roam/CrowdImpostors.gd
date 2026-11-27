@@ -41,6 +41,7 @@ var _meshes: Array = []            # v -> ArrayMesh
 var _scales: Array = []            # v -> Vector3 (root.scale của nhân vật lúc bake)
 var _lift: Array = []              # v -> float: hạ instance theo điểm thấp nhất (chân nhấc lên trong tư thế sải chân)
 var _mm: Array = []                # v -> MultiMesh
+var _blob_mm: MultiMesh            # Wave 10 (plan task 8): every impostor's ground blob (BlobShadow), one draw call
 var _wid := PackedInt32Array()
 var _v := PackedInt32Array()
 var _node := PackedInt32Array()
@@ -112,6 +113,12 @@ func setup(g: PedWalkGraph, opts: Dictionary = {}) -> void:
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+	_blob_mm = BlobShadow.multimesh(cap)
+	var bmi := MultiMeshInstance3D.new()
+	bmi.name = "Blobs"
+	bmi.multimesh = _blob_mm
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bmi)
 	bake_ms = Time.get_ticks_msec() - t0
 
 
@@ -153,6 +160,11 @@ func wids() -> PackedInt32Array:
 
 func multimesh(v: int) -> MultiMesh:
 	return _mm[v]
+
+
+## Wave 10: the ground blobs' MultiMesh (instance i = impostor i, shown = count() after flush()).
+func blob_multimesh() -> MultiMesh:
+	return _blob_mm
 
 
 func variant_mesh(v: int) -> ArrayMesh:
@@ -264,8 +276,10 @@ func flush() -> void:
 		used[v] = k + 1
 		var b: Basis = Basis(Vector3.UP, _yaw[i]).scaled(_scales[v])
 		(_mm[v] as MultiMesh).set_instance_transform(k, Transform3D(b, _pos[i] + Vector3(0.0, float(_lift[v]), 0.0)))
+		_blob_mm.set_instance_transform(i, BlobShadow.blob_xform(_pos[i], _yaw[i], Pedestrian.BLOB_SIZE, BlobShadow.WALKER_Y))
 	for v2: int in range(_mm.size()):
 		(_mm[v2] as MultiMesh).visible_instance_count = used[v2]
+	_blob_mm.visible_instance_count = _wid.size()
 	_dirty = false
 
 

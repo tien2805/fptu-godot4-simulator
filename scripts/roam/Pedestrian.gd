@@ -17,6 +17,9 @@ signal hit(ped: Pedestrian, kind: String)
 enum State { WALK, IDLE, STUMBLE, KNOCKDOWN, FLEE, KNOCKED_OUT, LAUNCHED, STINK, DANCE, REACT }
 
 const RADIUS: float = 0.28
+## Wave 10 (plan task 8): the blob on the ground under a walker (round: the body never turns, the model does); the far
+## crowd (CrowdImpostors) draws the same blob, so it does not change at a tier swap.
+const BLOB_SIZE := Vector2(0.8, 0.8)
 const HEIGHT: float = 1.7
 const GRAVITY: float = 20.0
 ## Khoảng tốc độ (m/s) theo kiểu đi (spec Amendment: người chạy bộ ~2.5 m/s, người tản bộ ~0.8 m/s).
@@ -98,6 +101,7 @@ var _last_pos: Vector3
 var _has_last: bool = false
 var _throw_v: Vector3 = Vector3.ZERO
 var _away: Vector3 = Vector3.ZERO
+var _blob: MeshInstance3D            # Wave 10: BlobShadow.under(self), hidden while launched
 var _getting_up: bool = false
 var _idle_left: float = 0.0
 var _walked: int = 0
@@ -187,6 +191,8 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		cs.shape = cap
 		cs.position = Vector3(0.0, HEIGHT * 0.5, 0.0)
 		add_child(cs)
+	_blob = BlobShadow.under(self, BLOB_SIZE, BlobShadow.WALKER_Y)
+	_blob.visible = true
 	var key: String = "%s|%d|%s|%d" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-")), int(identity.get("face", -1))]
 	if model != null and String(model.get_meta("ped_key", "")) == key:
 		CharacterBuilder.stop_clip(model)
@@ -497,6 +503,8 @@ func take_hit(info: Dictionary) -> String:
 func knock_out(secs: float, away: Vector3) -> void:
 	state = State.KNOCKED_OUT
 	ko_left = maxf(secs, GETUP_TIME + 0.1)
+	if _blob:
+		_blob.visible = true
 	_t = 0.0
 	_getting_up = false
 	_push_v = Vector3.ZERO
@@ -513,6 +521,8 @@ func knock_out(secs: float, away: Vector3) -> void:
 func launch(vel: Vector3, ko: float) -> void:
 	state = State.LAUNCHED
 	velocity = vel
+	if _blob:
+		_blob.visible = false              # Wave 10: no blob left on the ground under a body in the air; back on landing
 	ko_left = ko
 	_t = 0.0
 	_push_v = Vector3.ZERO
