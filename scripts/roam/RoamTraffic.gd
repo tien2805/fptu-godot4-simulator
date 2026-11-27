@@ -245,6 +245,7 @@ func _make_vehicle(kind: int) -> Vehicle:
 		c.pool = _add_lamp_pool(b, kind)
 	add_child(b)
 	c.body = b
+	BlobShadow.under(b, Vector2(size.x, size.z))  # W10 street
 	_park(c)
 	return c
 

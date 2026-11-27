@@ -6,7 +6,7 @@
 # for a person, outside every building footprint and every keep-clear circle, within FREE_R of its planned point; the
 # single spots are at least 3 m apart; the intercoms stand at the lobby doors (BE6: 4 m beside door(), outside the
 # keep-clear circles; BE2 and BE7: just outside the wall nearest their door coordinates, 1.2 m clear of every wall) and were placed within 3 m of
-# that point; the cache returns the same point. Prints the table of planned and placed points.
+# that point; the cache returns the same point. W10 home: the notice_board row of OFFSETS (raw only, not placed). Prints the table of planned and placed points.
 # Run:  bash tools/gdtest.sh tests/test_be6_site.gd
 extends SceneTree
 
@@ -58,6 +58,10 @@ func _frame() -> void:
 	_check(BE6Site.door_anchor() == sp.origin, "the door anchor is the spawn (story be6_door)")
 	_check(BE6Site.raw("lift").is_equal_approx(sp.origin - BE6Site.fwd() + BE6Site.right() * 10.0), "the lift is the story's be6_lift point")
 	_check(BE6Site.room_origin().is_equal_approx(Vector3(float(c[0]), 19.2, float(c[1]))), "the room is 19.2 m over be6_center")
+	# W10 home: the notice board row (not a placed spot: the board hangs on the wall behind it)
+	_check(BE6Site.OFFSETS.get("notice_board") == ["door", 0.3, 3.0], "OFFSETS has the notice_board row [door, 0.3, 3.0]")
+	_check(BE6Site.raw("notice_board").is_equal_approx(BE6Site.door() + BE6Site.fwd() * 0.3 + BE6Site.right() * 3.0), "notice_board = door + fwd * 0.3 + right * 3")
+	_check(not BE6Site.names().has("notice_board"), "notice_board is not a placed spot")
 	var kc: Array = BE6Site.keep_clear()
 	_check(kc.size() >= 3, "keep-clear circles near BE6 (%d)" % kc.size())
 	_check(BE6Site.in_keep_clear(sp.origin), "the spawn's cinematic stage is kept clear")

@@ -7,7 +7,8 @@
 #                -> KNOCKDOWN rồi đi lại trong 3 s, xe > 3 m/s -> KNOCKDOWN (tín hiệu "bike"), tầng giữa không va chạm.
 #   C (Task 12): FreeRoam: mật độ theo khu (campus >= 40, dân cư >= 30, đường >= 15 người trong 80 m), trần từng tầng,
 #                đêm còn 30 %, lên/xuống tầng giữ nguyên danh tính (cả đường "trong tầm camera" khi đã đủ người, có trần),
-#                pool bỏ người cũ sau khi đổi khu, tránh hotspot, xe tông người bị chậm lại, chi phí.
+#                pool bỏ người cũ sau khi đổi khu, tránh hotspot, xe tông người bị chậm lại, chi phí. Wave 10 (review S1): the
+#                seated looks (SeatedPeople) are baked by the load, each prepare after it under 1 ms.
 # Chạy:  godot --headless --path . --script tests/test_pedestrians.gd
 extends SceneTree
 
@@ -456,6 +457,18 @@ func _on_physics_c() -> void:
 					return
 				if not _density_ok("BE6 spawn"):
 					return
+				# Wave 10 (review S1): the street's seated looks were baked with the crowd during the load, so StreetLayer's
+				# commit steps for them (and any later call) are cache hits
+				var slow: Array = []
+				for k: int in range(-1, SeatedPeople.LOOKS.size()):
+					var tk: int = Time.get_ticks_usec()
+					SeatedPeople.prepare(k)
+					var pk_ms: float = float(Time.get_ticks_usec() - tk) / 1000.0
+					if pk_ms >= 1.0:
+						slow.append("look %d %.2f ms" % [k, pk_ms])
+				print("  seated looks baked with the crowd at load: %.0f ms" % _sp().seated_ms)
+				if not _check(_sp().seated_ms >= 0.0 and slow.is_empty(), "after the load each seated look's prepare is under 1 ms %s" % str(slow)):
+					return
 				for h: Variant in roam.get("hotspots"):
 					var hn: Node3D = h
 					for p: Pedestrian in _sp().pedestrians():
@@ -612,11 +625,25 @@ func _on_physics_c() -> void:
 				c_t0 = c_frames
 		"cap":
 			if t == 3:
-				# pool sau lần đổi khu đường -> campus (pool đầy người khu đường): phải bỏ người cũ và được dùng lại
+				# pool sau lần đổi khu đường -> campus (pool đầy người khu đường): phải bỏ người cũ và được dùng lại. Wave 10
+				# (review B1): an old-zone walker leaves the pool evicted (FIFO) or re-dressed in a campus look (_redress_body)
 				var spi: PedestrianSpawner = _sp()
 				var hits: int = spi.pool_hits - int(roam.get_meta("pool0"))
-				print("  pool after the road -> campus change: %d reuses, %d evicted, %d pooled" % [hits, spi.pool_evicted, spi._pool_order.size()])
-				if not _check(hits >= 1 and spi.pool_evicted >= 1 and spi._pool_order.size() <= PedestrianSpawner.POOL_MAX, "after a zone change the pool must evict old-zone walkers (FIFO) and be reused (reuses %d, evicted %d)" % [hits, spi.pool_evicted]):
+				print("  pool after the road -> campus change: %d reuses, %d evicted, %d re-dressed, %d pooled, %d spare bodies" % [hits, spi.pool_evicted, spi.pool_redressed, spi._pool_order.size(), spi._spare.size()])
+				if not _check(hits >= 1 and spi.pool_evicted + spi.pool_redressed >= 1 and spi._pool_order.size() <= PedestrianSpawner.POOL_MAX, "after a zone change the pool must let old-zone walkers go (evicted %d, re-dressed %d) and be reused (reuses %d)" % [spi.pool_evicted, spi.pool_redressed, hits]):
+					return
+				var mixed: int = 0
+				for p2: Pedestrian in spi.pedestrians():
+					var mk: String = String(p2.model.get_meta("ped_key", "")) if p2.model else ""
+					if not mk.begins_with(String(p2.identity.get("preset", "")) + "|") or p2.find_children("Model*", "Node3D", false, false).size() != 1:
+						mixed += 1
+				if not _check(mixed == 0, "every walker wears one model of its own look after the re-dressing (%d not)" % mixed):
+					return
+				var bare: int = 0
+				for q: Variant in spi._spare:
+					if (q as Pedestrian).model == null and not (q as Node).is_inside_tree():
+						bare += 1
+				if not _check(bare == spi._spare.size() and spi._spare.size() <= PedestrianSpawner.SPARE_MAX, "the spare bodies are bare and detached (%d of %d, max %d)" % [bare, spi._spare.size(), PedestrianSpawner.SPARE_MAX]):
 					return
 				if not _cap_ok():
 					return

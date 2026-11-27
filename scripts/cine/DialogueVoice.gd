@@ -127,9 +127,13 @@ static func is_built(id: String) -> bool:
 
 ## Waits for every pending bank (tests and load screens only, never during play).
 static func finish_all() -> void:
-	for id: String in _tasks.keys():
-		WorkerThreadPool.wait_for_task_completion(int((_tasks[id] as Dictionary)["task"]))
-	_poll()
+	for id: String in _tasks.keys():   # keys() is a copy: erasing in the loop is safe
+		var t: Dictionary = _tasks[id]
+		WorkerThreadPool.wait_for_task_completion(int(t["task"]))   # frees the task id: adopt here, never poll it again
+		_tasks.erase(id)
+		if (t["box"] as Array)[0] != null:
+			_banks[id] = (t["box"] as Array)[0]
+			builds += 1
 
 
 static func clear_cache() -> void:

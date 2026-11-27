@@ -13,6 +13,10 @@
 #   fairy-light dots (the lantern zone). UV is in "pixel" units: one LED dot per unit.
 # Look sets "cây đèn" (the LookSwitch row "tree", register_look_row): A 1.6, B 2.4 (default), C 3.2 = tree_energy (pick()).
 #
+# Wave 10 (stream street, plan task 9): the night light on the ground, ONE more mesh ("ParkPools", group "vice_neon" like
+# ParkGlow, shown only at night): NightRoads' lamp pool recipe (radial fade, added light) in vertex colours, a pool under
+# every lamp, bollard, lantern tree and super tree, the four floodlights on the central lawn and the super trees' colour
+# spill on the grass around the plaza (strongest at the trees, gone 150 m out: a falloff, not a flat wash). No light node.
 # Clusters (one MeshInstance3D each, at most two surfaces: vertex colour, lattice / net alpha scissor or sand; the paving
 # of every cluster in one shadowless "ParkPaving"; shadows only on LightPark, Lawn and WaterPark;
 # palms through CityProps.multimesh). Every piece passes spot_free(): off carriageways and their aprons, footway ribbons,
@@ -60,6 +64,19 @@ const GLOBE_WARM: Color = Color("#FFE2B0")
 const LAMP_BLACK: Color = Color("#1E1E20")
 const STATUE_WHITE: Color = Color("#F2F1EC")
 const PAVING_TILE_M: float = 4.0
+## Wave 10 night pools (radius m, colour with its strength in alpha): see the header.
+const POOL_Y: float = 0.08              # over the plaza paving (0.028), the lawn ring (0.027) and a road's lane overlay
+const POOL_RANGE_M: float = 900.0       # like ParkGlow
+const SPILL_R: float = 150.0
+const SPILL_COL := Color(0.62, 0.5, 1.0, 0.24)
+const TREE_POOL_COLS: Array[Color] = [Color(0.25, 0.9, 1.0, 0.34), Color(1.0, 0.35, 0.85, 0.34), Color(0.62, 0.45, 1.0, 0.34), Color(0.35, 1.0, 0.6, 0.3)]
+const LAMP_POOL := Color(1.0, 0.88, 0.68, 0.34)
+const LAMP_POOL_R: float = 6.5
+const BOLLARD_POOL_R: float = 2.2
+const LANTERN_POOL := Color(1.0, 0.8, 0.55, 0.26)
+const LANTERN_POOL_R: float = 5.0
+const FLOOD_POOL := Color(0.86, 0.9, 1.0, 0.17)   # four overlap on the lawn centre
+const FLOOD_POOL_R: float = 60.0
 const SAND_TILE_M: float = 6.0
 
 const GLOW_CODE: String = """
@@ -117,6 +134,8 @@ var build_ms: float = 0.0
 var placed: Dictionary = {}
 var shapes: int = 0
 var glow: MeshInstance3D = null
+var pools: MeshInstance3D = null      # Wave 10: the night pools (see the header)
+var pool_count: int = 0
 var body: StaticBody3D = null
 var build_parts: Dictionary = {}      # part -> ms of the last build (test hook)
 var md: MapData = null
@@ -129,6 +148,9 @@ var _grid: Dictionary = {}            # Vector2i -> PackedInt32Array of _segs in
 var _polys: Array = []                # [poly: PackedVector2Array, bbox: Rect2, kind: String]
 var _pgrid: Dictionary = {}           # Vector2i -> PackedInt32Array of _polys indices (bbox grown by MAX_MARGIN_M)
 var _cine: PackedVector2Array = PackedVector2Array()
+var _pv := PackedVector3Array()       # Wave 10: the night pools' quads (vertex, colour, UV)
+var _pc := PackedColorArray()
+var _puv := PackedVector2Array()
 var _market: Rect2 = Rect2()
 
 
@@ -468,6 +490,7 @@ func build(m: MapData) -> void:
 	if glow != null:
 		glow.add_to_group(ViceStyle.NEON_GROUP)
 		glow.visible = false        # ViceStyle shows the group at night
+	pools = _pools_node()
 	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 
 
@@ -496,6 +519,67 @@ func _mesh_node(node_name: String, surfaces: Array, range_m: float, shadows: boo
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mi
+
+
+## Wave 10: one night pool (a quad, the radial fade in UV) of radius r at p, shrunk to keep CINE_CLEAR_M from every baked
+## cinematic stage (dropped under 1 m); its centre is a "pool" place.
+func _pool(p: Vector2, r: float, col: Color) -> void:
+	for s: Vector2 in _cine:
+		r = minf(r, s.distance_to(p) - CINE_CLEAR_M)
+	if r < 1.0:
+		return
+	var y: float = POOL_Y
+	var q: Array[Vector3] = [Vector3(p.x - r, y, p.y - r), Vector3(p.x + r, y, p.y - r), Vector3(p.x + r, y, p.y + r), Vector3(p.x - r, y, p.y + r)]
+	var uv: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
+	for k: int in [0, 1, 2, 0, 2, 3]:
+		_pv.append(q[k])
+		_puv.append(uv[k])
+		_pc.append(col)
+	pool_count += 1
+	_place("pool", p)
+
+
+## The night pools' node: one surface, the pool material, hidden until ViceStyle shows the night layer.
+func _pools_node() -> MeshInstance3D:
+	if _pv.is_empty():
+		return null
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _pv
+	arr[Mesh.ARRAY_COLOR] = _pc
+	arr[Mesh.ARRAY_TEX_UV] = _puv
+	var nrm := PackedVector3Array()
+	nrm.resize(_pv.size())
+	nrm.fill(Vector3.UP)
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, pool_material())
+	var mi := MeshInstance3D.new()
+	mi.name = "ParkPools"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = POOL_RANGE_M
+	mi.visibility_range_end_margin = POOL_RANGE_M * 0.1
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mi.add_to_group(ViceStyle.NEON_GROUP)
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+## The pools' shared material: NightRoads' lamp pool (radial fade, unshaded, added, no depth write, "vice_done") with the
+## colour and strength from the vertex colours, both faces drawn.
+static func pool_material() -> StandardMaterial3D:
+	if _mats.has("pool"):
+		return _mats["pool"]
+	var m: StandardMaterial3D = NightRoads._pool_material()
+	m.albedo_color = Color.WHITE
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["pool"] = m
+	return m
 
 
 func _place(kind: String, p: Variant) -> void:
@@ -689,6 +773,7 @@ func _build_light_park() -> void:
 		var r: float = float(b[2])
 		var h: float = float(b[3])
 		_super_tree(trees, lattice, c, r, h, i)
+		_pool(Vector2(c.x, c.z), r + 5.0, TREE_POOL_COLS[i % TREE_POOL_COLS.size()])
 	_light_park_props(trees, _paving, beds)
 	_mesh_node("LightPark", [[trees, material("vc")], [lattice, material("lattice")]], 700.0, true)
 	_mesh_node("ParkBeds", [[_tufts, material("vc")]], SMALL_RANGE_M, false)
@@ -714,6 +799,7 @@ func _light_park_props(g: Geo, paving: Geo, beds: Array) -> void:
 	for p: Vector2 in centres:
 		mid += p
 	mid /= float(centres.size())
+	_pool(mid, SPILL_R, SPILL_COL)
 	# bollards: one pair per bed, across the bed
 	for i: int in range(beds.size()):
 		var c: Vector2 = centres[i]
@@ -787,6 +873,7 @@ func _bollard(g: Geo, p: Vector2) -> void:
 	g.sphere(b + Vector3(0.0, 0.72, 0.0), 0.16, Color("#FFF1D6"), 3, 8)
 	_glow_geo.glow2 = Vector2(0.0, 1.0)
 	_glow_geo.sphere(b + Vector3(0.0, 0.72, 0.0), 0.18, GLOBE_WARM, 3, 8)
+	_pool(p, BOLLARD_POOL_R, LAMP_POOL)
 	_place("bollard", p)
 
 
@@ -797,6 +884,7 @@ func _lamp(g: Geo, p: Vector2) -> void:
 	g.sphere(b + Vector3(0.0, 3.95, 0.0), 0.28, Color("#F7F5EE"), 4, 8)
 	_glow_geo.glow2 = Vector2(0.0, 1.0)
 	_glow_geo.sphere(b + Vector3(0.0, 3.95, 0.0), 0.3, Color("#FFF3DC"), 4, 8)
+	_pool(p, LAMP_POOL_R, LAMP_POOL)
 	_place("lamp", p)
 
 
@@ -845,6 +933,7 @@ func _lantern_tree(g: Geo, p: Vector2, i: int) -> void:
 	_glow_geo.glow2 = Vector2(0.0, 2.0)
 	_glow_geo.sphere(b + Vector3(0.0, h, 0.0), 2.86, Color.WHITE, 4, 9, 0.8, 0.55)
 	_glow_geo.prism(b + Vector3(0.0, 0.4, 0.0), h - 2.0, 0.3, 0.2, 6, Color.WHITE, false, false, 0.45)
+	_pool(p, LANTERN_POOL_R, LANTERN_POOL)
 	_place("lantern", p)
 
 
@@ -977,6 +1066,7 @@ func _flood_mast(g: Geo, p: Vector2, look: Vector2) -> void:
 		g.box(hp, Vector3(0.55, 0.4, 0.25), Color("#3A3C40"), face)
 		_glow_geo.box(hp - face.z * 0.14, Vector3(0.48, 0.33, 0.04), Color("#F4F7FF"), face)
 	_col_cyl(b, 0.3, 20.0)
+	_pool(look + (p - look) * 0.3, FLOOD_POOL_R, FLOOD_POOL)
 	_place("mast", p)
 
 
