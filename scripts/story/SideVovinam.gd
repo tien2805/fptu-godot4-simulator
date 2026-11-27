@@ -7,6 +7,9 @@
 #            Thường, on Đỗ Thế Diện (Dễ: two, then the master alone, hp x2).
 #   vo_cau   "Thách đấu dưới chân cầu": three students, then two, then the "Võ sư Lưỡng Long" (hp x2.5) with one more
 #            student beside him on Thường (Dễ: the master alone), on Nguyễn Văn Tăng.
+#   vo_be6   "Sới võ sân bóng mini" (w10-world2, spec 11.1): vo_hem's shape (three students, then the "Võ sư Hắc Phong"
+#            (hp x2.5) with one more student on Thường; Dễ: two, then the master alone, hp x2) on the mini pitch south of
+#            BE6 (3836, -665), the far end of the map.
 # API: like SideRace: setup({"roam", "id"}), start(), advance(dt) (auto_tick false in tests), stop(); fight (MeleeFight);
 #   signals started(id), finished(id, result {"rank", "time", "hp", "kos"}), failed(id, reason "ko").
 class_name SideVovinam
@@ -29,8 +32,11 @@ const FIGHTS: Dictionary = {
 			[["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
 		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]],
 			[["Võ sư Lưỡng Long", 2.5]]]},
+	"vo_be6": {"title": "Sới võ sân bóng mini", "at": Vector2(3836.0, -665.0),
+		"waves": [[["Môn sinh Bin", 1.0], ["Môn sinh Bơ", 1.0], ["Môn sinh Bắp", 1.0]], [["Võ sư Hắc Phong", 2.5], ["Môn sinh Bon", 1.0]]],
+		"waves_easy": [[["Môn sinh Bin", 1.0], ["Môn sinh Bơ", 1.0]], [["Võ sư Hắc Phong", 2.0]]]},
 }
-const ORDER: Array[String] = ["vo_hem", "vo_cau"]
+const ORDER: Array[String] = ["vo_hem", "vo_cau", "vo_be6"]
 ## w5-side T5b (tests/sim_side_vovinam.gd, the sloppy melee bot): on Thường the club fights like a trained one (CombatData
 ## "clone" stats overridden: quicker, more often, harder, a guard; the master more so, an opponent with hp_scale >= 2),
 ## harder to stagger, HP_K more hp, and the player's HP regenerates only after REGEN_DELAY s; Dễ: the plain clone, 4 s.
@@ -44,6 +50,9 @@ const MASTER: Dictionary = {"light_dmg": 16.0, "heavy_dmg": 34.0, "windup": 0.22
 	"heavy_chance": 0.4, "block_chance": 0.35, "dodge_chance": 0.25, "chain": 3, "stagger_max": 110.0}
 const ATTACKERS: Array[int] = [2, 2]
 const HP_K: Array[float] = [1.4, 1.0]
+## w10-world2: the fights whose club takes the player's damage perks back on Thường (perk_hp_k(): x melee_dmg / dmg_taken
+## on every opponent's hp; the HP and regen perks still count). vo_be6 without it: 1.31 fails perks off, 0.56 on (16 seeds).
+const PERK_HP_FIGHTS: Array[String] = ["vo_be6"]
 const REGEN_DELAY: Array[float] = [10.0, CombatData.REGEN_DELAY]
 const START_LINE: String = "Vovinam đường phố, nghiêm!"
 const RING_M: float = 4.5
@@ -131,7 +140,7 @@ func start() -> void:
 			var e: Array = w[i]
 			var lat: float = (float(i) - (w.size() - 1) * 0.5) * 2.2
 			spawns.append({"archetype": "clone", "at": c + fwd * RING_M + side * lat,
-				"opts": {"label": String(e[0]), "hp_scale": float(e[1]) * float(Difficulty.pick(HP_K[0], HP_K[1])), "stats": stats_for(float(e[1]) >= 2.0),
+				"opts": {"label": String(e[0]), "hp_scale": float(e[1]) * float(Difficulty.pick(HP_K[0], HP_K[1])) * perk_hp_k(id), "stats": stats_for(float(e[1]) >= 2.0),
 					"body": {"shirt_color": BLUE, "trousers_color": BLUE, "seed": 4100 + k}}})
 			k += 1
 		fight.add_wave(spawns)
@@ -150,6 +159,13 @@ func start() -> void:
 		_regen_was = fight.combat.regen_delay
 		fight.combat.regen_delay = float(Difficulty.pick(REGEN_DELAY[0], REGEN_DELAY[1]))
 	started.emit(id)
+
+
+## The opponents' hp factor for the player's damage perks (1 on Dễ, with the perks off, or for a fight not in PERK_HP_FIGHTS).
+static func perk_hp_k(fid: String) -> float:
+	if Difficulty.easy or not PERK_HP_FIGHTS.has(fid):
+		return 1.0
+	return Perks.mul("melee_dmg") / maxf(Perks.mul("dmg_taken"), 0.5)
 
 
 func advance(dt: float) -> void:

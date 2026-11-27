@@ -4,8 +4,9 @@
 # of tests/sim_bike_chase_d2.gd on the real bike: 250-400 ms reaction delay on every decision (+0.3 s when late), 15 % of
 # them wrong (a dodge the wrong way, a kick to the wrong side), reads 65 % of the telegraphs, a slow wander off the line.
 # With no route in free mode the bot rides the Rạch Hầm roads (DriftCourse.rach_ham(), round its loop) from the start
-# spot. A knock-off fails the attempt like in the game; the bot starts the challenge again from its spot until it wins
-# (at most MAX_TRIES), so the number per seed is the fails before the win.
+# spot (w10-world2: td_cong_truong, at the D1 roundabout, rides a RoadNav loop up Đường D1 and back, _course_for). A
+# knock-off fails the attempt like in the game; the bot starts the challenge again from its spot until it wins (at most
+# MAX_TRIES), so the number per seed is the fails before the win.
 # Measurements per attempt: the result, the time, kicks / hits, the damage by cause; the share of combat time with at least
 # one active rider on screen (the current camera's frame, within 160 m) and the longest stretch with none.
 # Run (fast, no real-time sync):
@@ -107,7 +108,28 @@ func _seed_run(cid: String, sd: int) -> void:
 		cid, diff, sd, "won" if won else "NOT WON", fails, str(why), ", ".join(PackedStringArray(times)), 100.0 * on_min, off_max])
 
 
+## The loop the bot rides for a challenge: the Rạch Hầm one, or (td_cong_truong) Đường D1 from the roundabout to the
+## north-west and back on the other carriageway (RoadNav, one-way roads ridden their way).
+func _course_for(cid: String) -> DriftCourse:
+	if cid != "td_cong_truong":
+		return DriftCourse.rach_ham()
+	var nav: RoadNav = RoadNav.of(fr.get("md"))
+	var a: Vector2 = SideTakedown.start_at(cid)
+	var pts: Array[Vector2] = []
+	var w: Array[float] = []
+	for leg: PackedVector2Array in [nav.route(a, Vector2(-250.0, -134.0)), nav.route(Vector2(-250.0, -134.0), a)]:
+		for p: Vector2 in leg:
+			if pts.is_empty() or pts[pts.size() - 1].distance_to(p) > 1.0:
+				pts.append(p)
+				w.append(DriftCourse.HW_MAIN)
+	pts[pts.size() - 1] = pts[0]
+	var c := DriftCourse.new()
+	c.build(pts, w, [0, pts.size() - 1] as Array[int], pts.size() - 1)
+	return c
+
+
 func _attempt(cid: String) -> Dictionary:
+	course = _course_for(cid)
 	_reset_bot()
 	var at: Vector2 = SideTakedown.start_at(cid)
 	_s = course.s_near(at, 0.0)

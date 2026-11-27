@@ -49,6 +49,15 @@ const ROSTER: Dictionary = {
 			"shirt_color": Color("#B03A2E"), "helmet_color": Color("#E74C3C")}, "paint": Color("#C0392B"),
 			"glow": Color("#FF5A3C"), "pace": 0.93, "taunts": "street"},
 	],
+	# w10-world2: two riders only, the living street and the road under the towers are 5-6 m wide
+	"dua_beverly": [
+		{"name": "Khoa Đèn Led", "look": {"preset": "rider", "seed": 655, "female": false, "body": "hoodie", "backpack": false,
+			"shirt_color": Color("#14506B"), "helmet_color": Color("#3FC8F2")}, "paint": Color("#1B6F8F"),
+			"glow": Color("#3FF2FF"), "pace": 1.0, "taunts": "street"},
+		{"name": "Ngân Lượn Lách", "look": {"preset": "rider", "seed": 666, "female": true, "body": "hoodie", "backpack": false,
+			"shirt_color": Color("#8E5B12"), "helmet_color": Color("#F2B33F")}, "paint": Color("#D9A23A"),
+			"glow": Color("#FFD23F"), "pace": 0.97, "taunts": "street"},
+	],
 }
 const LANES: Dictionary = {2: [-1.3, 1.3], 3: [-1.6, 0.0, 1.6]}
 ## Grid: the player at (0, +PLAYER_GRID_D); the rivals ahead in two columns.
@@ -88,12 +97,18 @@ var _hop_t: float = 0.0
 ## as his bottle makes his (the bike's nitro_time_mult): the 13 s sprint is all top speed and nitro, so the rivals'
 ## tuners keep up with his. Before: 0.00 fails before a first place over 16 seeds, perks off and on (sim_side_race);
 ## x1.15 alone gave 7.13 fails perks off and 0.25 on, x1.12 with the Pô độ term 3.00 and 0.75 (8 seeds).
-const ROUTE_PACE_NORMAL: Dictionary = {"dua_cau": 1.115}
+## dua_beverly (one lap round the BE towers, all corners): x1.10, 0.00 fails before. Its rivals take half the player's
+## Pô độ and half his bottle (ROUTE_PERK_K): top speed buys less on a lap of corners, the whole term gave 0.63 fails
+## perks off and 2.13 on at x1.09 (16 seeds).
+const ROUTE_PACE_NORMAL: Dictionary = {"dua_cau": 1.115, "dua_beverly": 1.10}
+## The share of the player's Pô độ and nitro bottle a route's rivals get on Thường (1 when the route is not here).
+const ROUTE_PERK_K: Dictionary = {"dua_beverly": 0.75}
 ## Difficulty-picked (setup).
 var side_pace: float = 1.0
 var band_far: float = 0.88
 var band_lead: float = 1.06
 var _route_k: bool = false              # a ROUTE_PACE_NORMAL route on Thường (setup)
+var _perk_k: float = 1.0                # its ROUTE_PERK_K (setup)
 var _contact_cd: PackedFloat32Array = PackedFloat32Array()
 var _rows: Array[Dictionary] = []
 
@@ -108,7 +123,9 @@ func setup(c: DriftCourse, opts: Dictionary = {}) -> void:
 	name = "SideRaceRivals"
 	bike = opts.get("bike", null)
 	var rid: String = String(opts.get("route", "dua_cau"))
-	var rk: float = float(ROUTE_PACE_NORMAL[rid]) * Perks.mul("bike_top_speed") if ROUTE_PACE_NORMAL.has(rid) else 1.0
+	_perk_k = float(ROUTE_PERK_K.get(rid, 1.0))
+	var po: float = 1.0 + _perk_k * (Perks.mul("bike_top_speed") - 1.0)
+	var rk: float = float(ROUTE_PACE_NORMAL[rid]) * po if ROUTE_PACE_NORMAL.has(rid) else 1.0
 	side_pace = float(Difficulty.pick(rk, 0.9))
 	_route_k = ROUTE_PACE_NORMAL.has(rid) and not Difficulty.easy
 	band_far = float(Difficulty.pick(0.9, 0.78))
@@ -157,7 +174,7 @@ func _tune(r: DriftRival) -> void:
 	r.refresh_tuning()
 	r.pace *= side_pace * float(r.get_meta("pace_k", 1.0))
 	if _route_k and bike != null and "nitro_time_mult" in bike:
-		r.nitro_s = DriftRival.NITRO_S * maxf(1.0, float(bike.get("nitro_time_mult")))
+		r.nitro_s = DriftRival.NITRO_S * maxf(1.0, 1.0 + _perk_k * (float(bike.get("nitro_time_mult")) - 1.0))
 	r.lead_cap = LEAD_CAP_M
 
 

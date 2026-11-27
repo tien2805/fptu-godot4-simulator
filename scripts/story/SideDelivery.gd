@@ -12,6 +12,30 @@
 # roads from the start through every drop (ROUTE_PTS), a RouteGuide shows its chevrons on the road, the next-turn panel and
 # the route on the radar; each drop gets a low gold ring with a parcel over it (no tall beam); the HUD reads the distance
 # along the route ("Còn 240 m") instead of compass words. drop_s[i] = the route's s at drop i; s_p = the player on it.
+# w10-world2 (spec 11.1): two more runs at the two ends of the map.
+#   giao_tra_sua  "Trà sữa cho cả tầng": from the VinMall plaza (its kerb on Đường Hải Đăng in front of the entrance,
+#                 (3578.1, -113.9): the spec's (3568, -231) is inside the mall's footprint) to the kerb before the BE6, BE7 and BE2
+#                 lobbies (the road point nearest each of BE6Site.intercoms(), measured; in this order the route never turns
+#                 back, and BE2's kerb is the end of its cul-de-sac, so the run ends there); the route is RoadNav's, leg by
+#                 leg, resampled every DENSE_M (a long straight between two corners bowed 6 m off the road into the verge
+#                 palms on the spline), and the par runs x the run's par_k (its roads go round the towers).
+#   giao_campus   "Chạy tài liệu cho thầy": on foot from the canteen to room 311's courtyard face, the Lab 402 door and the
+#                 main gate along CAMPUS_PATH (campus plot u, v through FPTUCampusBuilder.real_plot_transform(), measured
+#                 clear of the courtyard's toad, the lobby desk and the gate booth); par at the run's par_speed (the
+#                 sprint, the stamina and the jog between); mounting the bike fails it ("on_bike"). The gate drop sits 2.7 m
+#                 inside the gate so its ring stays clear of the cine_d1_intro stage box (it reached 1.4 m into it).
+# Thường (w10-world2, the side bar: the sloppy bot fails at least 0.7 times before a delivered run; the bike bot rode
+# every old run at about half the par without a crash, so no time limit could do it): the order on the bike rides loose.
+# `cargo` (the HUD's "Hàng 80%") starts at 1; a hard corner (the bike's lateral acceleration, speed x yaw rate, past
+# LAT_SAFE m/s2) and a hard stop (past BRAKE_SAFE) slosh it away at SLOSH_K x the run's "slosh" per m/s2 above per
+# second, a crash takes CRASH_SPILL; at 0 the order is spilled ("spilled"). Take the corners gently and it arrives whole.
+# "slosh" is how loose each order rides, tuned on tests/sim_side_delivery.gd so that a rider who brakes late from about
+# 27 m/s spills it (the wide night roads of giao_dem ask little braking, the long milk-tea route a lot). The foot run carries
+# papers (no cargo) against the exam: on Thường its deadline is LIMIT_K_FOOT_NORMAL x par (the HUD's "Hạn 0:48"), drawn in
+# by foot_perk() for the sprint perks: they make the sloppy runner about 2.2 % quicker (time / par 1.066 -> 1.043 over
+# 16 seeds with no deadline) and the deadline sits on his time, so the whole perk term made every perks-on run fail and
+# none of it nearly halved the fails (1.31 off, 0.44 on); FOOT_PERK_K puts the perks-on deadline on the same share.
+# Dễ: no cargo, LIMIT_K.
 class_name SideDelivery
 extends Node3D
 
@@ -22,15 +46,40 @@ signal failed(id: String, reason: String)
 
 const GameFXScript = preload("res://scripts/GameFX.gd")
 const RUNS: Dictionary = {
-	"giao_com": {"title": "Cơm tấm giao tận nơi", "at": Vector2(1736.0, 48.6), "night": false,
+	"giao_com": {"title": "Cơm tấm giao tận nơi", "at": Vector2(1736.0, 48.6), "night": false, "slosh": 1.55,
 		"drops": [Vector2(1932.0, -159.0), Vector2(2034.0, -155.0)],
 		"lines": ["Khách: Cơm tấm sườn bì chả, thêm mỡ hành. Cảm ơn em nha!", "Khách: Ủa sao tới nhanh vậy? Đánh giá năm sao!"]},
-	"giao_dem": {"title": "Bánh mì nửa đêm", "at": Vector2(2134.5, 193.0), "night": true,
+	"giao_dem": {"title": "Bánh mì nửa đêm", "at": Vector2(2134.5, 193.0), "night": true, "slosh": 4.1,
 		"drops": [Vector2(2081.7, 12.8), Vector2(1976.0, -107.0), Vector2(1825.0, 24.0)],
 		"lines": ["Khách: Bánh mì lúc nửa đêm là chân ái.", "Khách: Thêm pate không em? À giao rồi hả, thôi khỏi.",
 			"Khách: Chạy deadline mà có bánh mì là sống rồi!"]},
+	"giao_tra_sua": {"title": "Trà sữa cho cả tầng", "at": Vector2(3578.1, -113.9), "night": false, "nav": true, "par_k": 1.4, "slosh": 0.85,
+		"drops": [Vector2(3885.2, -433.2), Vector2(4036.5, -450.2), Vector2(3963.2, -330.7)],
+		"lines": ["Khách BE6: Trà sữa trân châu đường đen, ít đá. Cả tầng cảm ơn em!", "Khách BE7: Ủa sao có một ly? À, còn tầng bên BE2 nữa hả.",
+			"Khách BE2: Ly cuối nè! Năm sao, kèm một lời khen."]},
+	"giao_campus": {"title": "Chạy tài liệu cho thầy", "night": false, "foot": true, "par_speed": 5.7,
+		"lines": ["Cô giám thị: Đề phòng 311 đây rồi, cảm ơn em.", "Anh trợ giảng: Tài liệu Lab tới kịp, chạy nhanh ghê.",
+			"Chú Bảy: Giấy của thầy hả? Để chú đưa liền, giỏi lắm con."]},
 }
-const ORDER: Array[String] = ["giao_com", "giao_dem"]
+const ORDER: Array[String] = ["giao_com", "giao_dem", "giao_tra_sua", "giao_campus"]
+## giao_campus: the path in the campus plot (u, v), the start in the canteen; CAMPUS_DROPS its indices of the drops.
+const CAMPUS_PATH: Array[Vector2] = [Vector2(102.0, 29.5), Vector2(106.0, 32.0), Vector2(121.5, 31.5), Vector2(136.0, 35.0),
+	Vector2(145.0, 68.9), Vector2(100.0, 40.0), Vector2(98.0, 33.0), Vector2(85.5, 33.0), Vector2(85.5, 28.5), Vector2(82.0, 26.0),
+	Vector2(82.0, 19.5), Vector2(85.5, 18.0), Vector2(85.5, 12.0), Vector2(60.0, 8.0), Vector2(12.0, 8.0), Vector2(8.7, 4.1)]
+const CAMPUS_DROPS: Array[int] = [2, 4, 15]
+## The rule changes on Thường (Dễ keeps LIMIT_K and no cargo).
+const LIMIT_K_NORMAL: float = 2.6
+const LIMIT_K_FOOT_NORMAL: float = 1.06
+const FOOT_PERK_K: float = 0.05          # the share of the sprint perks (sprint_time x stamina_regen) the foot deadline takes
+const DENSE_M: float = 12.0              # a nav route's points at most this far apart (the spline hugs the road)
+const T_DEADLINE: String = "Hạn %s"
+const LAT_SAFE: float = 7.0
+const BRAKE_SAFE: float = 9.0
+const SLOSH_K: float = 0.012
+const CRASH_SPILL: float = 0.35
+const ACC_SMOOTH: float = 8.0           # the accelerations are low-passed at this rate (1/s): no single-frame spike
+const T_CARGO: String = "Hàng %d%%"
+const T_CARGO_HINT: String = "Hàng dễ đổ: vào cua và phanh nhẹ tay thôi."
 const DROP_M: float = 6.0
 const PAR_SPEED: float = 14.0
 const PAR_EXTRA_S: float = 8.0
@@ -43,6 +92,7 @@ const DROP_PIN_M: float = 4.0
 ## The road route of each run (map points, x east / z south) and the half width per point: the start, then every drop in
 ## order on the Day 2 measured roads (DriftCourse's named points and loop).
 static var _route_cache: Dictionary = {}
+static var _pts_cache: Dictionary = {}       # w10-world2: the computed start and drops of the nav and foot runs
 
 const HUD_S: float = 0.1
 var _hud_t: float = 0.0   # HUD refresh countdown (_hud_tick)
@@ -68,6 +118,14 @@ var _ray_q := PhysicsRayQueryParameters3D.new()
 var hud: CanvasLayer = null
 var top_label: Label = null
 var _bike: Node = null
+## w10-world2: the order on the bike (1 whole, 0 spilled; Thường bike runs only, see the header), its slosh so far.
+var cargo: float = 1.0
+var sloshed: float = 0.0
+var _v_prev: float = 0.0
+var _yaw_prev: float = 0.0
+var _acc_init: bool = false
+var a_lat: float = 0.0
+var a_brake: float = 0.0
 
 
 static func title(rid: String) -> String:
@@ -75,11 +133,58 @@ static func title(rid: String) -> String:
 
 
 static func start_at(rid: String) -> Vector2:
+	if rid == "giao_campus":
+		return foot_path(rid)[0]
 	return (RUNS.get(rid, {}) as Dictionary).get("at", Vector2.ZERO)
 
 
 static func drops(rid: String) -> Array:
+	if rid == "giao_campus":
+		var fp: Array[Vector2] = foot_path(rid)
+		var out2: Array = []
+		for i: int in CAMPUS_DROPS:
+			out2.append(fp[i])
+		return out2
 	return (RUNS.get(rid, {}) as Dictionary).get("drops", [])
+
+
+## A run on foot (no bike: mounting fails it).
+static func is_foot(rid: String) -> bool:
+	return bool((RUNS.get(rid, {}) as Dictionary).get("foot", false))
+
+
+## giao_campus: CAMPUS_PATH on the map (x, z); [] for the other runs.
+static func foot_path(rid: String) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if rid != "giao_campus":
+		return out
+	var key: String = rid + "_path"
+	if not _pts_cache.has(key):
+		var xf: Transform3D = FPTUCampusBuilder.real_plot_transform()
+		for l: Vector2 in CAMPUS_PATH:
+			var w: Vector3 = xf * Vector3(l.x, 0.0, l.y)
+			out.append(Vector2(w.x, w.z))
+		_pts_cache[key] = out
+	return _pts_cache[key]
+
+
+## The Thường / Dễ time limit (x par); a foot run's Thường deadline (see the header).
+static func limit_k(rid: String = "") -> float:
+	if is_foot(rid) and not Difficulty.easy:
+		return LIMIT_K_FOOT_NORMAL / foot_perk()
+	return float(Difficulty.pick(LIMIT_K_NORMAL, LIMIT_K))
+
+
+## The foot deadline's perk term: 1 with the perks off, about 1.023 with every sprint perk.
+static func foot_perk() -> float:
+	return 1.0 + FOOT_PERK_K * (Perks.mul("sprint_time") * Perks.mul("stamina_regen") - 1.0)
+
+
+
+
+## The cargo rule runs: Thường, a bike run.
+static func cargo_on(rid: String) -> bool:
+	return not Difficulty.easy and not is_foot(rid)
 
 
 ## The raw route points and half widths of a run: [Array[Vector2], Array[float]].
@@ -107,8 +212,34 @@ static func route_points(rid: String) -> Array:
 					DriftCourse.LOOP_PTS[2]]:
 				pts.append(p3)
 				w.append(DriftCourse.HW_MAIN)
+		"giao_tra_sua":
+			# RoadNav leg by leg: the plaza, its nearest road, every lobby's kerb in turn
+			pts.append(start_at(rid))
+			w.append(3.0)
+			var nav: RoadNav = RoadNav.of(MapData.load_default())
+			var from: Vector2 = start_at(rid)
+			for q: Vector2 in drops(rid):
+				var leg: PackedVector2Array = nav.route(from, q) if nav else PackedVector2Array([from, q])
+				for lp: Vector2 in leg:
+					if pts[pts.size() - 1].distance_to(lp) > 0.5:
+						pts.append(lp)
+						w.append(3.0)
+				if pts[pts.size() - 1].distance_to(q) > 0.5:
+					pts.append(q)
+					w.append(3.0)
+				else:
+					pts[pts.size() - 1] = q      # the drop itself is the vertex (the DROP_PIN points below find it)
+				from = q
+			var dense: Array = _dense(pts, w)
+			pts = dense[0]
+			w = dense[1]
+		"giao_campus":
+			for fp: Vector2 in foot_path(rid):
+				pts.append(fp)
+				w.append(1.5)
 	# a drop at a junction: points DROP_PIN_M before and after it along the roads, so the route runs through the drop itself
-	# (DriftCourse keeps a vertex between short segments as it is) instead of a racing line cutting the corner
+	# (DriftCourse keeps a vertex between short segments as it is) instead of a racing line cutting the corner (giao_campus
+	# too: its room 311 drop is the tip of an out-and-back spur, rounded 5.8 m short without the pins)
 	var ds: Array = drops(rid)
 	var i2: int = pts.size() - 2
 	while i2 >= 1:
@@ -122,6 +253,22 @@ static func route_points(rid: String) -> Array:
 			w.insert(i2, w[i2])
 		i2 -= 1
 	return [pts, w]
+
+
+## Points inserted along every segment longer than DENSE_M (the originals kept exactly: the drops stay vertices).
+static func _dense(pts: Array[Vector2], w: Array[float]) -> Array:
+	var op: Array[Vector2] = [pts[0]]
+	var ow: Array[float] = [w[0]]
+	for i: int in range(1, pts.size()):
+		var a: Vector2 = pts[i - 1]
+		var b: Vector2 = pts[i]
+		var n: int = ceili(a.distance_to(b) / DENSE_M)
+		for k: int in range(1, n):
+			op.append(a.lerp(b, float(k) / float(n)))
+			ow.append(w[i])
+		op.append(b)
+		ow.append(w[i])
+	return [op, ow]
 
 
 ## The run's road route (a DriftCourse from the start to the last drop; built once per run id).
@@ -150,14 +297,16 @@ static func drops_s(rid: String) -> PackedFloat32Array:
 	return out
 
 
-## The par time: the straight-line legs from the start through every drop at PAR_SPEED, plus PAR_EXTRA_S.
+## The par time: the straight-line legs from the start through every drop at PAR_SPEED (a run's "par_speed" on foot),
+## plus PAR_EXTRA_S, x the run's "par_k" (1 when it has none).
 static func par(rid: String) -> float:
 	var p: Vector2 = start_at(rid)
 	var d: float = 0.0
 	for q: Vector2 in drops(rid):
 		d += p.distance_to(q)
 		p = q
-	return d / PAR_SPEED + PAR_EXTRA_S
+	var r: Dictionary = RUNS.get(rid, {})
+	return (d / float(r.get("par_speed", PAR_SPEED)) + PAR_EXTRA_S) * float(r.get("par_k", 1.0))
 
 
 static func rank_for(sec: float, par_s: float) -> String:
@@ -190,6 +339,11 @@ func start() -> void:
 	t = 0.0
 	leg = 0
 	crashes = 0
+	cargo = 1.0
+	sloshed = 0.0
+	_acc_init = false
+	a_lat = 0.0
+	a_brake = 0.0
 	par_t = par(id)
 	_bike = roam.get("bike")
 	if _bike and _bike.has_signal("crash_occurred"):
@@ -226,9 +380,17 @@ func advance(dt: float) -> void:
 	if state != "running":
 		return
 	t += dt
-	if t + crashes * CRASH_PENALTY_S > par_t * LIMIT_K:
+	if t + crashes * CRASH_PENALTY_S > par_t * limit_k(id):
 		_fail("time")
 		return
+	if is_foot(id) and bool(roam.get("mounted")):
+		_fail("on_bike")
+		return
+	if cargo_on(id):
+		_slosh(dt)
+		if cargo <= 0.0:
+			_fail("spilled")
+			return
 	_follow()
 	var f: Node3D = _focus()
 	if f != null and f.is_inside_tree():
@@ -298,12 +460,40 @@ func _deliver() -> void:
 func _on_crash() -> void:
 	if state == "running":
 		crashes += 1
+		if cargo_on(id):
+			cargo = maxf(0.0, cargo - CRASH_SPILL)
+
+
+## The slosh of one step on the bike: its lateral acceleration (speed x yaw rate) and its braking, low-passed.
+func _slosh(dt: float) -> void:
+	if dt <= 0.0 or not bool(roam.get("mounted")) or not (_bike is Node3D) or not (_bike as Node3D).is_inside_tree():
+		_acc_init = false
+		return
+	var b: Node3D = _bike
+	var v: float = absf(float(b.get("current_speed_ms")))
+	var z: Vector3 = b.global_transform.basis.z
+	var yaw: float = atan2(z.x, z.z)
+	if not _acc_init:
+		_acc_init = true
+		_v_prev = v
+		_yaw_prev = yaw
+		return
+	var yr: float = wrapf(yaw - _yaw_prev, -PI, PI) / dt
+	var k: float = minf(1.0, dt * ACC_SMOOTH)
+	a_lat = lerpf(a_lat, absf(v * yr), k)
+	a_brake = lerpf(a_brake, maxf(0.0, (_v_prev - v) / dt), k)
+	_v_prev = v
+	_yaw_prev = yaw
+	var loss: float = SLOSH_K * float((RUNS[id] as Dictionary).get("slosh", 1.0)) * (maxf(0.0, a_lat - LAT_SAFE) + maxf(0.0, a_brake - BRAKE_SAFE)) * dt
+	sloshed += loss
+	cargo = maxf(0.0, cargo - loss)
 
 
 func _finish() -> void:
 	state = "done"
 	var score_t: float = t + crashes * CRASH_PENALTY_S
-	result = {"rank": rank_for(score_t, par_t), "time": snappedf(score_t, 0.1), "raw": snappedf(t, 0.1), "crashes": crashes}
+	result = {"rank": rank_for(score_t, par_t), "time": snappedf(score_t, 0.1), "raw": snappedf(t, 0.1), "crashes": crashes,
+		"cargo": snappedf(cargo, 0.01)}
 	_free_beacon()
 	_guide_off()
 	finished.emit(id, result)
@@ -397,6 +587,10 @@ func _hud_text() -> void:
 		return
 	top_label.text = "%s   %s   Điểm giao %d/%d   Còn %d m" % [title(id).to_upper(), SideRace.time_text(t),
 		mini(leg + 1, drops(id).size()), drops(id).size(), int(dist_left())]
+	if cargo_on(id):
+		top_label.text += "   " + T_CARGO % int(ceil(cargo * 100.0))
+	if is_foot(id) and not Difficulty.easy:
+		top_label.text += "   " + T_DEADLINE % SideRace.time_text(maxf(0.0, par_t * limit_k(id) - t))
 	if crashes > 0:
 		top_label.text += "   Đổ hàng x%d" % crashes
 

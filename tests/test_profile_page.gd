@@ -82,7 +82,7 @@ func _run() -> void:
 	_check(tot.get("story", 0) == n_m and tot.get("story_s", 0) == n_m and tot.get("ending", 0) == 6 and tot.get("side", 0) == n_s
 		and tot.get("side_s", 0) == n_s and tot.get("card", 0) == ProfilePage.CARDS_TOTAL and ProfilePage.CARDS_TOTAL == 30,
 		"the groups and totals (%s)" % str(tot))
-	_check(n_s == 9, "nine side starts")
+	_check(n_s == 14, "fourteen side starts (w10-world2: five more)")
 	_check(int(c["pct"]) == 0 and String(c["title"]) == "Tân sinh viên" and ProfilePage.menu_line() == "Hồ sơ: hoàn thành 0 %",
 		"an empty profile: 0 %%, Tân sinh viên (%s)" % ProfilePage.menu_line())
 	_check(PhonePages.has_page("profile") and int(PhonePages.page("profile").get("order", 0)) == PhonePages.ORDER["profile"],

@@ -8,6 +8,13 @@
 #   takedowns (T5b)  SideTakedown td_soi, td_bay: any time, the bike (Day 2 bike combat in free mode).
 #   deliveries (T5c) SideDelivery giao_com (by day or night), giao_dem (at night): timed drops on the Day 2 roads.
 #   Vovinam (T5d)    SideVovinam vo_hem, vo_cau: any time, on foot (Phase B melee, bare hands, the traffic parked).
+# w10-world2 (spec 11.1): five more starts at the two ends of the map on the same engines: giao_tra_sua (VinMall to the
+# BE6 / BE2 / BE7 lobbies), vo_be6 (the mini pitch south of BE6), giao_campus (on foot from the canteen: a foot run
+# starts only on foot, "foot" in its spot, and mounting fails it), dua_beverly (night, round the BE towers),
+# td_cong_truong (the D1 roundabout). A cut hides the rings on its first frame: CineWatch, a child that runs while the tree
+# is paused and last in the frame, frees the start rings the frame the roam's cine_player is set (the 0.25 s check puts
+# them back after the cut) and hides a running delivery's drop ring until the cut ends; one property read per frame. The
+# rings are meshes only (no collider).
 # While one runs: busted by the police (WantedDirector state not "free", like story missions) fails it with reason "police";
 # holding [Backspace] QUIT_HOLD_S quits it (reason "quit"). The start toast says so.
 # w8-world (spec 11.1): SideHost (scripts/roam/SideHost.gd, a RoamExtras system) creates this node in every mode. Without a
@@ -35,7 +42,10 @@ const KIND_MUSIC: Dictionary = {"race": "side_drift", "takedown": "mission_bike_
 const FAIL_LINE: Dictionary = {"off_bike": "Bỏ cuộc: rời xe giữa chừng.", "no_course": "Không mở được thử thách.",
 	"knocked": "Toang! Bị đạp văng khỏi xe.", "time": "Hết giờ rồi. Lần sau nhanh hơn nhé.",
 	"ko": "Toang! Nằm sàn rồi. Tập thêm rồi quay lại.",
-	"police": "Bị truy nã giữa thử thách! Cắt đuôi rồi quay lại vòng sáng.", "quit": "Bỏ cuộc."}
+	"police": "Bị truy nã giữa thử thách! Cắt đuôi rồi quay lại vòng sáng.", "quit": "Bỏ cuộc.",
+	"on_bike": "Hỏng việc: chạy bộ thôi, lên xe là thua.", "spilled": "Đổ hết hàng rồi! Khách hủy đơn."}
+## w10-world2: [E] at a foot run's ring while riding.
+const T_FOOT_ONLY: String = "Việc này phải chạy bộ: xuống xe rồi bấm [E]."
 ## w5-side T3: the open start spots on the radar (StoryRoam.blips), within RADAR_M of the player, with a plain label.
 const RADAR_M: float = 300.0
 const RADAR_LABEL: Dictionary = {"race": "Đua", "takedown": "Hạ gục", "delivery": "Giao hàng", "vovinam": "Võ"}
@@ -65,6 +75,17 @@ var last_pay: int = 0
 var quit_held: bool = false
 var _check_t: float = 0.0
 var _quit_t: float = 0.0
+var _watch: CineWatch = null
+var _cine_hid: Node3D = null            # the drop ring a cut hid (shown again after it)
+
+
+## w10-world2: runs while the tree is paused (a cinematic pauses it), after every other node of the frame.
+class CineWatch extends Node:
+	var side: StorySideActivities = null
+
+	func _process(_dt: float) -> void:
+		if side != null:
+			side.cine_watch()
 
 
 func _init() -> void:
@@ -75,6 +96,13 @@ func setup(r: Node, s: Node, d: Node) -> void:
 	roam = r
 	story = s
 	director = d
+	if _watch == null:
+		_watch = CineWatch.new()
+		_watch.name = "CineWatch"
+		_watch.side = self
+		_watch.process_mode = Node.PROCESS_MODE_ALWAYS
+		_watch.process_priority = 1000
+		add_child(_watch)
 
 
 static func race_course(rid: String) -> DriftCourse:
@@ -101,7 +129,7 @@ static func spots() -> Array[Dictionary]:
 	for did: String in SideDelivery.ORDER:
 		var d: Vector2 = SideDelivery.start_at(did)
 		out.append({"id": did, "kind": "delivery", "title": SideDelivery.title(did), "at": Vector3(d.x, 0.0, d.y), "yaw": 0.0,
-			"night": bool(SideDelivery.RUNS[did]["night"])})
+			"night": bool(SideDelivery.RUNS[did]["night"]), "foot": SideDelivery.is_foot(did)})
 	for fid: String in SideVovinam.ORDER:
 		var v: Vector2 = SideVovinam.start_at(fid)
 		out.append({"id": fid, "kind": "vovinam", "title": SideVovinam.title(fid), "at": Vector3(v.x, 0.0, v.y), "yaw": 0.0,
@@ -239,6 +267,10 @@ func start(id: String) -> bool:
 	if not can_start(id):
 		return false
 	var sp: Dictionary = spot(id)
+	if bool(sp.get("foot", false)) and bool(roam.get("mounted")):
+		if roam.has_method("flash_hint"):
+			roam.call("flash_hint", T_FOOT_ONLY)
+		return false
 	match String(sp["kind"]):
 		"race":
 			var r := SideRace.new()
@@ -287,6 +319,8 @@ func start(id: String) -> bool:
 		_quit_t = 0.0
 		_check_t = CHECK_S
 		_toast(QUIT_HINT, "")
+		if current is SideDelivery and SideDelivery.cargo_on(id):
+			_toast(SideDelivery.T_CARGO_HINT, "")   # w10-world2: the Thường cargo rule (the last flash wins off the story)
 		activity_started.emit(id)
 	return true
 
@@ -378,6 +412,24 @@ func _marker(id: String, sp: Dictionary) -> void:
 	roam.add_child(m)
 	m.global_position = sp["at"]
 	markers[id] = m
+
+
+## w10-world2: the first frame of a cut (roam.cine_player set): the start rings freed, a running delivery's drop ring hidden;
+## after it the drop ring shows again (the start rings come back with the next 0.25 s check).
+func cine_watch() -> void:
+	if roam == null or (markers.is_empty() and _cine_hid == null and not (current is SideDelivery)):
+		return
+	if roam.get("cine_player") != null:
+		if not markers.is_empty():
+			_clear_markers()
+		var bc: Variant = current.get("beacon") if current is SideDelivery else null
+		if bc is Node3D and is_instance_valid(bc) and (bc as Node3D).visible:
+			(bc as Node3D).visible = false
+			_cine_hid = bc
+	elif _cine_hid != null:
+		if is_instance_valid(_cine_hid):
+			_cine_hid.visible = true
+		_cine_hid = null
 
 
 func _clear_markers() -> void:

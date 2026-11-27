@@ -15,6 +15,10 @@
 #   w5-side T3: the open start spots (within RADAR_M) and the lit lanterns reach the radar with plain labels.
 #   w5-side T4: a pick in the phone's Tủ đồ shows on the bike's rider at once; while the story is busy it waits and shows
 #      once the story is free.
+#   w10-world2 (spec 11.1): the five new starts (one spot each, plain titles, by day but dua_beverly), the milk-tea route
+#      on the roads and its drops at the three lobbies, the foot run (no start from the bike, its deadline on the HUD,
+#      back on the bike fails it), the Thường cargo (the HUD, a crash spills CRASH_SPILL, an empty order fails, the hint
+#      toast; Dễ none).
 # Run:  godot --headless --path . --script tests/test_side_activities.gd
 extends SceneTree
 
@@ -25,6 +29,7 @@ var TMP_B: String = "user://test_side_backup_%d.cfg" % OS.get_process_id()
 const DT: float = 1.0 / 60.0
 const ALLOWED_SYMBOLS: Array[int] = [0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026]
 var fails: Array[String] = []
+const W10_STARTS: Array[String] = ["giao_tra_sua", "vo_be6", "giao_campus", "dua_beverly", "td_cong_truong"]
 var sd: Node
 var fr: Node
 var sr: StoryRoam
@@ -245,6 +250,19 @@ func _radar_part(fr: Node) -> void:
 		rad.queue_redraw()
 	ns._marker("canal", null)
 	_check(ns.blips().is_empty(), "the lantern gone: off the radar")
+	# w10-world2: the start rings are meshes only, and a cut frees them on its first frame (StorySideActivities.CineWatch)
+	var n_mk: int = sa.markers.size()
+	var no_col: bool = true
+	for mk: Variant in sa.markers.values():
+		if mk != null and is_instance_valid(mk):
+			no_col = no_col and (mk as Node).find_children("*", "CollisionObject3D", true, false).is_empty()
+	_check(n_mk >= 1 and no_col, "the start rings: no collider (%d rings)" % n_mk)
+	var cp := CinePlayer.new()
+	fr.set("cine_player", cp)
+	sa.cine_watch()
+	_check(sa.markers.is_empty(), "a cut frees the start rings on its first frame")
+	fr.set("cine_player", null)
+	cp.free()
 	_check(_clean(StoryNightSecrets.RADAR_LABEL), "lantern label plain")
 	for k: String in StorySideActivities.RADAR_LABEL.keys():
 		_check(_clean(String(StorySideActivities.RADAR_LABEL[k])), "kind label plain (%s)" % k)
@@ -284,7 +302,10 @@ func _process(_d: float) -> bool:
 				return false
 			fr.set("tod_preset", "morning")
 			sa.advance(1.0)
-			_check(not sa.can_start("dua_cau") and not sa.can_start("giao_dem") and sa.markers.size() == SideTakedown.ORDER.size() + 1 + SideVovinam.ORDER.size()
+			var n_day: int = 0
+			for sp0: Dictionary in StorySideActivities.spots():
+				n_day += 0 if bool(sp0["night"]) else 1
+			_check(not sa.can_start("dua_cau") and not sa.can_start("giao_dem") and sa.markers.size() == n_day
 				and sa.can_start("td_soi") and sa.can_start("giao_com"), "by day: no race / night run, the takedown and day delivery rings (%d)" % sa.markers.size())
 			fr.set("tod_preset", "night")
 			var t0: int = Time.get_ticks_usec()
@@ -597,6 +618,85 @@ func _process(_d: float) -> bool:
 			var pc: Node = fr.get("combat")
 			_check(pc == null or not bool(pc.call("is_down")), "the player stands again after the give-up")
 			_check(_regen_back(), "knocked out: the player's regen delay given back")
+			_next(16)
+		16:
+			if frames < 3:
+				return false
+			# w10-world2: the five new starts by day, then the foot run
+			_part_w10_data()
+			Difficulty.set_easy(false)
+			fr.set("tod_preset", "morning")
+			sa.advance(1.0)
+			for nid: String in W10_STARTS:
+				_check(sa.can_start(nid) == (nid != "dua_beverly"), "%s by day: %s" % [nid, "no start (a night race)" if nid == "dua_beverly" else "a start"])
+			var pl3: Node3D = fr.get("player")
+			var bk: Node3D = fr.get("bike")
+			if not bool(fr.get("mounted")):
+				pl3.call("teleport", bk.global_position + Vector3(1.0, 0.5, 0.0), 0.0)
+				fr.call("mount_bike")
+			_check(bool(fr.get("mounted")) and not sa.start("giao_campus") and sa.current == null, "giao_campus: no start from the bike")
+			fr.call("dismount_bike")
+			_check(not bool(fr.get("mounted")) and sa.start("giao_campus") and sa.current is SideDelivery, "giao_campus starts on foot")
+			var dvf: SideDelivery = sa.current as SideDelivery
+			if dvf == null:
+				return _end()
+			dvf.auto_tick = false
+			_check(not SideDelivery.cargo_on("giao_campus") and dvf.texts()[0].contains("Hạn ") and not dvf.texts()[0].contains("Hàng ")
+				and _clean(dvf.texts()[0]), "the foot run: its deadline on the HUD, no cargo (%s)" % dvf.texts()[0])
+			var bcn: Node3D = dvf.beacon
+			_check(bcn != null and bcn.visible and bcn.find_children("*", "CollisionObject3D", true, false).is_empty(),
+				"the drop ring: shown, no collider")
+			var cp2 := CinePlayer.new()
+			fr.set("cine_player", cp2)
+			sa.cine_watch()
+			var hid: bool = bcn != null and not bcn.visible
+			fr.set("cine_player", null)
+			sa.cine_watch()
+			cp2.free()
+			_check(hid and bcn != null and bcn.visible, "a cut hides the drop ring on its first frame, it shows again after")
+			_check(is_equal_approx(SideDelivery.limit_k("giao_campus"), SideDelivery.LIMIT_K_FOOT_NORMAL / SideDelivery.foot_perk())
+				and SideDelivery.foot_perk() >= 1.0 and SideDelivery.foot_perk() < 1.03,
+				"Thường: the foot deadline x %.3f (the sprint perks draw it in by at most 3 %%)" % SideDelivery.limit_k("giao_campus"))
+			fr.call("mount_bike")
+			dvf.advance(DT)
+			_next(17)
+		17:
+			if sa.current != null:
+				if frames > 300:
+					_check(false, "giao_campus was not given up on the bike")
+					return _end()
+				return false
+			_check(fail_ev[-1] == ["giao_campus", "on_bike"] and not bool(sr.busy), "back on the bike: the foot run fails (%s)" % str(fail_ev[-1]))
+			# the Thường cargo on the bike
+			_check(bool(fr.get("mounted")) and sa.start("giao_tra_sua"), "giao_tra_sua starts")
+			var dvc: SideDelivery = sa.current as SideDelivery
+			if dvc == null:
+				return _end()
+			dvc.auto_tick = false
+			_check(dvc.texts()[0].contains(SideDelivery.T_CARGO % 100) and not dvc.texts()[0].contains("Hạn "), "the cargo on the HUD (%s)" % dvc.texts()[0])
+			var tl: Variant = sr.get("toast_label")
+			_check((tl is Label and (tl as Label).text == SideDelivery.T_CARGO_HINT) or str(sr.get("_toasts")).contains(SideDelivery.T_CARGO_HINT),
+				"the cargo hint is toasted")
+			for k3: int in 60:
+				dvc.advance(DT)
+			_check(is_equal_approx(dvc.cargo, 1.0), "standing still sloshes nothing (%.3f)" % dvc.cargo)
+			(fr.get("bike") as Node).emit_signal("crash_occurred")
+			_check(is_equal_approx(dvc.cargo, 1.0 - SideDelivery.CRASH_SPILL) and dvc.crashes == 1, "a crash spills %.0f %% (%.2f)" % [SideDelivery.CRASH_SPILL * 100.0, dvc.cargo])
+			dvc.cargo = 0.1
+			(fr.get("bike") as Node).emit_signal("crash_occurred")
+			dvc.advance(DT)
+			_next(18)
+		18:
+			if sa.current != null:
+				if frames > 300:
+					_check(false, "giao_tra_sua was not given up when spilled")
+					return _end()
+				return false
+			_check(fail_ev[-1] == ["giao_tra_sua", "spilled"] and not bool(sr.busy) and _clean(String(StorySideActivities.FAIL_LINE["spilled"])),
+				"an empty order: the run fails, spilled (%s)" % str(fail_ev[-1]))
+			Difficulty.set_easy(true)
+			_check(not SideDelivery.cargo_on("giao_tra_sua") and is_equal_approx(SideDelivery.limit_k("giao_campus"), SideDelivery.LIMIT_K)
+				and is_equal_approx(SideDelivery.limit_k("giao_tra_sua"), SideDelivery.LIMIT_K), "Dễ: no cargo, the old limit on foot too")
 			Difficulty.set_easy(easy0)
 			_part_e()
 			fr.queue_free()
@@ -619,13 +719,48 @@ func _part_c_data() -> void:
 		var ds: PackedFloat32Array = SideDelivery.drops_s(did2)
 		var ok: bool = c != null and ds.size() == SideDelivery.drops(did2).size() and c.point(0.0).distance_to(SideDelivery.start_at(did2)) < 3.0
 		var prev: float = -1.0
+		var foot: bool = SideDelivery.is_foot(did2)
 		for i: int in ds.size():
 			var q: Vector2 = SideDelivery.drops(did2)[i]
-			ok = ok and ds[i] > prev + 30.0 and c.point(ds[i]).distance_to(q) < 1.0
+			ok = ok and ds[i] > prev + (10.0 if foot else 30.0) and c.point(ds[i]).distance_to(q) < 1.0
 			prev = ds[i]
-		_check(ok and absf(ds[ds.size() - 1] - c.length) < 5.0 and c.min_radius() > 2.0,
+		_check(ok and absf(ds[ds.size() - 1] - c.length) < 5.0 and (foot or c.min_radius() > 2.0),
 			"%s: the road route from the start through every drop in order (%.0f m, drops at %s, tightest %.1f m)" % [did2, c.length if c else 0.0, str(ds), c.min_radius() if c else 0.0])
 		_check(SideDelivery.route_course(did2) == c, "%s route built once" % did2)
+
+
+## w10-world2 (spec 11.1): the five new starts as data.
+func _part_w10_data() -> void:
+	var ids: Array[String] = []
+	for s0: Dictionary in StorySideActivities.spots():
+		ids.append(String(s0["id"]))
+	for nid: String in W10_STARTS:
+		var sp: Dictionary = StorySideActivities.spot(nid)
+		_check(ids.count(nid) == 1 and _clean(String(sp.get("title", ""))) and bool(sp.get("night", false)) == (nid == "dua_beverly")
+			and bool(sp.get("foot", false)) == (nid == "giao_campus"), "%s: one start spot, plain, %s" % [nid, String(sp.get("title", ""))])
+	var c: DriftCourse = SideDelivery.route_course("giao_tra_sua")
+	var nav: RoadNav = RoadNav.of(MapData.load_default())
+	var worst: float = 0.0
+	var s: float = 0.0
+	while c != null and s < c.length:
+		worst = maxf(worst, nav.nearest(c.point(s)).distance_to(c.point(s)))
+		s += 4.0
+	_check(c != null and worst < 2.6, "giao_tra_sua keeps to the roads (worst %.1f m off a centre line)" % worst)
+	var ic: Array[Vector3] = BE6Site.intercoms()
+	var used: Array[int] = []
+	for q: Vector2 in SideDelivery.drops("giao_tra_sua"):
+		var bi: int = -1
+		for i: int in ic.size():
+			if Vector2(ic[i].x, ic[i].z).distance_to(q) < 30.0:
+				bi = i
+		if bi >= 0 and not used.has(bi):
+			used.append(bi)
+	_check(used.size() == 3, "giao_tra_sua: a drop at each of the three lobbies (%s)" % str(used))
+	var fp: Array[Vector2] = SideDelivery.foot_path("giao_campus")
+	_check(fp.size() == SideDelivery.CAMPUS_PATH.size() and SideDelivery.start_at("giao_campus") == fp[0]
+		and SideDelivery.drops("giao_campus")[2] == fp[fp.size() - 1], "giao_campus: the path from the canteen to the gate")
+	_check(not SideVovinam.waves_of("vo_be6").is_empty() and not SideTakedown.waves_of("td_cong_truong").is_empty()
+		and SideRaceRivals.roster("dua_beverly").size() >= 2, "vo_be6, td_cong_truong and dua_beverly have their waves and rivals")
 
 
 ## T5e: the rewards by the S-rank count, the phone's Tủ đồ, the rider's look.

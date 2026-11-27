@@ -8,6 +8,9 @@
 #   dua_cau   "Nước rút Nguyễn Xiển": from the Đường số 20 lap line down Nguyễn Xiển to the Rạch Hầm bridge (one way).
 #   dua_vong  "Vòng Đỗ Thế Diện": one lap of the Nguyễn Văn Tăng / Đỗ Thế Diện loop with the hairpin, from Đường số 20.
 #   dua_gp    "Rạch Hầm GP đêm": the full Day 2 GP (2 laps, about 2.1 km), from the grid on the bridge.
+#   dua_beverly "Vòng đua Beverly" (w10-world2, spec 11.1): from Đường N2 beside BE6, one lap round the BE towers on the
+#             measured map roads (BEVERLY_PTS, about 1.2 km): the diagonal up the east side, Đường Hải Đăng west, the
+#             living street down the west side, the road under the towers east to the line. Its own par (pace_time).
 # API: var r := SideRace.new(); roam.add_child(r); r.setup({"roam": roam, "id": "dua_cau"}); r.start()
 #   signals started(id), finished(id, result {"rank", "time", "raw", "drift", "resets"}), failed(id, reason "off_bike")
 #   advance(dt) (auto_tick false in tests), stop() gives the bike back (speed cap, nitro), frees the HUD and the guide.
@@ -31,8 +34,20 @@ const ROUTES: Dictionary = {
 	# par_k: Wave 8's owner steering takes the loop's hairpins about 4.4 % faster (sim_side_race), so its par is cut to match
 	"dua_vong": {"title": "Vòng Đỗ Thế Diện", "line": "Một vòng có cua kẹp tóc", "par_k": 0.956},
 	"dua_gp": {"title": "Rạch Hầm GP đêm", "line": "Hai vòng đường đua của Sói Xám"},
+	"dua_beverly": {"title": "Vòng đua Beverly", "line": "Một vòng quanh các tòa BE"},
 }
-const ORDER: Array[String] = ["dua_cau", "dua_vong", "dua_gp"]
+const ORDER: Array[String] = ["dua_cau", "dua_vong", "dua_gp", "dua_beverly"]
+## dua_beverly's corners (RoadNav along the mapdata roads, x east / z south) and the half width of each leg after them:
+## Đường N2 (838402731, 14 m), the diagonal (1233934879 / 1233934880, 6 m), Đường Hải Đăng (853086644, 9.5 m, three
+## legs), the living street 853086643 (5 m), the road under the towers 838402727 (6 m) to the line, then its run-off.
+## The course gets a point every BEVERLY_DENSE_M along each leg (a spline through the corners alone bowed 4.5 m off the
+## living street into its palms), a corner takes the narrower of its two legs.
+const BEVERLY_PTS: Array[Vector2] = [Vector2(3782.7, -582.6), Vector2(3903.0, -631.9), Vector2(4007.7, -489.1),
+	Vector2(4111.2, -349.3), Vector2(3979.0, -295.5), Vector2(3866.2, -249.6), Vector2(3803.6, -224.1), Vector2(3742.3, -375.5),
+	Vector2(3930.0, -451.4), Vector2(3991.6, -476.1)]
+const BEVERLY_LEG_HW: Array[float] = [6.0, 3.0, 3.0, 4.5, 4.5, 4.5, 2.5, 3.0, 3.0]
+const BEVERLY_FINISH: int = 8            # the corner index of the line
+const BEVERLY_DENSE_M: float = 12.0
 const COUNTDOWN_S: float = 3.0
 const OFF_COURSE_M: float = 3.0
 const OFF_COURSE_S: float = 1.2
@@ -122,6 +137,24 @@ static func route_course(rid: String) -> DriftCourse:
 			w2.append(DriftCourse.HW_SIDE)
 			c2.build(raw2, w2, [2, fin] as Array[int], fin)
 			return c2
+		"dua_beverly":
+			var raw3: Array[Vector2] = [BEVERLY_PTS[0]]
+			var w3: Array[float] = [BEVERLY_LEG_HW[0]]
+			var fin3: int = 0
+			for i: int in range(1, BEVERLY_PTS.size()):
+				var a: Vector2 = BEVERLY_PTS[i - 1]
+				var b: Vector2 = BEVERLY_PTS[i]
+				var n: int = ceili(a.distance_to(b) / BEVERLY_DENSE_M)
+				for k: int in range(1, n):
+					raw3.append(a.lerp(b, float(k) / float(n)))
+					w3.append(BEVERLY_LEG_HW[i - 1])
+				raw3.append(b)
+				w3.append(minf(BEVERLY_LEG_HW[i - 1], BEVERLY_LEG_HW[mini(i, BEVERLY_LEG_HW.size() - 1)]))
+				if i == BEVERLY_FINISH:
+					fin3 = raw3.size() - 1
+			var c3 := DriftCourse.new()
+			c3.build(raw3, w3, [fin3, fin3] as Array[int], fin3)
+			return c3
 	return null
 
 

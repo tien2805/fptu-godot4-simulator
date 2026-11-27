@@ -31,6 +31,7 @@ var seed0: int = 1
 var races: int = 4
 var route: String = "all"
 var tier3: bool = false
+var trace: bool = false                 # a fifth argument "trace": the bot's spot every 2 s
 var fr: Node
 var bike: PlayerBike
 var race: SideRace
@@ -62,6 +63,7 @@ func _initialize() -> void:
 		route = a[3]
 	if a.size() >= 5:
 		tier3 = a[4] == "tier3"
+		trace = a[4] == "trace"
 	if tier3:
 		Progress.path = (load("res://tests/support/tmp_user.gd") as Script).call("file", "sim_side_race_profile.cfg")
 		Progress.reset_for_test()
@@ -147,6 +149,14 @@ func _race(rid: String, sd: int, k: int = 0) -> void:
 			_release()
 		var t0: int = Time.get_ticks_usec()
 		race.advance(1.0 / 60.0)
+		if trace and n % 120 == 0:
+			var hit: String = ""
+			for k2: int in bike.get_slide_collision_count():
+				var o: Object = bike.get_slide_collision(k2).get_collider()
+				if o is Node:
+					hit += " %s<%s>" % [(o as Node).name, (o as Node).get_parent().name if (o as Node).get_parent() else ""]
+			print("    t %.0f state %s s_p %.0f / %.0f at (%.1f, %.1f) v %.1f mounted %s%s" % [race.t, race.state, race.s_p, course.length,
+				bike.global_position.x, bike.global_position.z, bike.current_speed_ms, str(fr.get("mounted")), (" hits" + hit) if hit != "" else ""])
 		cost.append(float(Time.get_ticks_usec() - t0) / 1000.0)
 		if race.state != "racing" or race.rivals == null or race.t < 3.0:
 			continue
