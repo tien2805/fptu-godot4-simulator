@@ -18,6 +18,9 @@
 #     after a 0.2-0.45 s reaction, until the tilt is under 10-20.
 #   - the keep-up: each [E] lands off the shuttle's moment by a normal error of sigma 55-85 ms (drawn per attempt), and
 #     LAPSE_P of the kicks it is 0.22 s late.
+# Each attempt starts fresh (a new Progress ledger, no scare gap). The world's random jump scares are off: one fired
+# while the bot was placed and the shared scare gap held the start back. A start the gates still refuse is a "no
+# start" fail and prints the gate.
 # Run:
 #   GODOT=<repo>/.claude/tools/godot_args.sh SIM_ARGS="normal 1 8 all" bash tools/gdtest.sh tests/sim_roam_events.gd LOG
 #   (difficulty normal | easy, first seed, seeds, story id | all); the env decides the perks (headless default off,
@@ -107,6 +110,9 @@ func _run() -> void:
 		quit(1)
 		return
 	ev.manual = true
+	var rs: Variant = fr.get("random_scares")
+	if rs is Node:
+		(rs as Node).process_mode = Node.PROCESS_MODE_DISABLED   # the world's own jump scares are not the story's
 	ev.story_done.connect(func(_i: String, _p: int) -> void: _end = "done")
 	ev.story_failed.connect(func(_i: String, why: String) -> void: _end = why)
 	for st: Dictionary in RoamEvents.STORIES:
@@ -176,6 +182,7 @@ func _attempt(id: String) -> Array:
 		await _place_bike(spot + Vector3(3.0, 0.0, 0.0), 0.0)
 	ev.tick()
 	if not ev.accept(i):
+		print("    no start: %s" % _why_not())
 		_release()
 		return ["no start", 0.0]
 	ev.rng.seed = rng.randi()   # the play's own draws (the cart's drift, Tí's launch) follow the seed too
@@ -205,6 +212,20 @@ func _attempt(id: String) -> Array:
 	Progress.reset_for_test()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path))
 	return out
+
+
+## The gate that refused accept (RoamEvents.available and _busy, in their order).
+func _why_not() -> String:
+	if ev.cur >= 0:
+		return "a play is running (%d)" % ev.cur
+	if ZoneRules.busy(fr):
+		return "ZoneRules.busy (a cinematic, a story mission or a side activity)"
+	var w: Variant = fr.get("wanted")
+	if w is WantedDirector and ((w as WantedDirector).stars > 0 or String((w as WantedDirector).state) != "free"):
+		return "wanted: %d stars, state %s" % [(w as WantedDirector).stars, (w as WantedDirector).state]
+	if not RoamEvents.scare_ok():
+		return "the scare gap"
+	return "another gate (story busy, Day 0, the hour, or on the bike for a foot story)"
 
 
 func _place_bike(p: Vector3, yaw: float) -> void:
