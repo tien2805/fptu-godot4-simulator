@@ -3,21 +3,28 @@
 # 2026-11-17-waves-8-9-master-design.md 11.5; plan docs/superpowers/plans/2026-11-26-w10-mischief2.md T4). A child of
 # MischiefBook (made in its _ready, driven by its advance(dt) through book.extras).
 #   Gags (GAGS): one [E] each (Interact, radius USE_R, the gold rim on the prop's meshes), one joke: a line, a sound, a
-#   small animation; the first use marks Progress "gag" (the completion group "Trò vặt", 12, MischiefBook.register_groups).
-#   Places: map points measured clear of roads, buildings and water; BE6 points as (fwd, right) from BE6Site.door(); the
-#   campus through the roam's campus_xf. Every one keeps MIN_CINE_M from the baked cinematic stage points (FAR_CINE_M
-#   away from BE6 and the campus; tests/test_mischief_gags.gd checks them).
-#   Gag 3 is home's notice board (BE6Site.OFFSETS "notice_board") when home's builder exists (the node "NoticeBoard" gets
-#   the rim once found); without it this file builds its own board at BOARD_OWN, outside the BE6 keep-clear circles.
+#   small animation; the first use marks Progress "gag" (the completion group "Trò vặt", 12,
+#   MischiefBook.register_groups).
+#   Places: map points measured clear of roads, buildings and water; BE6 points as (fwd, right) from a BE6Site point
+#   (BE6Site.raw: the stall, the guard booth, the playground, the lift), clear of BE6Home.keepout (the podium, the
+#   canopy, the booth and its barrier post, the moved playground); the campus through the roam's campus_xf. In BE6 and
+#   on the campus nothing stands in a baked cinematic stage box or a BE6Site keep-clear circle, and everything hides on
+#   the frame a cut starts (MischiefBook.sync_cut -> scene_cut); everywhere else FAR_CINE_M from every stage point
+#   (tests/test_mischief_gags.gd checks them).
+#   Gag 3 is home's notice board (BE6Builder draws it in a merged batch): a transparent box over the board's pose
+#   (BE6Builder.site_xf(notice_r(), BOARD_F, BOARD_Y), BOARD_SIZE) carries the rim; the [E] is
+#   BE6Site.raw("notice_board").
 #   Gag 7 speaks through sound2's Megaphone when that script exists, else a bubble. Gag 9 is its own pole (street's
 #   StreetLayer poles are merged meshes with no API) with a parody number "09xx.xxx.xxx".
 #   Dogs (DOGS): StoryShiba with a tint at the BE6 lobby, the park, the guard booth, the canteen and Rạch Hầm. [E] pets
 #   ("Vuốt ve chó"); within PET_S after a pet, [E] "Cho ăn cá viên · 15 Cóc Vàng" makes the dog follow for FOLLOW_S,
 #   then it walks home. live_dogs() hands them (and Lu, once "pet.lu" is unlocked and placed) to sound2's barks.
 #   keepout(m): the discs other streams keep free (every gag, dog, domino row and broom aunty spot).
-# Work: a 4 Hz tick (TICK_S: visibility, the cut, far dogs stop animating); per frame only while a gag animates or a dog
-# follows or walks home. Everything hides while MischiefBook.cut_active() (a cinematic, a story mission); every [E]
-# refuses under MischiefBook.refused() (the room, mayhem_blocked, the bike's other refusals).
+# Work: a 4 Hz tick (TICK_S: visibility, the cut, far dogs stop processing); per frame only while a gag animates or a
+# dog follows or walks home. Everything hides while MischiefBook.cut_active() (a cinematic, a story mission), its dogs
+# stop processing; a following dog goes home when the hero enters the room (in_room); every [E] refuses under
+# MischiefBook.refused() (the room, mayhem_blocked, the bike's other refusals). _give_back never hands the controls
+# back under a cinematic or a bust (WantedDirector.state stamp / cutscene / service).
 # No autoload identifiers (compiled before the autoloads in tests).
 class_name GagProps
 extends Node3D
@@ -31,7 +38,6 @@ const DOG_R: float = 2.2
 const TICK_S: float = 0.25
 const VIS_M: float = 60.0
 const DOG_VIS_M: float = 60.0
-const MIN_CINE_M: float = 8.0
 const FAR_CINE_M: float = 45.0
 const KEEP_R: float = 3.0
 const COOL_S: float = 1.0
@@ -42,9 +48,11 @@ const DOG_RUN_V: float = 7.5
 const DOG_HOME_V: float = 2.2
 const DOG_SNAP_M: float = 28.0
 const MEGAPHONE: String = "res://scripts/audio/Megaphone.gd"
-const HOME_BUILDER: String = "res://scripts/home/BE6Builder.gd"
-const BOARD_HOME: Array = ["door", 0.3, 3.0]          # BE6Site.OFFSETS.get("notice_board", BOARD_HOME): home's mesh
-const BOARD_OWN: Vector2 = Vector2(0.5, 12.5)         # (fwd, right) from the door: our own board, 9.7 m from a stage
+## Home's board (BE6Builder._notice_board: site_xf(notice_r(), 0.012, 1.45), 1.0 x 1.1 x 0.024): the rim box over it.
+const BOARD_F: float = 0.012
+const BOARD_Y: float = 1.45
+const BOARD_SIZE: Vector3 = Vector3(1.04, 1.14, 0.03)
+const BUST_STATES: Array[String] = ["stamp", "cutscene", "service"]
 const TOAD_SIGN: Vector3 = Vector3(1.2, 0.0, -1.2)    # campus-local, from CampusDetectors.toad_local()
 const T_PET: String = "Vuốt ve chó"
 const T_FEED: String = "Cho ăn cá viên · %d Cóc Vàng"
@@ -52,31 +60,35 @@ const T_POOR: String = "Không đủ Cóc Vàng mua cá viên"
 const T_FOUND: String = "Trò vặt: %s · %d/%d"
 const CART_M: float = 5.0
 const CHAIR_S: float = 3.0
-## {id, title, label (the [E] text), where ("map": at = map x, z | "be6": at = fwd, right from the door | "board" | "toad"),
-## at, yaw (degrees, map gags; BE6 gags face fwd)}. Map points: VinMall plaza (claw, chair), Phố Thương Mại (ATM), the
-## park east of BE6 (scale), Cóc Mart 24h (cart), Chợ Gò Công (pole), the corridor shophouses (chimes).
+## {id, title, label (the [E] text), where ("map": at = map x, z | "be6": at = fwd, right from BE6Site.raw(base) |
+## "board" | "toad"), at, yaw (degrees, map gags; BE6 gags face fwd)}. Map points: VinMall plaza (claw, chair), Phố
+## Thương Mại (ATM), the park east of BE6 (scale), Cóc Mart 24h (cart), Chợ Gò Công (pole), the corridor shophouses
+## (chimes).
 const GAGS: Array[Dictionary] = [
 	{"id": "may_gap", "title": "Máy gắp thú", "label": "Gắp thú", "where": "map", "at": Vector2(3553.1, -229.0), "yaw": 0.0},
 	{"id": "atm", "title": "Cây ATM", "label": "Rút tiền", "where": "map", "at": Vector2(3022.4, -394.6), "yaw": 0.0},
 	{"id": "bang_tin", "title": "Bảng tin sảnh", "label": "Đọc bảng tin", "where": "board", "at": Vector2.ZERO, "yaw": 0.0},
-	{"id": "wifi", "title": "Thẻ wifi dán tường", "label": "Đọc thẻ wifi", "where": "be6", "at": Vector2(13.0, -8.5), "yaw": 0.0},
+	{"id": "wifi", "title": "Thẻ wifi dán tường", "label": "Đọc thẻ wifi", "where": "be6", "base": "stall_tra_da",
+		"at": Vector2(-1.0, -2.5), "yaw": 0.0},
 	{"id": "can", "title": "Cân sức khỏe", "label": "Lên cân", "where": "map", "at": Vector2(4083.0, -435.5), "yaw": 30.0},
-	{"id": "thung_rac", "title": "Thùng rác chim cánh cụt", "label": "Bỏ rác", "where": "be6", "at": Vector2(16.0, 9.8), "yaw": 0.0},
-	{"id": "loa_cot", "title": "Loa phường trên cột", "label": "Bật loa", "where": "be6", "at": Vector2(8.0, -12.5), "yaw": 0.0},
+	{"id": "thung_rac", "title": "Thùng rác chim cánh cụt", "label": "Bỏ rác", "where": "be6", "base": "playground",
+		"at": Vector2(0.0, -11.0), "yaw": 0.0},
+	{"id": "loa_cot", "title": "Loa phường trên cột", "label": "Bật loa", "where": "be6", "base": "guard_booth",
+		"at": Vector2(0.5, 3.5), "yaw": 0.0},
 	{"id": "xe_day", "title": "Xe đẩy siêu thị", "label": "Đẩy xe", "where": "map", "at": Vector2(3126.1, -406.8), "yaw": 0.0},
 	{"id": "khoan", "title": "Cột KHOAN CẮT BÊ TÔNG", "label": "Gọi số trên cột", "where": "map", "at": Vector2(1969.0, -92.0), "yaw": 40.0},
 	{"id": "ghe_mat_xa", "title": "Ghế mát-xa", "label": "Ngồi ghế mát-xa", "where": "map", "at": Vector2(3551.0, -224.5), "yaw": 0.0},
 	{"id": "chuong_gio", "title": "Chuông gió tiệm tóc", "label": "Rung chuông gió", "where": "map", "at": Vector2(2151.7, 329.8), "yaw": 0.0},
 	{"id": "coc_vang", "title": "Tượng Cóc Vàng", "label": "Xoa đầu Cóc", "where": "toad", "at": Vector2.ZERO, "yaw": 0.0},
 ]
-## [name, where ("be6": fwd, right from the door | "map": map x, z | "canteen": campus-local canteen + (-6, 0, 0)), at,
-## fur tint].
+## [name, where ("be6": fwd, right from BE6Site.raw(base) | "map": map x, z | "canteen": campus-local canteen +
+## (-6, 0, 0)), at, fur tint, base].
 const DOGS: Array = [
-	["lobby", "be6", Vector2(6.5, 14.5), Color("#EFE6D8")],   # 4.6 m from the lift's [E]
-	["park", "map", Vector2(4075.6, -446.0), Color("#2E2622")],
-	["guard", "be6", Vector2(10.5, -9.5), Color("#9C6B3A")],
-	["canteen", "canteen", Vector2.ZERO, Color("#C9A46A")],
-	["rach_ham", "map", Vector2(2102.5, 165.1), Color("#6F5238")],
+	["lobby", "be6", Vector2(1.5, 4.5), Color("#EFE6D8"), "lift"],   # 4.7 m from the lift's [E]
+	["park", "map", Vector2(4075.6, -446.0), Color("#2E2622"), ""],
+	["guard", "be6", Vector2(1.5, -1.5), Color("#9C6B3A"), "guard_booth"],
+	["canteen", "canteen", Vector2.ZERO, Color("#C9A46A"), ""],
+	["rach_ham", "map", Vector2(2102.5, 165.1), Color("#6F5238"), ""],
 ]
 
 static var _live: WeakRef = null
@@ -92,28 +104,25 @@ var _clock: float = 0.0
 var _acc: float = 0.0
 var _hidden: bool = false
 var _anims: Array[Dictionary] = []        # {"gag", "t", "dur", "step": Callable(u), "end": Callable}
-var _board_tries: int = 0
 var _megaphone: Object = null
 
 
 # ---------------------------------------------------------------------------
 # Places (static: keepout and the tests read them without a roam)
 # ---------------------------------------------------------------------------
-static func be6_point(fwd_m: float, right_m: float) -> Vector3:
-	return BE6Site.door() + BE6Site.fwd() * fwd_m + BE6Site.right() * right_m
+## A BE6 point: fwd_m along fwd and right_m along right from BE6Site.raw(base).
+static func be6_point(base: String, fwd_m: float, right_m: float) -> Vector3:
+	return BE6Site.raw(base) + BE6Site.fwd() * fwd_m + BE6Site.right() * right_m
 
 
-static func home_board() -> bool:
-	return ResourceLoader.exists(HOME_BUILDER)
-
-
-## Gag 3's point: home's notice board when home's builder exists, else ours.
+## Gag 3's [E] point: home's notice board's (BE6Site.raw("notice_board"), 0.3 m in front of it).
 static func board_point() -> Vector3:
-	if home_board():
-		var o: Array = BE6Site.OFFSETS.get("notice_board", BOARD_HOME)
-		var base: Vector3 = BE6Site.spawn().origin if String(o[0]) == "spawn" else BE6Site.door()
-		return base + BE6Site.fwd() * float(o[1]) + BE6Site.right() * float(o[2])
-	return be6_point(BOARD_OWN.x, BOARD_OWN.y)
+	return BE6Site.raw("notice_board")
+
+
+## Home's board mesh pose (the centre of its 1.0 x 1.1 m panel, flat on the pier).
+static func board_xf() -> Transform3D:
+	return BE6Builder.site_xf(BE6Builder.notice_r(), BOARD_F, BOARD_Y)
 
 
 ## Where gag g stands (y = 0; the campus through cxf).
@@ -121,7 +130,7 @@ static func gag_point(g: Dictionary, cxf: Transform3D) -> Vector3:
 	var at: Vector2 = g["at"]
 	match String(g["where"]):
 		"be6":
-			return be6_point(at.x, at.y)
+			return be6_point(String(g["base"]), at.x, at.y)
 		"board":
 			return board_point()
 		"toad":
@@ -133,14 +142,15 @@ static func dog_point(d: Array, cxf: Transform3D) -> Vector3:
 	var at: Vector2 = d[2]
 	match String(d[1]):
 		"be6":
-			return be6_point(at.x, at.y)
+			return be6_point(String(d[4]), at.x, at.y)
 		"canteen":
 			return cxf * (FPTUCampusBuilder.canteen_center() + Vector3(-6.0, 0.0, 0.0))
 	return Vector3(at.x, 0.0, at.y)
 
 
-## [[Vector2 centre (map x, z), float radius]]: every gag, dog, domino row and broom aunty spot of this stream. Pure
-## (no scene, no roam: the real campus plot), cheap.
+## [[Vector2 centre (map x, z), float radius]]: every gag, dog, domino row (its centre: a disc over all eight bikes) and
+## broom aunty spot of this stream. Pure (no scene, no roam: the real campus plot), cheap. The rows never move off
+## their planned centres (DominoRows: the roam gives them only their height).
 static func keepout(_m: MapData) -> Array:
 	var cxf: Transform3D = FPTUCampusBuilder.real_plot_transform()
 	var out: Array = []
@@ -158,14 +168,15 @@ static func keepout(_m: MapData) -> Array:
 	return out
 
 
-## The five dogs alive now, plus Lu once "pet.lu" is unlocked and a node of the group "lu" exists (sound2's barks).
+## The five dogs alive and shown now (a far or cut-hidden dog is left out), plus Lu once "pet.lu" is unlocked and a node
+## of the group "lu" exists (sound2's barks).
 static func live_dogs() -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	var g: Object = _live.get_ref() if _live != null else null
 	if is_instance_valid(g):
 		for d: Dictionary in (g as GagProps).dogs:
 			var n: Variant = d["node"]
-			if is_instance_valid(n) and (n as Node3D).is_inside_tree():
+			if is_instance_valid(n) and (n as Node3D).is_inside_tree() and (n as Node3D).is_visible_in_tree():
 				out.append(n)
 	if Progress.has("pet.lu"):
 		var tree: SceneTree = Engine.get_main_loop() as SceneTree
@@ -192,7 +203,6 @@ func _ready() -> void:
 		_add_gag(i, cxf)
 	for k: int in DOGS.size():
 		_add_dog(k, cxf)
-	_find_home_board()
 	if book:
 		book.scene_cut.connect(_on_cut)
 	_live = weakref(self)
@@ -222,19 +232,17 @@ func _add_gag(i: int, cxf: Transform3D) -> void:
 	var g: Dictionary = GAGS[i]
 	var id: String = String(g["id"])
 	var at: Vector3 = _ground(gag_point(g, cxf))
-	var node: Node3D = null
-	if id != "bang_tin" or not home_board():
-		node = Node3D.new()
-		node.name = "Gag_" + id
-		add_child(node)
-		var yaw: float = deg_to_rad(float(g["yaw"]))
-		var bs := Basis(Vector3.UP, yaw)
-		if String(g["where"]) in ["be6", "board"]:
-			var f: Vector3 = BE6Site.fwd()
-			bs = Basis.looking_at(-f, Vector3.UP)     # the front (+Z) faces away from the tower
-		node.global_transform = Transform3D(bs, at)
-		call("_build_" + id, node)
-		_vis(node)
+	var node := Node3D.new()
+	node.name = "Gag_" + id
+	add_child(node)
+	var yaw: float = deg_to_rad(float(g["yaw"]))
+	var bs := Basis(Vector3.UP, yaw)
+	if String(g["where"]) == "be6":
+		var f: Vector3 = BE6Site.fwd()
+		bs = Basis.looking_at(-f, Vector3.UP)     # the front (+Z) faces away from the tower
+	node.global_transform = board_xf() if id == "bang_tin" else Transform3D(bs, at)
+	call("_build_" + id, node)
+	_vis(node)
 	var use_at: Vector3 = at + Vector3(0.0, 0.9, 0.0)
 	if id == "coc_vang":                           # pat the statue's head; the sign beside it carries the rim
 		use_at = cxf * CampusDetectors.toad_local() + Vector3(0.0, 0.9, 0.0)
@@ -246,20 +254,6 @@ func _add_gag(i: int, cxf: Transform3D) -> void:
 func _gag_entry(i: int, rim: Node3D) -> int:
 	return Interact.add(self, func() -> Variant: return null if _hidden else gags[i]["pos"], USE_R,
 		func() -> String: return _gag_label(i), use.bind(String(GAGS[i]["id"])), {"rim": rim})
-
-
-## Home's board, once its builder has put it up (its meshes take the rim).
-func _find_home_board() -> void:
-	if not home_board() or book == null or book.roam == null:
-		return
-	var i: int = gag_index("bang_tin")
-	if gags[i]["node"] != null:
-		return
-	var nb: Node = book.roam.find_child("NoticeBoard", true, false)
-	if nb is Node3D:
-		gags[i]["node"] = nb
-		Interact.remove(int(gags[i]["entry"]))
-		gags[i]["entry"] = _gag_entry(i, nb)
 
 
 func _vis(n: Node) -> void:
@@ -324,15 +318,20 @@ func _build_atm(n: Node3D) -> void:
 	_label(n, "ATM · NGÂN HÀNG CÓC", Vector3(0.0, 1.6, 0.31), 40, Color("#FFD85A"))
 
 
+## The rim proxy over home's board: a box of BOARD_SIZE, fully transparent (only the gold rim of Interact shows).
 func _build_bang_tin(n: Node3D) -> void:
-	var leg := _m(Color("#4A3A2A"), 0.8)
-	for x: float in [-0.65, 0.65]:
-		CineFX._box(n, "Leg", Vector3(0.06, 1.8, 0.06), Vector3(x, 0.9, 0.0), leg)
-	CineFX._box(n, "Cork", Vector3(1.4, 0.95, 0.05), Vector3(0.0, 1.3, 0.0), _m(Color("#C79A63"), 0.95))
-	for k: int in 5:
-		CineFX._box(n, "Note%d" % k, Vector3(0.2, 0.26, 0.01), Vector3(-0.5 + 0.25 * float(k), 1.3 + 0.12 * float(k % 2), 0.035),
-			_m(Color("#FBFBF2") if k % 2 == 0 else Color("#FFE98A"), 0.9))
-	_label(n, "BẢNG TIN BE6", Vector3(0.0, 1.86, 0.04), 44)
+	var mi := MeshInstance3D.new()
+	mi.name = "RimProxy"
+	var bm := BoxMesh.new()
+	bm.size = BOARD_SIZE
+	mi.mesh = bm
+	var clear := StandardMaterial3D.new()
+	clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	clear.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = clear
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(mi)
 
 
 func _build_wifi(n: Node3D) -> void:
@@ -646,14 +645,17 @@ func _joke_xe_day(g: Dictionary) -> void:
 				c.rotation = Vector3.ZERO))
 
 
-## The controls back to the hero after a ride or a massage; not under a cinematic (it holds them now and gives them
-## back at its end).
+## The controls back to the hero after a ride or a massage; not under a cinematic or a bust (they hold them now and
+## give them back at their end).
 func _give_back(pl: Node3D) -> void:
 	if not is_instance_valid(pl):
 		return
 	var r: Node = book.roam if book else null
 	if r != null and is_instance_valid(r) and r.get("cine_player") != null:
 		return
+	var w: WantedDirector = book.wanted() if book else null
+	if w != null and is_instance_valid(w) and String(w.state) in BUST_STATES:
+		return                                     # a bust holds them (review M6): it hands them back at its end
 	var sm: Node = get_node_or_null("/root/StageManager") if is_inside_tree() else null
 	if sm != null and bool(sm.get("cinematic_active")):
 		return
@@ -879,13 +881,13 @@ func _tick() -> void:
 			visible = true
 	if _hidden:
 		return
-	_board_tries += 1
-	if _board_tries in [4, 20]:                  # home's board may be built after the book: look again after 1 s and 5 s
-		_find_home_board()
 	var pp: Vector3 = book.ppos()
+	var room: bool = book.in_room()
 	for d: Dictionary in dogs:
 		var dog: StoryShiba = d["node"]
-		if String(d["state"]) == "follow" and _clock >= float(d["follow_until"]):
+		if String(d["state"]) != "home" and room:
+			_send_home(d, true)                     # into Phòng 0611: the dog is home again (review S4)
+		elif String(d["state"]) == "follow" and _clock >= float(d["follow_until"]):
 			_send_home(d, false)
 		var near: bool = String(d["state"]) != "home" or MischiefBook.flat(dog.global_position, pp) <= DOG_VIS_M
 		if near != dog.visible:
@@ -916,3 +918,4 @@ func _on_cut() -> void:
 	for d: Dictionary in dogs:
 		if String(d["state"]) != "home":
 			_send_home(d, true)
+		(d["node"] as Node).set_process(false)    # hidden: no animation (the next tick after the cut wakes the near ones)

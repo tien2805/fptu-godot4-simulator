@@ -141,6 +141,53 @@ func _cine_gap(q: Vector2) -> float:
 	return best
 
 
+var _boxes: Array = []
+
+
+## The baked stage box (CineStageBake: key "slot|stage|...|w,h", entry -> CineStage.entry_xf) holding q, 0.6 m margin,
+## else "".
+func _stage_box(q: Vector2) -> String:
+	if _boxes.is_empty():
+		for key: Variant in CineStageBake.TABLE.keys():
+			var e: Array = CineStageBake.TABLE[key]
+			if e.is_empty():
+				continue
+			var parts: PackedStringArray = String(key).split("|")
+			var sz: PackedStringArray = parts[3].split(",")
+			_boxes.append([parts[0], CineStage.entry_xf(e), Vector2(float(sz[0]), float(sz[1]))])
+	for b: Array in _boxes:
+		var loc: Vector3 = (b[1] as Transform3D).affine_inverse() * Vector3(q.x, 0.0, q.y)
+		var sz2: Vector2 = b[2]
+		if absf(loc.x) < sz2.x * 0.5 + 0.6 and absf(loc.z) < sz2.y * 0.5 + 0.6:
+			return String(b[0])
+	return ""
+
+
+## Why q may not hold a prop of this stream: in BE6 or on campus (local) a stage box or a keep-clear circle
+## (BE6Site.KEEP_RADIUS from a stage point); elsewhere under FAR_CINE_M from a stage point. "" when clear.
+func _cine_bad(q: Vector2, local: bool) -> String:
+	var gap: float = _cine_gap(q)
+	if not local:
+		return "" if gap >= GagProps.FAR_CINE_M else "%.1f m" % gap
+	var box: String = _stage_box(q)
+	if box != "":
+		return "box " + box
+	return "" if gap >= BE6Site.KEEP_RADIUS else "keep-clear %.1f m" % gap
+
+
+## The BE6Home.keepout disc or the barrier post holding q, else "".
+func _home_bad(q: Vector2) -> String:
+	var i: int = 0
+	for k: Array in BE6Home.keepout(roam.md):
+		if q.distance_to(k[0]) < float(k[1]):
+			return "home disc %d" % i
+		i += 1
+	var bp: Vector3 = BE6Builder.barrier_post()
+	if q.distance_to(Vector2(bp.x, bp.z)) < 2.0:
+		return "barrier post"
+	return ""
+
+
 func _symbols(text: String) -> String:
 	var bad: String = ""
 	for i: int in range(text.length()):
@@ -175,8 +222,6 @@ func _table() -> void:
 		var id: String = String(GagProps.GAGS[i]["id"])
 		var e: Dictionary = Interact._entries.get(int(g["entry"]), {})
 		var rim: Variant = e.get("rim", null)
-		if id == "bang_tin" and GagProps.home_board():
-			continue                                   # home's board: rimmed once its NoticeBoard node is found
 		if not (rim is Node3D) or (rim as Node3D).find_children("*", "MeshInstance3D", true, false).is_empty():
 			no_rim.append(id)
 		var n: Node3D = g["node"]
@@ -188,37 +233,68 @@ func _table() -> void:
 			no_rim.append(id + " (radius)")
 	_check(no_rim.is_empty(), "every gag's [E] carries the gold rim, radius 2.5: %s" % str(no_rim))
 	_check(no_vis.is_empty(), "every gag mesh fades out: %s" % str(no_vis))
+	var bt: Dictionary = gp.gags[GagProps.gag_index("bang_tin")]
+	var proxy: MeshInstance3D = (bt["node"] as Node3D).get_node_or_null("RimProxy") as MeshInstance3D
+	var bxf: Transform3D = GagProps.board_xf()
+	var bnode: Node3D = bt["node"]
+	_check(proxy != null and proxy.mesh is BoxMesh and ((proxy.mesh as BoxMesh).size - GagProps.BOARD_SIZE).length() < 0.001
+		and bnode.global_transform.origin.distance_to(bxf.origin) < 0.01 and bnode.global_transform.basis.z.dot(bxf.basis.z) > 0.999,
+		"gag 3: the rim box sits on home's board pose (BE6Builder.site_xf)")
+	_check(proxy != null and (proxy.material_override as StandardMaterial3D).albedo_color.a == 0.0
+		and (proxy.material_override as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA, "gag 3: the box is invisible")
+	_check(Interact._entries.get(int(bt["entry"]), {}).get("rim", null) == bnode and MischiefBook.flat(bt["pos"], BE6Site.raw("notice_board")) < 0.01,
+		"gag 3: its [E] at BE6Site.raw(notice_board), the rim on the box")
 	_check(gp.get_node_or_null("Gag_khoan/Sign") is Label3D and (gp.get_node("Gag_khoan/Sign") as Label3D).text.contains("09xx.xxx.xxx"),
 		"gag 9: its own KHOAN pole, a parody number")
 
 
-## Every gag and dog keeps clear of the baked cinematic stages: 8 m at BE6 and on campus, 45 m elsewhere; the BE6 ones out
-## of BE6Site's keep-clear circles.
+## Review S2 / S3: in BE6 and on campus no gag or dog stands in a baked stage box or a keep-clear circle, elsewhere they
+## keep 45 m from every stage point; the BE6 ones stand on BE6Site points and clear of BE6Home.keepout (the podium, the
+## canopy, the booth, the barrier post, the moved playground). Gag 3 is home's own board (inside home's stage box: home
+## placed it there; this stream adds only an invisible rim box, hidden on the cut's first frame).
 func _places() -> void:
 	print("  places")
 	var cxf: Transform3D = CampusDetectors.xf(book)
 	var close: Array[String] = []
+	var home_hits: Array[String] = []
 	for i: int in GagProps.GAGS.size():
 		var g: Dictionary = GagProps.GAGS[i]
+		var id: String = String(g["id"])
 		var p: Vector3 = GagProps.gag_point(g, cxf)
+		var q := Vector2(p.x, p.z)
 		var local: bool = String(g["where"]) in ["be6", "board", "toad"]
-		var need: float = GagProps.MIN_CINE_M if local else GagProps.FAR_CINE_M
-		if String(g["id"]) == "bang_tin" and GagProps.home_board():
-			continue                                   # home's board: home's own placement
-		var gap: float = _cine_gap(Vector2(p.x, p.z))
-		if gap < need or (String(g["where"]) in ["be6", "board"] and BE6Site.in_keep_clear(p)):
-			close.append("%s %.1f" % [String(g["id"]), gap])
-		var built: Vector3 = (gp.gags[i]["node"] as Node3D).global_position
-		if Vector2(built.x, built.z).distance_to(Vector2(p.x, p.z)) > 0.01:
-			close.append("%s moved" % String(g["id"]))
+		if String(g["where"]) == "be6":
+			var hb: String = _home_bad(q)
+			if hb != "":
+				home_hits.append("%s %s" % [id, hb])
+		if id != "bang_tin":
+			var why: String = _cine_bad(q, local)
+			if why != "":
+				close.append("%s %s" % [id, why])
+			var built: Vector3 = (gp.gags[i]["node"] as Node3D).global_position
+			if Vector2(built.x, built.z).distance_to(q) > 0.01:
+				close.append("%s moved" % id)
 	for k: int in GagProps.DOGS.size():
 		var d: Array = GagProps.DOGS[k]
-		var q: Vector3 = GagProps.dog_point(d, cxf)
-		var need: float = GagProps.MIN_CINE_M if String(d[1]) in ["be6", "canteen"] else GagProps.FAR_CINE_M
-		var gap: float = _cine_gap(Vector2(q.x, q.z))
-		if gap < need or (String(d[1]) == "be6" and BE6Site.in_keep_clear(q)):
-			close.append("dog %s %.1f" % [String(d[0]), gap])
-	_check(close.is_empty(), "gags and dogs clear of the cinematic stages: %s" % str(close))
+		var dq: Vector3 = GagProps.dog_point(d, cxf)
+		var why2: String = _cine_bad(Vector2(dq.x, dq.z), String(d[1]) in ["be6", "canteen"])
+		if why2 != "":
+			close.append("dog %s %s" % [String(d[0]), why2])
+		if String(d[1]) == "be6":
+			var hb2: String = _home_bad(Vector2(dq.x, dq.z))
+			if hb2 != "":
+				home_hits.append("dog %s %s" % [String(d[0]), hb2])
+	_check(close.is_empty(), "gags and dogs clear of the stage boxes and keep-clear circles (45 m away from BE6 and the campus): %s" % str(close))
+	_check(home_hits.is_empty(), "the BE6 gags and dogs clear of BE6Home.keepout and the barrier post: %s" % str(home_hits))
+	var wifi: Vector3 = GagProps.gag_point(GagProps.GAGS[GagProps.gag_index("wifi")], cxf)
+	var bin: Vector3 = GagProps.gag_point(GagProps.GAGS[GagProps.gag_index("thung_rac")], cxf)
+	_check(MischiefBook.flat(wifi, BE6Site.raw("stall_tra_da")) < 3.0 and MischiefBook.flat(bin, BE6Site.raw("playground")) < 12.0,
+		"the BE6 gags follow BE6Site's points (the wifi card by the trà đá stall, the bin by the moved playground)")
+	var be6_vis: bool = true
+	for i2: int in GagProps.GAGS.size():
+		if String(GagProps.GAGS[i2]["where"]) in ["be6", "board"]:
+			be6_vis = be6_vis and gp.gags[i2]["node"] != null
+	_check(be6_vis, "every BE6 gag is built")
 	var tw: Vector3 = cxf * CampusDetectors.toad_local()
 	_check(MischiefBook.flat(gp.gags[GagProps.gag_index("coc_vang")]["pos"], tw) < 0.01, "gag 12: [E] at the Cóc Vàng statue")
 	_check(CampusDetectors.on_campus(book, tw) and CampusDetectors.on_campus(book, gp.dogs[3]["home"]), "the toad and the canteen dog on campus")
@@ -301,8 +377,15 @@ func _cut() -> void:
 	_check(Interact.press(tpc.global_position, false, roam) and not tpc.controls_enabled, "the cart ride starts")
 	_steps(0.5)
 	roam.mission = true
+	book.advance(0.001)
+	_check(not gp.visible, "a story mission: the gags hide on its first frame")
 	_steps(0.3)
 	_check(not gp.visible and gp._anims.is_empty() and tpc.controls_enabled, "a story mission: hidden, the ride stopped, controls back")
+	var busy_dogs: Array[String] = []
+	for dd: Dictionary in gp.dogs:
+		if (dd["node"] as Node).is_processing():
+			busy_dogs.append(String(dd["name"]))
+	_check(busy_dogs.is_empty(), "a cut: no dog processes while hidden: %s" % str(busy_dogs))
 	_check(_label() == "", "no [E] during the mission")
 	var cart: Node3D = gp.get_node("Gag_xe_day/Cart")
 	_check(cart.position.length() < 0.01 and absf(cart.rotation.z) < 0.01, "the cart is home, standing")
@@ -316,6 +399,16 @@ func _cut() -> void:
 	_steps(0.3)
 	_check(not gp.visible and not tpc.controls_enabled, "a cinematic: hidden, the controls stay with it")
 	roam.cine_player = null
+	tpc.controls_enabled = true
+	_steps(0.3)
+	# review M6: a ride that ends under a bust leaves the controls to the bust
+	_stand(gp.gags[GagProps.gag_index("ghe_mat_xa")]["pos"])
+	_steps(1.2)
+	_check(Interact.press(tpc.global_position, false, roam) and not tpc.controls_enabled, "the massage starts again")
+	wanted.state = "stamp"
+	_steps(GagProps.CHAIR_S + 0.2)
+	_check(not tpc.controls_enabled, "a bust: the massage's end leaves the controls to it")
+	wanted.state = "free"
 	tpc.controls_enabled = true
 
 
@@ -363,6 +456,18 @@ func _dogs() -> void:
 	_steps(30.0)
 	_check(String(d["state"]) == "home" and MischiefBook.flat(dog.global_position, home) < 0.5, "home again (%s, %.1f m)" % [String(d["state"]), MischiefBook.flat(dog.global_position, home)])
 	_check(_label() == GagProps.T_PET, "a pet again after the walk home")
+	# review S4: a following dog goes home when the hero enters the room
+	sm.set("wallet", 40)
+	_stand(home + Vector3(1.2, 0.0, 0.0))
+	_steps(0.3)
+	Interact.press(tpc.global_position, false, roam)
+	_check(Interact.press(tpc.global_position, false, roam) and String(d["state"]) == "follow", "it follows again")
+	tpc.teleport(home + Vector3(10.0, 0.0, 0.0), 0.0)
+	_steps(1.0)
+	roam.set_meta(&"in_room", true)
+	_steps(0.3)
+	_check(String(d["state"]) == "home" and MischiefBook.flat(dog.global_position, home) < 0.5, "into the room: the dog is home (%s)" % String(d["state"]))
+	roam.remove_meta(&"in_room")
 
 
 ## A dog far from the hero is hidden and does not animate.
@@ -382,6 +487,10 @@ func _dog_far() -> void:
 func _contracts() -> void:
 	print("  contracts")
 	_check(GagProps.live_dogs().size() == 5, "live_dogs: five (%d)" % GagProps.live_dogs().size())
+	var far_dog: StoryShiba = gp.dogs[4]["node"]
+	far_dog.visible = false
+	_check(GagProps.live_dogs().size() == 4 and not GagProps.live_dogs().has(far_dog), "live_dogs: a hidden dog is left out (review M1)")
+	far_dog.visible = true
 	var lu := StoryShiba.new()
 	lu.add_to_group("lu")
 	roam.add_child(lu)
@@ -392,7 +501,7 @@ func _contracts() -> void:
 	var t0: int = Time.get_ticks_usec()
 	var ko: Array = GagProps.keepout(roam.md)
 	var us: int = Time.get_ticks_usec() - t0
-	_check(ko.size() == 12 + 5 + 4 + 2, "keepout: 12 gags, 5 dogs, 4 rows, 2 aunties (%d)" % ko.size())
+	_check(ko.size() == 12 + 5 + 3 + 2, "keepout: 12 gags, 5 dogs, 3 rows, 2 aunties (%d)" % ko.size())
 	var bad: int = 0
 	for k: Variant in ko:
 		if not (k is Array) or not ((k as Array)[0] is Vector2) or float((k as Array)[1]) <= 0.0:
@@ -410,10 +519,22 @@ func _contracts() -> void:
 		if not hit:
 			uncovered.append(String(GagProps.GAGS[i]["id"]))
 	_check(uncovered.is_empty(), "keepout covers every built gag: %s" % str(uncovered))
+	var rows: DominoRows = (book.detector("domino") as StreetDetectors.Domino).rows
+	var loose: Array[String] = []
+	for r: int in rows.rows.size():
+		for b: int in DominoRows.BIKES:
+			var bp: Vector3 = rows.bike_pos(r, b)
+			var in_disc: bool = false
+			for k: Array in ko:
+				if Vector2(bp.x, bp.z).distance_to(k[0]) <= float(k[1]):
+					in_disc = true
+			if not in_disc:
+				loose.append("%s/%d" % [String(rows.rows[r]["name"]), b])
+	_check(loose.is_empty(), "keepout covers every built domino bike (review M7): %s" % str(loose))
 	_check(us < 50000, "keepout is cheap (%d us)" % us)
 	print("  keepout %d us" % us)
 	# the frame cost (reported, not gated): the book's whole advance and Interact.best with everything idle at BE6
-	_stand(GagProps.be6_point(4.0, 0.0))
+	_stand(BE6Site.door() + BE6Site.fwd() * 4.0)
 	var n: int = 600
 	var a0: int = Time.get_ticks_usec()
 	for k: int in n:
