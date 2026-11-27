@@ -1066,8 +1066,11 @@ func take_flow_start(_c: Object) -> bool:
 
 
 ## Wave 10 fight2: the ground finisher can take him: lying after a knock-down (landed, not getting up yet, not taken by
-## one already this knock-down).
+## one already this knock-down). A boss only on Dễ: on Thường the sloppy bot's every-perk d2 duel fell to 0.50 fails with
+## it (0.81 before Wave 10), the elbow keeping Sói Xám down and taking 30 HP a knock-down.
 func can_be_grounded() -> bool:
+	if bool(stats.get("boss", false)) and not Difficulty.easy:
+		return false
 	return not staged and st == St.KNOCKDOWN and not _getting_up and not grounded and not thrown and not tumbling \
 		and st_t < CombatData.KNOCKDOWN_LIE_S - 0.05
 

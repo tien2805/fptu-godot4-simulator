@@ -5,15 +5,19 @@
 #                per throw, per finisher of any kind (not the flow takedown itself);
 #   hit_taken()  back to 0 (any hit that hurt the player);
 #   tick(dt)     back to 0 after IDLE_S without a gain.
-# At THRESHOLD the counter is full(): [E] near a foe who is up (not a boss) is the flow takedown, which spend()s it. The
-# HUD shows it as "x12" (CombatHUD) from x2. best: the highest count of the fight (reset_fight() at a fight's start; the
-# story rank card shows it, weight 0). reached: how many times the count reached the threshold this fight (the sims log
-# it: the threshold goes up when a sloppy player reaches it more than once a fight). enabled false (a Drill runs): nothing
-# counts, never full. No allocation, no node, no autoload.
+# At the threshold the counter is full(): [E] near a foe who is up (not a boss) is the flow takedown, which spend()s it.
+# The threshold is THRESHOLD (x8) on Dễ and THRESHOLD_HARD (x12) on Thường (threshold_now(), read when the meter is made
+# and at every reset_fight()): at x8 the sloppy bot's every-perk story brawls fell under 0.7 fails a run (d1 0.31,
+# d2 0.50, d4 0.69), the takedown knocking a foe out at once. The HUD shows the count as "x12" (CombatHUD) from x2.
+# best: the highest count of the fight (reset_fight() at a fight's start; the story rank card shows it, weight 0).
+# reached: how many times the count reached the threshold this fight (the sims log it: the threshold goes up when a
+# sloppy player reaches it more than once a fight). enabled false (a Drill runs): nothing counts, never full. No
+# allocation, no node, no autoload (Difficulty is a static class).
 class_name FlowMeter
 extends RefCounted
 
 const THRESHOLD: int = 8
+const THRESHOLD_HARD: int = 12
 const IDLE_S: float = 2.5
 
 var count: int = 0
@@ -24,6 +28,15 @@ var resets: int = 0
 var threshold: int = THRESHOLD
 var enabled: bool = true
 var _idle: float = 0.0
+
+
+func _init() -> void:
+	threshold = threshold_now()
+
+
+## The flow takedown's count on the current difficulty: x8 on Dễ, x12 on Thường.
+static func threshold_now() -> int:
+	return int(Difficulty.pick(THRESHOLD_HARD, THRESHOLD))
 
 
 func add(n: int = 1) -> void:
@@ -78,6 +91,7 @@ func set_enabled(on: bool) -> void:
 
 
 func reset_fight() -> void:
+	threshold = threshold_now()
 	count = 0
 	best = 0
 	reached = 0

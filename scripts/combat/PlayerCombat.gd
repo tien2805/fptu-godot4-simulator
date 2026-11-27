@@ -20,7 +20,8 @@
 #     WeaponDirector neither aims nor fires during it);
 #   - E on a dazed enemy within 2.2 m: takedown finisher (throw or sweep, alternating) with 0.3 real seconds of slow motion;
 #     that E press is consumed (set_input_as_handled), so a story marker or a call never gets it too. Wave 10 fight2: what
-#     [E] does is e_action(), the first that applies: the flow takedown (flow x8, a foe who is up), the environmental
+#     [E] does is e_action(), the first that applies: the flow takedown (the flow full, x12 on Thường and x8 on Dễ; a foe
+#     who is up, not a boss), the environmental
 #     finisher (a dazed foe by a marked object, a wall, or with the player behind him: env_fin, Finishers), the finisher,
 #     a throw, the ground finisher (a foe lying after a knock-down), picking up a prop; then the arena's table flip
 #     (ArenaDressing.flip_target refuses while e_action() has one), a marker, a call;

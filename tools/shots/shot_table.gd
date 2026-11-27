@@ -1092,4 +1092,32 @@ const SHOTS: Array = [
 	{"id": "d7_control_card", "group": "w9-dojo", "scene": "lair", "beat": "d7_warehouse", "session": "w9d_d7", "cam": "game", "hud": true,
 		"steps": [["run", 20]], "settle": 2, "closes": true,
 		"place": "Day 7: the warehouse floor", "desc": "Day 7: the two-second control card XE NANG (the forklift lines)"},
+	# --- w10-fight2 ---
+	# W10 fight2 (group "w10-fight2", spec 16.5): the flow takedown prompt, the environmental finishers, the ground finisher
+	# and the three archetypes; the yard stages each moment through the real fight code and freezes it
+	# (tests/support/fight2_stage.gd, show_view)
+	{"id": "fight2_flow", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(1.7, 1.75, 2.4), "look": Vector3(0.0, 1.0, -1.3), "fov": 55.0, "hud": true, "settle": 240,
+		"steps": [["call", "", "show_view", ["flow"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The flow full: x12 beside the HP bar (Thuong) and [E] Ha nhanh over the foe who is up"},
+	{"id": "fight2_env_bin", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-3.6, 2.3, 1.0), "look": Vector3(0.0, 1.1, -1.9), "fov": 55.0, "hud": true, "settle": 240,
+		"steps": [["call", "", "show_view", ["env_bin"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "A dazed foe in front of a street bin: the bin's gold rim and [E] Up thung rac"},
+	{"id": "fight2_bin_done", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-3.6, 2.3, 1.0), "look": Vector3(0.0, 1.1, -1.9), "fov": 55.0, "hud": true, "settle": 480,
+		"steps": [["call", "", "show_view", ["bin_done"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "After the [E]: the foe in the bin, legs up"},
+	{"id": "fight2_stools", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-3.6, 2.3, 1.0), "look": Vector3(0.0, 0.9, -1.9), "fov": 55.0, "hud": true, "settle": 480,
+		"steps": [["call", "", "show_view", ["stools"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "A dazed foe thrown into a stack of plastic stools: the stools all over the floor"},
+	{"id": "fight2_ground", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-3.2, 2.4, 1.2), "look": Vector3(0.0, 0.9, -1.6), "fov": 55.0, "hud": true, "settle": 240,
+		"steps": [["call", "", "show_view", ["ground"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "A foe lying after a knock-down: the ground finisher prompt [E] Giang cho"},
+	{"id": "fight2_armed", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-2.6, 1.5, -0.4), "look": Vector3(0.0, 1.1, -1.1), "fov": 55.0, "hud": true, "settle": 240,
+		"steps": [["call", "", "show_view", ["armed"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The armed foe: his stool raised in the red telegraph of an unblockable swing"},
+	{"id": "fight2_thrower", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-4.2, 1.9, -1.6), "look": Vector3(0.0, 1.4, -3.2), "fov": 55.0, "hud": true, "settle": 240,
+		"steps": [["call", "", "show_view", ["thrower"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The thrower 6 m away: his slipper in the air on its arc to the player"},
+	{"id": "fight2_brute", "group": "w10-fight2", "scene": "file", "session": "w10f2", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(0.0, 1.9, 2.4), "look": Vector3(0.0, 1.0, -1.7), "fov": 55.0, "hud": true, "settle": 240, "closes": true,
+		"steps": [["call", "", "show_view", ["brute"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The brute beside a clone: one size up, no stagger from a jab"},
 ]

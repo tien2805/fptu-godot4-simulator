@@ -10,6 +10,8 @@
 #            guard stops it (even pressed just before it lands: no perfect counter), the roll dodges it, the kick sends it
 #            back and it hits him ("TRẢ DÉP!"); with the AI on he backs off to about 6 m and lobs from there, under 2 m he
 #            does not; knocked out, a slipper on its way is gone.
+#   frame:   five foes with the AI on, the three archetypes beside two clones, then five clones: the physics frame time
+#            printed (FRAME lines; the gate is test_combat_perf).
 # Run:  bash tools/gdtest.sh tests/test_fight_archetypes.gd
 extends SceneTree
 
@@ -102,6 +104,7 @@ func _run() -> void:
 	await _armed()
 	await _brute()
 	await _thrower()
+	await _perf()
 	_finish()
 
 
@@ -334,6 +337,44 @@ func _thrower() -> void:
 	_check(th.is_ko() and not th.slip_on and not th.slip.visible, "knocked out, his slipper never lands")
 	_drop(th)
 	await _frames(2)
+
+
+# ---------------------------------------------------------------------------
+# The frame cost (printed, not a gate: the perf gate is test_combat_perf): a fight of five foes with the AI on, the
+# player in god mode, three archetypes beside two clones and then five clones; the physics frame time over 300 frames.
+func _perf_fight(archs: Array) -> Array[float]:
+	_reset_player()
+	combat.god = true
+	var fight := MeleeFight.new()
+	fight.name = "PerfFight"
+	arena.add_child(fight)
+	fight.setup({"player": player, "combat": combat, "force_unarmed": false, "seed": 9, "street_spots": false})
+	var w: Array = []
+	for i: int in archs.size():
+		var ang: float = TAU * float(i) / float(archs.size())
+		w.append({"archetype": archs[i], "at": Vector3(sin(ang) * 3.5, 0.0, -cos(ang) * 3.5), "opts": {"ai": true}})
+	fight.add_wave(w)
+	fight.start()
+	await _frames(60)
+	var ms: Array[float] = []
+	for i: int in 300:
+		await physics_frame
+		ms.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+	fight.stop()
+	await _frames(2)
+	fight.queue_free()
+	combat.god = false
+	await _frames(2)
+	ms.sort()
+	return [ms[int(ms.size() * 0.5)], ms[int(ms.size() * 0.95)]]
+
+
+func _perf() -> void:
+	var a: Array[float] = await _perf_fight(["armed", "brute", "thrower", "clone", "clone"])
+	var b: Array[float] = await _perf_fight(["clone", "clone", "clone", "clone", "clone"])
+	print("  FRAME archetypes (armed, brute, thrower + 2 clones, AI on): %.2f ms median, %.2f ms p95 per physics frame" % [a[0], a[1]])
+	print("  FRAME five clones (AI on): %.2f ms median, %.2f ms p95 per physics frame" % [b[0], b[1]])
+	_check(a[0] > 0.0 and b[0] > 0.0, "the frame times were measured")
 
 
 func _finish() -> void:

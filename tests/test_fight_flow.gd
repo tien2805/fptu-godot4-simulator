@@ -1,13 +1,14 @@
 # File: res://tests/test_fight_flow.gd
 # Wave 10 stream fight2 (plan docs/superpowers/plans/2026-11-26-w10-fight2.md, spec 16.5 / 16.7): a fight with a flow.
 #   A. FlowMeter: +1 per gain, back to 0 on a hit taken and after 2.5 s without a gain, the best kept, reached counted once
-#      per crossing of the threshold (8), disabled = nothing counts;
+#      per crossing of the threshold (x8 on Dễ, x12 on Thường: FlowMeter.threshold_now()), disabled = nothing counts;
 #   B. in a fight: a landed light climbs the flow, a blocked one does not, a hit taken drops it; the HUD shows "x3" beside
-#      the HP bar while a fight runs; at x8 [E] (a real key press, consumed) is the flow takedown "[E] Hạ nhanh" on the foe
+#      the HP bar while a fight runs; full, [E] (a real key press, consumed) is the flow takedown "[E] Hạ nhanh" on the foe
 #      who is up: knocked out at FLOW_IMPACT, the flow spent, "HẠ NHANH"; a boss and Dolly are never its foe; a dazed foe
 #      gets the finisher, not the flow takedown; the rank card's "Chuỗi tốt nhất" line (weight 0, the letter unchanged);
 #   C. the ground finisher "[E] Giáng chỏ" on a foe lying after a knock-down: he stays down until it lands (past his lie),
-#      30 damage over 40 % HP, a knockout where he lies under it (no tumble), a boss only takes the damage; one per knock-down;
+#      30 damage over 40 % HP, a knockout where he lies under it (no tumble), a boss never on Thường, on Dễ he only takes
+#      the damage; one per knock-down;
 #   D. the environmental finishers (Finishers): the gold rim on a marked object only while a foe is dazed, "[E] Úp thùng
 #      rác" next to a bin (he goes in legs up, the bin spent until a reset), a wall behind him, the sleeper hold from behind
 #      (Z z z), the plain finisher in front with nothing near, Dolly's knock-down by the cart (the finisher's outcome), never
@@ -64,7 +65,11 @@ static func _plain(s: String) -> bool:
 # A: the meter alone
 # ---------------------------------------------------------------------------
 func _meter_checks() -> void:
-	_check(FlowMeter.THRESHOLD == 8 and is_equal_approx(FlowMeter.IDLE_S, 2.5), "the flow takedown at x8, the flow drops after 2.5 s idle")
+	_check(FlowMeter.THRESHOLD == 8 and FlowMeter.THRESHOLD_HARD == 12 and is_equal_approx(FlowMeter.IDLE_S, 2.5), "the flow takedown at x8 on Dễ, x12 on Thường; the flow drops after 2.5 s idle")
+	_check(FlowMeter.threshold_now() == 12 and FlowMeter.new().threshold == 12, "Thường: x12")
+	Difficulty.set_easy(true)
+	_check(FlowMeter.threshold_now() == 8 and FlowMeter.new().threshold == 8, "Dễ: x8")
+	Difficulty.set_easy(false)
 	var m := FlowMeter.new()
 	for i: int in 3:
 		m.add()
@@ -76,14 +81,15 @@ func _meter_checks() -> void:
 	_check(m.count == 1, "2.4 s idle keeps it")
 	m.tick(0.2)
 	_check(m.count == 0, "2.5 s idle drops it")
-	for i2: int in 8:
+	var th: int = m.threshold
+	for i2: int in th:
 		m.add()
-	_check(m.full() and m.reached == 1 and m.best == 8, "eight gains: full, reached once")
+	_check(th == FlowMeter.THRESHOLD_HARD and m.full() and m.reached == 1 and m.best == th, "%d gains on Thường: full, reached once" % th)
 	m.add()
-	_check(m.reached == 1 and m.count == 9, "past the threshold it does not count as reached again")
+	_check(m.reached == 1 and m.count == th + 1, "past the threshold it does not count as reached again")
 	m.spend()
-	_check(m.count == 0 and not m.full() and m.best == 9, "spent: back to 0, the best stays")
-	for i3: int in 8:
+	_check(m.count == 0 and not m.full() and m.best == th + 1, "spent: back to 0, the best stays")
+	for i3: int in th:
 		m.add()
 	_check(m.reached == 2, "reaching it again counts")
 	m.reset_fight()
@@ -211,9 +217,9 @@ func _takedown(t: int) -> void:
 		_reset_player()
 		e.global_position = Vector3(0.0, 0.0, -1.3)
 		e.push_v = Vector3.ZERO
-		combat.flow.count = 7
-		combat.flow.add()                    # x8: full
-		_check(combat.flow.full(), "x8: full")
+		combat.flow.count = combat.flow.threshold - 1
+		combat.flow.add()                    # x12 on Thường: full
+		_check(combat.flow.full(), "x%d: full" % combat.flow.count)
 	if t == 3:
 		_check(combat.flow_target() == e and String(combat.e_action().get("kind", "")) == "flow", "the foe who is up is the flow takedown's (%s)" % str(combat.e_action()))
 		_check(combat.hud.e_kind == "flow" and combat.hud.e_text == CombatData.T_FLOW_PROMPT and combat.hud.e_node == e, "'%s' shows over him" % CombatData.T_FLOW_PROMPT)
@@ -233,7 +239,7 @@ func _takedown(t: int) -> void:
 		_drop(e)
 		e = _enemy("soi_xam", Vector3(0.0, 0.0, -1.4), {"hp": 400.0})
 		e2 = _enemy("dolly", Vector3(1.2, 0.0, -1.0), {"hp": 400.0})
-		combat.flow.count = 8
+		combat.flow.count = combat.flow.threshold
 	if t == 6 + int(CombatData.FLOW_S * 60.0) + 44:
 		_check(combat.flow.full() and combat.flow_target() == null, "a boss and Dolly are never the flow takedown's foe")
 		_drop(e)
@@ -294,9 +300,13 @@ func _ground(t: int) -> void:
 		e = _enemy("clone", Vector3(0.0, 0.0, -1.4), {"hp": 100.0, "boss": true})
 		e.hp = 35.0
 		_knock(e)
+		_check(not e.can_be_grounded() and combat.ground_target() == null, "Thường: a boss lying is never the ground finisher's")
+		Difficulty.set_easy(true)                # Dễ: he is, and only takes the damage
+		_check(e.can_be_grounded(), "Dễ: a boss lying is the ground finisher's")
 		combat.finisher_override = true
 	if t == 61 + int(CombatData.GROUND_S * 60.0) * 2 + 81 + int(CombatData.GROUND_IMPACT * 60.0) + 4:
-		_check(not e.is_ko() and is_equal_approx(e.hp, 5.0), "a boss under 40 %% takes the damage, no knockout (hp %.0f, %s)" % [e.hp, e.state_name()])
+		_check(not e.is_ko() and is_equal_approx(e.hp, 5.0), "Dễ: a boss under 40 %% takes the damage, no knockout (hp %.0f, %s)" % [e.hp, e.state_name()])
+		Difficulty.set_easy(false)
 	if t == 61 + int(CombatData.GROUND_S * 60.0) * 3 + 120:
 		_drop(e)
 		_next("env")
@@ -566,7 +576,7 @@ func _order(t: int) -> void:
 		tray.position = Vector3(0.3, 0.0, 0.3)
 		arena.add_child(tray)
 		combat.add_prop(tray)
-		combat.flow.count = 7
+		combat.flow.count = combat.flow.threshold - 1
 		combat.flow.add()
 	if t == 4:
 		var got: Array[String] = []
@@ -632,7 +642,7 @@ func _drill(t: int) -> void:
 		drill.start()
 	if t == 3:
 		_check(Drill.any_running(), "a drill runs")
-		combat.flow.add(8)
+		combat.flow.add(combat.flow.threshold)
 		_check(combat.flow.count == 0 and not combat.flow.enabled and combat.flow_target() == null, "no flow while it runs (x%d)" % combat.flow.count)
 		_check(combat.ground_target() == null and combat.e_action().is_empty(), "no ground finisher on the foe lying (%s)" % str(combat.e_action()))
 		(foes["up"] as MeleeEnemy).force_daze()
@@ -647,8 +657,8 @@ func _drill(t: int) -> void:
 		_check(fin.env_of(foes["up"]) == "bin" and String(combat.e_action().get("kind", "")) == "env", "the bin finisher is back (%s)" % str(combat.e_action()))
 		_check(fin.lit_count() >= 2, "the gold rims are back (%d)" % fin.lit_count())
 		_check(combat.ground_target() == foes["lying"], "the ground finisher is back")
-		combat.flow.add(8)
-		_check(combat.flow.enabled and combat.flow.count == 8, "the flow counts again (x%d)" % combat.flow.count)
+		combat.flow.add(combat.flow.threshold)
+		_check(combat.flow.enabled and combat.flow.count == combat.flow.threshold, "the flow counts again (x%d)" % combat.flow.count)
 		combat.flow.reset_fight()
 		drill.start()                            # a drill freed while it runs does not stay counted
 		_check(Drill.any_running(), "a drill runs again")
@@ -680,7 +690,7 @@ func _rank() -> void:
 
 func _finish() -> void:
 	if fails.is_empty():
-		print("SUCCESS: fight flow (meter, x8 flow takedown, HUD x12, ground finisher, environmental finishers, [E] order, drill gating, rank line)")
+		print("SUCCESS: fight flow (meter, the flow takedown at x12 (x8 on Dễ), HUD x12, ground finisher, environmental finishers, [E] order, drill gating, rank line)")
 	else:
 		print("FAILED: %d checks" % fails.size())
 	quit(0 if fails.is_empty() else 1)

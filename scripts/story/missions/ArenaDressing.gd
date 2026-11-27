@@ -154,7 +154,9 @@ func _build_d1() -> void:
 		_mark("bike", root)
 	var t: Dictionary = _table(_spot(centre - fwd * 4.2 + r * 0.8, 2), StoryMission.yaw_of(r), false)
 	_mark("cart", t["root"], 0.6)
-	_fin_object("bin", centre + fwd * 4.6 + r * 1.2, Vector3(0.6, 1.0, 0.6))
+	# the bin on the kerb between the right-hand bikes, off the couriers' lanes (the first wave comes from fwd, the second
+	# from -fwd): in the middle courier's lane it held him up, and the teaching fight's every-perk pass fell to 0.56 fails
+	_fin_object("bin", centre + r * 5.0 - fwd * 0.6, Vector3(0.6, 1.0, 0.6))
 	var sign := Label3D.new()
 	sign.text = "BÁNH MÌ"
 	sign.font_size = 40

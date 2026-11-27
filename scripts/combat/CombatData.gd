@@ -74,6 +74,7 @@ const FLOW_IMPACT: float = 0.2
 ## ... the ground finisher ([E] on a foe lying after a knock-down, within FINISHER_RANGE; once per knock-down): GROUND_S
 ## long, the impact at GROUND_IMPACT: a knockout under GROUND_KO_FRAC of his HP (not a boss, nor a foe a finisher does not
 ## knock out), else GROUND_DMG. He stays down until it lands: the last foe no longer makes the player wait for his get-up.
+## A boss is the ground finisher's on Dễ only (MeleeEnemy.can_be_grounded).
 const GROUND_S: float = 0.8
 const GROUND_IMPACT: float = 0.45
 const GROUND_KO_FRAC: float = 0.4
