@@ -180,6 +180,12 @@ func _radio() -> void:
 	roam.set_meta(&"in_room", true)
 	_check(not r.cycle(), "no radio in the room")
 	roam.remove_meta(&"in_room")
+	var race := Node.new()   # a side race holds the HUD (StorySideActivities: HudSlots.hold)
+	HudSlots.hold(race)
+	_check(HudSlots.quiet() and not r.cycle(), "no radio change during a side race")
+	HudSlots.drop(race)
+	race.free()
+	_check(not HudSlots.quiet(), "the side race let go of the HUD")
 	# [N]: Tốc Độ FM, its song
 	var played0: int = StingerAudio.played.size()
 	r._unhandled_input(ev)
