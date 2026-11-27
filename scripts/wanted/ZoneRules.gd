@@ -45,12 +45,15 @@ static func of(r: Node) -> ZoneRules:
 	return r.get_node_or_null("HideSpots/ZoneRules") as ZoneRules
 
 
-## A story mission, a side activity or a cinematic is running in the roam.
-static func busy(r: Node) -> bool:
+## A story mission, a side activity or a cinematic is running in the roam; with road, also a roadside story
+## (RoamEvents asks without it: its own play is not "busy" for itself).
+static func busy(r: Node, road: bool = true) -> bool:
 	if r == null:
 		return false
 	if r.get("cine_player") != null:
 		return true
+	if road and RoamEvents.running(r):
+		return true                          # no "Dắt xe" at the ghost ride's punchline by the BE6 door
 	if r.has_method("story_mission_active") and bool(r.call("story_mission_active")):
 		return true
 	var sa: Variant = r.get("side_activities")

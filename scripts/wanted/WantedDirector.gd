@@ -661,6 +661,8 @@ func bike_heat_ok() -> bool:
 		return false
 	if roam.get("cine_player") != null:
 		return false
+	if RoamEvents.running(roam):
+		return false                         # a roadside story's chase or drag is a small mission
 	return not near_story_marker(target_pos(), MARKER_FREE_M)
 
 

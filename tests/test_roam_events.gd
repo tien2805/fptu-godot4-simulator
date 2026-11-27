@@ -182,6 +182,10 @@ func _part_gates() -> void:
 	await _ride_to(_at("shipper") + Vector3(4.0, 0.0, 0.0))
 	ev.tick()
 	_check(ev.accept(i_ship) and ev.cur == i_ship and RoamEvents.running(fr), "the shipper's story starts on the bike")
+	var zr: ZoneRules = ZoneRules.of(fr)
+	var wd: WantedDirector = fr.get("wanted")
+	_check(ZoneRules.busy(fr) and not ZoneRules.busy(fr, false) and (zr == null or zr.off("be6")) and (wd == null or not wd.bike_heat_ok()),
+		"a running story is busy for the zone rule and the bike heat (no \"Dắt xe\" at a punchline), not for itself")
 	_check(not ev.available(RoamEvents.index_of("tre_xe_buyt")), "one story at a time")
 	var sa: StorySideActivities = fr.get("side_activities")
 	if sa:
@@ -301,7 +305,7 @@ func _part_wins() -> void:
 	i = RoamEvents.index_of("lu_di_lac")
 	await _walk_to(_at("lu_di_lac") + Vector3(2.0, 0.0, 0.0))
 	ev.tick()
-	_check(ev.accept(i) and ev.lu_node != null and ev.lu() == null, "Lu's story: Lu lost (not yet a pet)")
+	_check(ev.accept(i) and ev.lu_node != null and ev.lu() == null and not ev.lu_node.is_in_group("lu"), "Lu's story: Lu lost (not yet a pet, not in the group \"lu\")")
 	await _walk_to(ev.lu_node.global_position + Vector3(1.5, 0.0, 0.0))
 	_check(ev.feed() and ev.fed, "[E] at Lu: fed")
 	var home: Vector3 = ev.spots[i]
@@ -316,6 +320,14 @@ func _part_wins() -> void:
 		ev.advance(DT)
 	_check(_last_end() == ["done", "lu_di_lac", 200] and Progress.has("pet.lu") and ev.lu() != null and start.distance_to(home) > 50.0,
 		"walked home with Lu: won, pet.lu, Lu stays (%s)" % str(_last_end()))
+	# review S3: the home Lu is in the group "lu" (GagProps.live_dogs, sound2's barks) and has one [E], his own pet
+	var lu_home: Node3D = ev.lu()
+	if lu_home:
+		pl.global_position = lu_home.global_position + Vector3(1.0, 0.0, 0.0)
+		ev.tick()                            # the 4 Hz tick: the won story no longer takes the [E]
+		var e_lu: Dictionary = Interact.best(pl.global_position, false, fr)
+		_check(lu_home.is_in_group("lu") and GagProps.live_dogs().has(lu_home) and String(e_lu.get("label", "")) == RoamEvents.T_PET,
+			"the home Lu: in the group \"lu\", a live dog, [E] %s (%s)" % [RoamEvents.T_PET, String(e_lu.get("label", ""))])
 	# 6 the cart: a spill, then a careful push
 	i = RoamEvents.index_of("xe_banh_mi")
 	await _walk_to(_at("xe_banh_mi") + Vector3(2.0, 0.0, 0.0))

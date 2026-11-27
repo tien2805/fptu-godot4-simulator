@@ -444,7 +444,7 @@ func available(i: int) -> bool:
 
 
 func _busy() -> bool:
-	if ZoneRules.busy(roam):
+	if ZoneRules.busy(roam, false):
 		return true
 	var sr: Variant = roam.get("story_roam")
 	if sr is Object and is_instance_valid(sr) and bool((sr as Object).get("busy")):
@@ -648,7 +648,7 @@ func _toast(text: String) -> void:
 func advance(dt: float) -> void:
 	if cur < 0:
 		return
-	if ZoneRules.busy(roam):
+	if ZoneRules.busy(roam, false):
 		_lose("busy")
 		return
 	t += dt
@@ -960,6 +960,7 @@ func _step_flyer(dt: float) -> void:
 func _begin_lu() -> void:
 	limit = _k(LU_S) / (lu_perk() if not Difficulty.easy else 1.0)
 	if lu_node and is_instance_valid(lu_node):
+		lu_node.remove_from_group("lu")      # the lost Lu is not the home dog (lu() is null while the story runs)
 		lu_node.queue_free()
 	lu_node = StoryShiba.new()
 	lu_node.name = "Lu"
@@ -1061,7 +1062,8 @@ func _step_lu(dt: float) -> void:
 		_win()
 
 
-## Lu at home beside Chú Bảy (pet.lu), with the [E] to pet him.
+## Lu at home beside Chú Bảy (pet.lu), in the group "lu", with the [E] to pet him (his only [E]: he is not AllyPowers'
+## follower, so mischief2's cá viên feed, which pays for a head-butt, is offered only to that follower).
 func _place_lu_home() -> void:
 	var i: int = index_of("lu_di_lac")
 	if not built[i]:
@@ -1074,6 +1076,8 @@ func _place_lu_home() -> void:
 	lu_node.global_position = spots[i] + side * 1.1
 	lu_node.rotation.y = people[i].rotation.y
 	lu_node.play("idle")
+	if not lu_node.is_in_group("lu"):
+		lu_node.add_to_group("lu")           # GagProps.live_dogs (sound2's barks) finds him by the group
 	if pet_iid < 0:
 		pet_iid = Interact.add(self, func() -> Variant: return lu_node.global_position if lu() != null and lu_node.visible else null, 2.0,
 			func() -> String: return T_PET, pet_lu)
