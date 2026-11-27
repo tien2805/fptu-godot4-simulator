@@ -1,8 +1,8 @@
 # File: res://tests/test_hud_overlap.gd
 # The permanent guard of Wave 7, stream hud: NO HUD ELEMENT COVERS ANOTHER, in story free roam and in every story mission.
 # It stages the game exactly as the screenshot tool does (tools/shots/shot_ops.gd: the "story" rows of
-# tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity and a few
-# free-roam states, in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
+# tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity, a few
+# free-roam states (Wave 10: with a roadside story's hook panel, then the "Bản kiểm điểm" sheet), in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
 # long radio line, a long prompt, a long mission info line with its meter, a phone toast, a long objective, five stars, a
 # long place name, the vehicle name, the stamina bar, the turn panel, a fight's full flow counter beside the HP panel), and
 # then walks every visible CanvasLayer:
@@ -38,6 +38,8 @@ const EXTRA: Array[Dictionary] = [
 	{"id": "roam_free_play", "scene": "roam", "steps": [["run", 30]], "roam": true},
 	{"id": "roam_story_side", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true,
 		"side": ["td_soi", "giao_com", "vo_hem", "dua_cau"]},
+	# Wave 10 world2 (fix round S8): a roadside story's hook panel, then the "Bản kiểm điểm" sheet, over story free roam.
+	{"id": "roam_story_w10", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true, "w10": true},
 	{"id": "roam_story_classic", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true, "style": "classic"},
 	{"id": "d2_duel_classic", "scene": "story", "beat": "d2_duel", "style": "classic",
 		"steps": [["marker", "d2_duel"], ["until", "mission:*", 600], ["run", 240]]},
@@ -168,6 +170,9 @@ func _run() -> void:
 			failures.append("%s: no mission is running after the steps" % id)
 		if s.has("side"):
 			await _check_side(s["side"])
+			continue
+		if s.has("w10"):
+			await _check_w10(id)
 			continue
 		await _check_state(id, in_mission)
 		if in_mission and ops.get("sr") != null:
@@ -323,6 +328,68 @@ func _check_side(ids: Array) -> void:
 		await _check_state("side_" + id, true)
 		sa.call("_end_current")
 		await frames(10)
+
+
+## Wave 10 world2: the roadside story hook (RoamEvents' bottom-centre panel, both lines typed out) and then the
+## "Bản kiểm điểm" sheet (ApologyNote, the second punishment), each over story free roam with its key hints and
+## stamina bar: both are HudSlots claims, so neither may cover the hint, the stamina bar or anything else.
+func _check_w10(id: String) -> void:
+	var roam: Node = ops.get("roam")
+	var ev: RoamEvents = RoamEvents.of(roam)
+	if ev == null:
+		failures.append("%s: no RoamEvents in story free roam" % id)
+	else:
+		var was: bool = ev.manual
+		ev.manual = true                          # no 4 Hz tick: it would hide a hook the player is not standing at
+		ev._show_hook(0)
+		if not ev.hook_panel.visible or ev.hook_a.visible_ratio < 1.0:
+			failures.append("%s: the story hook did not show" % id)
+		await _check_state(id + "_hook", false)
+		_clear_of_strip(id + "_hook", ev.hook_panel)
+		if not _claimed(ev.hook_panel):
+			failures.append("%s: the story hook panel is not a HudSlots claim" % id)
+		ev._hide_hook()
+		ev.manual = was
+	var pl: Node = roam.get("player") if roam else null
+	if not (pl is ThirdPersonController):
+		failures.append("%s: no player for the apology note" % id)
+		return
+	var note := ApologyNote.new()
+	note.name = "ApologyNote"
+	roam.add_child(note)
+	note.start(pl as ThirdPersonController, roam)
+	await frames(4)
+	await _check_state(id + "_note", false)
+	_clear_of_strip(id + "_note", note.paper)
+	if not _claimed(note.paper):
+		failures.append("%s: the apology sheet is not a HudSlots claim" % id)
+	note.finish()
+	await frames(4)
+
+
+## The explicit pair check (besides the general one): `c` is on screen and clear of the free-roam key hints and the
+## stamina bar, and both of those are on screen too (else the state did not measure what it is for).
+func _clear_of_strip(tag: String, c: Control) -> void:
+	var roam: Node = ops.get("roam")
+	if c == null or not c.is_visible_in_tree():
+		failures.append("%s: the panel is not on screen" % tag)
+		return
+	for m: String in ["hint_holder", "stamina_bar"]:
+		var o: Control = roam.get(m) as Control
+		if o == null or not o.is_visible_in_tree():
+			failures.append("%s: %s is not on screen: the state does not measure the bottom strip" % [tag, m])
+		elif _inner(c.get_global_rect()).intersects(_inner(o.get_global_rect())):
+			failures.append("%s: %s %s covers %s %s" % [tag, c.name, c.get_global_rect(), m, o.get_global_rect()])
+
+
+func _claimed(c: Control) -> bool:
+	var m: HudSlots = HudSlots.instance()
+	if m == null:
+		return false
+	for k: Variant in m.claims:
+		if k.c == c:
+			return true
+	return false
 
 
 ## THỬ LẠI card over a failed roam mission: the card and its buttons are inside the screen; nothing is checked under it.

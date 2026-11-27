@@ -19,7 +19,7 @@
 #                Siuuu within 6 m of them: all copy it, the master stares, then does it too.
 #   KhongDatXe   riding from within 15 m of one campus gate to within 15 m of the other, never under 40 km/h, no bust.
 #                No star of its own (world2's ZoneRules courtyard heat gives it).
-#   BanCuaLu     [E] feeds Lu (AllyPowers' follower, or a node in group "lu") a cá viên (15 CV), then Lu head-butts a
+#   BanCuaLu     [E] feeds Lu (AllyPowers' follower only) a cá viên (15 CV), then Lu head-butts a
 #                pursuer (AllyPowers.butts) on campus within FED_S.
 # No autoload identifiers (compiled before the autoloads in tests): StoryDirector and StageManager through /root.
 class_name CampusDetectors
@@ -750,16 +750,13 @@ class BanCuaLu extends PrankDetectors.Detector:
 		var n: Node = r.get_node_or_null("PrankWheel/AllyPowers") if r else null
 		return n as AllyPowers
 
-	## Looks Lu up: AllyPowers' follower, else a node of the group "lu" (world2 places him), else null.
+	## Looks Lu up: AllyPowers' follower, else null. w10-world2: not the group "lu" (world2's Lu by Chú Bảy cannot
+	## head-butt anyone, so the 15 CV would buy nothing; he keeps his own "Vuốt ve Lu").
 	func find_lu() -> Node3D:
 		_lu = null
 		var ap: AllyPowers = powers()
 		if ap and is_instance_valid(ap.lu):
 			_lu = ap.lu
-		elif book.is_inside_tree():
-			var g: Node = book.get_tree().get_first_node_in_group("lu")
-			if g is Node3D:
-				_lu = g
 		return _lu
 
 	## Lu as last found (null once freed).

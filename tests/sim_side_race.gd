@@ -13,25 +13,32 @@
 #   (difficulty normal | easy, first seed, races, route dua_cau | dua_vong | dua_gp | all)
 #   a fifth argument "tier3" (W9 shops, spec 12.2): tier 3 of every garage line on the free-roam bike (Pô độ, Bình nitro,
 #   Lốp bám unlocked in a TmpUser profile, Perks on); the races rank against the same par, so the summary shows how much
-#   easier S gets. Without it Perks stays off (the baseline of every sim).
+#   easier S gets. Without it the environment decides the perks (w10-world2: the sim no longer forces them; the headless
+#   default is off, PERKS_ALL=1 every perk on).
+# w10-world2: the retry count. Each seed is a series: the bot races again (a new try seed) until it places first, at most
+# MAX_TRIES; the series' number is the fails before that first place (MAX_TRIES when it never wins). The summary gives
+# the mean per route (the side bar: Thường >= 0.7, Dễ near 0).
 extends SceneTree
 
 const WRONG_P: float = 0.15
 const DRIFT_P: float = 0.8
 const NITRO_P: float = 0.7
 const MAX_S: float = 400.0
+const MAX_TRIES: int = 8
 
 var diff: String = "normal"
 var seed0: int = 1
 var races: int = 4
 var route: String = "all"
 var tier3: bool = false
+var trace: bool = false                 # a fifth argument "trace": the bot's spot every 2 s
 var fr: Node
 var bike: PlayerBike
 var race: SideRace
 var course: DriftCourse
 var rng := RandomNumberGenerator.new()
 var results: Array[Dictionary] = []
+var series: Array[Dictionary] = []       # {route, seed, fails, won}
 var _pending: Array = []
 var _t: float = 0.0
 var _wander_ph: float = 0.0
@@ -56,7 +63,7 @@ func _initialize() -> void:
 		route = a[3]
 	if a.size() >= 5:
 		tier3 = a[4] == "tier3"
-	Perks.enabled = false
+		trace = a[4] == "trace"
 	if tier3:
 		Progress.path = (load("res://tests/support/tmp_user.gd") as Script).call("file", "sim_side_race_profile.cfg")
 		Progress.reset_for_test()
@@ -83,12 +90,12 @@ func _run() -> void:
 	if fr.has_method("set_time_of_day"):
 		fr.call("set_time_of_day", "night")
 	bike = fr.get("bike")
-	print("  bike: top %.2f m/s, nitro x%.2f, drift charge x%.2f (%s)" % [bike.max_speed_ms, bike.nitro_time_mult, bike.grip_mult,
-		"tier 3 of every garage line" if tier3 else "no upgrades"])
+	print("  bike: top %.2f m/s, nitro x%.2f, drift charge x%.2f (%s), perks %s" % [bike.max_speed_ms, bike.nitro_time_mult, bike.grip_mult,
+		"tier 3 of every garage line" if tier3 else "no upgrades", "on" if Perks.enabled else "off"])
 	var ids: Array[String] = SideRace.ORDER if route == "all" else ([route] as Array[String])
 	for rid: String in ids:
 		for m: int in races:
-			await _race(rid, seed0 + m)
+			await _series(rid, seed0 + m)
 	_summary()
 	_release()
 	Difficulty.set_easy(false)
@@ -97,8 +104,21 @@ func _run() -> void:
 	quit(0)
 
 
-func _race(rid: String, sd: int) -> void:
-	rng.seed = sd * 7919 + (1 if diff == "easy" else 0)
+## Races seed sd again (try k: a new bot seed) until the bot places first, at most MAX_TRIES.
+func _series(rid: String, sd: int) -> void:
+	var fails: int = MAX_TRIES
+	for k: int in MAX_TRIES:
+		await _race(rid, sd, k)
+		var r: Dictionary = results[-1]
+		if String(r.get("state", "")) != "failed" and int(r.get("place", 0)) == 1:
+			fails = k
+			break
+	series.append({"route": rid, "seed": sd, "fails": fails, "won": fails < MAX_TRIES})
+	print("  SERIES %s %s seed %d: %d fails before a first place%s" % [rid, diff, sd, fails, "" if fails < MAX_TRIES else " (never won)"])
+
+
+func _race(rid: String, sd: int, k: int = 0) -> void:
+	rng.seed = sd * 7919 + k * 104729 + (1 if diff == "easy" else 0)
 	Difficulty.set_easy(diff == "easy")
 	course = SideRace.route_course(rid)
 	race = SideRace.new()
@@ -129,6 +149,14 @@ func _race(rid: String, sd: int) -> void:
 			_release()
 		var t0: int = Time.get_ticks_usec()
 		race.advance(1.0 / 60.0)
+		if trace and n % 120 == 0:
+			var hit: String = ""
+			for k2: int in bike.get_slide_collision_count():
+				var o: Object = bike.get_slide_collision(k2).get_collider()
+				if o is Node:
+					hit += " %s<%s>" % [(o as Node).name, (o as Node).get_parent().name if (o as Node).get_parent() else ""]
+			print("    t %.0f state %s s_p %.0f / %.0f at (%.1f, %.1f) v %.1f mounted %s%s" % [race.t, race.state, race.s_p, course.length,
+				bike.global_position.x, bike.global_position.z, bike.current_speed_ms, str(fr.get("mounted")), (" hits" + hit) if hit != "" else ""])
 		cost.append(float(Time.get_ticks_usec() - t0) / 1000.0)
 		if race.state != "racing" or race.rivals == null or race.t < 3.0:
 			continue
@@ -306,5 +334,18 @@ func _summary() -> void:
 		if r2.has("time") and pt > 0.0:
 			ratio.append(float(r2["time"]) / pt)
 	print("SUMMARY ranks %s, scored time / par %s%s" % [str(ranks), str(ratio), " (tier 3)" if tier3 else ""])
+	var by_route: Dictionary = {}
+	for sr: Dictionary in series:
+		var key: String = String(sr["route"])
+		if not by_route.has(key):
+			by_route[key] = []
+		(by_route[key] as Array).append(int(sr["fails"]))
+	for key2: String in by_route.keys():
+		var f: Array = by_route[key2]
+		var tot: int = 0
+		for v: int in f:
+			tot += v
+		print("SUMMARY fails %s %s perks %s: mean %.2f before a first place, per seed %s" % [key2, diff, "on" if Perks.enabled else "off",
+			float(tot) / maxf(float(f.size()), 1.0), str(f)])
 	print("SUMMARY side races %s: %d races, places %s (avg %.2f); rivals farthest %.1f m, most ahead %.1f m, at least one on screen >= %.0f %% of every race, the next rival out of the frame while ahead at most %.1f s; cost avg <= %.3f ms, max %.3f ms" % [
 		diff, results.size(), str(places), avg_p, gm, lm, 100.0 * onm, hm, ca, cm])

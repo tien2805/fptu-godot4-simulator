@@ -1092,6 +1092,20 @@ const SHOTS: Array = [
 	{"id": "d7_control_card", "group": "w9-dojo", "scene": "lair", "beat": "d7_warehouse", "session": "w9d_d7", "cam": "game", "hud": true,
 		"steps": [["run", 20]], "settle": 2, "closes": true,
 		"place": "Day 7: the warehouse floor", "desc": "Day 7: the two-second control card XE NANG (the forklift lines)"},
+	# --- w10-world2 --- the neighbourhood watch: the wanted ladder, a hide spot, a roadside story
+	{"id": "ladder_star1", "group": "w10-world2", "session": "w10w2_ladder1", "tod": "morning", "cam": "bike", "hud": true, "gas": false,
+		"tp": ["route", 2560, 0, 0, 0], "face": ["route", 2560, 0, 0, 20], "steps": [["mount"], ["heat", 5.0], ["run", 480]], "settle": 30, "closes": true,
+		"place": "Nguyen Xien road", "desc": "The wanted ladder at 1 star on the bike: one star and the HUD line DÂN PHÒNG ĐANG TÌM"},
+	{"id": "ladder_star3", "group": "w10-world2", "session": "w10w2_ladder3", "tod": "morning", "cam": "player", "hud": true,
+		"tp": ["route", 2560, 0, 0, 0], "face": ["route", 2560, 0, 0, -20], "steps": [["heat", 26.0], ["run", 420]], "settle": 30, "closes": true,
+		"place": "Nguyen Xien road", "desc": "The wanted ladder at 3 stars on foot: three stars and the HUD line CẢ KHU PHỐ ĐANG TÌM"},
+	{"id": "hide_bin", "group": "w10-world2", "session": "w10w2_hide", "tod": "morning", "cam": "game", "hud": true,
+		"steps": [["tp", ["abs", 3969.7, 0.5, -382.2], ["abs", 3969.7, 0.5, -384.6]], ["run", 30], ["heat", 5.0], ["run", 30],
+			["call", "/root/FreeRoam/HideSpots", "hide_in", [0]], ["run", 90]], "settle": 60, "closes": true,
+		"place": "BE6 grounds, a wheelie bin", "desc": "Hidden in a hide spot with 1 star: the wheelie bin's peek over the rim, the [E] way out (after the 2.5 s star tip)"},
+	{"id": "road_story_hook", "group": "w10-world2", "session": "w10w2_hook", "tod": "morning", "cam": "player", "hud": true,
+		"tp": ["abs", 1950.0, 0.5, -81.0], "face": ["abs", 1944.0, 1.0, -84.0], "steps": [["run", 240]], "settle": 40, "closes": true,
+		"place": "A side road, the bánh mì cart", "desc": "A roadside story (Chuyện bên đường): the cô bán bánh mì's bubble and the two-line hook typed at the bottom"},
 	# --- w10-fight2 ---
 	# W10 fight2 (group "w10-fight2", spec 16.5): the flow takedown prompt, the environmental finishers, the ground finisher
 	# and the three archetypes; the yard stages each moment through the real fight code and freezes it
