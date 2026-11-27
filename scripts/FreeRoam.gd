@@ -1279,7 +1279,7 @@ func set_time_of_day(preset: String) -> void:
 func roam_music() -> void:
 	var fx: Node = get_node_or_null("/root/GameFX")
 	if fx and fx.has_method("music_play"):
-		fx.call("music_play", MusicDirector.roam_slot(tod_preset), 0.3 if mounted else 0.15)
+		fx.call("music_play", MusicDirector.roam_slot(tod_preset, mounted), 0.3 if mounted else 0.15)
 
 
 func _music_director() -> Node:

@@ -1231,4 +1231,15 @@ const SHOTS: Array = [
 	{"id": "w10s_sleeper", "group": "w10-street", "tod": "morning", "cam": "free", "hide_player": true, "tp": ["abs", 2144.6, 0.1, 220.7], "face": ["abs", 2147.8, 0.1, 217.5],
 		"pos": ["abs", 2145.5, 1.5, 219.8], "look": ["abs", 2147.8, 0.85, 217.5], "fov": 55.0,
 		"place": "Nguyen Xien east, the shipper's bike", "desc": "The courier asleep on his parked bike (sleepy_ride), task 6"},
+	# --- w10-sound2 ---
+	{"id": "karaoke_night", "group": "w10-sound2", "tod": "night", "cam": "free", "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["run", 40], ["call", "/root/FreeRoam/RoamAmbience/AudioJokes", "shot_pose"], ["run", 30]],
+		"pos": ["player", 1.2, 1.8, -2.2], "look": ["player", 0, 0.8, 3.2], "fov": 55.0, "settle": 200,
+		"place": "the Tra Da Co Sau Hong cart across the road from BE6, night", "desc": "The karaoke beside the tra da cart: the loa keo keo with its pink LED strip and the plastic stools"},
+	{"id": "karaoke_prompt", "group": "w10-sound2", "tod": "night", "cam": "player", "hud": true, "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["run", 40], ["call", "/root/FreeRoam/RoamAmbience/AudioJokes", "shot_pose"], ["move", ["player", 0, 0, 1.6]], ["run", 30]],
+		"settle": 200, "place": "the Tra Da Co Sau Hong cart across the road from BE6, night", "desc": "The [E] Da loa prompt by the karaoke speaker"},
+	{"id": "radio_dj", "group": "w10-sound2", "tod": "morning", "cam": "bike", "hud": true, "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
+		"steps": [["call", "/root/FreeRoam/BikeRadio", "cycle"], ["run", 90]], "settle": 4, "closes": true,
+		"place": "BE6 plaza, on the bike", "desc": "The bike radio: [N] tuned to the first station, its DJ line typed at the bottom"},
 ]

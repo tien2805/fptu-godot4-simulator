@@ -66,6 +66,8 @@ func _fresh_cuts() -> void:
 		for e: Variant in fight.alive():
 			if e is Node3D:
 				guards.append(e)
+				if ResourceLoader.exists("res://scripts/audio/GuardRingtone.gd"):
+					GuardRingtone.attach(e)  # W10 sound2
 	cut_done = [false, false, false]
 
 
