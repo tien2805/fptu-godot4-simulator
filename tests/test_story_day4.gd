@@ -189,6 +189,8 @@ func _process(_d: float) -> bool:
 				if (t["body"] as Node).is_in_group("slam_table"):
 					slam_tables += 1
 			_check(slam_tables == 6, "every table is a slam surface")
+			var kinds4: Array = mf.fight.env.spots.map(func(s: Dictionary) -> String: return String(s["kind"]))
+			_check(kinds4 == ["fridge", "rack", "stools"] and mf.arena.fin_objects.size() == 3, "Wave 10: a drinks fridge, a tray rack and a stool stack as environmental finishers (%s)" % str(kinds4))
 			_next(10)
 		10:
 			var mf2: MissionFight = m as MissionFight if is_instance_valid(m) else null
@@ -196,9 +198,11 @@ func _process(_d: float) -> bool:
 				if mf2.fight.wave == 1 and not mark.has("w2"):
 					mark["w2"] = true
 					var arch: Array = []
+					var tray: bool = false
 					for e: Variant in mf2.fight.enemies:
 						arch.append((e as MeleeEnemy).archetype_id)
-					_check(arch.has("dolly") and arch.size() == 3, "wave 2: Cừu Dolly and two clones (%s)" % str(arch))
+						tray = tray or ((e as MeleeEnemy).held != null and (e as MeleeEnemy).held.kind == "tray")
+					_check(arch == ["dolly", "armed", "clone"] and tray, "wave 2: Cừu Dolly and two clones, one armed with a tray (Wave 10) (%s)" % str(arch))
 					_food_fight_start(mf2)
 				if mark.has("w2") and not mark.has("food_done"):
 					if frames - int(mark.get("food_t0", frames)) >= 30:
@@ -394,6 +398,11 @@ func _food_fight_start(mf: MissionFight) -> void:
 	var back: Vector3 = Vector3(tpos.x - tp.x, 0.0, tpos.z - tp.z).normalized()
 	var stand: Vector3 = tpos + back * 1.1
 	_player().teleport(stand, MissionFight.yaw_of(-back))
+	var pr: ImprovisedWeapon = mf.fight.add_prop("tray", stand)
+	_check(ar.flip_target() == -1 and String(mf.fight.combat.e_action().get("kind", "")) == "prop", "Wave 10 [E] order: a prop at the feet is picked up before any flip")
+	mf.fight.combat.remove_prop(pr)
+	mf.fight.props.erase(pr)
+	pr.queue_free()
 	_check(ar.flip_target() == best, "the nearest table is in reach for a flip")
 	var hp0: float = mf.fight.combat.hp
 	_check(ar.try_flip() and bool(ar.tables[best]["flipped"]) and ar.flips == 1 and ar.soup_splashes >= 1, "[E] flips the table: soup everywhere")

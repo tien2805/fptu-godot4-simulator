@@ -7,6 +7,7 @@
 #            Thường, on Đỗ Thế Diện (Dễ: two, then the master alone, hp x2).
 #   vo_cau   "Thách đấu dưới chân cầu": three students, then two, then the "Võ sư Lưỡng Long" (hp x2.5) with one more
 #            student beside him on Thường (Dễ: the master alone), on Nguyễn Văn Tăng.
+# Wave 10 fight2: a row's optional third field is its archetype (default "clone"); vo_cau's Lì is a brute on Thường only.
 # API: like SideRace: setup({"roam", "id"}), start(), advance(dt) (auto_tick false in tests), stop(); fight (MeleeFight);
 #   signals started(id), finished(id, result {"rank", "time", "hp", "kos"}), failed(id, reason "ko").
 class_name SideVovinam
@@ -22,12 +23,12 @@ const FIGHTS: Dictionary = {
 	# w8-fight fix round (review B1, the honest bots: 0.53 fails a run over 32 seeds, every KO in the students' wave, so
 	# the master's own row could not move it): Môn sinh Tẹo beside Ba Đòn on Thường (the Wave 7 vo_cau lever); Dễ as before.
 	"vo_hem": {"title": "Lò võ đầu hẻm", "at": Vector2(1774.0, -17.0),
-		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0]], [["Võ sư Ba Đòn", 2.5], ["Môn sinh Tẹo", 1.0]]],
+		"waves": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0], ["Môn sinh Tũn", 1.0, "brute"]], [["Võ sư Ba Đòn", 2.5], ["Môn sinh Tẹo", 1.0]]],
 		"waves_easy": [[["Môn sinh Tí", 1.0], ["Môn sinh Tèo", 1.0]], [["Võ sư Ba Đòn", 2.0]]]},
 	"vo_cau": {"title": "Thách đấu dưới chân cầu", "at": Vector2(1905.0, -44.0),
-		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]],
-			[["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
-		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2], ["Môn sinh Gỏn", 1.2]],
+		"waves": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0, "brute"]],
+			[["Môn sinh Gắt", 1.2, "armed"], ["Môn sinh Gỏn", 1.2, "thrower"]], [["Võ sư Lưỡng Long", 2.5], ["Môn sinh Gan", 1.0]]],
+		"waves_easy": [[["Môn sinh Lực", 1.0], ["Môn sinh Lượng", 1.0], ["Môn sinh Lì", 1.0]], [["Môn sinh Gắt", 1.2, "armed"], ["Môn sinh Gỏn", 1.2, "thrower"]],
 			[["Võ sư Lưỡng Long", 2.5]]]},
 }
 const ORDER: Array[String] = ["vo_hem", "vo_cau"]
@@ -130,7 +131,7 @@ func start() -> void:
 		for i: int in w.size():
 			var e: Array = w[i]
 			var lat: float = (float(i) - (w.size() - 1) * 0.5) * 2.2
-			spawns.append({"archetype": "clone", "at": c + fwd * RING_M + side * lat,
+			spawns.append({"archetype": String(e[2]) if e.size() > 2 else "clone", "at": c + fwd * RING_M + side * lat,
 				"opts": {"label": String(e[0]), "hp_scale": float(e[1]) * float(Difficulty.pick(HP_K[0], HP_K[1])), "stats": stats_for(float(e[1]) >= 2.0),
 					"body": {"shirt_color": BLUE, "trousers_color": BLUE, "seed": 4100 + k}}})
 			k += 1

@@ -69,6 +69,20 @@ var throw_node: Node3D = null
 var throw_shown: bool = false
 var prop_node: ImprovisedWeapon = null
 var prop_shown: bool = false
+## Wave 10 fight2: what [E] does now (PlayerCombat.e_action kind: "flow", "env", "finisher", "throw", "ground", "prop" or
+## "" when no prompt shows), on which node, its prompt (e_env: the environmental finisher's kind); the flow counter beside
+## the HP bar ("x12", from FLOW_MIN, while a fight runs). Fix round: the counter is its own label ("CombatFlow", right of
+## the HP panel), so the HUD overlap guard measures it like any other text.
+const FLOW_MIN: int = 2
+var e_kind: String = ""
+var e_node: Node3D = null
+var e_env: String = ""
+var e_text: String = ""
+var flow_shown: bool = false
+var flow_text: String = ""
+var _flow_n: int = -1
+var flow_label: Label
+var _flow_look: Array = []
 var telegraph_shown: int = 0
 ## Wave 7: the gold counter cue is shown (on cue_node), and how many other light attacks carry the amber ring.
 var cue_shown: bool = false
@@ -113,6 +127,13 @@ func _ready() -> void:
 	add_child(b)
 	bar = b
 	HudSlots.claim(b, HudSlots.TOP_CENTER, 0)      # Wave 7: the top-centre stack: HP, boss bar, then the mission title
+	flow_label = Label.new()
+	flow_label.name = "CombatFlow"
+	flow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flow_label.add_theme_color_override("font_outline_color", INK)
+	flow_label.add_theme_constant_override("outline_size", 4)
+	flow_label.visible = false
+	add_child(flow_label)
 	var bb := BossBar.new()
 	bb.name = "CombatBoss"
 	bb.hud = self
@@ -189,6 +210,25 @@ func control_rows(text: String) -> PackedStringArray:
 	return _ctl_rows
 
 
+## The flow counter's label: right of the HP panel, its baseline where the panel's text sits; gold and bigger once full.
+func _place_flow() -> void:
+	flow_label.visible = flow_shown and bar.visible
+	if not flow_label.visible:
+		return
+	var full: bool = combat.flow.full()
+	var f: Font = font()
+	var sz: int = 34 if full else 28
+	var look: Array = [f, sz]
+	if look != _flow_look:
+		_flow_look = look
+		flow_label.add_theme_font_override("font", f)
+		flow_label.add_theme_font_size_override("font_size", sz)
+		flow_label.add_theme_color_override("font_color", GOLD if full else Color.WHITE)
+	flow_label.text = flow_text
+	flow_label.size = Vector2.ZERO
+	flow_label.position = bar.position + Vector2(bar.size.x + 12.0, 36.0 - f.get_ascent(sz))
+
+
 ## A short centre popup (default colour: the style accent).
 func popup(text: String, col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	popup_text = text
@@ -213,13 +253,34 @@ func _process(delta: float) -> void:
 			popup_label.visible = false
 	if combat == null:
 		return
-	finisher_node = combat.finisher_target()
-	finisher_shown = visible and finisher_node != null and combat.state != PlayerCombat.St.FINISHER
-	var free: bool = visible and not finisher_shown and (combat.state == PlayerCombat.St.IDLE or combat.state == PlayerCombat.St.LIGHT or combat.state == PlayerCombat.St.HEAVY)
-	throw_node = combat.throw_target() if free else null
+	# Wave 10 fight2: one [E] answer (PlayerCombat.e_action) gives the one prompt: a takedown's over its foe (hidden only
+	# while a takedown runs), a throw's under the foe and a pickup's over the weapon (both only while the player is free)
+	e_kind = ""
+	e_node = null
+	e_env = ""
+	if visible:
+		var act: Dictionary = combat.e_action()
+		e_kind = String(act.get("kind", ""))
+		e_node = act.get("target") as Node3D
+		e_env = String(act.get("env", ""))
+	var free: bool = visible and (combat.state == PlayerCombat.St.IDLE or combat.state == PlayerCombat.St.LIGHT or combat.state == PlayerCombat.St.HEAVY)
+	var takedown_k: bool = e_kind == "flow" or e_kind == "finisher" or e_kind == "env" or e_kind == "ground"
+	if (takedown_k and combat.state == PlayerCombat.St.FINISHER) or (not takedown_k and not free):
+		e_kind = ""
+		e_node = null
+	finisher_node = e_node if e_kind == "finisher" or e_kind == "env" else null
+	finisher_shown = finisher_node != null
+	throw_node = e_node if e_kind == "throw" else null
 	throw_shown = throw_node != null
-	prop_node = combat.prop_target() if free and not throw_shown else null
+	prop_node = e_node as ImprovisedWeapon if e_kind == "prop" else null
 	prop_shown = prop_node != null
+	e_text = prompt_of(e_kind, e_env)
+	var fc: int = combat.flow.count
+	flow_shown = visible and combat.fight_active and fc >= FLOW_MIN
+	if fc != _flow_n:
+		_flow_n = fc
+		flow_text = CombatData.T_FLOW_COUNT % fc
+	_place_flow()
 	telegraph_shown = 0
 	cue_node = combat.cue_enemy if visible and combat.cue_enemy != null and is_instance_valid(combat.cue_enemy) else null
 	cue_shown = cue_node != null
@@ -261,6 +322,24 @@ func _process(delta: float) -> void:
 		world.queue_redraw()
 		if boss_shown:
 			boss_bar.queue_redraw()
+
+
+## Wave 10 fight2: the [E] prompt of an e_action() kind ("" = none); env = the environmental finisher's kind.
+func prompt_of(kind: String, env: String = "") -> String:
+	match kind:
+		"flow":
+			return CombatData.T_FLOW_PROMPT
+		"finisher":
+			return CombatData.T_FINISHER_PROMPT
+		"env":
+			return String(CombatData.T_ENV_PROMPT.get(env, CombatData.T_FINISHER_PROMPT))
+		"ground":
+			return CombatData.T_GROUND_PROMPT
+		"throw":
+			return CombatData.T_THROW_PROMPT
+		"prop":
+			return CombatData.T_PICKUP % prop_node.display_name() if prop_node != null else ""
+	return ""
 
 
 ## A cue ring's radius in px: m metres at at3 (screen point at) seen from cam, clamped to [mn, RING_MAX_PX].
@@ -429,9 +508,8 @@ class WorldLayer extends Control:
 			var pp: Vector3 = hud.prop_node.global_position + Vector3(0.0, 0.9, 0.0)
 			if not cam.is_position_behind(pp):
 				var at: Vector2 = cam.unproject_position(pp) - Vector2(110.0, 0.0)
-				var txt: String = CombatData.T_PICKUP % hud.prop_node.display_name()
-				draw_string_outline(CombatHUD.font(), at, txt, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 18, 5, CombatHUD.INK)
-				draw_string(CombatHUD.font(), at, txt, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 18, CombatHUD.GOLD)
+				draw_string_outline(CombatHUD.font(), at, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 18, 5, CombatHUD.INK)
+				draw_string(CombatHUD.font(), at, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 18, CombatHUD.GOLD)
 		if c.enemies.is_empty():
 			return
 		_draw_edges()
@@ -488,14 +566,10 @@ class WorldLayer extends Control:
 					var y: float = sp.y - (24.0 if lbl != "" else 8.0)
 					var tri := PackedVector2Array([Vector2(sp.x - 7.0, y - 9.0), Vector2(sp.x + 7.0, y - 9.0), Vector2(sp.x, y)])
 					draw_colored_polygon(tri, acc)
-			if e == hud.finisher_node and hud.finisher_shown:
-				var p: Vector2 = Vector2(sp.x - 80.0, sp.y + 30.0)
-				draw_string_outline(f, p, CombatData.T_FINISHER_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, 5, CombatHUD.INK)
-				draw_string(f, p, CombatData.T_FINISHER_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, CombatHUD.GOLD)
-			elif e == hud.throw_node and hud.throw_shown:
-				var p2: Vector2 = Vector2(sp.x - 80.0, sp.y + 30.0)
-				draw_string_outline(f, p2, CombatData.T_THROW_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, 5, CombatHUD.INK)
-				draw_string(f, p2, CombatData.T_THROW_PROMPT, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 18, CombatHUD.GOLD)
+			if e == hud.e_node and hud.e_kind != "" and hud.e_kind != "prop":   # Wave 10: the one [E] prompt (e_action)
+				var p: Vector2 = Vector2(sp.x - 120.0, sp.y + 30.0)
+				draw_string_outline(f, p, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, 18, 5, CombatHUD.INK)
+				draw_string(f, p, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, 18, CombatHUD.GOLD)
 
 	## Edge markers: an outward arrow head and a pulsing arc, amber (light), red (heavy) or gold with "[Q]" (the counter cue).
 	func _draw_edges() -> void:

@@ -19,9 +19,9 @@ const T_BREAK: String = "Za Mẫn: Kiếm order trên mạng... đánh giá 5 sa
 
 # ----- player: the Vovinam staff (PlayerCombat move set) -----
 const STAFF_LIGHT: Array[Dictionary] = [
-	{"id": "slash1", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.36, "hit": 0.18, "dmg": 9.0, "stagger": 14.0, "reach": 1.9, "half_deg": 70.0, "push": 0.25, "pose": "sw_staff_slash_a"},
-	{"id": "slash2", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.40, "hit": 0.20, "dmg": 11.0, "stagger": 18.0, "reach": 1.9, "half_deg": 70.0, "push": 0.3, "pose": "sw_staff_slash_b"},
-	{"id": "slash3", "clip": "chop", "from": 0.15, "hit_at": 0.5, "dur": 0.52, "hit": 0.26, "dmg": 15.0, "stagger": 28.0, "reach": 2.0, "half_deg": 60.0, "push": 0.6, "pose": "sw_staff_slash_c"},
+	{"id": "slash1", "clip": "blade_a", "from": 0.2, "hit_at": 0.5, "dur": 0.36, "hit": 0.18, "dmg": 9.0, "stagger": 14.0, "reach": 1.9, "half_deg": 70.0, "push": 0.25, "pose": "sw_staff_slash_a"},
+	{"id": "slash2", "clip": "blade_b", "from": 0.2, "hit_at": 0.5, "dur": 0.40, "hit": 0.20, "dmg": 11.0, "stagger": 18.0, "reach": 1.9, "half_deg": 70.0, "push": 0.3, "pose": "sw_staff_slash_b"},
+	{"id": "slash3", "clip": "blade_combo", "from": 0.15, "hit_at": 0.5, "dur": 0.52, "hit": 0.26, "dmg": 15.0, "stagger": 28.0, "reach": 2.0, "half_deg": 60.0, "push": 0.6, "pose": "sw_staff_slash_c"},
 ]
 ## Đâm gậy: a long straight thrust, narrow, breaks the katana's guard.
 ## Clip "": the code pose alone (a pack punch twists the body and would turn the staff sideways).
@@ -111,11 +111,11 @@ const ZA_MAN: Dictionary = {"hp": 300.0, "stagger_max": 180.0, "speed": 4.0, "ci
 ## start of the swing that covers the gap to his reach by the hit frame, at most dash_max m/s), spin (all around).
 ## unblockable: red glint + red flash, goes through any block (dodge it).
 const STEPS: Dictionary = {
-	"slash_r": {"kind": "slash", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.5, "hit": 0.16, "dmg": 10.0, "reach": 1.9,
+	"slash_r": {"kind": "slash", "clip": "blade_a", "from": 0.2, "hit_at": 0.5, "dur": 0.5, "hit": 0.16, "dmg": 10.0, "reach": 1.9,
 		"half_deg": 75.0, "unblockable": false, "wind": "sw_kat_wind_r", "pose": "sw_kat_slash_r"},
-	"slash_l": {"kind": "slash", "clip": "chop", "from": 0.2, "hit_at": 0.5, "dur": 0.5, "hit": 0.16, "dmg": 10.0, "reach": 1.9,
+	"slash_l": {"kind": "slash", "clip": "blade_b", "from": 0.2, "hit_at": 0.5, "dur": 0.5, "hit": 0.16, "dmg": 10.0, "reach": 1.9,
 		"half_deg": 75.0, "unblockable": false, "wind": "sw_kat_wind_l", "pose": "sw_kat_slash_l"},
-	"slash_down": {"kind": "slash", "clip": "chop", "from": 0.15, "hit_at": 0.5, "dur": 0.55, "hit": 0.18, "dmg": 13.0, "reach": 2.0,
+	"slash_down": {"kind": "slash", "clip": "blade_c", "from": 0.15, "hit_at": 0.5, "dur": 0.55, "hit": 0.18, "dmg": 13.0, "reach": 2.0,
 		"half_deg": 50.0, "unblockable": false, "wind": "sw_kat_wind_down", "pose": "sw_kat_slash_down"},
 	"lunge": {"kind": "lunge", "clip": "", "dur": 0.65, "hit": 0.3, "dmg": 18.0, "reach": 1.5,
 		"half_deg": 60.0, "unblockable": true, "dash_max": 14.0, "wind": "sw_kat_wind_lunge", "pose": "sw_kat_lunge"},

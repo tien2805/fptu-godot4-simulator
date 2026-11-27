@@ -15,7 +15,10 @@
 #      them; a shot plays the recoil; a reload moves the hands off the aim pose;
 #   F. (fix round S3) prewarm() bakes both skeletons and saves the cache once; a fighter spawned after it bakes nothing
 #      and writes nothing (its ensure time printed: the first-fight hitch); a second prewarm does nothing; (review nit)
-#      the skeleton signature is memoized per body model file and equals a fresh count.
+#      the skeleton signature is memoized per body model file and equals a fresh count;
+#   G. (Wave 10 fight2, batch 3) Sword_Regular_A / _B / _C, Sword_Regular_Combo and Sword_Block are baked on both bodies;
+#      the staff's three slashes and the katana's three slashes play them with their impact on the move's hit time, the
+#      katana's guard plays Sword_Block; a body without the library plays today's chop.
 # Run:  bash tools/gdtest.sh tests/test_anim_library.gd
 extends SceneTree
 
@@ -188,6 +191,9 @@ func _initialize() -> void:
 	_check(not AnimLibrary.ensure(m6), "nothing resolves: no library")
 	CombatData.play_clip(m6, "jab", 0.34, 0.25, 0.57, 0.18)
 	_check(AnimLibrary.player_of(m6).current_animation == "Punch_Left", "... and today's clip plays")
+	CombatData.play_clip(m6, "blade_a", 0.36, 0.2, 0.5, 0.18)
+	_check(AnimLibrary.player_of(m6).current_animation == "Sword_Slash", "a blade swing without the library plays today's chop (%s)"
+		% AnimLibrary.player_of(m6).current_animation)
 	AnimLibrary.clips_override = {}
 	AnimLibrary.reset()
 	TmpUser.cleanup()
@@ -197,6 +203,23 @@ func _initialize() -> void:
 		var ap2: AnimationPlayer = AnimLibrary.player_of(b2)
 		_check(ap2.current_animation == "lib/jab", "play_clip plays the baked jab (%s)" % ap2.current_animation)
 		_check(absf(ap2.speed_scale - 0.22 / 0.18) < 0.01, "the jab's impact lands on the hit time (speed %.3f)" % ap2.speed_scale)
+	# batch 3 (Wave 10 fight2): the blade clips of the staff and the katana
+	var batch3: Dictionary = {"sword_a": "Sword_Regular_A", "sword_b": "Sword_Regular_B", "sword_c": "Sword_Regular_C",
+		"sword_combo": "Sword_Regular_Combo", "sword_block": "Sword_Block"}
+	for id3: String in batch3.keys():
+		_check(AnimLibrary.CLIPS.has(id3) and String(AnimLibrary.CLIPS[id3]["a"]) == String(batch3[id3])
+			and AnimLibrary.player_of(man).has_animation("lib/" + id3) and AnimLibrary.player_of(woman).has_animation("lib/" + id3),
+			"batch 3: %s (%s) is baked on both bodies" % [id3, batch3[id3]])
+	for row: Array in [["slash1", SwordData.STAFF_LIGHT[0]["clip"], "lib/sword_a"], ["slash2", SwordData.STAFF_LIGHT[1]["clip"], "lib/sword_b"],
+			["slash3", SwordData.STAFF_LIGHT[2]["clip"], "lib/sword_combo"], ["katana slash_r", SwordData.STEPS["slash_r"]["clip"], "lib/sword_a"],
+			["katana slash_l", SwordData.STEPS["slash_l"]["clip"], "lib/sword_b"], ["katana slash_down", SwordData.STEPS["slash_down"]["clip"], "lib/sword_c"]]:
+		CombatData.play_clip(woman, String(row[1]), 0.5, 0.2, 0.5, 0.2)
+		var apb: AnimationPlayer = AnimLibrary.player_of(woman)
+		var eb: Dictionary = AnimLibrary.entry_of(String(row[2]))
+		_check(apb.current_animation == String(row[2]) and absf(apb.speed_scale - (float(eb["hit"]) - float(eb["from"])) / 0.2) < 0.01,
+			"the %s plays %s with its impact on the hit time (%s, speed %.2f)" % [row[0], row[2], apb.current_animation, apb.speed_scale])
+	CombatData.play_clip(man, "blade_block", 0.6)
+	_check(AnimLibrary.player_of(man).current_animation == "lib/sword_block", "the katana's guard plays Sword_Block")
 
 
 func _process(_d: float) -> bool:
