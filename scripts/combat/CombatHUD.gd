@@ -71,7 +71,8 @@ var prop_node: ImprovisedWeapon = null
 var prop_shown: bool = false
 ## Wave 10 fight2: what [E] does now (PlayerCombat.e_action kind: "flow", "env", "finisher", "throw", "ground", "prop" or
 ## "" when no prompt shows), on which node, its prompt (e_env: the environmental finisher's kind); the flow counter beside
-## the HP bar ("x12", from FLOW_MIN, while a fight runs).
+## the HP bar ("x12", from FLOW_MIN, while a fight runs). Fix round: the counter is its own label ("CombatFlow", right of
+## the HP panel), so the HUD overlap guard measures it like any other text.
 const FLOW_MIN: int = 2
 var e_kind: String = ""
 var e_node: Node3D = null
@@ -80,6 +81,8 @@ var e_text: String = ""
 var flow_shown: bool = false
 var flow_text: String = ""
 var _flow_n: int = -1
+var flow_label: Label
+var _flow_look: Array = []
 var telegraph_shown: int = 0
 ## Wave 7: the gold counter cue is shown (on cue_node), and how many other light attacks carry the amber ring.
 var cue_shown: bool = false
@@ -124,6 +127,13 @@ func _ready() -> void:
 	add_child(b)
 	bar = b
 	HudSlots.claim(b, HudSlots.TOP_CENTER, 0)      # Wave 7: the top-centre stack: HP, boss bar, then the mission title
+	flow_label = Label.new()
+	flow_label.name = "CombatFlow"
+	flow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flow_label.add_theme_color_override("font_outline_color", INK)
+	flow_label.add_theme_constant_override("outline_size", 4)
+	flow_label.visible = false
+	add_child(flow_label)
 	var bb := BossBar.new()
 	bb.name = "CombatBoss"
 	bb.hud = self
@@ -200,6 +210,25 @@ func control_rows(text: String) -> PackedStringArray:
 	return _ctl_rows
 
 
+## The flow counter's label: right of the HP panel, its baseline where the panel's text sits; gold and bigger once full.
+func _place_flow() -> void:
+	flow_label.visible = flow_shown and bar.visible
+	if not flow_label.visible:
+		return
+	var full: bool = combat.flow.full()
+	var f: Font = font()
+	var sz: int = 34 if full else 28
+	var look: Array = [f, sz]
+	if look != _flow_look:
+		_flow_look = look
+		flow_label.add_theme_font_override("font", f)
+		flow_label.add_theme_font_size_override("font_size", sz)
+		flow_label.add_theme_color_override("font_color", GOLD if full else Color.WHITE)
+	flow_label.text = flow_text
+	flow_label.size = Vector2.ZERO
+	flow_label.position = bar.position + Vector2(bar.size.x + 12.0, 36.0 - f.get_ascent(sz))
+
+
 ## A short centre popup (default colour: the style accent).
 func popup(text: String, col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	popup_text = text
@@ -251,6 +280,7 @@ func _process(delta: float) -> void:
 	if fc != _flow_n:
 		_flow_n = fc
 		flow_text = CombatData.T_FLOW_COUNT % fc
+	_place_flow()
 	telegraph_shown = 0
 	cue_node = combat.cue_enemy if visible and combat.cue_enemy != null and is_instance_valid(combat.cue_enemy) else null
 	cue_shown = cue_node != null
@@ -426,11 +456,6 @@ class HPBar extends Control:
 		draw_rect(Rect2(r.position, Vector2(r.size.x * k, r.size.y)), col)
 		draw_rect(r, Color(1.0, 1.0, 1.0, 0.5), false, 1.0)
 		_text(f, Vector2(size.x - 52.0, 29.0), "%d" % int(ceil(c.hp)), 18, acc, HORIZONTAL_ALIGNMENT_RIGHT, 44.0)
-		if hud.flow_shown:
-			# Wave 10 fight2: the flow beside the panel ("x12"), gold once full ([E] takes down a foe who is up)
-			var full: bool = c.flow.full()
-			_text(f, Vector2(size.x + 12.0, 36.0), hud.flow_text, 34 if full else 28, CombatHUD.GOLD if full else Color.WHITE,
-				HORIZONTAL_ALIGNMENT_LEFT, 120.0)
 		if c.fight_active:
 			# Wave 7: a key line too long for the panel goes on two rows (the unarmed line was cut off after "ném,")
 			var rows: PackedStringArray = hud.control_rows(c.controls_text)
