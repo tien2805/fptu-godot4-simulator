@@ -31,6 +31,8 @@ const T_AGAIN: String = "Hết giờ! Viết lại, lần này %d dòng thôi."
 const T_DONE: String = "Được rồi, lần sau đừng vậy nữa nha."
 const INK := Color("#1B2A6B")
 const PAPER := Color("#F7F3E6")
+const PAPER_W: float = 600.0           # the sheet: inside HudSlots' 620 px centre column
+const PAPER_H: float = 180.0
 const DONE_INK := Color("#8A8F9C")
 const WRONG := Color("#D62828")
 
@@ -213,11 +215,7 @@ func _build_hud() -> void:
 	add_child(hud_layer)
 	paper = Panel.new()
 	paper.name = "ApologyPaper"
-	paper.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	paper.offset_left = -360.0
-	paper.offset_right = 360.0
-	paper.offset_top = -250.0
-	paper.offset_bottom = -70.0
+	paper.custom_minimum_size = Vector2(PAPER_W, PAPER_H)
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = PAPER
@@ -228,6 +226,8 @@ func _build_hud() -> void:
 	sb.shadow_size = 8
 	paper.add_theme_stylebox_override("panel", sb)
 	hud_layer.add_child(paper)
+	# Fix round S8: the sheet is a bottom-centre slot (above the key hints and the stamina bar), never over them.
+	HudSlots.claim(paper, HudSlots.BOTTOM_CENTER, 6, {"fit": true})
 	title_label = _label(paper, 14.0, 26, INK)
 	title_label.text = TITLE
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -238,18 +238,18 @@ func _build_hud() -> void:
 	line_label.scroll_active = false
 	line_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line_label.position = Vector2(28.0, 62.0)
-	line_label.size = Vector2(664.0, 70.0)
+	line_label.size = Vector2(PAPER_W - 56.0, 70.0)
 	line_label.add_theme_font_size_override("normal_font_size", 24)
 	line_label.add_theme_color_override("default_color", INK)
 	paper.add_child(line_label)
-	info_label = _label(paper, 138.0, 18, Color("#4A5068"))
+	info_label = _label(paper, 138.0, 16, Color("#4A5068"))
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func _label(parent: Control, y: float, size: int, col: Color) -> Label:
 	var l := Label.new()
 	l.position = Vector2(16.0, y)
-	l.size = Vector2(688.0, 34.0)
+	l.size = Vector2(PAPER_W - 32.0, 34.0)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -56,6 +56,7 @@ const USE_R: float = 3.5
 const ACTIVE_R: float = 120.0
 const KEEP_R: float = 5.0
 const TYPE_S: float = 1.0                 # one hook line types itself in this long
+const HOOK_W: float = 600.0               # the hook panel's width: inside HudSlots' 620 px centre column
 const GROUP: String = "road"
 const HEARD: String = "road_heard"
 const GROUP_ORDER: int = 35
@@ -1410,14 +1411,7 @@ func _build_hud() -> void:
 	HudSlots.claim(top_label, HudSlots.TOP_CENTER, 2, {"fit": true})
 	hook_panel = PanelContainer.new()
 	hook_panel.name = "Hook"
-	hook_panel.anchor_left = 0.5
-	hook_panel.anchor_right = 0.5
-	hook_panel.anchor_top = 1.0
-	hook_panel.anchor_bottom = 1.0
-	hook_panel.offset_left = -360.0
-	hook_panel.offset_right = 360.0
-	hook_panel.offset_top = -220.0
-	hook_panel.offset_bottom = -140.0
+	hook_panel.custom_minimum_size = Vector2(HOOK_W, 0.0)   # the wrapped lines take this width; HudSlots places it
 	hook_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.05, 0.08, 0.78)
@@ -1438,6 +1432,9 @@ func _build_hud() -> void:
 		vb.add_child(l)
 	hook_panel.visible = false
 	hud.add_child(hook_panel)
+	# Fix round S8: the hook stacks in the bottom-centre column above the key hints, the stamina bar, the prompts and
+	# the subtitles (orders 0-5), never over them.
+	HudSlots.claim(hook_panel, HudSlots.BOTTOM_CENTER, 6, {"fit": true})
 
 
 func _exit_tree() -> void:
