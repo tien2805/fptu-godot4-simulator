@@ -1432,6 +1432,26 @@ func start_marker(id: String) -> bool:
 	return false
 
 
+## W10 home: the bed of Phòng 0611 (BE6Home) runs the current "bed" or "free" beat the way its marker does (the same two
+## arms of start_marker). false = no such beat now (BE6Home says "Chưa buồn ngủ").
+func use_room_bed() -> bool:
+	if director == null or busy:
+		return false
+	var b: Dictionary = director.call("beat")
+	var id: String = String(b.get("id", ""))
+	match String(b.get("kind", "")):
+		"bed":
+			director.set("spawn", null)
+			return bool(director.call("complete_step", id))
+		"free":
+			if not bool(director.call("slot_used")):
+				open_sleep_confirm(b)   # asks once: "Buổi hôm nay chưa dùng. Ngủ tới tối luôn?"
+				return true
+			director.set("spawn", null)
+			return bool(director.call("end_free_beat"))
+	return false
+
+
 # ---------------------------------------------------------------------------
 # Wave 9: the free beat (the daytime slot)
 # ---------------------------------------------------------------------------
@@ -1497,7 +1517,7 @@ func sleep_still_valid() -> bool:
 		return false
 	var p: Vector3 = roam.call("roam_position")
 	var radius: float = MOUNTED_RADIUS if bool(roam.get("mounted")) else MARKER_RADIUS
-	return Vector2(p.x, p.z).distance_to(_sleep_at) <= radius
+	return Vector2(p.x, p.z).distance_to(_sleep_at) <= radius or bool(roam.get_meta(&"in_room", false))
 
 
 ## [Enter] on the sleep confirm: the slot is slept away and the night (or noon) comes. Refused (and closed) when the

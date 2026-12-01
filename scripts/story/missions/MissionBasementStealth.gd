@@ -173,6 +173,8 @@ func _dress_guards() -> void:
 		var g: Gunman = e as Gunman
 		if g == null or not is_instance_valid(g) or _props.has(g) or g.body == null:
 			continue
+		if ResourceLoader.exists("res://scripts/audio/GuardRingtone.gd"):
+			GuardRingtone.attach(g)  # W10 sound2
 		var leds := Node3D.new()
 		leds.name = "SmartGlasses"
 		g.body.add_child(leds)

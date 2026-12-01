@@ -17,6 +17,12 @@ signal hit(ped: Pedestrian, kind: String)
 enum State { WALK, IDLE, STUMBLE, KNOCKDOWN, FLEE, KNOCKED_OUT, LAUNCHED, STINK, DANCE, REACT }
 
 const RADIUS: float = 0.28
+## Wave 10 (plan task 8): the blob on the ground under a walker (round: the body never turns, the model does); the far
+## crowd (CrowdImpostors) draws the same blob, so it does not change at a tier swap.
+const BLOB_SIZE := Vector2(0.8, 0.8)
+## Wave 10 (review M2): the walker's blob is drawn this far past PedestrianSpawner.DEMOTE_R (the camera trails the
+## player), so it is still fully shown where the walker turns into an impostor, whose blob takes over on the same spot.
+const BLOB_REACH_OVER: float = 10.0
 const HEIGHT: float = 1.7
 const GRAVITY: float = 20.0
 ## Khoảng tốc độ (m/s) theo kiểu đi (spec Amendment: người chạy bộ ~2.5 m/s, người tản bộ ~0.8 m/s).
@@ -98,6 +104,7 @@ var _last_pos: Vector3
 var _has_last: bool = false
 var _throw_v: Vector3 = Vector3.ZERO
 var _away: Vector3 = Vector3.ZERO
+var _blob: MeshInstance3D            # Wave 10: BlobShadow.under(self), hidden while launched
 var _getting_up: bool = false
 var _idle_left: float = 0.0
 var _walked: int = 0
@@ -120,7 +127,15 @@ static func model_opts(ident: Dictionary) -> Dictionary:
 	var o: Dictionary = {"preset": String(ident.get("preset", "student")), "seed": int(ident.get("seed", 0)), "rigged": true}
 	if ident.has("female"):
 		o["female"] = bool(ident["female"])
+	if int(ident.get("face", -1)) >= 0:
+		o["variant"] = int(ident["face"])   # Wave 10: the face of the look (3-5 = the overlay faces)
 	return o
+
+
+## Wave 10 (spec 14.7): the animator params of a look, also used for its far-tier bake: the old man walks with his hands
+## behind his back. The crowd's relaxed idle ("relax") is set on every near pedestrian in setup().
+static func pose_params(ident: Dictionary) -> Dictionary:
+	return {"hands_back": 1.0} if String(ident.get("preset", "")) == "ong_cu" else {}
 
 
 ## Tốc độ đi (m/s) theo kiểu đi và wseed – cố định, nên người nộm và người đi đường cùng danh tính đi cùng tốc độ.
@@ -179,7 +194,9 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		cs.shape = cap
 		cs.position = Vector3(0.0, HEIGHT * 0.5, 0.0)
 		add_child(cs)
-	var key: String = "%s|%d|%s" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-"))]
+	_blob = BlobShadow.under(self, BLOB_SIZE, BlobShadow.WALKER_Y, PedestrianSpawner.DEMOTE_R + BLOB_REACH_OVER)
+	_blob.visible = true
+	var key: String = "%s|%d|%s|%d" % [String(identity.get("preset", "student")), int(identity.get("seed", 0)), str(identity.get("female", "-")), int(identity.get("face", -1))]
 	if model != null and String(model.get_meta("ped_key", "")) == key:
 		CharacterBuilder.stop_clip(model)
 		CharacterBuilder.set_expression(model, "open")
@@ -187,12 +204,20 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 		_shadows(true)
 		return
 	if model != null:
-		model.free()
+		# Wave 10 (review B1): a pooled body re-dressed in another look (PedestrianSpawner._redress_body): the old look's
+		# model leaves now and is freed at the end of the frame
+		remove_child(model)
+		model.queue_free()
 	var o: Dictionary = model_opts(identity)
 	o["name"] = "Model"
 	model = CharacterBuilder.build(o)
+	CharacterBuilder.merge_rigid(model)   # Wave 10 (review B1): the look's props as one mesh per bone attachment
 	model.set_meta("ped_key", key)
 	add_child(model)
+	CharacterBuilder.set_param(model, "relax", 1.0)
+	var pp: Dictionary = pose_params(identity)
+	for k: String in pp.keys():
+		CharacterBuilder.set_param(model, k, float(pp[k]))
 
 
 ## Đổi tầng (PedestrianSpawner): tầng giữa không vật lý, không va chạm, không đổ bóng; về tầng gần thì đặt lại lên sàn.
@@ -485,6 +510,8 @@ func take_hit(info: Dictionary) -> String:
 func knock_out(secs: float, away: Vector3) -> void:
 	state = State.KNOCKED_OUT
 	ko_left = maxf(secs, GETUP_TIME + 0.1)
+	if _blob:
+		_blob.visible = true
 	_t = 0.0
 	_getting_up = false
 	_push_v = Vector3.ZERO
@@ -501,6 +528,8 @@ func knock_out(secs: float, away: Vector3) -> void:
 func launch(vel: Vector3, ko: float) -> void:
 	state = State.LAUNCHED
 	velocity = vel
+	if _blob:
+		_blob.visible = false              # Wave 10: no blob left on the ground under a body in the air; back on landing
 	ko_left = ko
 	_t = 0.0
 	_push_v = Vector3.ZERO

@@ -7,6 +7,7 @@
 #     wrong (the guard against a heavy, a dodge or nothing against a light);
 #   - between tells it walks to the nearest opponent (3.5 m/s, facing him) and throws light punches in reach every
 #     0.35-0.6 s, a heavy now and then (15 %), the finisher on a dazed one 65 % of the time.
+# Wave 10 fight2: a thrower's slipper in the air is a tell at any distance, answered like a light; the bot never kicks it back.
 # Wave 8: knocked down, it presses [Space] for the tech roll on TECH_P (0.8, fix round) of them, a reaction after the roll opens.
 # A knockout fails the attempt like in the game; the bot starts the fight again from its spot until it wins (at most
 # MAX_TRIES), so the number per seed is the fails before the win.
@@ -42,6 +43,7 @@ var b_tech_at: float = -1.0          # press [Space] at this floor time (-1 = no
 var runs: Array[Dictionary] = []
 # bot state
 var _last_st: Dictionary = {}       # enemy -> its last state
+var _last_fly: Dictionary = {}      # Wave 10: thrower -> his slipper was in the air last frame
 var _plan: Array = []               # [delay left, action, held]
 var _atk_t: float = 0.0
 var _counts: Dictionary = {}
@@ -107,6 +109,7 @@ func _seed_run(fid: String, sd: int) -> void:
 
 func _attempt(fid: String) -> Dictionary:
 	_last_st.clear()
+	_last_fly.clear()
 	_plan.clear()
 	_atk_t = 0.0
 	_counts = {"tells": 0, "read": 0, "blocked": 0, "dodged": 0, "hit": 0, "perfect": 0}
@@ -189,8 +192,22 @@ func _bot(c: PlayerCombat) -> void:
 			continue
 		var was: int = int(_last_st.get(e, -1))
 		_last_st[e] = e.st
+		var fly: bool = e.slip_on and not e.slip_back
+		var was_fly: bool = bool(_last_fly.get(e, false))
+		_last_fly[e] = fly
+		if fly and not was_fly:              # Wave 10: a thrower's slipper on its way, at any distance: the guard
+			_counts["tells"] = int(_counts["tells"]) + 1
+			if _roll(READ_P) and _plan.is_empty():
+				_counts["read"] = int(_counts["read"]) + 1
+				var a2: String = "block"
+				if _roll(WRONG_P):
+					a2 = "dodge" if _roll(0.5) else "none"
+				_plan = [_react(), a2, 0.0]
+			continue
 		if e.st == was or (e.st != MeleeEnemy.St.WINDUP and e.st != MeleeEnemy.St.TELEGRAPH):
 			continue
+		if e.attack_kind == "throw":
+			continue                         # ... his wind-up is not a punch (the slipper itself is the tell)
 		if StoryMission.flat(e.global_position, pl.global_position) > 4.0:
 			continue
 		_counts["tells"] = int(_counts["tells"]) + 1

@@ -2,29 +2,37 @@
 # "Sổ tay nghịch ngợm", the mischief notebook (Wave 8 stream mischief, spec 2026-11-17-waves-8-9-master-design.md
 # section 9; plan docs/superpowers/plans/2026-11-17-w8-mischief.md). A RoamExtras node (RoamExtras.PATHS): attach(roam)
 # builds one per FreeRoam, in every mode.
-#   PRANKS          the lines of the notebook: {id, page, title, line, pay, detector}. Wave 8 ships the BE6 page (8);
-#                   the street and campus pages (Wave 10) show their lock line until their content ships.
+#   PRANKS          the lines of the notebook: {id, page, title, line, pay, detector}: the BE6 page (Wave 8, 8 lines),
+#                   the street and campus pages (Wave 10, StreetDetectors / CampusDetectors, 8 lines each).
 #   detectors       one PrankDetectors.<detector> per line, armed on attach: signal connections on the roam's systems
 #                   (WeaponDirector.mayhem, WantedDirector, EmoteDirector.finished) or a tick() at 2 Hz (TICK_S).
 #   tick_off(id)    done: Progress.mark("prank", id), the pay through Progress.pay_once("prank.<id>", "done", ...) (paid
 #                   only after a good write), the stamp, the card "ĐÃ NGHỊCH: <title> · +N Cóc Vàng", the reaction
-#                   (PrankReactions), the rewards (REWARDS). Refused unless armed(): never in a cinematic, a story mission,
-#                   under a mission HUD hold or with the tree paused.
+#                   (PrankReactions), the rewards (REWARDS). Refused unless armed(): never in a cinematic, a story
+#                   mission, under a mission HUD hold or with the tree paused. A line refused only by refused() (the
+#                   phone or the map open, the room) waits in a queue and ticks on the next tick that is not refused.
 #   combo           a line done within COMBO_S (game seconds, `clock`) of the previous one: x2 pays 1.5 times, x3 (the
 #                   cap) 2 times; the card says "COMBO BỰA xN".
 #   say(at, text)   a speech bubble from a pool of BUBBLES Label3D, never more than BUBBLE_MAX on screen.
-#   spawn_actor     one code-built person for a joke (CharacterBuilder.build), freed after at most ACTOR_MAX_S; walk_to /
-#                   chase move it (a handful of actors at most, nothing else runs per frame).
-# The phone page "Sổ tay" (NotebookPage.build) and the completion groups prank / emote / toy (spec 4.2) are registered by
-# register_static(). Everything reads the roam by duck typing (roam.get("weapons") ...), so tests drive it on a stand-in
-# roam (tests/support/mischief_roam.gd). No autoload identifiers here (compiled before the autoloads in tests).
+#   spawn_actor     one code-built person for a joke (CharacterBuilder.build), freed after at most ACTOR_MAX_S; walk_to
+#                   / chase move it (a handful of actors at most, nothing else runs per frame).
+# The phone page "Sổ tay" (NotebookPage.build) and the completion groups prank / emote / toy (spec 4.2) and gag
+# (GagProps, spec 11.5, "Trò vặt", 12) are registered by register_static(). GagProps (the gags and the dogs) is a child,
+# in extras. Everything reads the roam by duck typing (roam.get("weapons") ...), so tests drive it on a stand-in roam
+# (tests/support/mischief_roam.gd).
+# Cuts: sync_cut() runs at every advance, on SceneTree.process_frame (it fires while a cinematic pauses the tree) and
+# when a CinePlayer enters the roam (FreeRoam.play_cinematic adds it before it pauses): clear_scene() and scene_cut on
+# the frame a cut starts, so the book's props (GagProps, DominoRows, the detectors' people) hide before it renders. No
+# autoload identifiers here (compiled before the autoloads in tests).
 class_name MischiefBook
 extends Node
 
 signal ticked(id: String, paid: int, combo: int)
-## A cinematic or a story mission started (seen at the 2 Hz tick): the joke actors, the bubbles and the pending lines are
-## gone already; PrankWheel drops its peels on it.
+## A cinematic or a story mission started (sync_cut, on the frame it starts): the joke actors, the bubbles and the
+## pending lines are gone already; PrankWheel drops its peels on it.
 signal scene_cut
+## PrankTools: a peel tripped someone ("ped" | "officer" | "vehicle"); vo_chuoi counts these.
+signal slipped(what: String, at: Vector3, who: Node3D)
 
 const PRANKS: Array[Dictionary] = [
 	{"id": "loa_phuong", "page": "be6", "title": "Loa phường", "pay": 100, "detector": "LoaPhuong",
@@ -43,6 +51,40 @@ const PRANKS: Array[Dictionary] = [
 		"line": "Bấm hết 30 tầng thang máy BE6 trong 6 giây"},
 	{"id": "bam_chuong", "page": "be6", "title": "Bấm chuông rồi chạy", "pay": 120, "detector": "BamChuong",
 		"line": "Bấm chuông 3 sảnh rồi chạy kịp"},
+	# Wave 10 (stream mischief2): the street page (spec 9.3), StreetDetectors
+	{"id": "vo_chuoi", "page": "street", "title": "Trượt vỏ chuối", "pay": 100, "detector": "VoChuoi",
+		"line": "Cho 3 người trượt vỏ chuối, trong đó có một người đang đuổi bạn"},
+	{"id": "ket_xe", "page": "street", "title": "Kẹt xe là tại tao", "pay": 80, "detector": "KetXe",
+		"line": "Chặn đường cho 6 xe dồn lại bấm còi 10 giây"},
+	{"id": "sau_rieng", "page": "street", "title": "Sầu riêng giờ tan tầm", "pay": 100, "detector": "SauRieng",
+		"line": "Một quả sầu riêng làm 5 xe dừng cùng lúc"},
+	{"id": "an_va", "page": "street", "title": "Nằm ăn vạ", "pay": 80, "detector": "AnVa",
+		"line": "Nằm ăn vạ trước một xe chạy chậm cho 5 người quay clip"},
+	{"id": "sat_nut_10", "page": "street", "title": "Sát nút x10", "pay": 120, "detector": "SatNut10",
+		"line": "Chuỗi sát nút x10 ngoài phố"},
+	{"id": "domino", "page": "street", "title": "Domino xe máy", "pay": 150, "detector": "Domino",
+		"line": "Xô đổ cả hàng xe đỗ như domino (được 2 sao)"},
+	{"id": "cuop_choi", "page": "street", "title": "Cướp chổi", "pay": 120, "detector": "CuopChoi",
+		"line": "Giật chổi của cô lao công rồi chạy tới bờ kênh"},
+	{"id": "dua_xe_buyt", "page": "street", "title": "Đua với xe buýt", "pay": 100, "detector": "DuaXeBuyt",
+		"line": "Tới trạm kế trước chiếc VèoBus"},
+	# Wave 10 (stream mischief2): the campus page (spec 9.3), CampusDetectors
+	{"id": "xin_via", "page": "campus", "title": "Xin vía Cóc Vàng", "pay": 50, "detector": "XinVia",
+		"line": "Cúi chào tượng Cóc Vàng"},
+	{"id": "tam_ho_sen", "page": "campus", "title": "Tắm hồ sen", "pay": 80, "detector": "TamHoSen",
+		"line": "Lội xuống hồ sen (được 1 sao trong trường)"},
+	{"id": "ngu_gat", "page": "campus", "title": "Ngủ gật ở căn tin", "pay": 100, "detector": "NguGat",
+		"line": "Ngủ gật ở căn tin 20 giây mà cô Tư không thấy"},
+	{"id": "thay_oi", "page": "campus", "title": "Thầy ơi em đây", "pay": 150, "detector": "ThayOi",
+		"line": "Để Mr.T rượt rồi chạy thoát (bị truy nã 2 sao)"},
+	{"id": "trong_truong", "page": "campus", "title": "Trống trường", "pay": 100, "detector": "TrongTruong",
+		"line": "Đánh trống trường giữa giờ học"},
+	{"id": "photobomb", "page": "campus", "title": "Siuuu giữa lớp võ", "pay": 80, "detector": "Photobomb",
+		"line": "Siuuu giữa đội hình lớp Vovinam"},
+	{"id": "khong_dat_xe", "page": "campus", "title": "Không dắt xe", "pay": 120, "detector": "KhongDatXe",
+		"line": "Phóng xe qua sân trường từ cổng này sang cổng kia mà không bị chặn (được 1 sao)"},
+	{"id": "ban_cua_lu", "page": "campus", "title": "Bạn của Lu", "pay": 100, "detector": "BanCuaLu",
+		"line": "Cho Lu ăn cá viên rồi để Lu húc một người đang đuổi bạn"},
 ]
 const PAGES: Array[String] = ["be6", "street", "campus"]
 const PAGE_TITLES: Dictionary = {"be6": "Trang BE6", "street": "Trang đường phố", "campus": "Trang campus"}
@@ -71,7 +113,7 @@ const REWARD_NAMES: Dictionary = {
 const TOYS: Array[String] = ["toy.banana", "toy.confetti"]
 const EMOTE_IDS: Array[String] = ["emote.cui_chao", "emote.bo_tay", "emote.tan", "emote.ngu_gat", "emote.vay_goi", "emote.an_va"]
 ## Completion groups (spec 4.2): id, title, Wave 8 total, page order.
-const GROUP_ORDER: Dictionary = {"prank": 40, "emote": 45, "toy": 90}
+const GROUP_ORDER: Dictionary = {"prank": 40, "emote": 45, "gag": 46, "toy": 90}
 
 ## The book of the live roam (NotebookPage, PrankWheel); null when none.
 static var _live: WeakRef = null
@@ -93,7 +135,8 @@ var card_sub: Label = null
 var _card_queue: Array[Dictionary] = []
 var _card_left: float = 0.0
 var _tick_acc: float = 0.0
-var _cut: bool = false                    # cut_active() at the last tick (scene_cut fires on its rising edge)
+var _cut: bool = false                    # cut_active() at the last sync_cut (scene_cut fires on its rising edge)
+var _queued: Array = []                  # [id, ctx]: lines refused only by refused(), ticked once it lifts (M2)
 var _later: Array = []                   # [clock time, Callable]
 var _movers: Array = []                  # Dictionaries, see walk_to / chase
 var _actors: Array = []                  # [Node3D, clock time to free]
@@ -102,6 +145,10 @@ var _bubble_left: PackedFloat32Array = PackedFloat32Array()
 var _bubble_follow: Array = []           # Node3D or null per bubble
 var _vin_polys: Array = []
 var _vin_rects: Array[Rect2] = []
+## Objects with advance(dt) the book drives every step (DominoRows, GagProps, the race bus); idle ones return at once.
+var extras: Array = []
+## The 12 gag props and the five dogs (GagProps, Wave 10).
+var gag_props: GagProps = null
 
 
 ## RoamExtras entry point: one book per FreeRoam (null without a player: the bare-world perf tests).
@@ -128,11 +175,13 @@ static func register_static() -> void:
 	register_groups()
 
 
-## The three completion groups only (the main-menu profile page calls this name, or register_static).
+## The completion groups only (prank, emote, toy, and Wave 10's gag) (the main-menu profile page calls this name, or
+## register_static).
 static func register_groups() -> void:
 	Progress.register_group("prank", "Sổ tay nghịch ngợm", PRANKS.size(), int(GROUP_ORDER["prank"]))
 	Progress.register_group("emote", "Emote", EMOTE_IDS.size(), int(GROUP_ORDER["emote"]), emotes_owned)
 	Progress.register_group("toy", "Đồ nghịch", TOYS.size(), int(GROUP_ORDER["toy"]), toys_owned)
+	Progress.register_group(GagProps.GROUP, GagProps.GROUP_TITLE, GagProps.GAGS.size(), int(GROUP_ORDER["gag"]))   # Wave 10: 12 gags
 
 
 static func emotes_owned() -> int:
@@ -209,17 +258,32 @@ func _ready() -> void:
 			d.id = String(p["id"])
 			detectors.append(d)
 			d.arm(self)
+	gag_props = GagProps.new()
+	gag_props.book = self
+	add_child(gag_props)
+	extras.append(gag_props)
 	var em: EmoteDirector = emotes()
 	if em:
 		em.started.connect(_on_emote_started)
 		em.finished.connect(_on_emote_finished)
 	_live = weakref(self)
 	set_process(not manual)
+	if is_inside_tree() and not get_tree().process_frame.is_connected(sync_cut):
+		get_tree().process_frame.connect(sync_cut)
+	if roam != null and is_instance_valid(roam) and not roam.child_entered_tree.is_connected(_on_roam_child):
+		roam.child_entered_tree.connect(_on_roam_child)
 
 
 func _exit_tree() -> void:
 	for d: PrankDetectors.Detector in detectors:
 		d.disarm()
+	if CampusDetectors.via_held() and is_inside_tree() \
+			and CampusDetectors.watch_parent(get_tree()).get_node_or_null("XinViaWatch") == null:
+		CampusDetectors.release_via()       # no watcher to carry the hold into a class: it ends with the roam
+	if is_inside_tree() and get_tree().process_frame.is_connected(sync_cut):
+		get_tree().process_frame.disconnect(sync_cut)
+	if roam != null and is_instance_valid(roam) and roam.child_entered_tree.is_connected(_on_roam_child):
+		roam.child_entered_tree.disconnect(_on_roam_child)
 	var em: EmoteDirector = emotes()
 	if em and is_instance_valid(em):
 		if em.started.is_connected(_on_emote_started):
@@ -263,6 +327,22 @@ func armed() -> bool:
 		if sm != null and bool(sm.get("cinematic_active")):
 			return false
 	return true
+
+
+## Inside Phòng 0611 (stream home sets the roam meta): no pranks, no tools, no gags.
+func in_room() -> bool:
+	return roam != null and is_instance_valid(roam) and bool(roam.get_meta(&"in_room", false))
+
+
+## A prank is refused now (brief W10: every prank refuses inside the room and under mayhem_blocked()). On foot that is
+## roam.mayhem_blocked(); on the bike mayhem_blocked() always says true (weapons are on foot only), so a ride asks the
+## other reasons through Interact.refused (the phone, the map, busted, a mission, a hold, a cinematic, the pause).
+func refused() -> bool:
+	if roam == null or not is_instance_valid(roam) or in_room():
+		return true
+	if mounted():
+		return Interact.refused(roam)
+	return roam.has_method("mayhem_blocked") and bool(roam.call("mayhem_blocked"))
 
 
 ## A cinematic plays or a story mission runs: nothing of the jokes may stand in its scene.
@@ -394,10 +474,18 @@ func sound(cue: String, at: Vector3, db: float = 0.0, pitch: float = 1.0) -> voi
 # ---------------------------------------------------------------------------
 # Done
 # ---------------------------------------------------------------------------
-## The line `id` is done (a detector calls it). false when refused (not armed, unknown, already done).
+## The line `id` is done (a detector calls it). false when refused (not armed, unknown, already done, its page closed).
 func tick_off(id: String, ctx: Dictionary = {}) -> bool:
 	var p: Dictionary = prank(id)
 	if p.is_empty() or not armed() or Progress.done("prank", id):
+		return false
+	if not page_open(String(p["page"])):     # a closed page ticks nothing (its tab reads its lock line)
+		return false
+	if refused():                          # the phone, the map, the room: it ticks once that lifts
+		for q: Array in _queued:
+			if String(q[0]) == id:
+				return false
+		_queued.append([id, ctx])
 		return false
 	if not Progress.mark("prank", id):
 		return false
@@ -610,7 +698,8 @@ func _tick_bubbles(dt: float) -> void:
 # Actors
 # ---------------------------------------------------------------------------
 ## One person for a joke, standing at `at` and facing `face_to`. kind: "resident" (pyjamas), "tank_top", "guard",
-## "aunty", "neighbour". Freed after `secs` (at most ACTOR_MAX_S). The node's child "Model" is the CharacterBuilder body.
+## "aunty", "neighbour". Freed after `secs` (at most ACTOR_MAX_S). The node's child "Model" is the CharacterBuilder
+## body.
 func spawn_actor(kind: String, at: Vector3, face_to: Vector3, secs: float = 12.0) -> Node3D:
 	while _actors.size() >= ACTOR_CAP:
 		_free_actor(0)
@@ -635,6 +724,23 @@ func spawn_actor(kind: String, at: Vector3, face_to: Vector3, secs: float = 12.0
 			opts["female"] = true
 			opts["shirt_color"] = Color("#C9577A")
 			opts["trousers_color"] = Color("#3A2E44")
+		"sweeper":                                # the street cleaner of cuop_choi: the orange vest of the city
+			opts["preset"] = "casual"
+			opts["female"] = true
+			opts["shirt_color"] = Color("#F07F1E")
+			opts["trousers_color"] = Color("#2F4F3A")
+		"rider":
+			opts["preset"] = "casual"
+			opts["female"] = false
+		"cook":                                   # cô Tư of the canteen
+			opts["preset"] = "cook"
+			opts["female"] = true
+		"lecturer", "vovinam", "master", "student":
+			opts["preset"] = kind
+		"mr_t":                                   # Officer.LOOKS["mr_t"]
+			opts["preset"] = "lecturer"
+			opts["seed"] = 1995
+			opts["glasses"] = true
 		_:
 			opts["preset"] = "casual"
 	var root := Node3D.new()
@@ -840,8 +946,9 @@ func _process(delta: float) -> void:
 		advance(delta)
 
 
-## One step of `dt` game seconds: the clock, the 2 Hz detector tick, timers, actors, bubbles, the card.
+## One step of `dt` game seconds: the cut check, the clock, the 2 Hz detector tick, timers, actors, bubbles, the card.
 func advance(dt: float) -> void:
+	sync_cut()
 	clock += dt
 	_tick_acc += dt
 	if _tick_acc >= TICK_S:
@@ -852,21 +959,42 @@ func advance(dt: float) -> void:
 		_tick_movers(dt)
 	if not _actors.is_empty():
 		_tick_actors()
+	for x: Variant in extras:
+		if is_instance_valid(x):
+			(x as Object).call("advance", dt)
 	_tick_bubbles(dt)
 	_tick_card(dt)
 
 
 func tick_detectors() -> void:
-	var cut: bool = cut_active()
-	if cut and not _cut:
-		clear_scene()
-	_cut = cut
-	if not armed():
+	sync_cut()
+	if not armed() or refused():
 		return
+	if not _queued.is_empty():
+		var q: Array = _queued.duplicate()
+		_queued.clear()
+		for e: Array in q:
+			tick_off(String(e[0]), e[1])
 	for d: PrankDetectors.Detector in detectors:
 		if d.ticks:
 			d.tick()
 	EmoteEffects.tick(self)
+
+
+## A cut starts (cut_active() rises): clear_scene() and scene_cut now. Cheap (a few property reads); every frame.
+func sync_cut() -> void:
+	var cut: bool = cut_active()
+	if cut and not _cut:
+		_cut = true
+		clear_scene()
+	_cut = cut
+
+
+## FreeRoam.play_cinematic adds its CinePlayer to the roam before it sets cine_player and pauses: the cut starts here.
+func _on_roam_child(n: Node) -> void:
+	if n is CinePlayer and not _cut:
+		_cut = true
+		clear_scene()
 
 
 ## EmoteDirector.started / finished: the emotes' world effects (EmoteEffects).

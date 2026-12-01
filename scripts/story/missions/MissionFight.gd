@@ -1,7 +1,8 @@
 # File: res://scripts/story/missions/MissionFight.gd
 # The Phase B story brawls on MeleeFight (spec B-D1 / B-D2, B-D5 beat 5, B-D7 beat 6), forced unarmed:
 #   d1  three couriers (Mũ Đỏ, Mũ Xanh, Mũ Vàng) at the west gate, start line "Gét gô!";
-#   d4  sheep-masked clones in two waves in front of the canteen, Cừu Dolly joins the second and flees at 30 % HP;
+#   d4  sheep-masked clones in two waves in front of the canteen, Cừu Dolly joins the second and flees at 30 % HP (Wave 10:
+#       one clone of the second is "armed" with a tray: every swing red, he drops it when dazed or thrown);
 #   d2  (Phase C, spec C-D6 beat 6 / C-D4) Sói Xám alone on the bank under the Rạch Hầm bridge: the soi_xam mini-boss
 #       archetype (fast 4-hit chains, LED-eye glow before every attack, a howl buff at 50 %, the boss bar).
 # The player and the enemies stand around the beat's anchor (free spots). MeleeFight `won` = done (the beat's "after"
@@ -43,7 +44,9 @@ const TUNE: Dictionary = {"d1": [1.0, 0.6, 1.0, 0.9], "d4": [0.65, 0.5, 0.9, 0.8
 const HEAVY_IN_HITS: Array[String] = ["d2"]
 ## Per-archetype stat overrides in a fight kind (both difficulties): Dolly's 0.2 s tell, 45 % side-steps and 3-hit chains
 ## every 0.5-1.2 s (next to two clones and the food throwers) stalled the sloppy bot at wave 2 of the canteen brawl.
-const TUNE_FOE: Dictionary = {"d4": {"dolly": {"windup": 0.25, "dodge_chance": 0.35, "chain": 2, "cooldown": Vector2(0.8, 1.6)}}}
+## Wave 10 fight2: the canteen's armed clone swings a tray (the archetype's own is a street stool).
+const TUNE_FOE: Dictionary = {"d4": {"dolly": {"windup": 0.25, "dodge_chance": 0.35, "chain": 2, "cooldown": Vector2(0.8, 1.6)},
+	"armed": {"prop": "tray"}}}
 ## Wave 7 (plan 2026-11-17-w7-input.md T5): a fight kind's own enemy pressure, in place of the difficulty's
 ## (CombatData.PRESSURE / HEAVY_MIX): "tempo" = [Thường, Dễ] factor on the enemies' think and cooldown times, "heavy_mix"
 ## false = their heavy_chance as written. The canteen food fight sits on a cliff with the sloppy bot: a knock-down there
@@ -90,7 +93,8 @@ func _start() -> void:
 	for pd: Dictionary in props:
 		pd["at"] = _floor(free_spot(pd["at"], 3))
 	fight.setup({"roam": roam, "force_unarmed": true, "max_attackers": 2, "auto_checkpoint": true,
-		"start_line": {"d1": D1_LINE, "d2": D2_LINE}.get(kind, D4_LINE), "seed": int(opts.get("seed", 11)), "props": props})
+		"start_line": {"d1": D1_LINE, "d2": D2_LINE}.get(kind, D4_LINE), "seed": int(opts.get("seed", 11)), "props": props,
+		"street_spots": false})   # Wave 10 fight2: the story arenas have their own objects (ArenaDressing)
 	if kind in ["d1", "d4"]:
 		arena = ArenaDressing.new()
 		add_child(arena)
@@ -105,7 +109,7 @@ func _start() -> void:
 	else:
 		fight.add_wave(_ring([["clone", "clone_masked", "Nhân bản"], ["clone", "clone_masked", "Nhân bản"],
 			["clone", "clone_masked", "Nhân bản"], ["clone", "clone_masked", "Nhân bản"]], fwd))
-		fight.add_wave(_ring([["dolly", "dolly", "Cừu Dolly"], ["clone", "clone_masked", "Nhân bản"],
+		fight.add_wave(_ring([["dolly", "dolly", "Cừu Dolly"], ["armed", "clone_masked", "Nhân bản"],   # Wave 10: one with a tray
 			["clone", "clone_masked", "Nhân bản"]], fwd))
 	fight.won.connect(_on_won)
 	fight.lost.connect(_on_lost)
@@ -186,7 +190,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_won() -> void:
-	finish({"ko": fight.ko_total})
+	var info: Dictionary = {"ko": fight.ko_total}
+	if fight.combat:
+		info["best_flow"] = fight.combat.flow.best   # Wave 10 fight2: the rank card's "Chuỗi tốt nhất" line (weight 0)
+	finish(info)
 
 
 func _on_lost() -> void:

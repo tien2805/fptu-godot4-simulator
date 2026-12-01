@@ -8,6 +8,10 @@
 # On the street the bags lie along the verge (RING_MIN..RING_MAX along the road, 0..VERGE_BAND m further from it), never on
 # the carriageway; every bag, the bin and the supervisor stand on a free spot (FreeRoam.find_free_spot: dry floor, no wall),
 # a bag with no free spot near its point is tried elsewhere and finally put next to the chore centre.
+# w10-world2 (spec 10.3 "Punishments"): on the street the chore is on the verge of the rideable road nearest the bust
+# (start(..., near), verge_frames: lanes > 0, no bridge, no "service" lane, the first whose free centre spot is
+# NightRoads.CINE_CLEAR + 1 + CHORE_R m from every baked stage), Nguyễn Xiển only when nothing is found within VERGE_REACH. The campus keeps the
+# parking. WantedDirector alternates the chore with ApologyNote ("Bản kiểm điểm").
 class_name CommunityService
 extends Node3D
 
@@ -29,6 +33,11 @@ const STREET_ROAD: String = "Nguyễn Xiển"
 const VERGE_M: float = 2.5
 const VERGE_BAND: float = 2.5
 const BAG_TRIES: int = 8
+const VERGE_REACH: float = 400.0
+const VERGE_TRIES: int = 8
+const VERGE_SPREAD: float = 8.0
+## The whole chore (the centre's free spot and every bag round it) stays NightRoads.CINE_CLEAR + 1 m from the stages.
+const CHORE_R: float = 11.0
 const VEST := Color("#FF7A1A")
 const STRIPE := Color("#D9DEE3")
 const LINES: Array[String] = [
@@ -59,6 +68,7 @@ var _line_t: float = 3.0
 var _line_i: int = 0
 var _sfx: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
+var frame: Dictionary = {}               # street chore: the verge frame used (street_frame's keys); {} on campus / at
 var _verge_n: Vector3 = Vector3.ZERO     # street chore: unit vector away from the road (ZERO = ring around the centre)
 var _along: Vector3 = Vector3.ZERO       # street chore: unit vector along the road
 
@@ -96,6 +106,67 @@ static func street_frame(md: MapData) -> Dictionary:
 		"along": Vector3(best_n.y, 0.0, -best_n.x), "points": best_pts, "half_w": best_w * 0.5}
 
 
+## w10-world2: up to n verge frames (street_frame's keys) of the rideable roads nearest `near`, nearest first, each
+## centre on the side of the road nearer `near` and cine_clear() from every baked stage, at least VERGE_SPREAD apart.
+static func verge_frames(md: MapData, near: Vector2, n: int = VERGE_TRIES) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if md == null:
+		return out
+	var cine: PackedVector2Array = NightRoads.cine_clear_points()
+	var lim2: float = cine_clear() * cine_clear()
+	var cands: Array = []
+	for r: Dictionary in md.roads():
+		if int(r.get("lanes", 2)) <= 0 or bool(r.get("bridge", false)) or String(r.get("class", "")) == "service":
+			continue
+		var pts: PackedVector2Array = MapData.poly(r.get("points", []))
+		var half: float = float(r.get("width", 8.0)) * 0.5
+		for i: int in range(pts.size() - 1):
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(near, pts[i], pts[i + 1])
+			var d: float = q.distance_to(near)
+			if d > VERGE_REACH:
+				continue
+			var dir: Vector2 = (pts[i + 1] - pts[i]).normalized()
+			var nrm := Vector2(-dir.y, dir.x)
+			if (near - q).dot(nrm) < 0.0:
+				nrm = -nrm
+			var v: Vector2 = q + nrm * (half + VERGE_M)
+			var clear: bool = true
+			for c: Vector2 in cine:
+				if v.distance_squared_to(c) < lim2:
+					clear = false
+					break
+			if clear:
+				cands.append([d, v, nrm, half, pts])
+	cands.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	for c2: Array in cands:
+		if out.size() >= n:
+			break
+		var v2: Vector2 = c2[1]
+		var close: bool = false
+		for f: Dictionary in out:
+			var fc: Vector3 = f["center"]
+			close = close or v2.distance_to(Vector2(fc.x, fc.z)) < VERGE_SPREAD
+		if close:
+			continue
+		var nm: Vector2 = c2[2]
+		out.append({"center": Vector3(v2.x, 0.0, v2.y), "normal": Vector3(nm.x, 0.0, nm.y), "along": Vector3(nm.y, 0.0, -nm.x),
+			"points": c2[4], "half_w": float(c2[3])})
+	return out
+
+
+## How far a street chore centre stays from every baked stage (the bags lie within CHORE_R of it).
+static func cine_clear() -> float:
+	return NightRoads.CINE_CLEAR + 1.0 + CHORE_R
+
+
+## The distance from p to the nearest baked stage point.
+static func cine_gap(p: Vector3) -> float:
+	var best: float = INF
+	for c: Vector2 in NightRoads.cine_clear_points():
+		best = minf(best, c.distance_to(Vector2(p.x, p.z)))
+	return best
+
+
 static func campus_center(md: MapData) -> Vector3:
 	var lm: Variant = md.landmark("campus_parking_center") if md else null
 	if lm is Array and (lm as Array).size() >= 2:
@@ -104,7 +175,8 @@ static func campus_center(md: MapData) -> Vector3:
 
 
 ## Start the chore. at: explicit centre (tests) or null = street / campus spot from md. roam_node: FreeRoam (free spots).
-func start(p: ThirdPersonController, roam_node: Node, md: MapData, campus: bool, at: Variant = null) -> void:
+## near (w10-world2): the bust point; on the street the chore goes to the nearest verge of it (null: Nguyễn Xiển).
+func start(p: ThirdPersonController, roam_node: Node, md: MapData, campus: bool, at: Variant = null, near: Variant = null) -> void:
 	player = p
 	roam = roam_node
 	on_campus = campus
@@ -115,6 +187,13 @@ func start(p: ThirdPersonController, roam_node: Node, md: MapData, campus: bool,
 		c = campus_center(md)
 	else:
 		var fr: Dictionary = street_frame(md)
+		if near is Vector3:
+			for vf: Dictionary in verge_frames(md, Vector2((near as Vector3).x, (near as Vector3).z)):
+				var f: Variant = _free(vf["center"], 8)
+				if f is Vector3 and cine_gap(f) >= cine_clear():
+					fr = vf
+					break
+		frame = fr
 		c = fr["center"]
 		_verge_n = fr["normal"]
 		_along = fr["along"]

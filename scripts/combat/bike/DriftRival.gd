@@ -155,6 +155,8 @@ var attack_chance: float = 0.8
 var lat_speed: float = 3.5
 var wobble_speed: float = 0.55
 var nitros_per_race: int = 4
+## One nitro burst (s). w10-world2: SideRaceRivals stretches it with the player's nitro bottle on a ROUTE_PACE_NORMAL route.
+var nitro_s: float = NITRO_S
 var body: Node3D
 var label3d: Label3D
 var headlight: SpotLight3D
@@ -782,7 +784,7 @@ func _place() -> void:
 func _fire_nitro(spend: bool) -> void:
 	if spend:
 		nitro_left -= 1
-	nitro_t = NITRO_S
+	nitro_t = nitro_s
 	nitros += 1
 	_nitro_gap = NITRO_GAP_S
 	if nitro_fx:

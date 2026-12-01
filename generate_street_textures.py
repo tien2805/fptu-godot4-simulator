@@ -19,19 +19,30 @@ street_signs.png    2048 x 1024, the one texture of the street layer's atlas mat
   STENCIL    1 cell  256 x 128 px   x 1280, y 896             "KHOAN CẮT BÊ TÔNG 0123 456 789" stencil on grey
   PHARMACY   1 cell  512 x 128 px   x 1536, y 768             blue corrugated box face, big white "NHÀ THUỐC"
   SWATCH    16 cells  32 x 128 px   x 1536 + i * 32, y 896    flat colours for box sides (see SWATCHES)
-street_signs_e.png  1024 x 512 (half size): the night emission map. Lightboxes and stall signs full value, boards and
+  Wave 10 (plan docs/superpowers/plans/2026-11-26-w10-street.md), the strip y 1024 .. 1280:
+  STENCIL_P  1 cell  128 x 256 px   x 0,    y 1024            "KHOAN / CẮT / BÊ TÔNG / 0123 / 456 789" portrait stencil
+  CART_MIA   1 cell  256 x 128 px   x 128,  y 1024            nước mía cart front: cane stalks behind glass, green band
+  CART_CV    1 cell  256 x 128 px   x 128,  y 1152            cá viên chiên cart front: skewers behind glass, orange band
+  GATE       1 cell  256 x 192 px   x 384,  y 1024            white metal gate, two leaves, sunburst tops (SV13.8)
+  COCONUT    1 cell  256 x  64 px   x 384,  y 1216            "NƯỚC DỪA XIÊM" stall sign (SV13.6 "200")
+  WIFI       1 cell  128 x 128 px   x 640,  y 1024            the wifi-password card taped to a trà đá stall
+  AC         1 cell  128 x 128 px   x 640,  y 1152            an air-conditioner outdoor unit, fan grille
+  HOTPOT     1 cell  512 x 128 px   x 768,  y 1024            "LẨU BÒ BỐC KHÓI" dark fascia, gold letters (SV13.6 "312")
+  NATURE     8 cells  32 x 128 px   x 1280 + i * 32, y 1024   flat colours for trees and land (see NATURE)
+street_signs_e.png  1024 x 640 (half size): the night emission map. Lightboxes and stall signs full value, boards and
                     the billboard and the pharmacy letters about 70 %, everything else black. StreetLayer's atlas
                     material is a ViceStyle soft emitter at the sign energy (1.6 > the night glow threshold 1.4).
 Writes a .import stub with importer="keep" beside each new file (the game loads images through FileAccess).
 Run: python generate_street_textures.py
 """
+import math
 import os
 import random
 
 from PIL import Image, ImageDraw, ImageFont
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "textures")
-W, H = 2048, 1024
+W, H = 2048, 1280
 
 RED = (215, 38, 46)        # #D7262E
 YELLOW = (255, 212, 0)     # #FFD400
@@ -101,6 +112,10 @@ STALL = [
 ]
 CORR = [(95, 143, 154), (63, 122, 74), (140, 122, 107), (61, 111, 184)]   # #5F8F9A, #3F7A4A, #8C7A6B, #3D6FB8
 # flat colours for box sides and edges (StreetLayer.SW_*)
+# the big shade trees and the open land of SV13.6: canopy dark / mid / light, olive, bark, dry grass, earth, tarp blue
+NATURE = [(46, 84, 40), (66, 112, 48), (92, 138, 62), (104, 116, 52), (84, 64, 48), (150, 140, 84), (124, 98, 72),
+          (40, 92, 170)]
+
 SWATCHES = [WHITE, (170, 170, 166), (80, 82, 86), BLACK, RED, YELLOW, BLUE, (120, 92, 64),
             PINK, ORANGE, GREEN, (236, 226, 196), (150, 84, 50), (95, 143, 154), (191, 215, 230), (170, 222, 196)]
 
@@ -258,6 +273,130 @@ def swatches(im):
         d.rectangle([1536 + i * 32, 896, 1536 + i * 32 + 31, 1023], fill=c)
 
 
+# --- Wave 10 cells (y 1024 .. 1280) -------------------------------------------------------------------------------
+
+def stencil_portrait(im):
+    """KHOAN CẮT BÊ TÔNG for poles and narrow walls: the words stacked, so the cell is not squashed on a 0.35 m pole."""
+    x0, y0 = 0, 1024
+    rng = random.Random(8)
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 127, y0 + 255], fill=(176, 174, 168))
+    for _ in range(320):
+        x, y = rng.randrange(128), rng.randrange(256)
+        d.point((x0 + x, y0 + y), fill=(150, 148, 142))
+    ink = (30, 30, 34)
+    rows = [("KHOAN", 10, 52), ("CẮT", 56, 98), ("BÊ TÔNG", 102, 144), ("0123", 160, 200), ("456 789", 204, 244)]
+    for text, a, b in rows:
+        text_center(d, (x0 + 6, y0 + a, x0 + 122, y0 + b), text, ink, 40)
+
+
+def cart_front(im, em, x0, y0, word, band, letters, kind):
+    """A street cart's road side: a glass case on top (sugarcane stalks or fish-ball skewers), the name on a band."""
+    rng = random.Random(x0 * 7 + y0)
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 255, y0 + 127], fill=(70, 72, 76))
+    d.rectangle([x0 + 6, y0 + 6, x0 + 249, y0 + 70], fill=(196, 222, 228))          # the glass case
+    if kind == "mia":
+        for k in range(14):                                                          # cane stalks, leaning
+            x = x0 + 14 + k * 17 + rng.randrange(-3, 4)
+            col = (96 + rng.randrange(30), 120 + rng.randrange(30), 58)
+            d.line([x, y0 + 68, x + rng.randrange(-6, 7), y0 + 10], fill=col, width=6)
+            for j in range(3):
+                yy = y0 + 20 + j * 16 + rng.randrange(-3, 4)
+                d.line([x - 3, yy, x + 3, yy], fill=(70, 86, 40), width=2)
+        d.rectangle([x0 + 180, y0 + 40, x0 + 240, y0 + 68], fill=(150, 152, 156))   # the press
+        d.ellipse([x0 + 196, y0 + 44, x0 + 220, y0 + 66], fill=(110, 112, 116))
+    else:
+        for k in range(9):                                                           # skewers of fish balls
+            x = x0 + 22 + k * 25
+            d.line([x, y0 + 66, x, y0 + 14], fill=(206, 182, 140), width=2)
+            for j in range(4):
+                yy = y0 + 22 + j * 11
+                col = [(226, 146, 52), (200, 110, 40), (236, 196, 120)][(k + j) % 3]
+                d.ellipse([x - 6, yy - 5, x + 6, yy + 5], fill=col)
+    d.rectangle([x0 + 6, y0 + 6, x0 + 249, y0 + 70], outline=(230, 236, 238), width=3)
+    d.rectangle([x0 + 4, y0 + 76, x0 + 251, y0 + 123], fill=band)
+    text_center(d, (x0 + 12, y0 + 80, x0 + 244, y0 + 120), word, letters, 40)
+    cell = im.crop((x0, y0 + 76, x0 + 256, y0 + 124))
+    em.paste(cell.resize((128, 24)), (x0 // 2, (y0 + 76) // 2))
+
+
+def gate(im):
+    """SV13.8: the white metal gate of a 1-storey house on Hàng Tre, two leaves with sunburst / fan tops."""
+    x0, y0 = 384, 1024
+    white = (238, 238, 232)
+    leaf = Image.new("RGB", (128, 192), (46, 48, 52))                                # the yard behind, through the bars
+    d = ImageDraw.Draw(leaf)
+    cx, cy = 64, 78
+    for k in range(11):                                                              # the sunburst rays (clipped by the leaf)
+        a = math.pi * (k + 0.5) / 11.0
+        d.line([cx, cy, cx + math.cos(a) * 120, cy - math.sin(a) * 120], fill=white, width=4)
+    d.pieslice([cx - 22, cy - 22, cx + 22, cy + 22], 180, 360, fill=white)           # the half sun
+    d.line([0, 78, 127, 78], fill=white, width=6)                                    # the mid rail
+    for k in range(1, 8):                                                            # the lower bars
+        x = k * 16
+        d.line([x, 80, x, 188], fill=white, width=4)
+    d.line([0, 150, 127, 150], fill=white, width=4)
+    d.rectangle([1, 1, 126, 190], outline=white, width=7)
+    im.paste(leaf, (x0, y0))
+    im.paste(leaf, (x0 + 128, y0))
+    ImageDraw.Draw(im).line([x0 + 127, y0, x0 + 127, y0 + 191], fill=(200, 200, 194), width=2)
+
+
+def coconut_sign(im, em):
+    x0, y0 = 384, 1216
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 255, y0 + 63], fill=(236, 226, 196))
+    d.rectangle([x0 + 3, y0 + 3, x0 + 252, y0 + 60], outline=(46, 120, 60), width=2)
+    text_center(d, (x0 + 10, y0 + 8, x0 + 246, y0 + 56), "NƯỚC DỪA XIÊM", (40, 110, 50), 40)
+    cell = im.crop((x0, y0, x0 + 256, y0 + 64))
+    em.paste(cell.resize((128, 32)), (x0 // 2, y0 // 2))
+
+
+def wifi_card(im):
+    x0, y0 = 640, 1024
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 127, y0 + 127], fill=(120, 120, 118))
+    d.rectangle([x0 + 10, y0 + 14, x0 + 117, y0 + 113], fill=(248, 248, 244))
+    for tx, ty in ((x0 + 4, y0 + 6), (x0 + 96, y0 + 6)):                            # tape
+        d.rectangle([tx, ty, tx + 28, ty + 14], fill=(232, 222, 170))
+    text_center(d, (x0 + 16, y0 + 24, x0 + 111, y0 + 56), "WIFI", (30, 30, 34), 30)
+    text_center(d, (x0 + 16, y0 + 60, x0 + 111, y0 + 76), "mật khẩu", (60, 60, 64), 14, bold=False)
+    text_center(d, (x0 + 16, y0 + 80, x0 + 111, y0 + 104), "88888888", (200, 30, 40), 22)
+
+
+def ac_unit(im):
+    x0, y0 = 640, 1152
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 127, y0 + 127], fill=(222, 222, 216))
+    d.rectangle([x0 + 1, y0 + 1, x0 + 126, y0 + 126], outline=(170, 170, 166), width=2)
+    cx, cy, r = x0 + 50, y0 + 64, 40
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(56, 58, 62))
+    for k in range(4, r, 7):
+        d.ellipse([cx - k, cy - k, cx + k, cy + k], outline=(150, 152, 156), width=1)
+    d.line([cx - r, cy, cx + r, cy], fill=(150, 152, 156), width=2)
+    d.line([cx, cy - r, cx, cy + r], fill=(150, 152, 156), width=2)
+    for k in range(6):                                                               # the side vents
+        d.line([x0 + 100, y0 + 30 + k * 12, x0 + 118, y0 + 30 + k * 12], fill=(160, 160, 156), width=3)
+
+
+def nature(im):
+    d = ImageDraw.Draw(im)
+    for i, c in enumerate(NATURE):
+        d.rectangle([1280 + i * 32, 1024, 1280 + i * 32 + 31, 1151], fill=c)
+
+
+def hotpot(im, em):
+    x0, y0 = 768, 1024
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + 511, y0 + 127], fill=(52, 14, 16))
+    d.rectangle([x0 + 4, y0 + 4, x0 + 507, y0 + 123], outline=(170, 30, 36), width=4)
+    text_center(d, (x0 + 24, y0 + 12, x0 + 488, y0 + 84), "LẨU BÒ BỐC KHÓI", GOLD, 64)
+    text_center(d, (x0 + 40, y0 + 88, x0 + 472, y0 + 116), "Lẩu - nướng - bia lạnh", (236, 210, 140), 22, bold=False)
+    cell = im.crop((x0, y0, x0 + 512, y0 + 128))
+    em.paste(Image.blend(Image.new("RGB", cell.size, (0, 0, 0)), cell, 0.7).resize((256, 64)), (x0 // 2, y0 // 2))
+
+
 def save(im, name):
     path = os.path.join(OUT_DIR, name)
     im.save(path, optimize=True)
@@ -288,6 +427,15 @@ def main():
     stencil(im)
     pharmacy(im, em)
     swatches(im)
+    stencil_portrait(im)
+    cart_front(im, em, 128, 1024, "NƯỚC MÍA", (30, 130, 66), YELLOW, "mia")
+    cart_front(im, em, 128, 1152, "CÁ VIÊN CHIÊN", ORANGE, WHITE, "cavien")
+    gate(im)
+    coconut_sign(im, em)
+    wifi_card(im)
+    ac_unit(im)
+    hotpot(im, em)
+    nature(im)
     save(im, "street_signs.png")
     save(em, "street_signs_e.png")
 

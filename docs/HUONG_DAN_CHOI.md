@@ -42,6 +42,24 @@ trên radar và trên bản đồ [M] dẫn bạn tới đó. Đang chạy xe v�
 
 Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 
+**Về nhà ở BE6.** Trước sảnh BE6 có thang máy thứ hai: **[E] "Lên phòng 0611"** đưa bạn lên phòng, **[E] "Xuống sảnh"**
+ở cửa phòng đưa bạn xuống lại. Đang bị cảnh sát để ý thì chưa lên được. Trong phòng không dùng được vũ khí hay xe. Các
+món trong phòng đều bấm [E] được: giường (đi ngủ, kết thúc ngày), tủ đồ (thay đồ), laptop "Làm đồ án", tập "Hồ sơ",
+kệ kỷ niệm, tủ lạnh mini (mỗi ngày một ly trà đá miễn phí), cửa sổ.
+
+**Radio trên xe.** Đang ngồi trên xe máy, bấm **[N]** để chuyển đài: tắt, rồi lần lượt từng đài, rồi tắt lại. Mỗi lần
+đổi đài có tiếng rè và một câu đùa của DJ ở cuối màn hình. Xuống xe thì bài hát còn nghe nhỏ dần một lúc như vọng từ
+xe. Không dùng được trong nhiệm vụ, phim cắt cảnh hay trong phòng. Đài chỉ phát bài nhạc bạn đã có file; không có thì
+chỉ có tiếng rè và DJ.
+
+**Karaoke đầu ngõ.** Tối tối, bên xe trà đá đối diện BE6 có loa kéo hát karaoke. Lại gần bấm **[E] "Đá loa"** để tắt
+nhạc một lúc; hàng xóm sẽ đuổi theo (một sao truy nã).
+
+**Trò nghịch mới.** Sổ tay trong điện thoại có thêm hai trang, phố và trường. Khắp bản đồ có các món bấm [E] được:
+máy gắp thú, cây ATM, bảng tin sảnh, thẻ wifi dán tường, cân sức khỏe, thùng rác chim cánh cụt, loa phường trên cột,
+xe đẩy siêu thị, cột "KHOAN CẮT BÊ TÔNG", ghế mát-xa, chuông gió tiệm tóc, tượng Cóc Vàng. Trong trường có thêm trống
+trường ([E] "Đánh trống") và chó trường (vuốt ve rồi cho ăn cá viên thì nó đi theo bạn).
+
 ### Đánh tay không (Vovinam)
 
 | Phím | Làm gì |
@@ -52,6 +70,18 @@ Cuộc gọi 3 giờ sáng: **[E]** hoặc bấm chuột để nghe máy.
 | [Space] | lăn né (né được cả đòn nặng). Bấm hơi sớm cũng được: game nhớ phím và lăn ngay khi có thể |
 | [Space] khi bị hạ | **lăn dậy**: nằm đất nửa giây là hiện chữ "[Space] lăn dậy", bấm là lăn ra khỏi đám đông và đứng dậy ngay, lúc lăn không bị đánh trúng |
 | [E] | hạ gục kẻ đang choáng; quật kẻ đang đỡ hoặc loạng choạng; nhặt ghế, khay, mũ bảo hiểm dưới đất |
+
+**Nhịp đánh (flow).** Mỗi đòn trúng sạch làm tăng bộ đếm bên phải thanh máu (hiện "x2", "x3"...); bị đánh trúng hoặc
+ngừng đánh một lúc thì về 0. Đủ **x12** (mức Dễ: x8) thì bấm **[E] "Hạ nhanh"** cạnh một kẻ đang đứng để hạ gục hắn
+ngay (không dùng được với trùm).
+
+**[E] theo tình huống.** Kẻ đang choáng đứng cạnh đồ vật thì đồ vật đó viền vàng, bấm [E] để dùng nó: "Úp thùng rác",
+"Úp xe bánh mì", "Quật vào ghế" (chồng ghế nhựa), "Quật vào xe máy", "Quật vào tủ lạnh", "Quật vào giá khay", "Ép vào
+tường". Kẻ bị đánh ngã nằm dưới đất: **[E] "Giáng chỏ"**. Trùm không bị dùng đồ vật; ngày 1 chỉ có "[E] Hạ gục" cho tới
+lần hạ gục đầu tiên. Thứ tự khi nhiều việc cùng bấm được: hạ nhanh, đồ vật, hạ gục, quật, giáng chỏ, nhặt đồ.
+
+**Kẻ địch mới.** Kẻ cầm ghế: đòn vung ghế luôn sáng đỏ, đánh rơi ghế thì nhặt được. Kẻ to con: đấm thường không làm
+hắn khựng lại (vẫn mất máu), phải đá tạt hoặc phản đòn. Kẻ ném dép: đứng xa ném dép, đỡ hoặc lăn né, lại gần đá hắn.
 
 Đòn sáng **đỏ** là đòn nặng: không đỡ được, phải lăn né. Sáng **vàng** kèm tiếng "tích" là đòn thường sắp trúng: bấm
 [Q] ngay để phản đòn (mỗi lúc chỉ một kẻ sáng vàng: kẻ sẽ đánh trúng trước). Màu vàng chỉ hiện khi bấm [Q] lúc đó còn
@@ -164,6 +194,34 @@ chơi lại cho đẹp. Thua thì thẻ "TOANG!" luôn kèm một mẹo cho nhi�
 
 Khi đi tự do trong cốt truyện còn có việc phụ: đua drift đêm, chạy giao hàng, đấu võ Vovinam, hạ gục đối thủ, có phần
 thưởng đi kèm.
+
+Có thêm năm việc phụ ở hai đầu bản đồ: giao trà sữa, giao hàng trong trường, đấu võ ở BE6, đua quanh Beverly và một
+trận ở công trường.
+
+**Chuyện bên đường.** Không có bảng nhiệm vụ: người có bong bóng "..." trên đầu đứng sẵn ở một chỗ, lại gần là nghe
+họ kể hai câu ở cuối màn hình, bấm [E] để nhận. Có tám chuyện: đuổi anh shipper làm rơi hàng, đua tăng tốc với Tí Nẹt
+Pô, chở bạn đi học trễ tới cổng trường, lấy dép đuổi anh phát tờ rơi, tìm chó Lu đi lạc cho chú Bảy, đẩy xe bánh mì
+qua đường ổ gà, chở chị đứng ở trạm xe buýt lúc đêm về BE6, đá cầu với chú ngồi ghế đá. Thua thì nói chuyện lại với
+người đó để thử lại. Thắng lần đầu được thưởng Cóc Vàng, vài chuyện còn cho thêm đồ trang trí phòng hoặc cho Lu ở lại
+BE6.
+
+**Bị truy nã ngoài phố.** Gây chuyện nhẹ thì chỉ bị nhắc nhở (hàng sao nhấp nháy, không ai đuổi). Đi xe tông người đi
+đường cũng bị tính. Một sao: dân phòng đi tìm; bị bắt lúc một sao thì nộp phạt 50 Cóc Vàng tại chỗ là xong (không đủ
+tiền thì bị đưa đi như thường). Hai sao: xe cảnh sát chặn đầu chặn hông khi bạn chạy xe. Ba sao: cô tổ trưởng đi bộ
+tìm và xe loa phường chạy chậm đọc tội. Bị xe đuổi kè sát một lúc là bị thổi còi bắt xuống xe.
+
+Cách thoát:
+- **Núp:** khắp BE6, trong trường, ở trạm xe buýt và quán xá có thùng rác xanh, bụi cây, bàn trà đá; khi đang có
+  sao, đứng cạnh bấm **[E] "Núp"**, bấm [E] lần nữa để ra. Núp lúc không ai thấy thì sao giảm nhanh hơn; núp ngay
+  trước mặt người đuổi thì bị lôi ra.
+- **Thay đồ:** mở tủ đồ trong phòng 0611 để bớt 2 sao truy nã (3 sao còn 1; không được lúc đang bị thấy; 5 phút mới thay lại được một lần).
+- **Về phòng:** ở trong phòng 0611 không ai thấy bạn, sao giảm nhanh hơn.
+
+Bị bắt thì lần lượt chịu một trong hai hình phạt: nhặt rác ở lề đường gần chỗ bị bắt, hoặc viết **"Bản kiểm điểm"**:
+gõ 3 câu xin lỗi (không dấu) trong 45 giây. Hết giờ thì làm lại với ít việc hơn.
+
+**"Dắt xe".** Chạy xe nhanh trong sân trường hoặc ngay trước cửa BE6 sẽ bị bảo vệ nhắc "Xuống xe dắt bộ!" và tăng truy
+nã cho tới khi bạn chạy chậm lại hoặc ra khỏi khu đó.
 
 ## 4. Chọn cảnh
 

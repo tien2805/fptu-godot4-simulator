@@ -1,10 +1,11 @@
 # File: res://tests/test_hud_overlap.gd
 # The permanent guard of Wave 7, stream hud: NO HUD ELEMENT COVERS ANOTHER, in story free roam and in every story mission.
 # It stages the game exactly as the screenshot tool does (tools/shots/shot_ops.gd: the "story" rows of
-# tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity and a few
-# free-roam states, in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
+# tools/shots/shot_table.gd, every other mission beat (MORE_ROAM, MORE_LAIR), the four kinds of side activity, a few
+# free-roam states (Wave 10: with a roadside story's hook panel, then the "Bản kiểm điểm" sheet), in the vice style plus two classic states), forces the worst case of every HUD layer that is on screen (a
 # long radio line, a long prompt, a long mission info line with its meter, a phone toast, a long objective, five stars, a
-# long place name, the vehicle name, the stamina bar, the turn panel), and then walks every visible CanvasLayer:
+# long place name, the vehicle name, the stamina bar, the turn panel, a fight's full flow counter beside the HP panel), and
+# then walks every visible CanvasLayer:
 #   - every drawn unit (a panel, a button, a bar, a custom-drawn widget, a label by the tight rect of its text) must lie
 #     inside the viewport, and no two units may intersect;
 #   - HudSlots.problems() must be empty (the slot owner's own check);
@@ -37,6 +38,8 @@ const EXTRA: Array[Dictionary] = [
 	{"id": "roam_free_play", "scene": "roam", "steps": [["run", 30]], "roam": true},
 	{"id": "roam_story_side", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true,
 		"side": ["td_soi", "giao_com", "vo_hem", "dua_cau"]},
+	# Wave 10 world2 (fix round S8): a roadside story's hook panel, then the "Bản kiểm điểm" sheet, over story free roam.
+	{"id": "roam_story_w10", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true, "w10": true},
 	{"id": "roam_story_classic", "scene": "story", "beat": "d4_canteen", "history": true, "steps": [["run", 30]], "roam": true, "style": "classic"},
 	{"id": "d2_duel_classic", "scene": "story", "beat": "d2_duel", "style": "classic",
 		"steps": [["marker", "d2_duel"], ["until", "mission:*", 600], ["run", 240]]},
@@ -60,6 +63,7 @@ var done: bool = false
 var failures: Array[String] = []
 var states: int = 0
 var units_checked: int = 0
+var flow_seen: int = 0              # states whose units held the full flow counter (CombatFlow)
 var tmp: Array[String] = []
 var dump: bool = false
 
@@ -167,6 +171,9 @@ func _run() -> void:
 		if s.has("side"):
 			await _check_side(s["side"])
 			continue
+		if s.has("w10"):
+			await _check_w10(id)
+			continue
 		await _check_state(id, in_mission)
 		if in_mission and ops.get("sr") != null:
 			await _check_fail_card(id)
@@ -175,7 +182,9 @@ func _run() -> void:
 	for p: String in tmp:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
-	print("  %d states, %d units checked" % [states, units_checked])
+	print("  %d states, %d units checked, the flow counter in %d" % [states, units_checked, flow_seen])
+	if flow_seen == 0 and OS.get_environment("HUD_OVERLAP_ONLY") == "":
+		failures.append("no state showed the fight's flow counter (CombatFlow): the guard did not measure it")
 	if failures.is_empty():
 		print("✅ SUCCESS: NO HUD ELEMENT COVERS ANOTHER IN STORY FREE ROAM OR IN ANY STORY MISSION (1280x720 and 1280x800)")
 		_finish(0)
@@ -259,6 +268,15 @@ func _force(in_mission: bool) -> void:
 			g.turn_slot.visible = true
 	if scene != null and is_instance_valid(scene) and "objective_label" in scene and scene.get("objective_label") is Label:
 		(scene.get("objective_label") as Label).text = LONG_OBJECTIVE   # a lair scene's objective
+	_force_flow()
+
+
+## Wave 10 fight2: in a running fight the flow counter at its widest (full: gold, 34 px, "x12" on Thường) beside the HP panel.
+func _force_flow() -> void:
+	for n: Node in root.find_children("*", "CombatHUD", true, false):
+		var h: CombatHUD = n as CombatHUD
+		if h.visible and h.combat != null and h.combat.fight_active and h.combat.flow.enabled:
+			h.combat.flow.add(maxi(h.combat.flow.threshold - h.combat.flow.count, 1))
 
 
 ## A villain intro card (it pauses the tree) or a chase's letterboxed cameo is a short cinematic moment over a frozen
@@ -282,6 +300,7 @@ func _check_state(id: String, in_mission: bool) -> void:
 		await frames(4)
 		_force(in_mission)      # the layers refresh their own text every few frames: force again, then lay out
 		await create_timer(0.45).timeout          # the place name fades in over 0.3 s
+		_force_flow()                             # a hit in the wait empties the flow
 		await frames(2)
 		HudSlots.layout_now()
 		_check_now("%s @%dx%d" % [id, sz.x, sz.y], in_mission)
@@ -309,6 +328,68 @@ func _check_side(ids: Array) -> void:
 		await _check_state("side_" + id, true)
 		sa.call("_end_current")
 		await frames(10)
+
+
+## Wave 10 world2: the roadside story hook (RoamEvents' bottom-centre panel, both lines typed out) and then the
+## "Bản kiểm điểm" sheet (ApologyNote, the second punishment), each over story free roam with its key hints and
+## stamina bar: both are HudSlots claims, so neither may cover the hint, the stamina bar or anything else.
+func _check_w10(id: String) -> void:
+	var roam: Node = ops.get("roam")
+	var ev: RoamEvents = RoamEvents.of(roam)
+	if ev == null:
+		failures.append("%s: no RoamEvents in story free roam" % id)
+	else:
+		var was: bool = ev.manual
+		ev.manual = true                          # no 4 Hz tick: it would hide a hook the player is not standing at
+		ev._show_hook(0)
+		if not ev.hook_panel.visible or ev.hook_a.visible_ratio < 1.0:
+			failures.append("%s: the story hook did not show" % id)
+		await _check_state(id + "_hook", false)
+		_clear_of_strip(id + "_hook", ev.hook_panel)
+		if not _claimed(ev.hook_panel):
+			failures.append("%s: the story hook panel is not a HudSlots claim" % id)
+		ev._hide_hook()
+		ev.manual = was
+	var pl: Node = roam.get("player") if roam else null
+	if not (pl is ThirdPersonController):
+		failures.append("%s: no player for the apology note" % id)
+		return
+	var note := ApologyNote.new()
+	note.name = "ApologyNote"
+	roam.add_child(note)
+	note.start(pl as ThirdPersonController, roam)
+	await frames(4)
+	await _check_state(id + "_note", false)
+	_clear_of_strip(id + "_note", note.paper)
+	if not _claimed(note.paper):
+		failures.append("%s: the apology sheet is not a HudSlots claim" % id)
+	note.finish()
+	await frames(4)
+
+
+## The explicit pair check (besides the general one): `c` is on screen and clear of the free-roam key hints and the
+## stamina bar, and both of those are on screen too (else the state did not measure what it is for).
+func _clear_of_strip(tag: String, c: Control) -> void:
+	var roam: Node = ops.get("roam")
+	if c == null or not c.is_visible_in_tree():
+		failures.append("%s: the panel is not on screen" % tag)
+		return
+	for m: String in ["hint_holder", "stamina_bar"]:
+		var o: Control = roam.get(m) as Control
+		if o == null or not o.is_visible_in_tree():
+			failures.append("%s: %s is not on screen: the state does not measure the bottom strip" % [tag, m])
+		elif _inner(c.get_global_rect()).intersects(_inner(o.get_global_rect())):
+			failures.append("%s: %s %s covers %s %s" % [tag, c.name, c.get_global_rect(), m, o.get_global_rect()])
+
+
+func _claimed(c: Control) -> bool:
+	var m: HudSlots = HudSlots.instance()
+	if m == null:
+		return false
+	for k: Variant in m.claims:
+		if k.c == c:
+			return true
+	return false
 
 
 ## THỬ LẠI card over a failed roam mission: the card and its buttons are inside the screen; nothing is checked under it.
@@ -422,6 +503,10 @@ func _check_now(tag: String, in_mission: bool) -> void:
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	var units: Array = _units()
 	units_checked += units.size()
+	for u: Array in units:
+		if String((u[0] as Node).name) == "CombatFlow":
+			flow_seen += 1
+			break
 	if dump:
 		print("  [%s] %d units" % [tag, units.size()])
 		for u: Array in units:

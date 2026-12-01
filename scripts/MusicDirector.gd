@@ -15,8 +15,14 @@
 # in a small static cache and warm(slots) loads them on WorkerThreadPool tasks ahead of time (FreeRoam warms both roam
 # tracks, StoryRoam the next mission track, NightMusic the four night tracks). load_slot() takes the cached stream, waits
 # for a pending task, and only reads on the main thread as a last resort (counted in main_thread_loads).
-# Statics (NightMusic, tests): SLOTS / all_slots(), slot_file, load_slot, warm, is_warm, roam_slot(tod), tension_db,
-# tension_cutoff.
+# Statics (NightMusic, tests): SLOTS / all_slots(), slot_file, load_slot, warm, is_warm, roam_slot(tod, mounted),
+# tension_db, tension_cutoff.
+# Wave 10 (stream sound2, spec 15.6): the bike radio. roam_slot(tod, mounted) asks the radio (BikeRadio registers itself
+# in `radio`) before the roam track: a radio slot is "radio:<slot>" (the plain slot's owner file, gain and cache, its own
+# resume point; "radio:radio/<station>/<file>" for the owner's radio folder), so a song heard on the radio never moves a
+# mission's own playback. The roam and radio slots join the tension filter (tension_slot): the wanted heat drives them
+# (calm a little dull and 4.5 dB down, mayhem bright and full). park_muffle(on): the parked-bike low-pass (MUFFLE_CUTOFF)
+# while the rider walks away from the radio. OPTIONAL_SLOTS: owner slots outside the catalogue (roam_wanted).
 class_name MusicDirector
 extends Node
 
@@ -49,7 +55,13 @@ const REPLAY_SLOTS: Array[String] = ["seg_d0_race", "seg_d0_exam", "seg_d1_chase
 	"seg_d2_chase", "seg_d3_gunfight", "seg_d3_crates", "seg_d5_gunfight", "seg_d5_hack", "seg_d6_infiltrate",
 	"seg_d7_floors", "seg_d7_phase1"]   # Day 7 (w4-day7)
 ## Slots whose tension also drives the low-pass (the others play with the filter open).
-const TENSION_SLOTS: Array[String] = ["stage1_race", "stage6_capstone"]
+const TENSION_SLOTS: Array[String] = ["stage1_race", "stage6_capstone", "roam_day", "roam_night", "roam_wanted"]
+## Wave 10: optional owner slots that are not in the catalogue (a missing file is the plain roam track, not silence).
+const OPTIONAL_SLOTS: Array[String] = ["roam_wanted"]
+## Wave 10: the prefix of the bike radio's slots ("radio:<slot>").
+const RADIO_PREFIX: String = "radio:"
+## Radio songs within this many seconds of their end start over instead of resuming.
+const RADIO_TAIL_S: float = 10.0
 ## Fixed per-slot trims in dB, on top of the levelling gain (CineAudio.slot_gain_db adds them): Dolly's hum stays audible
 ## over the canteen track; the coffin dance and the Night Building escape are loud on purpose (spec 15.2, the jokes).
 const SLOT_DB: Dictionary = {"mission_canteen": -6.0, "meme_coffin_dance": 3.0, "night_escape": 3.0}
@@ -79,6 +91,8 @@ static var main_thread_loads: int = 0
 static var _cache: Dictionary = {}     # slot -> AudioStream (looping), insertion order = age
 static var _pending: Dictionary = {}   # slot -> {task, box}
 static var _resume: Dictionary = {}    # slot -> playback position (s) for RESUME_SLOTS
+## Wave 10: the bike radio (a BikeRadio with slot_for(tod, mounted) -> String, "" = no say), registered by it.
+static var radio: Object = null
 
 var slot: String = ""            # requested slot ("" = stopped); kept while it fades out
 var target_gain: float = 0.0     # 1 while a slot plays, 0 after stop()
@@ -97,6 +111,9 @@ var _filter: AudioEffectLowPassFilter
 var _cutoff_set: float = -1.0
 var muffle: float = 0.0          # 0 = the tension cutoff, 1 = MUFFLE_CUTOFF (bullet time)
 var muffle_target: float = 0.0
+## Wave 10: the parked-bike low-pass (0 off .. 1 at MUFFLE_CUTOFF), slid like the muffle.
+var park: float = 0.0
+var park_target: float = 0.0
 ## Wave 8: duck_request owners -> [target dB, current dB, dB per real second], applied as GameFX music ducks.
 var duck_requests: Dictionary = {}
 
@@ -122,11 +139,14 @@ static func all_slots() -> PackedStringArray:
 
 ## The owner's file for a slot (user://music/<slot>.ogg, then .mp3, then CineAudio.SLOT_FALLBACK), "" = silence.
 static func slot_file(s: String) -> String:
-	return CineAudio.music_file(s)
+	return CineAudio.music_file(src_slot(s))   # Wave 10: a radio slot uses its plain slot's file
 
 
 ## The slot's looping stream (null = silence), from the cache / a pending warm task, else read now on the main thread.
 static func load_slot(s: String) -> AudioStream:
+	if test_streams.has(s):
+		return test_streams[s]
+	s = src_slot(s)
 	if test_streams.has(s):
 		return test_streams[s]
 	poll()
@@ -151,7 +171,7 @@ static func warm(slots: Array) -> int:
 	poll()
 	var n: int = 0
 	for v: Variant in slots:
-		var s: String = String(v)
+		var s: String = src_slot(String(v))
 		if s == "" or test_streams.has(s) or _cache.has(s) or _pending.has(s):
 			continue
 		if not test_loader.is_valid() and slot_file(s) == "":
@@ -164,6 +184,7 @@ static func warm(slots: Array) -> int:
 
 ## true when the slot is cached (or has nothing to load).
 static func is_warm(s: String) -> bool:
+	s = src_slot(s)
 	poll()
 	return _cache.has(s) or test_streams.has(s) or (not _pending.has(s) and not test_loader.is_valid() and slot_file(s) == "")
 
@@ -219,8 +240,33 @@ static func _store(s: String, st: AudioStream) -> void:
 
 
 ## Free roam slot for a FreeRoam time-of-day preset: "night" -> roam_night, every other preset (sunset too) -> roam_day.
-static func roam_slot(tod: String) -> String:
+## Wave 10: `mounted` lets the bike radio answer first (a station's song, the parked bike's song, roam_wanted).
+static func roam_slot(tod: String, mounted: bool = false) -> String:
+	if radio != null and is_instance_valid(radio) and radio.has_method(&"slot_for"):
+		var r: String = String(radio.call(&"slot_for", tod, mounted))
+		if r != "":
+			return r
 	return "roam_night" if tod == "night" else "roam_day"   # GameFX.TOD_ALIASES never maps to or from "night"
+
+
+## Wave 10: a bike radio slot ("radio:<slot>").
+static func is_radio(s: String) -> bool:
+	return s.begins_with(RADIO_PREFIX)
+
+
+## The slot whose file, gain and cache a slot uses: the plain slot of a radio slot, else itself.
+static func src_slot(s: String) -> String:
+	return s.substr(RADIO_PREFIX.length()) if s.begins_with(RADIO_PREFIX) else s
+
+
+## Slots whose tension also drives the low-pass: TENSION_SLOTS and every radio slot.
+static func tension_slot(s: String) -> bool:
+	return TENSION_SLOTS.has(s) or is_radio(s)
+
+
+## Slots that resume where they stopped: RESUME_SLOTS and every radio slot (own resume point per radio slot).
+static func resumes(s: String) -> bool:
+	return RESUME_SLOTS.has(s) or is_radio(s)
 
 
 ## Tension -> volume offset (dB): TENSION_DB_MIN at 0, 0 dB at 1.
@@ -331,8 +377,8 @@ func play(s: String, fade: float = CROSSFADE) -> void:
 		if fade_time <= 0.0:
 			gains[cur] = 1.0
 		p.volume_db = -80.0 if fade_time > 0.0 else _slot_db(cur)   # never a blip at the reused player's old level
-		var from: float = float(_resume.get(s, 0.0)) if RESUME_SLOTS.has(s) else 0.0
-		p.play(from if from < st.get_length() - 1.0 else 0.0)
+		var from: float = float(_resume.get(s, 0.0)) if resumes(s) else 0.0
+		p.play(from if from < st.get_length() - (RADIO_TAIL_S if is_radio(s) else 1.0) else 0.0)
 	if fade_time <= 0.0:
 		for i2: int in 2:
 			if i2 != cur:
@@ -412,13 +458,23 @@ func focus_muffle(on: bool) -> void:
 	muffle_target = 1.0 if on else 0.0
 
 
-## The cutoff the bed filter is driven to right now (Hz): the tension cutoff, pulled toward MUFFLE_CUTOFF by the muffle.
+## Wave 10: the parked bike (spec 15.6): the bed's low-pass slides to MUFFLE_CUTOFF (900 Hz) over MUFFLE_TIME real s.
+func park_muffle(on: bool) -> void:
+	park_target = 1.0 if on else 0.0
+
+
+## The cutoff the bed filter is driven to right now (Hz): the tension cutoff, pulled toward MUFFLE_CUTOFF by the muffle
+## (bullet time) or the parked bike, whichever is deeper.
 func filter_cutoff() -> float:
 	# Wave 8: the tension filter only while the bed itself sounds (other music shares MusicBed: a stopped or ducked
 	# tension slot must not filter a cinematic's song)
 	var live: bool = not players.is_empty() and players[cur].playing and gains[cur] * duck_gain > 0.0
-	var c: float = tension_cutoff(_tension_cur) if live and TENSION_SLOTS.has(player_slots[cur]) else CUTOFF_OPEN
-	return c * pow(MUFFLE_CUTOFF / c, muffle) if muffle > 0.0 else c
+	var c: float = tension_cutoff(_tension_cur) if live and tension_slot(player_slots[cur]) else CUTOFF_OPEN
+	# Wave 10: the parked bike's muffle only over the radio / roam bed itself, never a cinematic's or a mission's music
+	var ps: String = player_slots[cur] if not players.is_empty() else ""
+	var park_live: bool = live and target_gain > 0.0 and (is_radio(ps) or ps.begins_with("roam_"))
+	var mu: float = maxf(muffle, park if park_live else 0.0)
+	return c * pow(MUFFLE_CUTOFF / c, mu) if mu > 0.0 else c
 
 
 ## The stream of the current slot (null = silence or stopped).
@@ -440,6 +496,8 @@ func _process(delta: float) -> void:
 	_step_ducks(delta / maxf(Engine.time_scale, 0.01))   # Wave 8: the duck_request fades, in real time
 	if muffle != muffle_target:   # real time: the dive runs at 0.35x and the muffle must land in 0.15 real s
 		muffle = move_toward(muffle, muffle_target, delta / maxf(Engine.time_scale, 0.01) / MUFFLE_TIME)
+	if park != park_target:
+		park = move_toward(park, park_target, delta / maxf(Engine.time_scale, 0.01) / MUFFLE_TIME)
 	for i: int in 2:
 		gains[i] = move_toward(gains[i], goals[i], rate)
 		if gains[i] <= 0.0 and goals[i] <= 0.0 and players[i].playing:
@@ -452,7 +510,7 @@ func _process(delta: float) -> void:
 ## Stops player i, remembering where a RESUME_SLOTS track was, and releases its stream.
 func _halt(i: int) -> void:
 	var p: AudioStreamPlayer = players[i]
-	if p.playing and RESUME_SLOTS.has(player_slots[i]):
+	if p.playing and resumes(player_slots[i]):
 		_resume[player_slots[i]] = p.get_playback_position()
 	p.stop()
 	p.stream = null
@@ -460,7 +518,7 @@ func _halt(i: int) -> void:
 
 
 func _slot_db(i: int) -> float:
-	return CineAudio.slot_gain_db(player_slots[i]) + tension_db(_tension_cur)   # Wave 8: levelling gain + SLOT_DB
+	return CineAudio.slot_gain_db(src_slot(player_slots[i])) + tension_db(_tension_cur)   # Wave 8: levelling gain + SLOT_DB
 
 
 func _apply_volumes() -> void:

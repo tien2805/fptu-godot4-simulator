@@ -155,7 +155,7 @@ func _check_peel(peel: Node3D) -> bool:
 	if tr:
 		for idx: int in tr.vehicles_near(at, SLIP_M):
 			var c: RoamTraffic.Vehicle = tr.vehicles[idx]
-			if c.kind == RoamTraffic.Kind.MOTO or c.kind == RoamTraffic.Kind.POLICE:
+			if c.kind == RoamTraffic.Kind.MOTO or c.kind == RoamTraffic.Kind.POLICE or c.kind == RoamTraffic.Kind.DAN_PHONG:   # w10-world2: the dân phòng scooter slips too
 				tr.add_stop_zone(at, 1.5, SCOOTER_STOP_S)
 				_slipped("vehicle", at, null)
 				return true
@@ -165,6 +165,7 @@ func _check_peel(peel: Node3D) -> bool:
 func _slipped(what: String, at: Vector3, who: Node3D) -> void:
 	slips[what] = int(slips[what]) + 1
 	book.sound("slide", at, 0.0)
+	book.slipped.emit(what, at, who)
 	if who and what == "ped":
 		book.later_for(who, 0.6, func(x: Node3D) -> void: book.say(x, "Ai ăn chuối vứt bậy vậy?!", 2.2))
 	var w: WantedDirector = book.wanted()

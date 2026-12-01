@@ -142,7 +142,10 @@ func _on_physics() -> void:
 				wd.fire_override = false
 				_next("w2_wait")
 		"w2_wait":
-			if t == 30:
+			if t >= 30 and (not pl.is_knocked_down() or t >= 300):   # w10-world2: the cô tổ trưởng's broom may have the hero down (1.5 s SPLAT): wait till he is up
+				if em.is_blocked():   # say why, when the emote is refused
+					var cb: Variant = roam.get("combat")
+					print("  emote blocked: mayhem %s, fight %s, mission %s, wanted %s, down %s, aiming %s, reload %.2f, firing %s, active %s, pending %d" % [roam.mayhem_blocked(), cb != null and bool(cb.fight_active), roam.story_mission_active(), w.state, pl.is_knocked_down(), wd.aiming, wd.reload_left, wd.is_firing(), em.active, em.pending])
 				_check(em.play(0), "Siuuu! starts in the crowd")
 				_next("w2")
 		"w2":
