@@ -100,9 +100,12 @@ var _hop_t: float = 0.0
 ## dua_beverly (one lap round the BE towers, all corners): x1.10, 0.00 fails before. Its rivals take half the player's
 ## Pô độ and half his bottle (ROUTE_PERK_K): top speed buys less on a lap of corners, the whole term gave 0.63 fails
 ## perks off and 2.13 on at x1.09 (16 seeds).
-const ROUTE_PACE_NORMAL: Dictionary = {"dua_cau": 1.115, "dua_beverly": 1.10}
+## w10-balance dua_gp (two GP laps, 2.1 km: a small factor compounds): x1.02 with three quarters of the Pô độ and bottle
+## (32 seeds, Thường): 0.84 fails perks off, 0.88 on; before 0.62 / 0.53. x1.03 gave 1.28 off, x1.015 with the whole
+## term 0.75 off and 1.28 on, x1.02 with half of it 0.78 on.
+const ROUTE_PACE_NORMAL: Dictionary = {"dua_cau": 1.115, "dua_beverly": 1.10, "dua_gp": 1.02}
 ## The share of the player's Pô độ and nitro bottle a route's rivals get on Thường (1 when the route is not here).
-const ROUTE_PERK_K: Dictionary = {"dua_beverly": 0.75}
+const ROUTE_PERK_K: Dictionary = {"dua_beverly": 0.75, "dua_gp": 0.75}
 ## Difficulty-picked (setup).
 var side_pace: float = 1.0
 var band_far: float = 0.88

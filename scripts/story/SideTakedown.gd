@@ -41,7 +41,10 @@ const HOLD_K: Array[float] = [0.6, 1.0]
 const SPACING_S: Array[float] = [0.15, 0.6]
 const STABILITY: Array[float] = [50.0, 100.0]
 ## w10-world2: a challenge's own Thường stability (Dễ keeps STABILITY[1]).
-const STABILITY_AT: Dictionary = {"td_cong_truong": 40.0}
+## w10-balance: td_soi too, 36: a kick and a curb scrape (26 + 10) end the ride (sloppy bot, Thường, 32 seeds, perks
+## off and on alike: 0.47 fails at 50, 0.69 at 37-40 (the same per seed: no regen, the bar moves in steps), 1.53 at
+## 35-36, 1.19 at 32; Dễ 0.00 over 8).
+const STABILITY_AT: Dictionary = {"td_cong_truong": 40.0, "td_soi": 36.0}
 const AGGRESSION: Array[float] = [0.7, 0.45]
 const ORDER: Array[String] = ["td_soi", "td_bay", "td_cong_truong"]
 const TIME_LIMIT_S: float = 180.0
