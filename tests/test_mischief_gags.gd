@@ -340,7 +340,11 @@ func _use_all() -> void:
 				_check(tpc.controls_enabled, "gag 10: up again after 3 s")
 			_:
 				_steps(1.8)                             # a line comes within 1.6 s (the ATM's slip, the chimes' dog)
-				_check(book.bubbles_shown() > 0, "%s: a line" % id)
+				var said: bool = book.bubbles_shown() > 0
+				if id == "loa_cot" and not said:   # with sound2's Megaphone the horn speaks the line itself, on its own Timer (book.advance does not tick it)
+					var mp: Object = gp._megaphone
+					said = mp != null and is_instance_valid(mp) and "một hai ba" in (String(mp.get("_queued")) + String(mp.get("line")))
+				_check(said, "%s: a line" % id)
 		_steps(3.5)
 		if not Progress.done("gag", id):
 			missing.append(id + " mark")
