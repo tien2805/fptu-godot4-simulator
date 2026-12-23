@@ -234,6 +234,18 @@ func env_of(e: Node3D) -> String:
 	return ""
 
 
+## Wave 11 (spec 16.7 "dazed or grabbed"): the marked object's finisher on a foe the player grabs for a throw: an unspent
+## object within REACH_M only (no wall, no sleeper hold: the throw covers those). "" = the plain throw. Lights the rims now.
+func grab_env_of(e: Node3D) -> String:
+	if e == null or not is_instance_valid(e) or combat == null or not open_now() or not takes_env(e):
+		return ""
+	var sp: Dictionary = spot_for(e)
+	if sp.is_empty():
+		return ""
+	_tick = 0.0
+	return String(sp["kind"])
+
+
 ## The nearest unspent object whose edge is within REACH_M of `e` ({} = none).
 func spot_for(e: Node3D) -> Dictionary:
 	var best: Dictionary = {}
@@ -541,6 +553,7 @@ func _physics_process(delta: float) -> void:
 			if takes_env(e) and bool((e as MeleeEnemy).is_dazed()):   # a dazed boss lights nothing
 				on = true
 				break
+		on = on or (combat.state == PlayerCombat.St.THROW and combat._throw_env != "")   # Wave 11: one held next to an object
 	_light(on)
 	for i: int in range(_bits.size() - 1, -1, -1):
 		if _t >= float(_bits[i]["until"]) or not is_instance_valid(_bits[i]["node"]):

@@ -48,9 +48,9 @@ signal fled(enemy: MeleeEnemy)
 signal slammed(enemy: MeleeEnemy, surface: String)
 
 enum St { APPROACH, CIRCLE, ENGAGE, WINDUP, TELEGRAPH, ATTACK, RECOVER, BLOCK, DODGE, STAGGER, DAZE, KNOCKDOWN, KO, FLEE, FLED,
-	HOLD, IDLE, HELD, HOWL, FINALE }
+	HOLD, IDLE, HELD, HOWL, FINALE, GRAB }
 const ST_NAMES: Array[String] = ["approach", "circle", "engage", "windup", "telegraph", "attack", "recover", "block", "dodge",
-	"stagger", "daze", "knockdown", "ko", "flee", "fled", "hold", "idle", "held", "howl", "finale"]
+	"stagger", "daze", "knockdown", "ko", "flee", "fled", "hold", "idle", "held", "howl", "finale", "grab"]
 const GLOW_ON_ENERGY: float = 9.0
 const GLOW_OFF_ENERGY: float = 0.8
 const GRAVITY: float = 20.0
@@ -152,6 +152,9 @@ var _pinned: bool = false
 var held: ImprovisedWeapon = null
 var drops: int = 0
 var body_scale: float = 1.0
+## Wave 11 (brute): the game time of the next grab at the earliest; the grabs that held the player (tests, sims).
+var grabs: int = 0
+var _grab_ready: float = 0.0
 var lobs: int = 0
 var kicked_back: int = 0
 var slip: MeshInstance3D = null
@@ -362,7 +365,7 @@ func is_dazed() -> bool:
 ## An attack on its way to the player, for the HUD: 0 none, 1 light (wind-up or swing before the impact), 2 heavy
 ## (telegraph or swing before the impact).
 func incoming() -> int:
-	if st == St.TELEGRAPH or (st == St.ATTACK and not hit_done and attack_kind == "heavy"):
+	if st == St.TELEGRAPH or (st == St.ATTACK and not hit_done and (attack_kind == "heavy" or attack_kind == "grab")):
 		return 2
 	if st == St.WINDUP or (st == St.ATTACK and not hit_done) or (slip_on and not slip_back):
 		return 1                             # Wave 10: a slipper on its way counts until it lands
@@ -487,6 +490,13 @@ func _physics_process(delta: float) -> void:
 				collision_layer = 0
 				fled.emit(self)
 				return
+		St.GRAB:
+			if combat == null or combat.held_by != self:
+				_to_idle_state()             # the hold is over (another's heavy hit, a retry)
+			elif st_t >= CombatData.GRAB_HOLD_S:
+				_shove()
+			else:
+				want = to_p * clampf((dist - CombatData.GRAB_GAP_M) * 6.0, -1.5, 1.5)
 		St.HELD:
 			if st_t >= CombatData.HELD_MAX_S:
 				release_hold()               # the finisher never landed (player hit, fight reset)
@@ -638,6 +648,8 @@ func _release_token() -> void:
 
 
 func _enter(s: int, length: float = 0.0) -> void:
+	if st == St.GRAB and s != St.GRAB and combat != null:
+		combat.let_go(self)                  # Wave 11: whatever ends his grab frees the player
 	st = s
 	st_t = 0.0
 	st_len = length
@@ -672,6 +684,8 @@ func _enter(s: int, length: float = 0.0) -> void:
 			pose.set_pose("taunt", 0.8)
 		St.HOWL:
 			pose.set_pose("howl", 0.6)
+		St.GRAB:
+			pose.set_pose("grab", 1.0)
 		St.ATTACK, St.STAGGER, St.KNOCKDOWN, St.FLEE, St.HELD, St.FINALE:
 			pose.clear()
 		St.KO, St.FLED:
@@ -692,6 +706,11 @@ func _to_idle_state() -> void:
 
 
 func _choose_attack() -> void:
+	if _wants_grab():
+		attack_kind = "grab"                 # Wave 11 (brute)
+		chain_left = 0
+		_begin_attack()
+		return
 	# Wave 7: on Thường the rank and file throw more red heavies (CombatData.HEAVY_MIX). Not a boss (his telegraphed
 	# heavies are his openings, his chains are his pressure), and not where a fight says so (stats "heavy_mix": false).
 	var hc: float = float(stats["heavy_chance"])
@@ -702,9 +721,17 @@ func _choose_attack() -> void:
 	_begin_attack()
 
 
+## Wave 11 (brute, stats "grab" = the chance): he goes for a grab now. Not in a Drill, not while somebody holds the player.
+func _wants_grab() -> bool:
+	var k: float = float(stats.get("grab", 0.0))
+	if k <= 0.0 or _t < _grab_ready or combat == null or not combat.can_be_held() or Drill.any_running():
+		return false
+	return _rng.randf() < k
+
+
 func _begin_attack() -> void:
 	_blocked = false
-	if attack_kind == "heavy":
+	if attack_kind == "heavy" or attack_kind == "grab":
 		_enter(St.TELEGRAPH)
 	else:
 		_enter(St.WINDUP, float(stats["windup"]))
@@ -783,12 +810,15 @@ func _start_attack() -> void:
 	var a: Dictionary = CombatData.ENEMY_HEAVY if attack_kind == "heavy" else (CombatData.ENEMY_LIGHT_ALT if _alt else CombatData.ENEMY_LIGHT)
 	if attack_kind == "throw":
 		a = CombatData.ENEMY_THROW           # Wave 10: the thrower's lob
+	elif attack_kind == "grab":
+		a = CombatData.ENEMY_GRAB            # Wave 11: the brute's grab
+		_grab_ready = _t + CombatData.GRAB_CD_S
 	elif attack_kind == "heavy" and held != null:
 		a = CombatData.ENEMY_PROP            # ... the armed foe's swing
 	_alt = not _alt
 	_hit_t = float(a["hit"])
 	st_len = maxf(float(a["dur"]) / float(stats.get("attack_speed", 1.0)), _hit_t + 0.05)   # quicker follow-through (Sói Xám)
-	if attack_kind == "heavy":
+	if attack_kind == "heavy" or attack_kind == "grab":
 		_set_flash(true)                     # still red until the impact
 	CombatData.play_clip(body, String(a["clip"]), float(a["dur"]), float(a["from"]), float(a["hit_at"]), float(a["hit"]))
 	if p:
@@ -811,7 +841,14 @@ func _strike() -> void:
 	if p:
 		var d := Vector3(p.global_position.x - global_position.x, 0.0, p.global_position.z - global_position.z)
 		var l: float = d.length()
-		if l <= float(stats["reach"]) + 0.45 and (l < 0.05 or facing_dir().dot(d / l) >= cos(deg_to_rad(75.0))) and _clear_to(p):
+		var in_reach: bool = l <= float(stats["reach"]) + 0.45 and (l < 0.05 or facing_dir().dot(d / l) >= cos(deg_to_rad(75.0))) and _clear_to(p)
+		if in_reach and attack_kind == "grab":
+			r = combat.receive_grab(self)
+			if r == "held":
+				grabs += 1
+				_release_token()                 # the others punch while he holds
+				_enter(St.GRAB)
+		elif in_reach:
 			var heavy: bool = attack_kind == "heavy"
 			var dmg: float = float(stats["heavy_dmg"] if heavy else stats["light_dmg"])
 			if heavy and bool(stats.get("heavy_in_hits", false)):
@@ -824,6 +861,21 @@ func _strike() -> void:
 		_blocked = true
 	elif r == "miss" or r == "dodged":
 		combat._cue("swish", global_position + Vector3(0.0, 1.2, 0.0), -6.0)
+
+
+## Wave 11: the player tore loose (PlayerCombat's mash): the brute reels, open to the kick, a throw or the finisher.
+func grab_broken(from: Vector3) -> void:
+	_stagger_for(CombatData.GRAB_STUN_S)
+	push_v = WeaponMath.flat_dir(global_position - from) * sqrt(2.0 * PUSH_DECEL * 0.4)
+
+
+## Wave 11: nobody tore loose in GRAB_HOLD_S: he shoves the player off (his light hit, no block against it).
+func _shove() -> void:
+	var c: PlayerCombat = combat
+	_enter(St.RECOVER, float(stats["recover"]))   # lets go of him
+	results.append(c.receive_attack(self, {"damage": float(stats["light_dmg"]), "heavy": false, "unblockable": true, "kind": "shove"}))
+	if results.size() > 32:
+		results.pop_front()
 
 
 ## Nothing solid between this enemy's chest and the player's (walls, props); people and bodies do not count.
@@ -1047,12 +1099,20 @@ func take_finisher_start(_c: Object) -> bool:
 	return true
 
 
+## Wave 11: an environmental finisher starts: on a dazed foe, or on one the player holds for a throw (take_grab).
+func take_env_start(c: Object) -> bool:
+	if st == St.HELD:
+		st_t = 0.0                           # HELD_MAX_S counts from here
+		return true
+	return take_finisher_start(c)
+
+
 ## Wave 10 fight2: the flow takedown can take him now: hostile and up (not dazed, down, held, howling or flying), not a
 ## boss, and a finisher knocks him out (finisher_ko: Dolly's flight stays hers).
 func can_take_flow() -> bool:
 	if staged or not is_hostile() or bool(stats.get("boss", false)) or not bool(stats["finisher_ko"]):
 		return false
-	return st != St.DAZE and st != St.KNOCKDOWN and st != St.HELD and st != St.HOWL and not tumbling and not thrown
+	return st != St.DAZE and st != St.KNOCKDOWN and st != St.HELD and st != St.HOWL and st != St.GRAB and not tumbling and not thrown
 
 
 ## PlayerCombat starts the flow takedown: held at once (take_finisher knocks him out). false = not possible.
