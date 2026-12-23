@@ -119,6 +119,8 @@ func _on_roam_child(n: Node) -> void:
 	if n is CinePlayer:
 		in_cut = true
 		_set_active(false)
+	elif n is StoryMission:
+		_set_active(false)   # before its begin(): MissionBridge writes its fog into the environment it finds
 
 
 func _on_cine_finished(_slot: String, _skipped: bool) -> void:
@@ -162,6 +164,8 @@ static func story_rain(sd: Node) -> bool:
 	if sd == null or not bool(sd.get("active")):
 		return false
 	var b: Dictionary = sd.call("beat")
+	if bool(b.get("auto", false)):
+		return false   # a mission that follows at once: no rain for the few frames in between
 	return int(b.get("day", -1)) in STORY_DAYS and String(b.get("tod", "")) == "night"
 
 

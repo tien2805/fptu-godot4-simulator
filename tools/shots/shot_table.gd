@@ -1295,7 +1295,7 @@ const SHOTS: Array = [
 		"place": "Vinhomes Grand Park, pavement", "desc": "The 4 m pavement tile at eye height, morning"},
 	{"id": "l3_rain_nx", "group": "w11-look3", "tod": "night", "cam": "free", "tp": ["route", 2460, 3, 0, -4], "hide_player": true, "pos": ["route", 2460, 2.0, 1.8, 0], "look": ["route", 2460, 0, 1.2, 40], "fov": 70.0, "steps": [["call", "", "cycle_time_of_day"]], "after": [["perf"], ["call", "", "cycle_time_of_day"]], "settle": 180,
 		"place": "Nguyen Xien road", "desc": "The rainy night on Nguyen Xien at street level"},
-	{"id": "l3_rain_be6", "group": "w11-look3", "tod": "night", "cam": "free", "tp": ["be6_door", 0, 0, 14], "hide_player": true, "pos": ["be6_door", 14, 1.8, 50], "look": ["be6_door", -6, 3, 0], "fov": 70.0, "steps": [["call", "", "cycle_time_of_day"]], "after": [["perf"], ["call", "", "cycle_time_of_day"]], "settle": 180,
+	{"id": "l3_rain_be6", "group": "w11-look3", "tod": "night", "cam": "free", "tp": ["be6_door", 0, 0, 14], "hide_player": true, "pos": ["be6_door", 26, 1.8, 4], "look": ["be6_door", 12, 0, 11], "fov": 70.0, "steps": [["call", "", "cycle_time_of_day"]], "after": [["perf"], ["call", "", "cycle_time_of_day"]], "settle": 180,
 		"place": "BE6 plaza", "desc": "The rainy night at the BE6 plaza"},
 	{"id": "l3_night_bike", "group": "w11-look3", "tod": "night", "cam": "bike", "hud": true, "tp": ["route", 2460, 0, 0, 0], "face": ["route", 2460, 0, 0, 20], "settle": 180,
 		"place": "Nguyen Xien road", "desc": "The same place on a dry night (compare with l3_rain_bike)"},

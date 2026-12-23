@@ -2,8 +2,8 @@
 # Wave 11 look3 (spec 14.11): the time of day changes with a FADE_S cross-fade. FreeRoam.set_time_of_day calls cross(self)
 # before it changes anything: the last drawn frame is laid over the new one, under every HUD layer, and fades out. Nothing
 # happens headless, outside the tree, before the roam is ready, while the tree is paused, in a cinematic (its own black
-# frame hides the change) or in a story mission. A running fade goes at once (drop) when a CinePlayer enters the roam, the
-# tree pauses or a story mission starts: its tween would stand still and the old picture would cover what follows.
+# frame hides the change) or in a story mission. A running fade goes at once (drop) when a CinePlayer or a StoryMission
+# enters the roam or the tree pauses: its tween would stand still and the old picture would cover what follows.
 class_name LookFade
 extends CanvasLayer
 
@@ -13,7 +13,6 @@ const LAYER: int = -1
 static var _live: WeakRef = null
 
 var picture: TextureRect
-var _roam: Node
 
 
 static func allowed(roam: Node) -> bool:
@@ -49,7 +48,6 @@ static func lay(roam: Node, tex: Texture2D) -> LookFade:
 	f.picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f.picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 	f.add_child(f.picture)
-	f._roam = roam
 	roam.add_child(f)
 	roam.child_entered_tree.connect(f._on_roam_child)
 	_live = weakref(f)
@@ -68,16 +66,10 @@ func drop() -> void:
 
 
 func _on_roam_child(n: Node) -> void:
-	if n is CinePlayer:
+	if n is CinePlayer or n is StoryMission:
 		drop()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED:
-		drop()
-
-
-## Only while the fade lives (FADE_S).
-func _process(_delta: float) -> void:
-	if _in_mission(_roam):
 		drop()

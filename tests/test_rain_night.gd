@@ -172,6 +172,16 @@ func _c() -> void:
 	roam.mission = false
 	rain.refresh()
 	_check(RainNight.raining(), "and rain after it")
+	# the mission node itself: dry at once, before its begin() touches the environment (MissionBridge's bank fog)
+	var env_dry: Environment = roam.get_meta("look_base_env")
+	var m := StoryMission.new()
+	roam.mission = true
+	roam.add_child(m)
+	_check(not RainNight.raining() and (roam.get_node("WorldEnvironment") as WorldEnvironment).environment == env_dry, "dry on the mission's first frame, on the night's own environment")
+	roam.remove_child(m)
+	m.free()
+	roam.mission = false
+	rain.refresh()
 	# classic: the materials get their own values back, and no rain there
 	ViceStyle.unstylize_materials(roam)
 	_check(not RainNight.raining() and rain._saved.is_empty(), "classic: dry")
@@ -185,6 +195,8 @@ func _d() -> void:
 	for t: Array in [[2, "night", true], [6, "night", true], [2, "morning", false], [6, "sunset", false], [1, "night", false], [3, "night", false], [7, "night", false]]:
 		sd.b = {"day": t[0], "tod": t[1]}
 		_check(RainNight.story_rain(sd) == bool(t[2]), "story day %d %s" % [t[0], t[1]])
+	sd.b = {"day": 2, "tod": "night", "auto": true}
+	_check(not RainNight.story_rain(sd), "no rain between two missions that follow at once")
 	sd.b = {"day": 2, "tod": "night"}
 	sd.active = false
 	_check(not RainNight.story_rain(sd), "no story, no story rain")
@@ -196,22 +208,23 @@ func _e() -> void:
 	_check(LookFade.cross(roam) == null and roam.get_node_or_null("LookFade") == null, "no cross-fade headless")
 	var f: LookFade = LookFade.lay(roam, PlaceholderTexture2D.new())
 	_check(f.layer < 0 and f.picture.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the old frame lies under the HUD")
-	f._process(0.02)
 	_check(_shown(f), "it stays while nothing happens")
 	var p := CinePlayer.new()
 	roam.add_child(p)
 	_check(not _shown(f), "gone on the first frame of a cinematic")
 	roam.remove_child(p)
 	p.free()
+	roam.cinematic_finished.emit("x", false)
 	f = LookFade.lay(roam, PlaceholderTexture2D.new())
 	paused = true
 	_check(not _shown(f), "gone when the tree pauses")
 	paused = false
 	f = LookFade.lay(roam, PlaceholderTexture2D.new())
-	roam.mission = true
-	f._process(0.02)
-	_check(not _shown(f) and not LookFade.allowed(roam), "gone when a story mission starts")
-	roam.mission = false
+	var m := StoryMission.new()
+	roam.add_child(m)
+	_check(not _shown(f), "gone when a story mission starts")
+	roam.remove_child(m)
+	m.free()
 	f = LookFade.lay(roam, PlaceholderTexture2D.new())
 	var g: LookFade = LookFade.lay(roam, PlaceholderTexture2D.new())
 	_check(not _shown(f) and _shown(g), "a second change replaces the first picture")
