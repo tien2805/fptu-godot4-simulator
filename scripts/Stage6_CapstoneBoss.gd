@@ -78,6 +78,7 @@ const MEM_ANSWER_S: float = 9.0
 const MEM_SHARE: float = 0.08
 const MEM_HURT: float = 20.0
 const MEM_PTS: int = 150
+const ENTER_MUTE_S: float = 0.6          # after an answer: an [Enter] meant for the question must not fire a skill
 const QUESTIONS: Array[Dictionary] = [
 	{"ask": "Cổng database của nhóm em là gì?", "word": "localhost:3306"},
 	{"ask": "Đọc lại tên nhánh nộp bài.", "word": "main-v2-final"},
@@ -153,6 +154,7 @@ var mem_shown: bool = false
 var mem_typed: String = ""
 var mem_right: int = 0
 var mem_asked: int = 0
+var enter_mute: float = 0.0
 var _after_mem: Callable = Callable()
 var _fireworks: Array[Node] = []
 
@@ -321,6 +323,7 @@ func start_session() -> void:
 	mem_typed = ""
 	mem_right = 0
 	mem_asked = 0
+	enter_mute = 0.0
 	var pool: Array = QUESTIONS.duplicate()
 	_shuffle(pool)
 	mem_queue.assign(pool.slice(0, question_count()))
@@ -731,7 +734,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_member()
 			get_viewport().set_input_as_handled()
 		KEY_ENTER, KEY_KP_ENTER:
-			_use_skill()
+			if enter_mute <= 0.0:
+				_use_skill()
 		KEY_BACKSPACE:
 			if typed.length() > 0:
 				typed = typed.substr(0, typed.length() - 1)
@@ -823,6 +827,7 @@ func _process(delta: float) -> void:
 		boss_core.scale = Vector3(pulse, pulse, pulse)
 	if arena:
 		_layout_arena()
+	enter_mute = maxf(0.0, enter_mute - delta)
 	match state:
 		State.INTRO:
 			intro_timer -= delta
@@ -1424,7 +1429,7 @@ func _process_memory(delta: float) -> void:
 	if mem_shown:
 		mem_shown = false
 		mem_t = MEM_ANSWER_S
-		mem_ask.text = "HỘI ĐỒNG: \"%s\"\nGõ lại đáp án rồi bấm [Enter]." % String(mem["ask"])
+		mem_ask.text = "HỘI ĐỒNG: \"%s\"\nGõ lại đáp án, gõ đúng là tự nộp." % String(mem["ask"])
 		_show_mem_typed()
 	else:
 		_answer(false)
@@ -1454,6 +1459,7 @@ func _memory_key(key: int, uni: int) -> void:
 
 
 func _answer(right: bool) -> void:
+	enter_mute = ENTER_MUTE_S
 	_show_front(mem_panel, false)
 	if right:
 		mem_right += 1

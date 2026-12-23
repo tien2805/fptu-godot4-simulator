@@ -248,6 +248,15 @@ func _council() -> void:
 	var hp: float = st.get("boss_hp")
 	_type(word)
 	_check(int(st.get("mem_right")) == 1 and int(st.get("state")) == St.BATTLE and float(st.get("boss_hp")) < hp, "typed from memory: right, the fight goes on")
+	# the right answer submits by itself: the [Enter] after it does nothing, a later one is the skill again
+	_check(not (st.get("mem_ask") as Label).text.contains("[Enter]"), "the question does not ask for [Enter]")
+	var leader: Dictionary = (st.get("members") as Array)[0]
+	_tap(KEY_ENTER)
+	_check(int(st.get("active_idx")) == 0 and float(leader["cd_left"]) <= 0.0, "[Enter] right after the answer fires no skill")
+	for i: int in 40:
+		st.call("_process", DT)
+	_tap(KEY_ENTER)
+	_check(float(leader["cd_left"]) > 0.0, "[Enter] 0.6 s later is the skill again")
 	st.call("_start_git_phase")
 	for c: Dictionary in st.get("conflicts"):
 		_tap(int(c["correct"]))
