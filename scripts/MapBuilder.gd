@@ -613,6 +613,7 @@ static func materials() -> Dictionary:
 	var water := ShaderMaterial.new()                  # W11 look3: it drifts (canal_water.gdshader)
 	water.shader = load("res://assets/shaders/canal_water.gdshader") as Shader
 	water.set_shader_parameter("water", FPTUCampusBuilder.load_texture("city_canal_water.png"))
+	water.set_meta(&"vice_gloss", true)                # ViceStyle: gloss 0 in Xavalo City
 	m["water"] = water
 	m["bank"] = _plain(Color(0.46, 0.42, 0.36), 0.95)
 	m["kerb"] = _plain(Color(0.78, 0.77, 0.73), 0.9)

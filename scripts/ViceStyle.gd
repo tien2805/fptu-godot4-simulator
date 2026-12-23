@@ -654,6 +654,9 @@ static func _stylize(m: Material) -> bool:
 		m.set_meta("vice_orig", {"next_pass": (m as ShaderMaterial).next_pass})
 		(m as ShaderMaterial).next_pass = null
 		return true
+	if m is ShaderMaterial and m.has_meta(&"vice_gloss"):
+		(m as ShaderMaterial).set_shader_parameter(&"gloss", 0.0)   # W11 look3: matte water, like the BaseMaterial3Ds above
+		return true
 	return false
 
 
@@ -676,6 +679,8 @@ static func _unstylize(m: Material) -> bool:
 		s.emission_enabled = bool(o["emission_enabled"])
 	elif m is ShaderMaterial and o.has("next_pass"):
 		(m as ShaderMaterial).next_pass = o["next_pass"]
+	elif m is ShaderMaterial and m.has_meta(&"vice_gloss"):
+		(m as ShaderMaterial).set_shader_parameter(&"gloss", 1.0)
 	if m is BaseMaterial3D and m.has_meta("vice_day_albedo"):
 		(m as BaseMaterial3D).albedo_texture = m.get_meta("vice_day_albedo")   # shutters up again (W8 city)
 	for tag: StringName in VICE_TAGS:
