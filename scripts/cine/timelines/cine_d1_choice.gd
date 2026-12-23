@@ -78,6 +78,6 @@ func build() -> void:
 	sub(6.8, 3.2, "phuc", "Giờ tụi nó tống tiền tao, không trả là báo trường.")
 	sub(10.1, 1.5, "phuc", "Đừng nói với Mr.T nha...")
 	choice(CHOICE_R, {"id": "phuc", "title": "Lựa chọn 1",
-		"prompt": "Phúc mua tool và đang bị tống tiền. Mày chọn sao?",
+		"prompt": "Giấu giùm Phúc, hay khai ra để cứu mình?",
 		"options": [{"key": "cover", "label": "Che giấu cho Phúc"}, {"key": "report", "label": "Báo Mr.T"}],
 		"honest": "cover", "timeout_line": "Đứng hình mười giây... Phúc coi như mày gật đầu rồi đó!"})

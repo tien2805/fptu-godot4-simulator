@@ -375,14 +375,14 @@ func _event(id: String) -> void:
 		"pair":
 			radio("2 con guard đi cặp kìa e, đợi tụi nó quay lưng rồi lách.", "Hai bảo vệ đi cặp, chờ chúng quay lưng.", 4.5)
 		"sleeper":
-			radio("Ông kia AFK ngủ trên pallet, đi nhẹ thôi, sprint là ổng respawn dậy đó.", "Có ông ngủ gật, đừng chạy gần.", 4.5)
+			radio("Ông kia AFK ngủ trên pallet, sprint là ổng respawn đó.", "Có ông ngủ gật, đừng chạy gần.", 4.5)
 		"phone":
-			radio("Ông kia đang lướt clip mèo cười sằng sặc, nửa con mắt thôi, lách qua được.", "Ông kia mải xem điện thoại.", 4.5)
+			radio("Ông kia coi clip mèo cười sằng sặc, lách qua lẹ đi e.", "Ông kia mải xem điện thoại.", 4.5)
 			_laugh_t = 0.0
 		"forklift":
 			if _keys:
 				_keys.visible = true
-			radio("Con xe nâng kia còn cắm chìa kìa e. Note lại, lát có khi xài.", "Xe nâng còn cắm chìa khóa.", 4.5)
+			radio("Con xe nâng kia còn cắm chìa kìa e. Note lại, lát xài.", "Xe nâng còn cắm chìa khóa.", 4.5)
 
 
 func _preview(target: Node3D) -> void:

@@ -69,7 +69,20 @@ func start(n: int, opts: Dictionary = {}) -> void:
 	_go("fade")
 
 
+## Wave 11 story2 (spec 17.8): a menace on the first night, then the calls go wrong: a butt-dial, somebody else's order, the
+## hero answering first; the last one is a menace again. {name} = the hero. No row = the plain line.
+const NIGHTS: Dictionary = {
+	6: "Sột soạt... Ủa? Cấn máy. ...Mày... còn... 6 ngày...",
+	4: "Alo cho ly trà sữa ít đá... Ủa lộn. ...Mày... còn... 4 ngày...",
+	3: "...Mày... còn... 3 ngày... mà sao chưa ngủ?",
+	2: "{name}: Còn 2 ngày, biết rồi, ngủ đi. ...Ờ.",
+	1: "...Còn... 1 ngày... Mai... gặp...",
+}
+
+
 func full_line() -> String:
+	if NIGHTS.has(days) and not again:
+		return String(NIGHTS[days]).replace("{name}", StoryUtil.hero_name())
 	return StoryVariants.call_line(days, again)
 
 

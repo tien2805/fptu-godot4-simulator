@@ -91,7 +91,7 @@ func build() -> void:
 	sub(9.0, 2.3, "za", "Về phe tôi đi, %s." % StoryCast.speaker("hero"))
 	sub(11.45, 2.1, "za", "Xoá án đình chỉ, tặng equity 0,01%.")
 	choice(CHOICE_R, {"id": "zaman_offer", "title": "Lựa chọn 2",
-		"prompt": "Za Mẫn mời mày vào phe, đổi lại xoá án đình chỉ. Mày chọn sao?",
+		"prompt": "Theo Za Mẫn để xoá án, hay tự minh oan?",
 		"options": [{"key": "accept", "label": "Nhận lời"}, {"key": "refuse", "label": "Từ chối"}],
 		"honest": "refuse", "timeout_line": "Im lặng mười giây... Za Mẫn hiểu là mày từ chối. Có cốt khí đó!"})
 

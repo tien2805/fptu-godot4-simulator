@@ -135,7 +135,7 @@ func _start() -> void:
 	box_player.global_position = pts.get("music_box", Vector3.ZERO)
 	rec = StoryStage.make_recorder(self, [player, guard])
 	_arm()
-	radio("Két nằm góc trong bên phải. Con guard đeo mask cừu đi tuần, né cone của nó.", "Két ở góc phải. Tránh tầm nhìn bảo vệ.", 5.0)
+	radio("Két ở góc phải. Có guard mask cừu đi tuần, né cone của nó.", "Két ở góc phải. Tránh tầm nhìn bảo vệ.", 5.0)
 
 
 ## Fresh attempt (start and THỬ LẠI): the player at the shop door, the guard at his post, the box silent, the dolls to the

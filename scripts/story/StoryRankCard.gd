@@ -24,6 +24,13 @@
 # key's release or a click on its button; no clock), `passive` (a stage run by a story beat: no keys, no clock; the
 # story's own result layer has the buttons). A card without letter (a fail) hides the letter column. skip_all never
 # touches a stage's card (StageShell builds it itself).
+# Wave 11 stream story2 (spec 17.9): the feat lines are extra_texts (Feats.card_lines). After a mission played from a
+# rewind (rewind_actions: the "before rewind" backup is further in the story) the card has three actions: [Enter] TIẾP
+# TỤC, [L] CHƠI LẠI (the same beat again), [V] QUAY VỀ TIẾN ĐỘ (the backup back). An action with "instead": true takes
+# the place of `closed`: its fn returns a bool, and only a false (the save could not be written) emits `closed` after all.
+# Review S1: those two ask first ("ask": the question). The first press shows the question and the button says BẤM LẦN NỮA;
+# only a second press of the same key or button, ASK_GAP_S later, runs it. CHƠI LẠI is not [R]: that is the reload key,
+# still being hammered when a gunfight ends.
 class_name StoryRankCard
 extends CanvasLayer
 
@@ -42,6 +49,14 @@ const T_TITLE: String = "KẾT QUẢ"
 const T_BEST: String = "Kỷ lục: %s"
 const T_NEW_BEST: String = "Kỷ lục mới"
 const T_SKIP: String = "[E] / [Enter] tiếp tục"
+const T_GO_ON: String = "TIẾP TỤC"
+const T_AGAIN: String = "CHƠI LẠI"
+const T_BACK: String = "QUAY VỀ TIẾN ĐỘ"
+const T_ASK_AGAIN: String = "Chơi lại màn này từ đầu? Hạng và thưởng vừa rồi vẫn giữ."
+const T_ASK_BACK: String = "Về lại tiến độ trước khi tua? Đoạn vừa chơi lại coi như bỏ."
+const T_ONCE_MORE: String = "BẤM LẦN NỮA"
+## A second press sooner than this is a double tap, not an answer.
+const ASK_GAP_S: float = 0.5
 const CUE_DB: float = -6.0
 const MOUSE_ID: int = -1000              # the left button's id in _armed (keycodes are positive)
 ## Presses in the first ARM_S seconds never arm a skip (the fight's last attack clicks run into the card).
@@ -65,6 +80,10 @@ var passive: bool = false
 ## The action run last (tests): its key, "" before.
 var acted: String = ""
 var action_buttons: Dictionary = {}       # key -> Button
+## The key of the action that is asking ("" = none), since when, and its line on the card.
+var asking: String = ""
+var ask_label: Label = null
+var _ask_ms: int = 0
 var panel: PanelContainer
 var hold_left: float = HOLD_S
 var is_open: bool = false
@@ -112,6 +131,8 @@ func texts() -> Array[String]:
 	out.append_array(extra_texts)
 	for a: Variant in actions:
 		out.append(_action_text(a))
+		if String((a as Dictionary).get("ask", "")) != "":
+			out.append(String(a["ask"]))
 	return out
 
 
@@ -226,9 +247,14 @@ func _ready() -> void:
 			b.custom_minimum_size = Vector2(150.0, 40.0)
 			b.add_theme_font_size_override("font_size", 18)
 			var k: String = String(ad.get("key", ""))
-			b.pressed.connect(func() -> void: run_action(k))
+			b.pressed.connect(func() -> void: press(k))
 			hb.add_child(b)
 			action_buttons[k] = b
+			if String(ad.get("ask", "")) != "" and ask_label == null:
+				ask_label = _add(box, " ", 18, Color("#FFD23F"))     # its line is there from the start: the card never jumps
+				ask_label.name = "Ask"
+				ask_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				ask_label.custom_minimum_size = Vector2(PANEL_W - 52.0, 0.0)
 	elif not passive:
 		_add(box, T_SKIP, 14, Color(0.7, 0.7, 0.78))
 	cue_player = AudioStreamPlayer.new()
@@ -320,7 +346,7 @@ func _input(event: InputEvent) -> void:
 		skip()
 
 
-## Actions mode: [Enter] / [R] / [V] run their action on the release of a press made while the card shows (after ARM_S);
+## Actions mode: [Enter] / [R] / [L] / [V] run their action on the release of a press made while the card shows (after ARM_S);
 ## every other key but [Esc] is swallowed; the mouse goes to the buttons.
 func _action_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
@@ -337,6 +363,8 @@ func _action_input(event: InputEvent) -> void:
 			key = "Enter"
 		KEY_R:
 			key = "R"
+		KEY_L:
+			key = "L"
 		KEY_V:
 			key = "V"
 	if key == "" or not _has_action(key):
@@ -346,7 +374,7 @@ func _action_input(event: InputEvent) -> void:
 		if shown_s() >= ARM_S:
 			_armed[id] = true
 	elif _armed.has(id):
-		run_action(key)
+		press(key)
 
 
 func _has_action(key: String) -> bool:
@@ -356,7 +384,32 @@ func _has_action(key: String) -> bool:
 	return false
 
 
-## Runs the action of `key` (a key's release, its button, a test) and closes the card. false when there is none.
+## A key's release or a click on the button of `key`: an action with a question asks it first, the second press runs it.
+func press(key: String) -> void:
+	if not is_open or passive:
+		return
+	var ask: String = ""
+	for a: Variant in actions:
+		if String((a as Dictionary).get("key", "")) == key:
+			ask = String((a as Dictionary).get("ask", ""))
+	if ask == "":
+		run_action(key)
+		return
+	if asking == key:
+		if Time.get_ticks_msec() - _ask_ms >= int(ASK_GAP_S * 1000.0):
+			run_action(key)
+		return
+	asking = key
+	_ask_ms = Time.get_ticks_msec()
+	if ask_label:
+		ask_label.text = ask
+	for a2: Variant in actions:
+		var k: String = String((a2 as Dictionary).get("key", ""))
+		if action_buttons.has(k):
+			(action_buttons[k] as Button).text = "[%s] %s" % [k, T_ONCE_MORE] if k == key else _action_text(a2)
+
+
+## Runs the action of `key` at once (press asked already, or a test) and closes the card. false when there is none.
 func run_action(key: String) -> bool:
 	if not is_open:
 		return false
@@ -366,6 +419,11 @@ func run_action(key: String) -> bool:
 			continue
 		acted = key
 		var fn: Callable = ad.get("fn", Callable())
+		if bool(ad.get("instead", false)):
+			_shut()
+			if not (fn.is_valid() and bool(fn.call())):
+				closed.emit()
+			return true
 		skip()
 		if fn.is_valid():
 			fn.call()
@@ -386,13 +444,41 @@ func _pause_menu_open() -> bool:
 func skip() -> void:
 	if not is_open:
 		return
+	_shut()
+	closed.emit()
+
+
+func _shut() -> void:
 	is_open = false
 	visible = false
 	HudSlots.curtain(self, false)
 	if _prev_mouse >= 0 and _prev_mouse != Input.MOUSE_MODE_VISIBLE and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = _prev_mouse as Input.MouseMode
-	closed.emit()
 	queue_free()
+
+
+## W11 story2: the actions of the card of beat `id` while the story runs from a rewind; [] when there is no backup, or the
+## story has caught up with it. sd: StoryDirector (its step is still `id` while the card shows).
+static func rewind_actions(sd: Node, id: String) -> Array:
+	if sd == null or not sd.has_method("read_save") or not sd.has_method("to_dict"):
+		return []
+	var held: Dictionary = StoryChapters.backup_state(sd)   # {} for another story's backup
+	if held.is_empty() or StoryChapters.progress_of(held) <= StoryChapters.progress_of(sd.call("to_dict")):
+		return []
+	var out: Array = [{"key": "Enter", "label": T_GO_ON, "fn": Callable()}]
+	if not StoryChapters.snapshot(id).is_empty():
+		out.append({"key": "L", "label": T_AGAIN, "ask": T_ASK_AGAIN, "instead": true, "fn": func() -> bool: return StoryChapters.rewind(sd, id, true)})
+	out.append({"key": "V", "label": T_BACK, "ask": T_ASK_BACK, "instead": true, "fn": func() -> bool: return _go_back(sd)})
+	return out
+
+
+## The backup becomes the save again and the story continues from it. A finished story does not continue: the main menu.
+static func _go_back(sd: Node) -> bool:
+	if not StoryChapters.restore_backup(sd):
+		return false
+	if StoryChapters.last_restore_finished and sd.has_method("leave_to_menu"):
+		sd.call("leave_to_menu")
+	return true
 
 
 ## The short synthesized cue of a letter (an SFX through the A1 voice helpers, cached; no music).

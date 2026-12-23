@@ -56,7 +56,7 @@ func _start() -> void:
 	beat_fx = D7Beat.new()
 	add_child(beat_fx)
 	_fresh_cuts()
-	radio("Tầng này toàn ma-nơ-canh, guard đứng lẫn trong đó. Đi sau mấy vách trưng bày, target là thang máy cuối phòng.",
+	radio("Tầng này toàn ma-nơ-canh, guard trộn trong đó. Đi nhẹ nha.",
 		"Lẻn tới thang máy cuối phòng, đừng để bị thấy.", 6.0)
 
 

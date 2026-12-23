@@ -82,7 +82,7 @@ func _start() -> void:
 	guide.setup(self)
 	guide.watch(fight)
 	fight.start()
-	radio("Guard spawn ở cầu thang kìa e, dùng cover đi, đừng face tank.", "Núp sau tủ máy mà bắn.")
+	radio("Guard spawn ở cầu thang kìa e, núp đi, đừng face tank.", "Núp sau tủ máy mà bắn.")
 
 
 ## The labels as soft targets of the weapons (through the host's extra_targets).
@@ -230,7 +230,7 @@ func _lair_tick(dt: float) -> void:
 		_want_slow = false
 	if not _hinted and clock >= HINT_AT_S:
 		_hinted = true
-		radio("Thấy tủ rack dán nhãn đỏ k e? Bắn nó, cả hàng domino đè lên guard luôn.", "Bắn tủ dán nhãn đỏ cho cả hàng đổ đè bảo vệ.", 5.0)
+		radio("Bắn tủ rack nhãn đỏ đi e, cả hàng domino đè guard luôn.", "Bắn tủ dán nhãn đỏ cho cả hàng đổ đè bảo vệ.", 5.0)
 
 
 func _reset() -> void:

@@ -18,6 +18,10 @@
 #      going off leaves that route alone; when the delivery ends ours is back.
 #   F. The tip toast (review 7): not under the open phone, then once; a second time after the world is rebuilt; never a
 #      third time in the same save; the count is in the story flags.
+#   G. The ride calls (Wave 11 story2, RideCalls): the table is short and plain; nobody rings on foot, before 8 s, riding away
+#      or close to the marker; after 8 s toward it the phone rings, one line after the other in the toast, once per beat; the
+#      call ends for a mission HUD and leaves nothing in the queue; a heard call never comes again; Phúc is silent once
+#      reported.
 #   D. The save migration: an older save knows the zones of the beats before its step without being rewritten; a Day 0
 #      save knows none; a zone ridden to is kept by the save.
 # Run:  godot --headless --path . --script tests/test_story_travel.gd
@@ -106,6 +110,8 @@ func _run() -> void:
 	await _part_e()
 	await _close()
 	await _part_f()
+	await _close()
+	await _part_g()
 	await _close()
 	_part_d()
 	_end()
@@ -505,6 +511,113 @@ func _part_e() -> void:
 # ---------------------------------------------------------------------------
 func _tips() -> int:
 	return int((sd.get("flags") as Dictionary).get(StoryTravel.TIP_FLAG, 0))
+
+
+func _part_g() -> void:
+	print("-- G. the ride calls")
+	var bad: Array[String] = []
+	var ids: Dictionary = {}
+	for c: Dictionary in RideCalls.CALLS:
+		ids[c["id"]] = true
+		if (c["lines"] as Array).size() < 2 or (c["lines"] as Array).size() > 4:
+			bad.append(String(c["id"]))
+		for r: Array in c["lines"]:
+			if String(r[1]).length() > 60 or not _plain(String(r[1])):
+				bad.append(String(r[1]))
+	_check(bad.is_empty() and ids.size() == RideCalls.CALLS.size(), "the calls: 2-4 short plain lines each (%s)" % str(bad))
+	var dry: Array[int] = []
+	for day: int in range(1, 8):
+		if RideCalls.pick(day, {"phuc": "report"}, []).is_empty():
+			dry.append(day)
+		_check(not bool(RideCalls.pick(day, {"phuc": "report"}, []).get("phuc", false)), "Day %d: Phúc reported does not ring" % day)
+	_check(dry.is_empty() and RideCalls.pick(0, {}, []).is_empty(), "somebody rings every day but Day 0")
+	_check(RideCalls.pick(3, {}, ids.keys()).is_empty(), "all heard: silence")
+	_story_at(1, "d1_stakeout")
+	await _frames(20)
+	sr.set("_toasts", [])
+	sr.set("_toast_t", 0.0)
+	sr.toast_panel.visible = false
+	tv.set_process(false)
+	var rc: RideCalls = tv.calls
+	var at := Vector2(0.0, 0.0)
+	var left: float = 3000.0
+	for i: int in 60:
+		at.x += 4.0
+		left -= 4.0
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, false)
+	_check(rc.calls == 0, "on foot nobody rings")
+	for i: int in 60:
+		at.x += 4.0
+		left += 4.0
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.calls == 0, "riding away: nobody rings")
+	left = 180.0
+	rc.ride_s = 0.0
+	for i: int in 40:
+		at.x += 4.0
+		left -= 1.0
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.calls == 0, "nearly there: nobody rings")
+	# review M4: no call over a street fight, none while the phone is open (it waited in the queue and popped up later)
+	left = 3000.0
+	for hold: String in ["fight", "phone"]:
+		rc.ride_s = 0.0
+		var pc: PlayerCombat = null
+		if hold == "fight":
+			pc = PlayerCombat.new()              # this roam has none (mayhem off)
+			pc.fight_active = true
+			fr.set("combat", pc)
+		else:
+			sr.phone.open()
+		for i: int in 60:
+			at.x += 4.0
+			left -= 4.0
+			rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+		_check(rc.calls == 0 and (sr.get("_toasts") as Array).is_empty(), "%s: nobody rings, nothing is queued" % hold)
+		fr.set("combat", null)
+		if pc:
+			pc.free()
+		sr.phone.close()
+	left = 3000.0
+	rc.ride_s = 0.0
+	var n: int = 0
+	while rc.calls == 0 and n < 80:
+		at.x += 4.0
+		left -= 4.0
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+		n += 1
+	_check(rc.calls == 1 and absf(float(n) * StoryTravel.TICK_S - RideCalls.RIDE_S) <= 0.5, "after %.1f s toward the marker the phone rings" % (n * StoryTravel.TICK_S))
+	_check(rc.last_id == "phuc_fame" and sr.toast_panel.visible and sr.toast_typer.body == String(RideCalls.CALLS[0]["lines"][0][1]), "Phúc, typed in the toast (%s)" % sr.toast_label.text)
+	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.said == 1 and (sr.get("_toasts") as Array).is_empty(), "the next line waits its turn, not in the queue")
+	sr.set("_toast_t", 0.0)
+	sr.toast_panel.visible = false
+	sr.phone.open()
+	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.said == 1 and not rc.current.is_empty() and (sr.get("_toasts") as Array).is_empty(), "the phone is open: the call waits")
+	sr.phone.close()
+	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.said == 2 and sr.toast_label.text.begins_with("Tèo: ") and sr.toast_typer.body == String(RideCalls.CALLS[0]["lines"][1][1]), "then the hero answers")
+	# a mission HUD: the call is over, nothing queued
+	var holder := Node.new()
+	fr.add_child(holder)
+	HudSlots.hold(holder)
+	sr.set("_toast_t", 0.0)
+	sr.toast_panel.visible = false
+	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.current.is_empty() and rc.said == 2 and (sr.get("_toasts") as Array).is_empty(), "a mission HUD ends the call")
+	HudSlots.drop(holder)
+	holder.free()
+	for i: int in 80:
+		at.x += 4.0
+		left -= 4.0
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.calls == 1, "one call per beat")
+	_check((sd.get("flags") as Dictionary).get(RideCalls.FLAG, []) == ["phuc_fame"] and String(RideCalls.pick(1, {}, rc.heard()).get("id", "")) == "mom_eat", "heard once, kept in the save's flags: the next one is Mẹ")
+	var d: Dictionary = sd.call("to_dict")
+	sd.call("from_dict", d)
+	_check(rc.heard() == ["phuc_fame"], "and it survives the save")
+	await _frames(5)
 
 
 func _part_f() -> void:

@@ -74,7 +74,7 @@ func _start() -> void:
 	if pf:
 		markers.track(pf.forklift, "prompt", "Xe nâng", 2.6)
 	_track_boss()
-	radio("Lấy con xe nâng cắm chìa lúc nãy kìa e, F lên xe. Nó đứng hình hay giơ càng lên là húc hông nó!", "Lên xe nâng [F]. Khi nó SƠ HỞ hoặc giơ càng, húc vào hông.", 6.0)
+	radio("Lấy con xe nâng lúc nãy kìa e! Nó giơ càng là húc hông nó.", "Lên xe nâng [F]. Khi nó SƠ HỞ hoặc giơ càng, húc vào hông.", 6.0)
 	if warm_on:
 		_begin_warmup()
 

@@ -30,7 +30,7 @@ const VOICE_DB: float = -10.0
 const SCRIPTS: Dictionary = {
 	"d1_stakeout": [
 		[9.0, "mr_t", "Chụp rõ mặt shipper đủ 3 cảnh là được. Đừng xông vào nha em.", "", true],
-		[24.0, "mr_t", "Bãi xe có bảo vệ đi tuần đó em. Thấy ổng thì núp phía bên kia xe.", "", true]],
+		[24.0, "mr_t", "Có bảo vệ đi tuần đó em. Thấy ổng thì núp bên kia xe.", "", true]],
 	"d1_chase": [
 		[12.0, "chu_bay", "Thằng mũ đỏ chạy về phía cổng Tây đó con! Lu đuổi không kịp!", ""]],
 	"d2_chase": [
@@ -47,14 +47,14 @@ const SCRIPTS: Dictionary = {
 	"d5_gunfight": [
 		[12.0, "anh_duy", "Za Mẫn deploy guard theo sprint đó e, hết wave là hết.", "Bắn hết đợt này là xong.", true]],
 	"d6_shop": [
-		[24.0, "anh_duy", "Cam quán push lên cloud của bả 5s một lần, a loop feed cũ rồi, e cứ diễn tự nhiên.", "Anh che camera rồi, cứ làm như nhân viên thật.", true],
-		[58.0, "phuc", "Tao ngồi quán cà phê đối diện nè. Bả cứ ngó ra cửa hoài, chắc đang chờ hàng.", ""]],
+		[24.0, "anh_duy", "Cam quán a loop feed cũ rồi, e cứ diễn tự nhiên.", "Anh che camera rồi, cứ làm như nhân viên thật.", true],
+		[58.0, "phuc", "Tao ngồi quán đối diện nè. Bả ngó ra cửa hoài, chờ hàng á.", ""]],
 	"d6_backroom": [
-		[4.0, "anh_duy", "Hộp nhạc trong đó hay tự kêu, con guard sẽ chạy lại tắt. Lúc nó quay lưng thì men tường trái ra két.", "Hộp nhạc kêu thì bảo vệ ra tắt: lúc đó đi sát tường trái ra két.", true],
-		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. E đứng sát rồi giữ E là xong.", "Đứng sát két, giữ E, anh lo phần mã.", true]],
+		[4.0, "anh_duy", "Hộp nhạc kêu là guard ra tắt. Lúc đó e lướt tường trái.", "Hộp nhạc kêu thì đi sát tường trái ra két.", true],
+		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. Em giữ phím E là xong.", "Đứng sát két, giữ E, anh lo phần mã.", true]],
 	"d6_boat": [
-		[16.0, "anh_duy", "Cano bả độ máy, top speed hơn e một xíu. Đừng nhả ga là bám được.", "Cano bà ta nhanh hơn chút, cứ giữ ga.", true],
-		[44.0, "phuc", "Tao đứng trên cầu thấy tụi mày nè! Phía trước có sà lan bắn pháo bông, coi chừng pháo lạc!", "", true]],
+		[16.0, "anh_duy", "Cano bả độ máy, top speed hơn e xíu. Đừng nhả ga.", "Cano bà ta nhanh hơn chút, cứ giữ ga.", true],
+		[44.0, "phuc", "Tao trên cầu nè! Sà lan phía trước bắn pháo, né pháo lạc!", "", true]],
 }
 
 var label: Label

@@ -20,6 +20,7 @@ extends RefCounted
 
 ## Story mission rank (the 31 ranked beats of StoryRank.MISSIONS).
 const MISSION: Dictionary = {"C": 40, "B": 70, "A": 110, "S": 160}
+const FEAT: int = 30   # W11 story2 (spec 3.2, 17.9)
 ## Side activity, first time at a rank (the difference to the rank paid before).
 const SIDE_FIRST: Dictionary = {"C": 100, "B": 180, "A": 280, "S": 400}
 ## Side activity, a finish that pays nothing new.

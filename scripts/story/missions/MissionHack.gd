@@ -137,7 +137,7 @@ func _start() -> void:
 	hack.lost.connect(_on_lost)
 	checkpoint = {}
 	_fresh_run(int(opts.get("seed", 5)))
-	radio("Ok e, terminal mở r, gõ tên process nào kill process đó, xong thì rm -rf. Lẹ lên, phòng cháy r!", "Gõ đúng tên tiến trình để xóa tool, trước khi khí chữa cháy xả.")
+	radio("Terminal mở r, gõ tên process nào là kill nó. Lẹ, cháy r!", "Gõ đúng tên tiến trình trước khi khí chữa cháy xả.")
 
 
 ## The start of the typing (the first run and every retry): full timer, fire stage 0, no breach done, at the desk.
@@ -343,7 +343,7 @@ func _breach() -> void:
 	play_cue("locker_slam", -2.0)
 	_door_cut()
 	if breaches_started == 1:
-		radio("Guard breach r e! Bỏ máy, xử tụi nó trước, progress a giữ cho.", "Bảo vệ vào! Đánh trước, máy vẫn giữ tiến độ.", 4.0)
+		radio("Guard breach r e! Xử tụi nó trước, progress a giữ cho.", "Bảo vệ vào! Đánh trước, máy vẫn giữ tiến độ.", 4.0)
 	else:
 		_shift_line()
 

@@ -19,9 +19,9 @@ func _start() -> void:
 		fight.add_wave(wave)
 	fight.start()
 	if String(beat.get("lair", "")) == "basement":
-		radio("Guard spawn ở cầu thang kìa e, dùng cover đi, đừng face tank.", "Núp sau tủ máy mà bắn.")
+		radio("Guard spawn ở cầu thang kìa e, núp đi, đừng face tank.", "Núp sau tủ máy mà bắn.")
 	else:
-		radio("Wave guard incoming e ơi, hold Ctrl núp sau thùng rồi pop ra bắn.", "Giữ Ctrl để núp, nhắm bắn từng đứa.")
+		radio("Wave guard incoming e ơi, núp sau thùng rồi pop ra bắn.", "Giữ Ctrl để núp, nhắm bắn từng đứa.")
 
 
 func _lair_tick(_dt: float) -> void:

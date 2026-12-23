@@ -142,7 +142,7 @@ func _start() -> void:
 		markers.track(c3, "prompt", "Thùng", 1.3)
 	_reset_dance()
 	_reset_events()
-	radio("Hàng fake đó e, destroy hết đi, cái hòm mấy ông kia khiêng cũng tính nha.", "Phá hết các thùng kính, cả cái hòm đang khiêng.")
+	radio("Hàng fake đó e, destroy hết đi, cái đang khiêng cũng tính.", "Phá hết các thùng kính, cả cái hòm đang khiêng.")
 	MusicDirector.warm(["mission_gunfight"])   # the track that comes back when the carriers drop their crate
 
 

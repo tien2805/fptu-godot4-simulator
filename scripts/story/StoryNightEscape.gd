@@ -126,6 +126,8 @@ func _report() -> void:
 
 ## w5-complete (gap G1): the results card of d4_escape, ranked on the catches only (the count on_horror_result uses: this
 ## run's or a saved earlier one's, the larger); null without a running story, with StoryRankCard.skip_all or unranked.
+## W11 story2 (review S2): like a mission's card: the rank and the feats are recorded before it, it shows the pay, the feat
+## lines and, after a rewind, CHƠI LẠI / QUAY VỀ TIẾN ĐỘ (they leave through the story, _hand_off never runs).
 func _make_rank_card() -> StoryRankCard:
 	var sd: Node = StoryUtil.director()
 	if StoryRankCard.skip_all or sd == null or not bool(sd.get("active")):
@@ -136,6 +138,11 @@ func _make_rank_card() -> StoryRankCard:
 	if ev.is_empty():
 		return null
 	var c: StoryRankCard = StoryRankCard.make(ev, String(StoryMissions.beat(id).get("title", "")), StoryRank.best(id))
+	sd.call("record_rank", id, String(ev["letter"]))
+	if int(sd.get("last_pay")) > 0:
+		c.line_texts.append("Thưởng: +%d Cóc Vàng" % int(sd.get("last_pay")))
+	c.extra_texts.append_array(Feats.card_lines(id, Feats.record(id, Feats.horror_stats(night, catches))))
+	c.actions = StoryRankCard.rewind_actions(sd, id)
 	c.manual = bool(_opts.get("manual_replay", false))   # tests close it themselves (skip / step)
 	return c
 

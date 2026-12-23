@@ -17,31 +17,31 @@
 class_name StoryVariants
 extends RefCounted
 
-const D1_BED_MR_T: String = "Sói Xám, Nguyễn Xiển... thầy ghi lại rồi. Em về nghỉ đi, {name}."
+const D1_BED_MR_T: String = "Sói Xám, Nguyễn Xiển... thầy ghi vô sổ điểm danh rồi. Em về nghỉ đi, {name}."
 const D1_BED_REPORTED: String = "Phúc khai tên cả đám shipper rồi. Danh sách thầy gửi em luôn, coi như bằng chứng số 2. Em về nghỉ đi, {name}."
 ## Phúc's texts after he was reported: the same news, no warmth. Unknown ones stay as they are (they carry the plot).
 ## Never a dN_morning beat's first text: cine_day_start shows that one as its subtitle, as written (a fixed cinematic).
 ## The key is the week stream's d1_bed text (it lands right after the report); before that stream it never matches.
 const PHUC_CURT: Dictionary = {
-	"Ê, đêm nay ở Nguyễn Xiển có đua đó. Mở điện thoại coi mục Việc phụ đi.": "Nguyễn Xiển đêm nay có đua. Tự coi Việc phụ.",
+	"Ê, đêm nay ở Nguyễn Xiển có đua đó. Coi mục Việc phụ đi, tao ở nhà cổ vũ bằng mồm.": "Nguyễn Xiển đêm nay có đua. Tự coi Việc phụ.",
 }
 ## Phúc's radio lines in Linh's voice (Day 6: the shop, the boat chase), keyed by his line.
 const LINH_FOR_PHUC: Dictionary = {
-	"Tao ngồi quán cà phê đối diện nè. Bả cứ ngó ra cửa hoài, chắc đang chờ hàng.":
-		"Mình ngồi quán cà phê đối diện. Bà chủ cứ ngó ra cửa, chắc đang chờ hàng.",
-	"Tao đứng trên cầu thấy tụi mày nè! Phía trước có sà lan bắn pháo bông, coi chừng pháo lạc!":
-		"Mình thấy các bạn từ trên cầu! Phía trước có sà lan bắn pháo bông, coi chừng pháo lạc!",
-	"Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Nhanh tay lên mày!":
-		"Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly nha. Phúc không tới, mình phụ bạn.",
-	"Bầy Sói tới! Tụi nó gọi \"như cũ\" là ly L, trà truyền thống, trân châu. Nhớ nha!":
-		"Bầy Sói tới! Tụi nó gọi \"như cũ\"... mà như cũ là gì vậy ta? Phúc mới biết.",
+	"Tao ngồi quán đối diện nè. Bả ngó ra cửa hoài, chờ hàng á.":
+		"Mình ngồi quán đối diện. Bà chủ ngó ra cửa hoài, chờ hàng.",
+	"Tao trên cầu nè! Sà lan phía trước bắn pháo, né pháo lạc!":
+		"Mình trên cầu nè! Sà lan phía trước bắn pháo, coi chừng nha!",
+	"Nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Lẹ mày!":
+		"Phúc bận rồi. Nhìn ly trên quầy, bấm [1] tới [4] nha.",
+	"Bầy Sói! \"Như cũ\" là ly L, trà truyền thống, trân châu.":
+		"Bầy Sói gọi \"như cũ\"... mà như cũ là gì ta? Phúc mới biết.",
 	"Tan ca rồi, khách vô ào ào kìa. Lẹ tay lên!":
 		"Tan ca rồi, khách vô đông lắm. Nhanh lên nha!",
 }
 ## The shop's ticket hint for the biker when Linh is on the radio (no explanation, on any difficulty).
 const SHOP_HINT_LINH: String = "Như cũ là gì ta... hồi đó Phúc biết."
 ## The tracker in the suitcase: Anh Duy at the start of the parking deck (mission seconds, the StoryRadio row form).
-const TRACKER_LINE: Array = [1.0, "anh_duy", "Vali tiền có gắn định vị. Tụi nó biết mình tới rồi, có thêm một đứa đang chờ.",
+const TRACKER_LINE: Array = [1.0, "anh_duy", "Vali có gắn định vị. Tụi nó biết mình tới, thêm một đứa kìa.",
 	"Nhận tiền là bị theo dõi đó."]
 ## Dễ: the deck is unchanged (no extra rider), so the line does not promise one.
 const TRACKER_LINE_EASY: Array = [1.0, "anh_duy", "Vali tiền có gắn định vị. Tụi nó biết mình tới rồi.", "Nhận tiền là bị theo dõi đó."]

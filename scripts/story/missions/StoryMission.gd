@@ -101,6 +101,8 @@ var _card_ctl: bool = true               # the player's controls_enabled before 
 var _card_bike: PlayerBike = null        # the ridden bike the card locked, and its lock before
 var _card_bike_was: bool = false
 var revives: int = 0                     # w9-allies: Chí cốt revives in this mission (tests)
+var feats_new: Array[Dictionary] = []    # W11 story2: the feats this run earned (Feats.record)
+var _tally_combat: PlayerCombat = null   # W11 story2: counters / finishers / sprint_s go into stats for the feats
 var _revive_combat: PlayerCombat = null
 
 
@@ -132,6 +134,7 @@ func begin() -> void:
 	_radio_retry = false
 	_start()
 	_hook_revive()
+	_hook_tally()
 	StealthTrace.attach(self)   # w9-allies: Trace
 
 
@@ -208,13 +211,15 @@ func finish(info: Dictionary = {}) -> void:
 	if state != "running":
 		return
 	state = "done"
-	_end()
 	var id: String = String(beat.get("id", ""))
+	stats.merge(Feats.probe(self, id), true)   # before _end(): the engines are still there
+	_end()
 	StoryFail.clear_fails(id)
 	var hs: int = _headshots_now() - _hs0
 	if hs > 0:
 		stats["headshots"] = hs
 	rank_eval = StoryRank.evaluate(id, stats, info)
+	feats_new = Feats.record(id, stats, info)
 	if rank_eval.is_empty():
 		done.emit(info)
 		return
@@ -233,11 +238,14 @@ func finish(info: Dictionary = {}) -> void:
 	rank_card = StoryRankCard.make(rank_eval, String(beat.get("title", "")), best_before)
 	if sd != null and int(sd.get("last_pay")) > 0:   # w8-world: what record_rank just paid (StoryDirector.last_pay)
 		rank_card.line_texts.append("Thưởng: +%d Cóc Vàng" % int(sd.get("last_pay")))
-	add_child(rank_card)
+	rank_card.extra_texts.append_array(Feats.card_lines(id, feats_new))
 	if manual or bool(opts.get("manual_replay", false)):
 		rank_card.manual = true
+		add_child(rank_card)
 		done.emit(out)
 		return
+	rank_card.actions = StoryRankCard.rewind_actions(sd, id)   # W11 story2: CHƠI LẠI / QUAY VỀ TIẾN ĐỘ after a rewind
+	add_child(rank_card)
 	_freeze_under_card(true)
 	rank_card.closed.connect(func() -> void:
 		_freeze_under_card(false)
@@ -269,6 +277,7 @@ func _end() -> void:
 	if _revive_combat != null and is_instance_valid(_revive_combat) and _revive_combat.down.is_connected(_on_player_down):
 		_revive_combat.down.disconnect(_on_player_down)
 	_revive_combat = null
+	_unhook_tally()
 	_lock_weapons(false)
 	if player and is_instance_valid(player):
 		player.combat_speed_cap = INF
@@ -299,6 +308,8 @@ func advance(dt: float) -> void:
 	clock += dt
 	if replay == null:
 		stats["time"] = float(stats.get("time", 0.0)) + dt
+		if player and is_instance_valid(player) and player.is_sprinting and player.horizontal_speed > 0.5:
+			stats["sprint_s"] = float(stats.get("sprint_s", 0.0)) + dt
 	_sample_hp()
 	while _radio_retry and _radio_i < _radio_script.size() and not StoryRadio.keep_on_retry(_radio_script[_radio_i]):
 		_radio_i += 1
@@ -390,6 +401,30 @@ func _on_player_down() -> void:
 	stats["revives"] = revives
 	popup(T_REVIVE, 2.5, PINK)
 	radio_as("phuc", "Ê dậy! Tao đỡ mày rồi, hôm nay hết lượt nha.", "", 3.5)
+
+
+# ----- W11 story2: the base tallies the feats read -----
+func _hook_tally() -> void:
+	var c: Variant = roam.get("combat") if roam and is_instance_valid(roam) and "combat" in roam else null
+	if c is PlayerCombat and _tally_combat == null:
+		_tally_combat = c
+		_tally_combat.countered.connect(_on_tally_counter)
+		_tally_combat.finisher.connect(_on_tally_finisher)
+
+
+func _unhook_tally() -> void:
+	if _tally_combat != null and is_instance_valid(_tally_combat) and _tally_combat.countered.is_connected(_on_tally_counter):
+		_tally_combat.countered.disconnect(_on_tally_counter)
+		_tally_combat.finisher.disconnect(_on_tally_finisher)
+	_tally_combat = null
+
+
+func _on_tally_counter(_e: Node3D) -> void:
+	add_stat("counters")
+
+
+func _on_tally_finisher(_e: Node3D) -> void:
+	add_stat("finishers")
 
 
 func _reset() -> void:

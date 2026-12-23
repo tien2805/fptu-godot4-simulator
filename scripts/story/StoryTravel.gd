@@ -29,6 +29,7 @@
 #     countdown pays the same minutes, never below its warning time). The minutes are kept in the story flags
 #     (CLOCK_FLAG: [day, preset, minutes]) and count for that story day and preset only, so the clock keeps them through
 #     a cinematic's preset switch and a rebuilt world, and never runs backwards within a day.
+#   - the ride calls (Wave 11, RideCalls.gd): tick() feeds it; after 8 s of riding toward the marker somebody phones.
 # Cost: _process sets the beam scale (one distance, no allocation); the checks run every TICK_S; RouteGuide's own
 # per-frame work is its chevron pool (20 instances) and one BikeRoute.project over a PROJECT_WINDOW m window.
 class_name StoryTravel
@@ -144,6 +145,7 @@ var story: StoryRoam
 var director: Node
 var nav: RoadNav
 var guide: RouteGuide
+var calls: RideCalls                      # W11 story2: the phone rings on the way
 var route: BikeRoute = null
 ## The beat id the route leads to ("" = no story marker) and its marker spot.
 var target: String = ""
@@ -211,6 +213,8 @@ func setup(r: Node3D, s: StoryRoam, d: Node) -> void:
 	guide.setup({"path": null, "bike": _bike, "roam": roam, "s_fn": _route_s, "floor_fn": floor_at, "pos_fn": _pos, "turns": false,
 		"chev_scale": CHEV_SCALE, "chev_near": CHEV_NEAR_M, "chev_full": CHEV_FULL_M, "chev_energy": CHEV_ENERGY})
 	guide.set_hud_visible(false)
+	calls = RideCalls.new()
+	calls.setup(story, director)
 	_build_ui()
 	if story.phone:
 		story.phone.travel = self
@@ -377,6 +381,7 @@ func tick() -> void:
 	var id: String = target_id()
 	if id != target or (id != "" and marker_of(id) != _marker):
 		_set_target(id)
+	calls.tick(TICK_S, pp, id, pp.distance_to(_goal) if id != "" else 0.0, bool(roam.get("mounted")))
 	var dark: int = 1 if RoamTraffic.is_dark_preset(String(roam.get("tod_preset"))) else 0
 	if dark != _beam_dark and _beam_mat != null:
 		_beam_dark = dark
