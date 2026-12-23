@@ -408,6 +408,11 @@ func _hud_checks() -> void:
 	await _shift(2)
 	await _press(KEY_C)
 	_check(stage.is_cctv and (stage.cctv_panel as Control).visible, "[C] opens the CCTV")
+	stage._inspect_station(0)
+	var pin: float = stage.cctv_left
+	stage.tick(0.1)
+	_check(float(stage.cctv_left) < pin, "the battery drains behind an open inspect window too")
+	stage._on_close_inspect()
 	stage.cctv_left = 0.001
 	stage.tick(0.01)
 	stage._tick_hud(0.0)

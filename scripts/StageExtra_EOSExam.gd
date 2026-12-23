@@ -1046,7 +1046,7 @@ func tick(delta: float) -> void:
 	time_left -= delta
 	_update_tells(delta, STAGE_TIME - time_left)
 	_update_decoys(delta)
-	if is_cctv and not inspect_panel.visible:
+	if is_cctv:                              # also behind an open inspect window: the room can be watched around it
 		cctv_left = maxf(0.0, cctv_left - delta)
 		if cctv_left <= 0.0:
 			_toggle_cctv()
