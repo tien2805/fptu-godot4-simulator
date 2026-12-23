@@ -43,7 +43,8 @@ const MISSIONS: Dictionary = {"typing": "d7_typing", "dark": "d7_boss2", "saber"
 const CARD_FLAGS: Array[String] = ["soi_xam_back_card", "alexander_back_card", "za_man_back_card", "van_lo_card"]
 
 var MAX_TRIES: int = 8
-var TMP: String = "user://sim_day7_%d.cfg" % OS.get_process_id()
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+var TMP: String = TmpUser.file("sim_day7.cfg")
 var rng := RandomNumberGenerator.new()
 ## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
 ## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
@@ -127,7 +128,7 @@ func _run_all() -> void:
 		print("SIM d7 %s CLOCK: the missions' mean times add up to %.0f s of the 08:00 clock's %.0f s" % [tag, total_t, Day7Clock.START_S])
 	StoryTower.test_opts = {}
 	Difficulty.set_easy(false)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
+	TmpUser.cleanup()
 	finished = true
 	quit(0)
 

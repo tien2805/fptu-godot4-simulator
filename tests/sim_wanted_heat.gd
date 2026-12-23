@@ -15,6 +15,8 @@
 #   the perks (PERKS_ALL=1 every perk on).
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+
 const RIDE_S: float = 300.0
 const WRONG_P: float = 0.15
 const CARE: Vector2 = Vector2(0.55, 1.0)
@@ -72,6 +74,7 @@ func _run() -> void:
 		await _ride_one(seed0 + m)
 	_summary()
 	Difficulty.set_easy(false)
+	TmpUser.cleanup()
 	quit(0)
 
 
@@ -97,7 +100,7 @@ func _course(a: Vector2, b: Vector2) -> DriftCourse:
 
 
 func _ride_one(sd: int) -> void:
-	Progress.path = "user://sim_wanted_heat_%d.cfg" % sd   # a fresh ledger (an empty wallet: a catch is a bust)
+	Progress.path = TmpUser.file("sim_wanted_heat_%d.cfg" % sd)   # a fresh ledger (an empty wallet: a catch is a bust)
 	Progress.reset_for_test()
 	fr = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate()
 	fr.set("crowd_enabled", true)
@@ -190,7 +193,6 @@ func _ride_one(sd: int) -> void:
 	fr.queue_free()
 	fr = null
 	await _frames(5)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path))
 
 
 func _place(c: DriftCourse, s: float) -> void:
