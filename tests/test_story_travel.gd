@@ -558,6 +558,26 @@ func _part_g() -> void:
 		left -= 1.0
 		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
 	_check(rc.calls == 0, "nearly there: nobody rings")
+	# review M4: no call over a street fight, none while the phone is open (it waited in the queue and popped up later)
+	left = 3000.0
+	for hold: String in ["fight", "phone"]:
+		rc.ride_s = 0.0
+		var pc: PlayerCombat = null
+		if hold == "fight":
+			pc = PlayerCombat.new()              # this roam has none (mayhem off)
+			pc.fight_active = true
+			fr.set("combat", pc)
+		else:
+			sr.phone.open()
+		for i: int in 60:
+			at.x += 4.0
+			left -= 4.0
+			rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+		_check(rc.calls == 0 and (sr.get("_toasts") as Array).is_empty(), "%s: nobody rings, nothing is queued" % hold)
+		fr.set("combat", null)
+		if pc:
+			pc.free()
+		sr.phone.close()
 	left = 3000.0
 	rc.ride_s = 0.0
 	var n: int = 0
@@ -572,6 +592,10 @@ func _part_g() -> void:
 	_check(rc.said == 1 and (sr.get("_toasts") as Array).is_empty(), "the next line waits its turn, not in the queue")
 	sr.set("_toast_t", 0.0)
 	sr.toast_panel.visible = false
+	sr.phone.open()
+	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.said == 1 and not rc.current.is_empty() and (sr.get("_toasts") as Array).is_empty(), "the phone is open: the call waits")
+	sr.phone.close()
 	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
 	_check(rc.said == 2 and sr.toast_label.text.begins_with("Tèo: ") and sr.toast_typer.body == String(RideCalls.CALLS[0]["lines"][1][1]), "then the hero answers")
 	# a mission HUD: the call is over, nothing queued

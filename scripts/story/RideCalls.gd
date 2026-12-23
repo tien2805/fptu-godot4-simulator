@@ -5,8 +5,10 @@
 # the wrong number. The lines go one at a time through StoryRoam.toast (the phone buzzes for the first, CUE only types the
 # others with the speaker's voice), each when the one before is gone and nothing else waits there.
 #   - at most one call per beat, each call once per playthrough (story flag FLAG: the ids heard), none left = silence;
-#   - never over a mission HUD: a mission, a side activity, a cinematic, HudSlots.quiet() or wanted stars hold the call,
-#     and end one that is running (nothing of it is queued, so nothing pops up later);
+#   - never over a mission HUD: a mission, a side activity, a cinematic, HudSlots.quiet(), a street fight or wanted stars
+#     hold the call, and end one that is running;
+#   - while the phone is open the call waits (its next line too): a line is only handed to the toast when it can show at
+#     once, so nothing of a call is ever queued and pops up later;
 #   - Phúc never calls once he was reported (choices.phuc == "report").
 class_name RideCalls
 extends RefCounted
@@ -98,9 +100,12 @@ func heard() -> Array:
 	return v if v is Array else []
 
 
-## A call may start or go on: plain story free roam, no stars.
+## A call may start or go on: plain story free roam, no fight, no stars.
 func allowed() -> bool:
 	if story.travel == null or not story.travel.guidance_allowed() or HudSlots.quiet():
+		return false
+	var c: Variant = story.roam.get("combat")
+	if c != null and is_instance_valid(c) and bool(c.get("fight_active")):
 		return false
 	var w: Variant = story.roam.get("wanted")
 	return w == null or not is_instance_valid(w) or String(w.get("state")) == "free"
@@ -114,6 +119,8 @@ func tick(dt: float, pp: Vector2, target: String, left: float, mounted: bool) ->
 		_hang_up()
 		ride_s = 0.0
 		return
+	if story.phone != null and story.phone.is_open():
+		return                               # looking at the phone: the count and the call wait
 	if not current.is_empty():
 		_next_line()
 		return
