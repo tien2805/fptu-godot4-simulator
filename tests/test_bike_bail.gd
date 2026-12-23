@@ -169,6 +169,11 @@ func _wheelie() -> void:
 	fr.set("dismount_refusal", "x")
 	_check(not rf.bail_ok(), "a chase that forbids getting off: no bail")
 	fr.set("dismount_refusal", "")
+	var put := SideRace.new()                # as the sims put one in, without StorySideActivities
+	fr.add_child(put)
+	_check(rf.wheelie_ok() and not rf.bail_ok() and not p.call("_open_roam"), "a race put into the roam directly counts too")
+	put.free()
+	_check(rf.bail_ok(), "... until it is gone")
 	race.free()
 	other.free()
 
@@ -201,12 +206,19 @@ func _bail() -> void:
 	var flip: float = 0.0
 	var bad: bool = false
 	var fly: int = 0
+	var head: float = INF                    # the head's nearest to the wall's face
+	var cam_d: float = INF
 	while rf.bail_state == "fly" and fly < 200:
 		fly += 1
 		await physics_frame
 		top = maxf(top, p.global_position.y - AT.y)
 		flip = minf(flip, p.model.rotation.x)
 		bad = bad or _in_box(w)
+		if bool(p.cam_rig.call("_resolve_bones")):
+			head = minf(head, (p.cam_rig.call("_bone_point", 0) as Vector3).z - (AT.z - 15.0))
+		if fly > 5:
+			cam_d = minf(cam_d, p.cam_rig.dist)
+	_check(head > -0.05 and cam_d > 1.5, "he bounces off it: his head stays out of the wall (%.2f m), the camera back (%.1f m)" % [head, cam_d])
 	_check(top > 1.4 and flip < -5.5 and not bad and p.move_state == "SPLAT" and p.model.position == Vector3.ZERO,
 		"an arc with a flip into the splat (%.1f m, %.1f rad, %d ticks), never inside the wall" % [top, flip, fly])
 	await ticks(30)

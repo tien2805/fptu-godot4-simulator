@@ -189,6 +189,9 @@ var _mantle_dir: Vector3 = Vector3.ZERO
 var _fly_v: Vector3 = Vector3.ZERO
 var _fly_total: float = 1.0
 const FLY_MAX_S: float = 4.0
+const FLY_BOUNCE: float = 0.3             # of the speed into a wall, back off it
+const FLY_BOUNCE_MIN: float = 2.4
+const ACTIVITIES: Array[StringName] = [&"SideRace", &"SideDelivery", &"SideTakedown", &"SideVovinam", &"BikeChase", &"DriftDuel"]
 var _slide_dir: Vector3 = Vector3.ZERO
 var _slide_speed: float = 0.0
 var _slide_cd: float = 0.0
@@ -842,11 +845,23 @@ func _open_roam() -> bool:
 		return false
 	if HudSlots.quiet() or _set_in(r, "cine_player"):
 		return false
-	var sa: Variant = r.get("side_activities")
-	if is_instance_valid(sa) and _set_in(sa, "current"):
+	if activity_in(r) != null:
 		return false
 	var ev: Node = r.get_node_or_null(^"RoamEvents")
 	return ev == null or not ("cur" in ev) or int(ev.get("cur")) < 0
+
+
+## The side activity or bike chase running in the roam r, null = none: the one StorySideActivities started, or one put
+## into the roam directly (a mission's chase, the sims).
+static func activity_in(r: Node) -> Node:
+	var sa: Variant = r.get("side_activities")
+	if is_instance_valid(sa) and _set_in(sa, "current"):
+		return (sa as Object).get("current") as Node
+	for n: Node in r.get_children():
+		var sc: Script = n.get_script() as Script
+		if sc != null and ACTIVITIES.has(sc.get_global_name()) and not n.is_queued_for_deletion():
+			return n
+	return null
 
 
 ## true when o has the property and it holds something alive.
@@ -1103,6 +1118,8 @@ func _fly(delta: float) -> void:
 	velocity.y -= GRAVITY * delta
 	move_and_slide()
 	_peak_y = maxf(_peak_y, global_position.y)
+	if is_on_wall():
+		_fly_bounce(get_wall_normal())
 	if model:                                # one forward flip about the body's middle
 		var mid := Vector3(0.0, BODY_H * 0.5, 0.0)
 		model.rotation.x = -TAU * smoothstep(0.0, 1.0, minf(1.0, _state_t / _fly_total))
@@ -1124,6 +1141,19 @@ func _fly(delta: float) -> void:
 			cam_rig.dip("SPLAT")
 		landings.append(move_state)
 		landed.emit(move_state, drop)
+
+
+## Against something the rest of the arc does not clear: he bounces off it (the flip would turn his head into the wall).
+func _fly_bounce(n: Vector3) -> void:
+	var flat := Vector3(n.x, 0.0, n.z).normalized()
+	var v := Vector3(_fly_v.x, 0.0, _fly_v.z)
+	if flat.length_squared() < 0.5 or v.dot(flat) >= 0.0:
+		return
+	var rise: float = velocity.y * velocity.y / (2.0 * GRAVITY) if velocity.y > 0.0 else 0.0
+	if rise > 0.05 and not test_move(global_transform.translated(Vector3(0.0, rise, 0.0)), -flat * 0.5):
+		return
+	v = v.bounce(flat) * FLY_BOUNCE
+	_fly_v = v + flat * maxf(0.0, FLY_BOUNCE_MIN - v.dot(flat))
 
 
 ## The full capsule fits where the body is (people do not count: they move out of the way).

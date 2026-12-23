@@ -163,9 +163,7 @@ func _open_ride() -> bool:
 
 
 func _activity() -> Node:
-	var sa: Variant = roam.get("side_activities")
-	var cur: Variant = (sa as Object).get("current") if is_instance_valid(sa) else null
-	return cur as Node if is_instance_valid(cur) else null
+	return ThirdPersonController.activity_in(roam)
 
 
 func wheelie_ok() -> bool:
@@ -200,6 +198,8 @@ func _on_bail(dir: Vector3, speed: float, normal: Vector3) -> bool:
 	_down_t = 0.0
 	_bail_from = bike.global_position
 	p.add_collision_exception_with(bike)
+	if p.cam_ray:
+		p.cam_ray.add_exception(bike)            # the bike lies between him and the camera
 	bike.process_mode = Node.PROCESS_MODE_INHERIT
 	bike.start_bail_slide(dir, speed, normal)
 	p.fling(dir * clampf(speed * BAIL_FLY_K, BAIL_FLY_MIN, BAIL_FLY_MAX) + Vector3.UP * (BAIL_UP_LOW if _water_ahead(dir) else BAIL_UP))
@@ -295,6 +295,8 @@ func _end_bail(p: ThirdPersonController) -> void:
 	set_physics_process(false)
 	set_process_unhandled_input(false)
 	p.remove_collision_exception_with(bike)
+	if p.cam_ray:
+		p.cam_ray.remove_exception(bike)
 	bike.end_bail()
 	if not bool(roam.get("mounted")):
 		bike.process_mode = Node.PROCESS_MODE_DISABLED   # parked, as after every dismount
