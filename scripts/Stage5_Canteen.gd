@@ -65,10 +65,10 @@ const LEVELS: Array[Dictionary] = [
 		"patience": [25.0, 37.0, 51.0], "next_patience": 38.0},
 	{"tickets": 4, "time": 76.0, "walkers": 14, "soup": true, "notes": 3, "stack": 1, "vip": false,
 		"patience": [28.0, 43.0, 57.0], "next_patience": 42.0},
-	{"tickets": 5, "time": 92.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": false,
-		"patience": [41.0, 60.0, 80.0], "next_patience": 60.0},
-	{"tickets": 5, "time": 86.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": true,
-		"patience": [38.0, 52.0, 70.0], "next_patience": 54.0},
+	{"tickets": 5, "time": 96.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": false,
+		"patience": [45.0, 66.0, 88.0], "next_patience": 66.0},
+	{"tickets": 5, "time": 90.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": true,
+		"patience": [42.0, 57.0, 77.0], "next_patience": 59.0},
 ]
 const VIP_S: float = 20.0
 const VIP_AT: int = 3                    # Mr.T's place in the queue: he sits down when the first ticket closes
