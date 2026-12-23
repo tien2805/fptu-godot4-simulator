@@ -323,6 +323,14 @@ func refresh() -> void:
 		b.pressed.connect(_pick.bind(i))
 		list_box.add_child(b)
 	_show_sel()
+	_scroll_to_sel.call_deferred()
+
+
+## Keeps the selected row in view (w11-shops2: the clothes and the online market have long lists).
+func _scroll_to_sel() -> void:
+	if not _open or sel >= list_box.get_child_count():
+		return
+	(list_box.get_parent() as ScrollContainer).ensure_control_visible(list_box.get_child(sel) as Control)
 
 
 func _pick(i: int) -> void:

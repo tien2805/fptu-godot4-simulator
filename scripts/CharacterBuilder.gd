@@ -672,7 +672,12 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 		var clip: String = String(opts.get("clip", ""))
 		if clip != "":
 			an.play(clip)
+	# w11-shops2: the bought outfit of the seated rider (SideRewards.apply_rider puts Outfits.look in "wear")
+	if opts.get("wear") is Dictionary:
+		WearKit.dress(root, opts["wear"], String(opts.get("clip", "")) == "ride")
 	return root
+
+
 
 ## Mặt vải thứ hai/ba trên thân mô hình (áo vest, cà vạt, áo gi-lê): giữ màu gốc nhưng theo phong cách toon
 static func _rig_extra_mat(src: Material, outfit: Dictionary, idx: int) -> Material:

@@ -150,8 +150,13 @@ static func build(parent: Node3D, pos: Vector3, opts: Dictionary, rig: Dictionar
 	hm.mesh = hair_mesh(covered_style(style) if covered else style, k, true, covered)
 	hm.material_override = hair_material(hair_idx)
 	head.add_child(hm)
+	var glasses: Array = []
 	if bool(outfit.get("glasses", false)):
+		var n0: int = head.get_child_count()
 		_build_glasses(head, k)
+		glasses = head.get_children().slice(n0)
+	# w11-shops2: what WearKit needs to change the hat, the hair under it and the glasses later
+	head.set_meta("wear", {"k": k, "style": style, "hair": hair_idx, "glasses": glasses})
 	if covered:
 		var fit := Node3D.new()
 		fit.name = "HatFit"

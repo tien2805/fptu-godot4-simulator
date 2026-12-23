@@ -4,7 +4,8 @@
 #   DISHES  id -> {name, price, heal (-1 = full), buff ("" = none, else a BUFFS id), carry, desc}
 #   BUFFS   id -> {name, secs, desc}; the numbers live in Perks.TABLE (rows "buff.<id>"), held by Buffs while they last
 #   GARAGE  [{id, name, price, kind ("tier", "underglow", "horn", "paint"), ...}] in the panel's order
-#   PLACES  [{id, name, kind ("food", "garage"), at (a map Vector2 or a named anchor), sells, style}]
+#   PLACES  [{id, name, kind ("food", "garage", "clothes", "booth", "toys"), at (a map Vector2 or a named anchor), sells, style}]
+#   Wave 11 (stream shops2): the clothes are Outfits.LIST / HATS, the toys ShopData.TOYS, the room's things DecorShop.ITEMS.
 # Shop names come from StreetNames (spec 18.3) and from nowhere else: name_ok() is checked by tests/test_shops.gd.
 # Buff values: no tuned number moves more than 10 % (spec 12.1 "capped at 10 % on tuned numbers", and the Perks cap of
 # 15 % with every source stacked), so the food buffs are +10 % (or -10 % damage taken, +10 max health) everywhere, and
@@ -17,6 +18,8 @@ const BUS_FARE: int = 10
 const STALL_PRICE_KEY: String = "stall_price"
 const GARAGE_PRICE_KEY: String = "garage_price"
 const GARAGE_SLOGAN: String = "vá lốp lấy liền, độ pô lấy tiếng"
+const CLOTHES_SLOGAN: String = "hàng thùng chọn lọc"
+const BOOTH_SLOGAN: String = "phòng thử đồ"
 
 ## The thirteen dishes (spec 12.1). heal -1 = full health. carry: can be bought "mang đi" (three bag slots). Every dish
 ## has a buff (the coordinator's call on review S10: a fight starts at full health, so heal alone is useless): the five
@@ -117,6 +120,9 @@ const PLACES: Array[Dictionary] = [
 	{"id": "coc_mart", "name": "Cóc Mart 24h", "kind": "food", "at": "campus_shop", "sells": ["quai_thu", "chich_dau", "mi_tron", "banh_bao"], "style": "counter", "color": "#FF4FA3"},
 	{"id": "garage_corridor", "name": "Tiệm Sửa Xe Tư Lốp", "kind": "garage", "at": Vector2(2153.8, 369.9), "style": "garage", "color": "#3FF2FF"},
 	{"id": "garage_home", "name": "Tiệm Sửa Xe Tư Lốp", "kind": "garage", "at": Vector2(3626.0, -490.0), "style": "garage", "color": "#3FF2FF"},
+	# Wave 11 (spec 12.4, 12.5), after the others so the twelve old places keep their spots
+	{"id": "si_tuyen", "name": "Shop Đồ Si Tuyển", "kind": "clothes", "at": Vector2(3022.9, -391.6), "style": "clothes", "color": "#FF6FB5"},
+	{"id": "fitting_booth", "name": "Shop Đồ Si Tuyển", "kind": "booth", "at": Vector2(3568.0, -231.0), "style": "booth", "color": "#FF6FB5"},
 ]
 
 ## The driver's announcements on the bus card (spec 12.3), one picked per ride.
