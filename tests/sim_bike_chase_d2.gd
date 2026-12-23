@@ -99,7 +99,6 @@ func _initialize() -> void:
 	roam.set("crowd_enabled", false)
 	roam.set("mayhem_enabled", false)
 	root.add_child(roam)
-	roam.call("set_time_of_day", "night")
 	physics_frame.connect(_on_physics)
 
 
@@ -163,6 +162,8 @@ func _on_physics() -> void:
 	frames += 1
 	match phase:
 		"settle":
+			if frames == 1:
+				roam.call("set_time_of_day", "night")   # W11: not before the roam is in the tree
 			if frames == 150:
 				_start_run()
 		"run":

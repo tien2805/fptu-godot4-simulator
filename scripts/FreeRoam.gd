@@ -1283,6 +1283,7 @@ func roam_music() -> void:
 
 
 func _music_director() -> Node:
+	if not is_inside_tree(): return null   # W11 fixes: set_time_of_day before the tree (sim_bike_chase_d2)
 	var fx: Node = get_node_or_null("/root/GameFX")
 	return fx.get("music") if fx else null
 
