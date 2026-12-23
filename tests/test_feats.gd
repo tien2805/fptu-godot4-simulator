@@ -13,7 +13,7 @@
 #   F  the "before rewind" backup belongs to one story (review B1): another story's is never offered or restored, new_story
 #      and a rewind that needs its place move it to the dated folder; saves from before the story ids.
 #   G  the real progress survives every order of rewinds, replays and restarts (reviews B2, M6): a poorer run to the same
-#      beat never takes its place, CHƠI LẠI writes neither the backup nor a dated copy.
+#      beat never takes its place, CHƠI LẠI writes neither the backup nor a dated copy; QUAY VỀ keeps the backup until the story runs (M5).
 # Run:  bash tools/gdtest.sh tests/test_feats.gd
 extends SceneTree
 
@@ -42,6 +42,12 @@ class FakeHost extends Node3D:
 	var combat: PlayerCombat = null
 	var weapons: WeaponDirector = null
 	var mounted: bool = false
+
+
+## A director whose story does not start.
+class FlakyDirector extends "res://scripts/story/StoryDirector.gd":
+	func continue_story() -> bool:
+		return false
 
 
 class ChaseProbe extends StoryMission:
@@ -544,3 +550,11 @@ func _part_g() -> void:
 	StoryChapters.backup_path = TmpUser.root_dir() + "/no_such_dir/backup.cfg"
 	_check(not StoryChapters.rewind(sd, "d1_brawl") and _is_rich(sd.call("to_dict")) and _is_rich(_read(String(sd.get("save_path")))), "no backup possible: no rewind")
 	StoryChapters.backup_path = good
+	# the backup goes only once the restored story runs (review M5)
+	StoryChapters.rewind(sd, "d1_brawl")
+	var flaky := FlakyDirector.new()
+	flaky.save_path = String(sd.get("save_path"))
+	_check(not StoryChapters.restore_backup(flaky) and _is_rich(_backup()), "the story did not start: the backup is still there")
+	flaky.free()
+	_check(StoryChapters.has_backup(sd) and StoryChapters.restore_backup(sd) and _is_rich(sd.call("to_dict")) and not StoryChapters.has_backup(sd),
+		"the second try works, then it is used up")

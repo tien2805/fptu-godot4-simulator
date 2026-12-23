@@ -589,7 +589,8 @@ static func rewind(sd: Node, id: String, from_card: bool = false) -> bool:
 	return bool(sd.call("continue_story"))
 
 
-## "QUAY VỀ TIẾN ĐỘ TRƯỚC KHI TUA": the backup becomes the save again (and is removed), then the story continues.
+## "QUAY VỀ TIẾN ĐỘ TRƯỚC KHI TUA": the backup becomes the save again and the story continues from it. The backup is only
+## removed once the story runs (review M5), a finished one once its save reads back; until then it can be tried again.
 static func restore_backup(sd: Node) -> bool:
 	if not has_backup(sd):
 		return false
@@ -601,12 +602,13 @@ static func restore_backup(sd: Node) -> bool:
 	# under its own name before the backup takes its place, never overwritten
 	if not bool(sd.call("replace_save_from", backup_path)):
 		return false
-	_drop_backup()
 	last_restore_finished = String((sd.call("read_save", save) as Dictionary).get("ending", "")) != ""
 	if last_restore_finished:
 		sd.call("reset_state")   # a finished story (ending C) is back as the save; it does not continue (Chọn cảnh rewinds it)
-		return true
-	return bool(sd.call("continue_story"))
+	elif not bool(sd.call("continue_story")):
+		return false
+	_drop_backup()
+	return true
 
 
 # ---------------------------------------------------------------------------
