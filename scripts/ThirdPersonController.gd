@@ -39,8 +39,9 @@
 # a mission, an activity, a substory, a cinematic, a fight, while held, in Phòng 0611, with the map or the phone open).
 #   MANTLE  a jump press while moving into a still obstacle 0.5-2.0 m high with 0.6 m of floor on top: MANTLE_S up and over,
 #           swept with move_and_collide (blocked = a fall from where he is, never inside anything);
-#   SLIDE   [Ctrl] at a sprint: SLIDE_S at the speed he had, the capsule SLIDE_H high (passes under 1.1 m, a sprint hit for
-#           the pedestrians). He stands up only where the full capsule fits; under a low roof he crawls on.
+#   SLIDE   [X] or [Ctrl] at a sprint ([Shift]+[Ctrl] may switch the input method, so the hints name [X]): SLIDE_S at the
+#           speed he had, the capsule SLIDE_H high (passes under 1.1 m, a sprint hit for the pedestrians). He stands up only
+#           where the full capsule fits; under a low roof he crawls on.
 #   FLY     fling(vel): off the bike in a bail (RideFeel): a ballistic arc with one forward flip through the physics, then
 #           the harmless SPLAT.
 # The free-roam sprint lasts ROAM_STAMINA_S (restart above ROAM_RESUME); everywhere else STAMINA_MAX_S / STAMINA_RESUME.
@@ -290,6 +291,7 @@ func _ensure_input_map() -> void:
 		"move_right": [KEY_D, KEY_RIGHT],
 		"sprint": [KEY_SHIFT],
 		"walk": [KEY_CTRL],
+		"slide": [KEY_X],
 		"jump": [KEY_SPACE]
 	}
 	for action: String in bindings.keys():
@@ -401,7 +403,7 @@ func _physics_process(delta: float) -> void:
 				_jump_buffer_t = JUMP_BUFFER
 	jump_override = false
 	_slide_cd = maxf(0.0, _slide_cd - delta)
-	if slide_override or (controls_enabled and InputMap.has_action("walk") and Input.is_action_just_pressed("walk")):
+	if slide_override or (controls_enabled and (_just_pressed("slide") or _just_pressed("walk"))):
 		_try_slide()
 	slide_override = false
 	_gate_t -= delta
@@ -512,6 +514,10 @@ func _scale_look(yaw0: float, pitch0: float) -> void:
 	if k < 0.999:
 		yaw = yaw0 + (yaw - yaw0) * k
 		pitch = clampf(pitch0 + (pitch - pitch0) * k, PITCH_MIN, PITCH_MAX)
+
+
+func _just_pressed(action: String) -> bool:
+	return InputMap.has_action(action) and Input.is_action_just_pressed(action)
 
 
 func _pressed(action: String) -> bool:
@@ -1016,7 +1022,7 @@ func _mantle() -> void:
 	move_and_slide()
 
 
-## [Ctrl] at a sprint.
+## [X] or [Ctrl] at a sprint.
 func _try_slide() -> void:
 	if move_state != "GROUND" or not is_sprinting or horizontal_speed < SLIDE_MIN_SPEED or not is_on_floor() or _slide_cd > 0.0:
 		return

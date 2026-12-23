@@ -231,6 +231,21 @@ func _slides() -> void:
 	await ticks(2)
 	_check(p.move_state == "GROUND", "no slide from a jog")
 	await clear()
+	for a: String in ["slide", "walk"]:      # the two keys: [X], [Ctrl]
+		p.input_override = Vector2(0.0, -1.0)
+		p.sprint_override = true
+		await ticks(70)
+		var on: bool = p.controls_enabled
+		p.controls_enabled = true
+		Input.action_press(a)
+		await ticks(2)
+		_check(p.move_state == "SLIDE", "the \"%s\" key slides at a sprint (%s)" % [a, p.move_state])
+		Input.action_release(a)
+		p.controls_enabled = on
+		await ticks(60)
+		await clear()
+	var x: InputEventKey = InputMap.action_get_events("slide")[0] as InputEventKey
+	_check(x.physical_keycode == KEY_X, "[X] is the slide's own key")
 	# a slab with 1.1 m under it, 2 m deep
 	box(Vector3(0.0, 1.6, -11.0), Vector3(8.0, 1.0, 2.0))
 	p.input_override = Vector2(0.0, -1.0)
