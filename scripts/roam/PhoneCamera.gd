@@ -271,7 +271,10 @@ func _take() -> void:
 		_card_text.text = "%s\n%s" % [String(spot["name"]), String(spot["caption"])]
 		_card.visible = true
 		for i: int in 2:                         # (the first one may end the frame that still had the finder)
-			await RenderingServer.frame_post_draw
+			if force_save:
+				await get_tree().process_frame   # (a headless run draws no frame)
+			else:
+				await RenderingServer.frame_post_draw
 			if not is_inside_tree() or not saving:
 				return                           # the phone went down meanwhile: no picture, nothing counts
 		var img: Image = get_viewport().get_texture().get_image()

@@ -57,7 +57,7 @@ const SPOTS: Array = [
 	{"id": "coc_vang", "name": "Tượng Cóc Vàng", "caption": "Sờ Cóc Vàng lấy vía qua môn",
 		"area": "Trong trường, cạnh linh vật", "at": Vector2(-25.4, 2.2), "target": Vector3(-20.4, 2.2, 12.8), "half": 2.0, "fov": 40.0, "near": true},
 	{"id": "hutech", "name": "Cổng HUTECH", "caption": "Sang hàng xóm xem cỏ có xanh hơn không",
-		"area": "Đường D1, trước cổng trường hàng xóm", "at": Vector2(-91.0, 28.0), "target": Vector3(-108.4, 4.5, 42.6), "half": 8.0, "fov": 58.0},
+		"area": "Đường D1, trước cổng trường hàng xóm", "at": Vector2(-91.0, 31.5), "target": Vector3(-108.4, 4.5, 42.6), "half": 8.0, "fov": 60.0},
 ]
 const SHADER: String = """
 shader_type spatial;
