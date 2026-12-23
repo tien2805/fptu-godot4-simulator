@@ -73,7 +73,7 @@ var _combat: Node = null
 var _combat_was: bool = true
 var _weapons: Node = null
 var _hud_was: Dictionary = {}            # CanvasLayer -> its scale
-var force_save: bool = false             # tests: the picture's path headless too (it finds no image)
+var force_save: bool = false             # tests: the picture's path headless too (without an image)
 
 
 func setup(r: Node3D) -> void:
@@ -277,7 +277,7 @@ func _take() -> void:
 				await RenderingServer.frame_post_draw
 			if not is_inside_tree() or not saving:
 				return                           # the phone went down meanwhile: no picture, nothing counts
-		var img: Image = get_viewport().get_texture().get_image()
+		var img: Image = null if force_save else get_viewport().get_texture().get_image()
 		_card.visible = false
 		_finder.visible = true
 		_flash.color.a = 0.55
