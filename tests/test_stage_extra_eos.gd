@@ -402,6 +402,16 @@ func _hud_checks() -> void:
 	_check(not (stage.sheet as Control).visible, "[Tab] closes the sheet")
 	await _press(KEY_TAB)
 	_check((stage.sheet as Control).visible, "[Tab] opens it")
+	var modal: CanvasLayer = root.get_node("StageManager").get("modal_layer") as CanvasLayer
+	for mod: Key in [KEY_CTRL, KEY_SHIFT]:
+		_key(mod, true)
+		await process_frame
+		await _press(KEY_TAB)
+		_key(mod, false)
+		await process_frame
+		_check((stage.sheet as Control).visible and modal != null and modal.visible, "%s+[Tab] is the stage list, not the sheet" % OS.get_keycode_string(mod))
+		if modal != null and modal.visible:
+			root.get_node("StageManager").call("toggle_stage_select")
 	HudSlots.layout_now()
 	_check(HudSlots.problems().is_empty(), "the exam's HUD pieces never cover each other: %s" % str(HudSlots.problems()))
 	for lv: int in range(0, 6):

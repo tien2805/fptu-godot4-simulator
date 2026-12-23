@@ -977,6 +977,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():
 		var key: int = event.physical_keycode
 		if key == KEY_TAB:
+			if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT):
+				return                          # Ctrl+Tab / Shift+Tab: StageManager's stage list
 			_toggle_sheet()
 			get_viewport().set_input_as_handled()
 			return
