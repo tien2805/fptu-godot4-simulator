@@ -9,7 +9,8 @@
 #      keeps its pin; it pauses in a mission, a side activity and a cinematic;
 #   D. the buttons never reach the game while the map is open, and do once it is closed; a card
 #      over the open map gets its own clicks;
-#   E. the colour legend of the two footprint sources is gone, both attribution lines are still drawn.
+#   E. the colour legend of the two footprint sources is gone, both attribution lines are still drawn; the key strips
+#      name the Wave 11 moves and grew by one line at most.
 # Run:  bash tools/gdtest.sh tests/test_roam_map.gd
 extends SceneTree
 
@@ -82,6 +83,7 @@ func _run() -> void:
 	await _card()
 	await _mouse()
 	_legend()
+	_strips()
 	print("SUCCESS" if fails.is_empty() else "FAIL: %d (%s)" % [fails.size(), ", ".join(fails)])
 	fr.free()
 	quit(0 if fails.is_empty() else 1)
@@ -296,6 +298,20 @@ func _mouse() -> void:
 	await click(MOUSE_BUTTON_XBUTTON1, mid)
 	_check(spy.got == 2 and not map.is_processing_input(), "closed, they do again")
 	spy.free()
+
+
+## Fix round M2: the key strips name the new moves, at most one line longer than before them.
+func _strips() -> void:
+	var foot: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy cách 120 m · [P] điện thoại · [T] %s · [M] bản đồ · [ESC] tạm dừng"
+	for row: Array in [["HINT_DEFAULT", foot % "giờ trong ngày"], ["HINT_STORY", foot % "xe ôm"], ["HINT_RIDING", String(fr.get("HINT_RIDING"))]]:
+		var now: String = String(fr.get(String(row[0]))).replace("[F] xe máy", "[F] xe máy cách 120 m")
+		var riding: bool = String(row[0]) == "HINT_RIDING"
+		if riding:
+			now += String(fr.get("HINT_WHEELIE"))
+		var before: int = String(fr.call("strip_lines", String(row[1]))).count("\n") + 1
+		var after: int = String(fr.call("strip_lines", now)).count("\n") + 1
+		var named: bool = now.contains("bốc đầu") if riding else (now.contains("[X] trượt") and now.contains("leo bệ") and now.contains("chụp ảnh"))
+		_check(named and after <= before + 1, "%s names the moves (%d lines, %d before)" % [row[0], after, before])
 
 
 func _legend() -> void:

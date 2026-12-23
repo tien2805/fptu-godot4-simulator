@@ -78,11 +78,12 @@ const HINT_W: float = 640.0
 const HINT_STAY_S: float = 8.0
 const HINT_FADE_S: float = 0.6
 static var show_stats: bool = false
-const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] giờ trong ngày · [M] bản đồ · [ESC] tạm dừng"
+const HINT_DEFAULT: String = "[WASD] đi · [Shift] chạy nước rút, thêm [X] trượt · [Ctrl] đi bộ · [Space] nhảy, leo bệ · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] giờ trong ngày · [M] bản đồ, chỗ chụp ảnh · [ESC] tạm dừng"
 const PHONE_BUSY_HINT: String = "Đang chơi dở, chưa xem điện thoại được"
 ## Story mode (A2): the story drives the time of day, so [T] gives way to the phone [P].
-const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút · [Ctrl] đi bộ · [Space] nhảy · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ · [ESC] tạm dừng"
+const HINT_STORY: String = "[WASD] đi · [Shift] chạy nước rút, thêm [X] trượt · [Ctrl] đi bộ · [Space] nhảy, leo bệ · [Z]/[C] xoay camera · [F] xe máy · [P] điện thoại · [T] xe ôm · [M] bản đồ, chỗ chụp ảnh · [ESC] tạm dừng"
 const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái · [SPACE] drift · [SHIFT] nitro · [C] nhìn sau · [CTRL] cúi · [H] còi · [L] đèn xa"
+const HINT_WHEELIE: String = " · giữ [SPACE] khi chạy thẳng: bốc đầu"   # free riding only (Wave 11 stream move)
 const HINT_NO_DISMOUNT: String = "Không có chỗ trống cạnh xe để xuống (nước / tường / vật cản) – chạy ra chỗ rộng rồi bấm [F]"
 const HINT_RESCUED: String = "Rơi xuống kênh! Đã đưa bạn về chỗ khô gần nhất"
 const HINT_SERVICE_BIKE: String = "Đang lao động công ích – làm xong mới được lấy xe"
@@ -1564,7 +1565,7 @@ func _hint_text() -> String:
 		return "[E] " + String(ia["label"])
 	var base: String = HINT_STORY if story_mode else HINT_DEFAULT
 	if combat != null and combat.fight_active:
-		base = base.replace("[Space] nhảy", "[Space] lăn né")   # w7-input: Space never hops in a fight
+		base = base.replace("[Space] nhảy, leo bệ", "[Space] lăn né").replace(", thêm [X] trượt", "")   # w7-input: Space never hops in a fight (Wave 11: nor climbs, nor a slide)
 	if active_hotspot:
 		_hint_mode = "hotspot"
 		return "[E] Chơi %s" % _stage_title(int(active_hotspot.get_meta("stage_id")))
@@ -1573,7 +1574,7 @@ func _hint_text() -> String:
 		return (riding_hint if riding_hint != "" else HINT_RIDING) if mounted else ""
 	if mounted:
 		_hint_mode = "ride"
-		return riding_hint if riding_hint != "" else HINT_RIDING
+		return riding_hint if riding_hint != "" else HINT_RIDING + HINT_WHEELIE
 	if bike_parked:
 		if can_mount():
 			_hint_mode = "mount"
