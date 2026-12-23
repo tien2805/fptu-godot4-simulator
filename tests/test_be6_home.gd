@@ -325,12 +325,19 @@ func _decor() -> void:
 		if not box.has_point(RoomDecor.generic_pos(i)):
 			bad.append("generic %d" % i)
 	_check(bad.is_empty(), "every known place and generic slot is inside the room (%s)" % ", ".join(bad))
+	var tight: Array[String] = []
+	var kk: Array = RoomDecor.KNOWN.keys()
+	for a: int in kk.size():
+		for b: int in range(a + 1, kk.size()):
+			if (RoomDecor.KNOWN[kk[a]][1] as Vector3).distance_to(RoomDecor.KNOWN[kk[b]][1]) < 0.1:
+				tight.append("%s/%s" % [kk[a], kk[b]])
+	_check(tight.is_empty(), "every known thing has a place of its own (%s)" % ", ".join(tight))
 	for c: String in ["vovinam", "lop_hoc", "do_an", "can_tin", "coi_thi"]:
 		for n: int in [2, 4]:
 			var rid: String = StoryClasses.reward_id(c, n)
 			_check(RoomDecor.KNOWN.has(rid), "the class reward %s has its own place" % rid)
 	var earned: Array[String] = ["decor.vovinam_2", "decor.do_an_4", "decor.coc_vang", "decor.the_sinh_vien_vang", "decor.po_do",
-		"decor.ve_xe_buyt", "decor.ao_khoac_moi", "decor.zz_test_item"]
+		"decor.ve_xe_buyt", "decor.ao_khoac_moi", "decor.zz_test_item", "toy.da_cau"]
 	for id2: String in earned:
 		Progress.unlock(id2, true)
 	dc.refresh()
@@ -351,7 +358,7 @@ func _decor() -> void:
 		pos.append(p)
 	_check(close == 0, "no two slots share a place")
 	_check(dc.mesh != null and dc.mesh.mesh.get_surface_count() == 1, "one merged decor mesh")
-	_check(dc.shelf_text().begins_with("Kỷ vật trong phòng: 8 món") and dc.shelf_text().ends_with("..."), "the shelf's line counts them (%s)" % dc.shelf_text())
+	_check(dc.shelf_text().begins_with("Kỷ vật trong phòng: 9 món") and dc.shelf_text().ends_with("..."), "the shelf's line counts them (%s)" % dc.shelf_text())
 	var nb: int = dc.builds
 	dc.refresh()
 	_check(dc.builds == nb, "refresh without a change rebuilds nothing")
@@ -579,8 +586,12 @@ func _room_inside() -> void:
 	_check(String(roam.get("_hint_flash")) == HomeRoom.T_FRIDGE_EMPTY, "free roam: once a launch")
 	HomeRoom.fridge_free = false
 	# the wardrobe calls change_clothes, then the phone's wardrobe page
+	stub_w.stars = 0
 	room.use_wardrobe()
-	_check(stub_w.changed == 1, "the wardrobe calls wanted.change_clothes()")
+	_check(stub_w.changed == 0, "nobody after him: the wardrobe opens without a change of clothes")
+	stub_w.stars = 1
+	room.use_wardrobe()
+	_check(stub_w.changed == 1 and String(roam.get("_hint_flash")) == Outfits.T_CHANGE_OK % 1, "wanted: wanted.change_clothes(), and it says so (%s)" % roam.get("_hint_flash"))
 	var ph: Object = roam.call("active_phone")
 	if ph != null and bool(ph.call("is_open")):
 		_check(String(ph.get("page")) == "wardrobe", "the phone shows the wardrobe page (%s)" % ph.get("page"))
@@ -589,7 +600,7 @@ func _room_inside() -> void:
 	stub_w.stars = 2
 	stub_w.refuse = true
 	room.use_wardrobe()
-	_check(stub_w.changed == 2 and String(roam.get("_hint_flash")) == HomeRoom.T_CLOTHES_WAIT % 120,
+	_check(stub_w.changed == 2 and String(roam.get("_hint_flash")) == Outfits.T_CHANGE_WAIT % 120,
 		"a refused clothes change shows the cooldown (%s)" % roam.get("_hint_flash"))
 	stub_w.refuse = false
 	stub_w.stars = 0

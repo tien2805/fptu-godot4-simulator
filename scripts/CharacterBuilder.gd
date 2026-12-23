@@ -672,7 +672,12 @@ static func _build_rigged(opts: Dictionary) -> Node3D:
 		var clip: String = String(opts.get("clip", ""))
 		if clip != "":
 			an.play(clip)
+	# w11-shops2: the bought outfit of the seated rider (SideRewards.apply_rider puts Outfits.look in "wear")
+	if opts.get("wear") is Dictionary:
+		WearKit.dress(root, opts["wear"], String(opts.get("clip", "")) == "ride")
 	return root
+
+
 
 ## Mặt vải thứ hai/ba trên thân mô hình (áo vest, cà vạt, áo gi-lê): giữ màu gốc nhưng theo phong cách toon
 static func _rig_extra_mat(src: Material, outfit: Dictionary, idx: int) -> Material:
@@ -1525,13 +1530,14 @@ static func _bake_rigged(root: Node3D) -> ArrayMesh:
 ## Gộp các phần [MeshInstance3D, mesh nguồn, transform trong hệ gốc] thành 1 ArrayMesh, một surface mỗi vật liệu (dùng chung
 ## cho bake() thân tự dựng / đồ vật và _bake_rigged). Mesh nguồn có cùng các surface như mi.mesh (bản skin CPU của nó hoặc
 ## chính nó); vật liệu = get_active_material(si): material_override trước, rồi vật liệu đè của surface, rồi vật liệu của mesh.
+## A part's optional fourth item is its materials by surface (_note_hat: the mi is gone by then).
 static func _merge_by_material(parts: Array) -> ArrayMesh:
 	var by_mat: Dictionary = {}
 	for part: Array in parts:
 		var mi: MeshInstance3D = part[0]
 		var src: Mesh = part[1]
 		for si: int in range(src.get_surface_count()):
-			var mat: Material = mi.get_active_material(si)
+			var mat: Material = part[3][si] if part.size() > 3 else mi.get_active_material(si)
 			if not by_mat.has(mat):
 				var st := SurfaceTool.new()
 				st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1662,6 +1668,7 @@ static func merge_rigid(root: Node3D) -> int:
 		var parts: Array = []
 		var taken: Array[Node] = []
 		var nodes: int = 0
+		var hat := Vector2i.ZERO                 # the hat's parts [from, to), for hat_off()
 		for c: Node in n.get_children():
 			var mark: int = parts.size()
 			var got: int = -1
@@ -1670,6 +1677,8 @@ static func merge_rigid(root: Node3D) -> int:
 			if got > 0:
 				taken.append(c)
 				nodes += got
+				if c.name == &"HatFit":
+					hat = Vector2i(mark, parts.size())
 			else:
 				parts.resize(mark)
 				stack.append(c)
@@ -1686,6 +1695,8 @@ static func merge_rigid(root: Node3D) -> int:
 		var mesh: ArrayMesh = _rigid_cache.get(key, null)
 		if mesh == null:
 			mesh = _merge_by_material(parts)
+			if hat.y > hat.x:
+				_note_hat(mesh, parts, hat)
 			if _rigid_cache.size() >= 512:
 				_rigid_cache.clear()
 			_rigid_cache[key] = mesh
@@ -1698,6 +1709,57 @@ static func merge_rigid(root: Node3D) -> int:
 		n.add_child(out)
 		removed += nodes - 1
 	return removed
+
+
+## w11-shops2 (review S1): a merged head remembers which parts were its hat, on the shared mesh, so that hat_off() can
+## split the two when a hat is blown away. The crowd keeps its one mesh per head: only that one walker's mesh changes.
+static func _note_hat(mesh: ArrayMesh, parts: Array, hat: Vector2i) -> void:
+	var rest: Array = []
+	var own: Array = []
+	for i: int in parts.size():
+		var mi: MeshInstance3D = parts[i][0]
+		var src: Mesh = parts[i][1]
+		var mats: Array[Material] = []
+		for si: int in range(src.get_surface_count()):
+			mats.append(mi.get_active_material(si))
+		(own if i >= hat.x and i < hat.y else rest).append([null, src, parts[i][2], mats])
+	mesh.set_meta(&"hat_parts", [rest, own])
+
+
+## Takes the hat off a rig's head (a HatFit node, or merged into the head's props): a loose copy of the hat, its transform
+## in the head's frame; null when there is none to take. hat_on() gives it back.
+static func hat_off(head: Node3D) -> Node3D:
+	var fit: Node3D = head.get_node_or_null(^"HatFit") as Node3D
+	if fit != null:
+		if not fit.visible:
+			return null
+		var copy: Node3D = fit.duplicate() as Node3D
+		fit.visible = false
+		return copy
+	var props: MeshInstance3D = head.get_node_or_null(^"Props") as MeshInstance3D
+	if props == null or props.mesh == null or not props.mesh.has_meta(&"hat_parts"):
+		return null
+	var full: Mesh = props.mesh
+	if not full.has_meta(&"hat_split"):          # once per look
+		var two: Array = full.get_meta(&"hat_parts")
+		full.set_meta(&"hat_split", [_merge_by_material(two[0]), _merge_by_material(two[1])])
+	var split: Array = full.get_meta(&"hat_split")
+	props.set_meta(&"hat_mesh", full)
+	props.mesh = split[0]
+	var hat := MeshInstance3D.new()
+	hat.mesh = split[1]
+	return hat
+
+
+static func hat_on(head: Node3D) -> void:
+	var fit: Node3D = head.get_node_or_null(^"HatFit") as Node3D
+	if fit != null:
+		fit.visible = true
+		return
+	var props: MeshInstance3D = head.get_node_or_null(^"Props") as MeshInstance3D
+	if props != null and props.has_meta(&"hat_mesh"):
+		props.mesh = props.get_meta(&"hat_mesh")
+		props.remove_meta(&"hat_mesh")
 
 
 ## merge_rigid: the node count of n's subtree when all of it can merge, its meshes appended to out as [mi, mesh,
@@ -2682,6 +2744,32 @@ class Animator extends Node:
 				p["head"] = Vector3(0.2 * k, 0.0, 0.0)
 				p["knee_l"] = Vector3(-0.3 * k, 0.0, 0.0)
 				p["knee_r"] = Vector3(-0.3 * k, 0.0, 0.0)
+			"laugh":   # w11-shops2: bent over, both hands on the belly, shaking (the feather duster)
+				var sh: float = sin(ct * 21.0)
+				var k: float = clampf(ct / 0.2, 0.0, 1.0)
+				p["torso"] = Vector3((-0.42 + 0.07 * sh) * k, 0.0, 0.06 * sin(ct * 5.0))
+				p["head"] = Vector3((0.32 + 0.1 * sh) * k, 0.0, 0.0)
+				p["shoulder_l"] = Vector3(0.75 * k, 0.0, 0.3 * k)
+				p["shoulder_r"] = Vector3(0.75 * k, 0.0, -0.3 * k)
+				p["elbow_l"] = Vector3(1.75 * k, 0.0, 0.0)
+				p["elbow_r"] = Vector3(1.75 * k, 0.0, 0.0)
+				p["hips_y"] = -0.03 * k + 0.012 * sh
+			"scratch":   # w11-shops2: scratches his neck with one hand and his ribs with the other, squirming (itch powder)
+				var s1: float = sin(ct * 24.0)
+				var sw: float = sin(ct * 4.0)
+				p["shoulder_r"] = Vector3(2.0 + 0.12 * s1, 0.0, -0.35)
+				p["elbow_r"] = Vector3(2.2 + 0.2 * s1, 0.0, 0.0)
+				p["shoulder_l"] = Vector3(0.45 - 0.1 * s1, 0.0, 0.35)
+				p["elbow_l"] = Vector3(1.9 - 0.25 * s1, 0.0, 0.0)
+				p["torso"] = Vector3(-0.12, 0.25 * sw, 0.14 * sw)
+				p["head"] = Vector3(-0.1, 0.2 * sw, 0.22)
+			"spray":   # w11-shops2: both hands hold a water gun or a leaf blower out in front
+				var kk: float = clampf(ct / 0.12, 0.0, 1.0)
+				p["shoulder_r"] = Vector3(1.05 * kk, 0.0, 0.12 * kk)
+				p["elbow_r"] = Vector3(0.6 * kk, 0.0, 0.0)
+				p["shoulder_l"] = Vector3(1.15 * kk, 0.0, -0.22 * kk)
+				p["elbow_l"] = Vector3(0.45 * kk, 0.0, 0.0)
+				p["torso"] = Vector3(-0.06 * kk, 0.0, 0.0)
 			"facepalm":
 				var k: float = clampf(ct / 0.25, 0.0, 1.0) * clampf((1.6 - ct) / 0.3, 0.0, 1.0)
 				p["shoulder_r"] = Vector3(1.95 * k, 0.0, -0.4 * k)

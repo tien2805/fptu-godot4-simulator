@@ -445,6 +445,7 @@ func _fill_wardrobe() -> void:
 			b.pressed.connect(_wear.bind(String(r[1]), String(r[2])))
 		list.add_child(b)
 	list.add_child(_label(SideRewards.T_PENDING if SideRewards.pending else SideRewards.T_LIVE, 13, Color("#B8A9D9"), false))
+	if ResourceLoader.exists("res://scripts/shops/Outfits.gd"): load("res://scripts/shops/Outfits.gd").call("fill_page", list, self)   # W11 shops2
 
 
 ## w5-side T4: the pick shows on the rider at once (or once the story is free).

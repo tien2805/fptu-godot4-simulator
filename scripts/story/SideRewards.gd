@@ -95,11 +95,16 @@ static func choose(kind: String, id: String) -> bool:
 
 
 ## The rider's look: the chosen helmet colour, the chosen jacket colour as the shirt (the default jacket leaves it).
+## w11-shops2: a bought outfit and accessory (Outfits) go on top through "wear": the helmet colour stays, the outfit covers
+## the jacket.
 static func apply_rider(ro: Dictionary) -> void:
 	ro["helmet_color"] = item("helmet", chosen("helmet"))["color"]
 	var j: Variant = item("jacket", chosen("jacket"))["color"]
 	if j is Color:
 		ro["shirt_color"] = j
+	var wear: Dictionary = Outfits.look(Outfits.current(), Outfits.hat())
+	if not wear.is_empty():
+		ro["wear"] = wear
 
 
 ## Shows the chosen look on the bike's rider now (true), or keeps it pending while the story is busy (false). fr: FreeRoam.
