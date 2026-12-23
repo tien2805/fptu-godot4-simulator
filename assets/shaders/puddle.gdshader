@@ -6,7 +6,8 @@ render_mode cull_back, depth_draw_never, shadows_disabled, blend_mix;
 
 uniform sampler2D blob : repeat_disable, filter_linear_mipmap;
 uniform vec3 col : source_color = vec3(0.055, 0.06, 0.1);
-uniform float alpha = 0.72;
+uniform vec3 sky : source_color = vec3(0.42, 0.34, 0.72);   // the night sky it mirrors at a low angle
+uniform float alpha = 0.8;
 uniform float reach = 90.0;
 
 varying vec3 wp;
@@ -33,7 +34,9 @@ void fragment() {
 	float ring = sin((r - age * 0.45) * 42.0) * (1.0 - smoothstep(0.0, 0.12, abs(r - age * 0.4))) * (1.0 - age) * (1.0 - smoothstep(12.0, 25.0, d));
 	vec3 n = normalize(vec3(to / max(r, 0.01) * ring * 0.45, 1.0).xzy);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	float graze = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 3.0);
 	ALBEDO = col;
+	EMISSION = sky * graze * 0.55;
 	METALLIC = 0.3;
 	ROUGHNESS = 0.05;
 	SPECULAR = 1.0;

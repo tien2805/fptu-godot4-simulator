@@ -130,14 +130,15 @@ def make_skyline():
 
 
 def make_puddle():
-    rng = random.Random(77)
+    """An uneven outline (sum of waves round the centre) that fills the picture, with three small pools beside it."""
     n = 256
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
-    f = np.zeros((n, n), np.float32)
-    for _ in range(9):
-        cx, cy, r = rng.uniform(80, 176), rng.uniform(88, 168), rng.uniform(34, 62)
-        f += np.exp(-(((xx - cx) / 1.25) ** 2 + (yy - cy) ** 2) / (r * r))
-    a = np.clip((f / f.max() - 0.32) * 9.0, 0, 1)
+    u, v = (xx - 122) / 100.0, (yy - 126) / 92.0
+    ang, r = np.arctan2(v, u), np.hypot(u, v)
+    edge = 0.80 + 0.13 * np.cos(2 * ang + 0.6) + 0.09 * np.cos(3 * ang + 2.1) + 0.05 * np.cos(5 * ang + 4.0) + 0.03 * np.cos(9 * ang + 1.0)
+    a = np.clip((edge - r) * 22.0, 0, 1)
+    for cx, cy, rx, ry in ((224, 206, 22, 13), (40, 226, 26, 12), (232, 52, 13, 9)):
+        a = np.maximum(a, np.clip((1.0 - np.hypot((xx - cx) / rx, (yy - cy) / ry)) * 5.0, 0, 1))
     out = np.full((n, n, 4), 255, np.uint8)
     out[..., 3] = (a * 255).astype(np.uint8)
     Image.fromarray(out).save(os.path.join(OUT, "puddle.png"), optimize=True)

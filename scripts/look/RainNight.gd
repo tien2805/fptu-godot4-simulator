@@ -341,12 +341,13 @@ static func puddle_spots(nr: NightRoads) -> Array[Transform3D]:
 			continue
 		var inw: Vector3 = nr.lamp_in[i]
 		var along := Vector3(-inw.z, 0.0, inw.x)
-		var ln: float = rng.randf_range(1.6, 3.4)
-		var wd: float = rng.randf_range(0.8, 1.5)
+		var ln: float = rng.randf_range(2.6, 5.2)
+		var wd: float = rng.randf_range(1.4, 2.4)
 		var p: Vector3 = nr.lamp_base[i] + inw * (NightRoads.KERB_OUT + rng.randf_range(0.4, 1.0) + wd * 0.5) + along * rng.randf_range(-9.0, 9.0)
 		if not MapBuilder._near_carriageway(Vector2(p.x, p.z), -wd * 0.4):
 			continue
-		out.append(Transform3D(Basis(along * ln, Vector3.UP, along.cross(Vector3.UP) * wd), Vector3(p.x, PUDDLE_Y, p.z)))
+		var turn: float = -1.0 if i % 2 == 1 else 1.0          # one blob, two ways round
+		out.append(Transform3D(Basis(along * ln * turn, Vector3.UP, along.cross(Vector3.UP) * wd * turn), Vector3(p.x, PUDDLE_Y, p.z)))
 	return out
 
 
