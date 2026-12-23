@@ -55,6 +55,7 @@ func _run() -> void:
 	_tell()
 	_notes_and_stack()
 	_tickets()
+	_way()
 	_shop()
 	_digit_keys()
 	await _keys()
@@ -224,6 +225,34 @@ func _tickets() -> void:
 			t["left"] = 0.01
 	st.call("_process_tickets", DT)
 	_check(bool(st.get("is_stage_ended")) and String(StageShell.last.get("result", "")) == "fail", "Mr.T may not wait")
+
+
+## No table is on screen at the counter: the arrow at the feet, the pick-up line and the board say where to go.
+func _way() -> void:
+	_level(1, 3)
+	var p: Node3D = st.get("player")
+	p.position = S.get_script_constant_map()["COUNTER_FRONT"]
+	var arrow: Node3D = st.get("way_arrow")
+	_steps(1)
+	_check(not arrow.visible, "no tray, no arrow")
+	for no: int in S.get_script_constant_map()["TABLES"]:
+		if no == 1:
+			continue                         # Mr.T comes at level 5 only
+		var t: Dictionary = {}
+		for q: Dictionary in S.get_script_constant_map()["ORDERS"]:
+			if int(q["no"]) == no:
+				t = q.duplicate()
+		t.merge({"left": 60.0, "patience": 60.0, "state": 1, "note": "", "vip": false})
+		(st.get("board") as Array).assign([t])
+		(st.get("carry") as Array).clear()
+		st.call("_take_tray", t, true)
+		_steps(1)
+		var to: Vector3 = (st.call("table_pos", no) as Vector3) - p.position
+		_check(arrow.visible and (-arrow.global_basis.z).normalized().dot(to.normalized()) > 0.99, "table %d: the arrow points to it" % no)
+		var side: String = "bên phải" if (st.call("table_pos", no) as Vector3).x > 0.0 else "bên trái"
+		_check((st.get("prompt_label") as Label).text.contains(side) and (((st.get("board_rows") as Array)[0] as Dictionary)["note"] as Label).text.contains(side), "table %d: the line and the board say %s" % [no, side])
+	_steps(90)
+	_check((st.get("camera") as Camera3D).is_position_in_frustum(p.global_position + Vector3(0.0, 0.1, 2.8)), "with a tray the camera shows 2.8 m of the way back (1.2 m without)")
 
 
 func _shop() -> void:

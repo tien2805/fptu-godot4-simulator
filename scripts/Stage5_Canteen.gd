@@ -123,6 +123,7 @@ const TOPPINGS: Array[String] = ["hành", "ớt", "rau thơm", "tương", "đồ
 const CROWDS: Array[Vector3] = [Vector3(0.0, 0.0, 3.0), Vector3(6.5, 0.0, 2.5), Vector3(-6.0, 0.0, 8.0)]
 
 const T_START: String = "[WASD] đi · giữ [Shift] đi chậm cho khay khỏi nghiêng · [E] lấy khay / giao bàn · [1] [2] [3] chọn phiếu"
+const T_TAKEN: String = "Đã lấy %s cho bàn %d: đi xuống, %s, theo mũi tên xanh dưới chân.%s%s"
 const T_COUNTER: String = "Tới quầy cô Ba (bên trái) bấm [E] lấy khay cho phiếu đang chọn."
 const T_NO_TICKET: String = "Phiếu nào cũng có khay rồi, đem ra bàn đi!"
 const T_HANDS: String = "Tay hết chỗ bưng rồi, đi giao đã!"
@@ -194,6 +195,8 @@ var _puddles: Array[Node3D] = []
 var _choice_nodes: Array[Node3D] = []
 var _choice_labels: Array[Label3D] = []
 var _arrow_mesh: ArrayMesh
+var way_arrow: MeshInstance3D            # at the player's feet: to the table of the tray carried
+var _back: float = 0.0                   # the indoor camera steps back while a tray is carried (0 to 1)
 var _shown_s: int = -1
 var _bracing: bool = false
 var _mop_t: float = 0.0                 # still mopping up a spill
@@ -360,6 +363,8 @@ func start_session() -> void:
 	tilt = 0.0
 	bump_cooldown = 0.0
 	tray_shake = 0.0
+	_back = 0.0
+	way_arrow.visible = false
 	chain = 0
 	best_chain = 0
 	tips = 0
@@ -668,6 +673,19 @@ func _build_player() -> void:
 	player_visual = CharacterBuilder.build({"preset": "player", "seed": 2805, "name": "PlayerVisual", "glasses": false})
 	player.add_child(player_visual)
 
+	way_arrow = MeshInstance3D.new()
+	way_arrow.name = "WayArrow"
+	way_arrow.mesh = _floor_arrow()
+	var green := StandardMaterial3D.new()    # the walkers' arrows are yellow
+	green.albedo_color = Color("#2BFF88")
+	green.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	green.cull_mode = BaseMaterial3D.CULL_DISABLED
+	way_arrow.material_override = green
+	way_arrow.position.y = 0.14
+	way_arrow.scale = Vector3(1.5, 1.0, 1.2)
+	way_arrow.visible = false
+	player.add_child(way_arrow)
+
 	tray_mesh = Node3D.new()
 	tray_mesh.name = "Trays"
 	tray_mesh.position = Vector3(0.0, 1.0, -0.42)
@@ -713,6 +731,11 @@ func _label3d(text: String, size: int, color: Color) -> Label3D:
 func table_pos(no: int) -> Vector3:
 	var p: Vector3 = TABLES[no]
 	return table_spots.get(p, p)
+
+
+## The table's side of the hall, as the camera shows it.
+static func side_of(no: int) -> String:
+	return "bên phải" if (TABLES[no] as Vector3).x > 0.0 else "bên trái"
 
 # ===========================================================================
 # WALKERS: a random route in the open, every change of direction told first
@@ -937,7 +960,7 @@ func _refresh_board() -> void:
 		if String(t["note"]) != "":
 			bits.append("KHÔNG %s" % String(t["note"]).to_upper())
 		if _carried(t):
-			bits.append("đang bưng")
+			bits.append("đang bưng tới dãy %s" % side_of(int(t["no"])))
 		elif sel:
 			bits.append("lấy khay ở quầy")
 		(r["note"] as Label).text = " · ".join(bits) if not bits.is_empty() else "chờ lấy khay"
@@ -1069,7 +1092,8 @@ func _interact() -> void:
 			elif carry.is_empty():
 				_say(T_COUNTER, GameFX.FPT_YELLOW)
 			else:
-				_say("Mang khay tới bàn %d, người đang vẫy tay đó!" % int((carry[0]["t"] as Dictionary)["no"]), GameFX.FPT_YELLOW)
+				var no: int = int((_next_drop()["t"] as Dictionary)["no"])
+				_say("Mang khay tới bàn %d %s, theo mũi tên xanh dưới chân!" % [no, side_of(no)], GameFX.FPT_YELLOW)
 		Phase.TO_SHOP:
 			if player.position.distance_to(SHOP_FRONT) < SHOP_M:
 				_open_shop()
@@ -1222,9 +1246,27 @@ func _take_tray(t: Dictionary, ok: bool) -> void:
 	CharacterBuilder.play(player_visual, "carry")
 	GameFX.play_sfx("pop", -2.0)
 	var more: String = " Còn một tay: bấm [E] lấy thêm khay nữa cũng được." if carry.size() < stack_max() and not _wanted().is_empty() else ""
-	_say("Đã lấy %s cho bàn %d.%s%s" % [String(t["food"]), int(t["no"]), " Nước lèo đầy tô, đi nhẹ thôi!" if bool(t["soup"]) else "", more], GameFX.FPT_GREEN)
+	_say(T_TAKEN % [String(t["food"]), int(t["no"]), side_of(int(t["no"])), " Nước lèo đầy tô, đi nhẹ thôi!" if bool(t["soup"]) else "", more], GameFX.FPT_GREEN)
 	balance_hint.text = "[Shift] đi chậm giữ khay · đứng yên cho khay thẳng lại · [Space] giữ chặt, thẳng nhanh hơn"
 	_refresh_board()
+
+
+## The carried tray to bring first: the one with the least time left ({} = none).
+func _next_drop() -> Dictionary:
+	var best: Dictionary = {}
+	for e: Dictionary in carry:
+		if best.is_empty() or float((e["t"] as Dictionary)["left"]) < float((best["t"] as Dictionary)["left"]):
+			best = e
+	return best
+
+
+## The tables stand behind the camera when the tray is taken: the arrow at the feet shows the way.
+func _point_way() -> void:
+	var e: Dictionary = _next_drop()
+	way_arrow.visible = not e.is_empty() and phase == Phase.SERVE
+	if way_arrow.visible:
+		var to: Vector3 = table_pos(int((e["t"] as Dictionary)["no"])) - player.position
+		way_arrow.rotation.y = atan2(-to.x, -to.z)
 
 
 ## The carried tray whose table the player stands at ({} = none).
@@ -1442,6 +1484,7 @@ func _process(delta: float) -> void:
 			_process_tray(delta)
 			if phase == Phase.SERVE:
 				_process_tickets(delta)
+			_point_way()
 			if is_stage_ended:
 				return
 			if not choice.is_empty() and player.position.distance_to(COUNTER_FRONT) > COUNTER_M + 0.8:
@@ -1546,7 +1589,8 @@ func _update_camera(delta: float) -> void:
 	# Trong nhà (trần 3.4 m) camera hạ thấp sau lưng; ra hiên camera nâng cao nhìn xuống
 	var p: Vector3 = player.global_position
 	var indoor: float = clampf((2.6 - p.z) / 2.5, 0.0, 1.0)
-	var offset: Vector3 = Vector3(0.0, 7.5, 7.5).lerp(Vector3(0.0, 2.75, 3.9), indoor)
+	_back = move_toward(_back, 0.0 if carry.is_empty() else 1.0, delta * 1.5)      # the way to the tables is towards the camera
+	var offset: Vector3 = Vector3(0.0, 7.5, 7.5).lerp(Vector3(0.0, 2.75, 3.9 + 2.3 * _back), indoor)
 	# a campus column between the two would hide the player: the camera comes in front of it
 	if indoor > 0.5 and _cam_ray != null:
 		_cam_ray.from = p + Vector3(0.0, 1.6, 0.0)
