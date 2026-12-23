@@ -63,7 +63,8 @@ const WIDE_REACH: float = 30.0
 ## Wave 10 contract: each of these provides `static func keepout(m: MapData) -> Array` of [Vector2 centre, float radius];
 ## the ones that exist are hard discs (keepouts()).
 const KEEPOUT_SCRIPTS: Array[String] = ["res://scripts/home/BE6Home.gd", "res://scripts/roam/HideSpots.gd",
-	"res://scripts/roam/RoamEvents.gd", "res://scripts/mischief/GagProps.gd"]
+	"res://scripts/roam/RoamEvents.gd", "res://scripts/mischief/GagProps.gd",
+	"res://scripts/roam/PhotoSpots.gd", "res://scripts/shops/ShopHost.gd"]   # Wave 11: move's and shops2's, once they have keepout()
 ## FreeRoam.SKIP_BUILDING_IDS (FPTUCampusBuilder builds its own there): never a front on them.
 const SKIP_BUILDING_IDS: Array = [13698121, 605379726, 605379727, 605379728]
 const MAX_COLLIDERS: int = 80
@@ -333,7 +334,7 @@ static func keepouts(m: MapData) -> Array:
 		if not ResourceLoader.exists(path):
 			continue
 		var sc: Script = load(path) as Script
-		if sc == null:
+		if sc == null or not _has_static_keepout(sc):
 			continue
 		var got: Variant = sc.call("keepout", m)
 		if not (got is Array):
@@ -342,6 +343,14 @@ static func keepouts(m: MapData) -> Array:
 			if e is Array and (e as Array).size() >= 2 and (e as Array)[0] is Vector2:
 				out.append([(e as Array)[0], float((e as Array)[1])])
 	return out
+
+
+## A listed script may exist before its keepout() does (Wave 11: ShopHost): it adds no disc until then.
+static func _has_static_keepout(sc: Script) -> bool:
+	for m: Dictionary in sc.get_script_method_list():
+		if String(m["name"]) == "keepout" and (int(m["flags"]) & METHOD_FLAG_STATIC) != 0:
+			return true
+	return false
 
 
 ## True when q is within one of the discs [Vector2 centre, float radius] grown by `grow`.
