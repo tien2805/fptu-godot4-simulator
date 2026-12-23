@@ -4,7 +4,8 @@
 # only read). PhotoSpots owns one.
 #   raise(spot)   spot = {"id", "name", "caption", "target": Vector3, "half": the landmark's half size in m, "fov"}. The
 #                 player stands (move_lock) and looks with the mouse; combat is off ([Q] and the right button lower the
-#                 phone); the viewfinder shows the steadiness bar and what is missing.
+#                 phone), so are the weapons and the wheels (the left button takes the picture: the roam meta "mayhem_off",
+#                 as in the room; the hand prop is put away); the viewfinder shows the steadiness bar and what is missing.
 #   shoot()       "clear" (centred, steady, zoomed: the picture is taken and shot(id) is emitted), "blur" or "off".
 #   lower()       everything as before. It lowers by itself when a cinematic, a mission or a bust begins, or when the
 #                 player was moved or knocked down.
@@ -58,6 +59,7 @@ var _from := Vector3.ZERO
 var _msg_t: float = 0.0
 var _combat: Node = null
 var _combat_was: bool = true
+var _weapons: Node = null
 
 
 func setup(r: Node3D) -> void:
@@ -121,6 +123,10 @@ func raise(s: Dictionary) -> bool:
 	if _combat != null:
 		_combat_was = bool(_combat.get("enabled"))
 		_combat.set("enabled", false)
+	roam.set_meta(&"mayhem_off", true)
+	_weapons = roam.get("weapons") as Node
+	if _weapons != null:
+		_weapons.call("set_held_hidden", "photo", true)
 	_last_aim = aim_dir()
 	_place_cam(0.0)
 	cam.make_current()
@@ -141,6 +147,12 @@ func lower() -> void:
 	if _combat != null and is_instance_valid(_combat):
 		_combat.set("enabled", _combat_was)
 	_combat = null
+	if roam != null and is_instance_valid(roam):
+		roam.set_meta(&"mayhem_off", bool(roam.get_meta(&"in_room", false)))
+	if _weapons != null and is_instance_valid(_weapons):
+		_weapons.call("set_held_hidden", "photo", false)
+		_weapons.set("_need_release", true)      # the click that took the picture is no shot: the button comes up first
+	_weapons = null
 	if player != null and is_instance_valid(player):
 		player.move_lock = false
 		if cam != null and cam.current and player.camera != null and player.camera.is_inside_tree():

@@ -5,6 +5,7 @@
 #      baked cinematic stage point, the BE6 / campus ones instead outside every stage box and keep-clear circle;
 #   C. the camera: [E] raises it (he stands still, combat off), off the landmark "off", moving "blur", steady and centred
 #      "clear": +50 CV and [done] photo once, a second picture pays nothing; the phone down restores everything;
+#      with a gun in the hand the button takes the picture only: no shot, no wheel, the gun put away;
 #   D. a cinematic hides the spots before its first frame and lowers the phone; a mission lowers it; none while mounted;
 #   E. the album: a picture is saved small under album_dir and read back; headless nothing is written;
 #   F. the "Hồ sơ" page has the group and its list.
@@ -42,6 +43,11 @@ func frames(n: int) -> void:
 		await process_frame
 
 
+func ticks(n: int) -> void:
+	for i: int in n:
+		await physics_frame
+
+
 func _run() -> void:
 	_table()
 	fr = (load("res://scenes/FreeRoam.tscn") as PackedScene).instantiate()
@@ -56,6 +62,7 @@ func _run() -> void:
 		cam = ps.camera
 		_places()
 		await _camera()
+		await _armed()
 		await _stops()
 		_album()
 		await _page()
@@ -191,6 +198,39 @@ func _camera() -> void:
 			print("  %s: up %s, off %.1f of %.1f deg, %s" % [PhotoSpots.SPOTS[i]["id"], cam.up, cam.off_deg(), cam.allowed_deg(), p.global_position])
 		cam.lower()
 	_check(ok == 10, "all ten can be framed (%d)" % ok)
+
+
+## Fix round S1: the camera up with a pistol in the hand.
+func _armed() -> void:
+	await _at(1)
+	var w: WeaponDirector = fr.get("weapons")
+	w.equip(WeaponData.Slot.PISTOL)
+	w.fire_override = false
+	await ticks(3)
+	var a0: int = w.ammo[WeaponData.Slot.PISTOL]
+	ps.start(1)
+	_aim(1)
+	w.fire_override = true
+	await ticks(12)
+	var ew: RadialWheel = fr.get("emote_wheel")
+	_key(w.wheel.trigger_key)
+	_key(ew.trigger_key)
+	await create_timer(0.4).timeout
+	_check(cam.up and w.current == WeaponData.Slot.PISTOL and w.ammo[WeaponData.Slot.PISTOL] == a0 and not w.held.visible, "the camera up: the button fires nothing, the gun is put away (%d of %d)" % [w.ammo[WeaponData.Slot.PISTOL], a0])
+	_check(w.wheel.is_blocked() and not w.wheel.is_open() and ew.is_blocked() and not ew.is_open(), "... and no wheel opens")
+	w.fire_override = false
+	await create_timer(MissionStakeout.steady_s() + 0.7).timeout
+	w.fire_override = true                   # the click of the picture: held while the phone goes down
+	_check(cam.shoot() == "clear", "... it takes the picture")
+	await ticks(12)
+	_check(not cam.up and w.ammo[WeaponData.Slot.PISTOL] == a0 and w.held.visible and not bool(fr.get_meta(&"mayhem_off", false)), "... which is no shot after it either; the gun is back in the hand")
+	w.fire_override = false
+	await ticks(2)
+	w.fire_override = true
+	await ticks(4)
+	_check(w.ammo[WeaponData.Slot.PISTOL] == a0 - 1, "the next press fires again (%d)" % w.ammo[WeaponData.Slot.PISTOL])
+	w.fire_override = null
+	w.equip(WeaponData.Slot.UNARMED)
 
 
 func _stops() -> void:
