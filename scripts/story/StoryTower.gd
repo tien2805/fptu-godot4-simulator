@@ -123,6 +123,7 @@ var _card_t: float = -1.0
 
 
 func _ready() -> void:
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("room_reverb", self)   # W11 sound3
 	_opts = test_opts.duplicate()
 	director = StoryUtil.director()
 	_build_env()

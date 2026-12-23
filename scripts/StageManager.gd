@@ -442,6 +442,7 @@ func pause_game() -> void:
 	if pause_confirm:
 		pause_confirm.visible = false
 	get_tree().paused = true
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("pause_muffle", true)   # W11 sound3
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 0.8)
 	pause_settings_box.show_tab("display")
@@ -462,6 +463,7 @@ func resume_game(restore_mouse: bool = true) -> void:
 	if pause_confirm:
 		pause_confirm.visible = false
 	get_tree().paused = false
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("pause_muffle", false)   # W11 sound3
 	if restore_mouse and _pause_mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		mouse_restored = true

@@ -308,6 +308,7 @@ func _setup_audio_buses() -> void:
 		wl.set("ceiling_db", WORLD_CEILING_DB)
 		AudioServer.add_bus_effect(world, wl)
 	MusicDirector.ensure_bus()   # MusicBed and its compressor side-chained to Voice
+	MixBus.ensure(self)          # Wave 11 (spec 15.8): the slow-motion low-pass on World, the interiors' reverb on SFX
 	var master: int = AudioServer.get_bus_index("Master")
 	if AudioServer.get_bus_effect_count(master) == 0:
 		var lim: AudioEffect = null

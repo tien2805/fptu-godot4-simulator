@@ -161,6 +161,7 @@ class BasketDrop extends PanelContainer:
 		stage.call("add_to_basket", data)
 
 func _ready() -> void:
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("room_reverb", self)   # W11 sound3
 	modal_overlay.visible = false
 	shop_panel.visible = false
 	balance_panel.visible = true
