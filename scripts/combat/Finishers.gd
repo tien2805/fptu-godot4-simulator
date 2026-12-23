@@ -395,6 +395,8 @@ func _stage_body(me: MeleeEnemy, xf: Transform3D) -> void:
 	var b: Node3D = me.body
 	if b == null:
 		return
+	if me.fx != null and is_instance_valid(me.fx):
+		me.fx.stars_off(me)                      # Wave 11 (fight2 M4): his KO stars would hang where his head was
 	xf.basis = xf.basis.scaled(Vector3.ONE * me.body_scale)   # a brute stays big
 	var a: Transform3D = b.transform
 	if not me.is_inside_tree():
