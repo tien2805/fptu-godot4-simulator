@@ -179,12 +179,16 @@ func _notes_and_stack() -> void:
 	_check(int(st.get("wrongs")) == 1 and int(st.get("orders_done")) == 0 and (st.get("carry") as Array).is_empty() and int(noted["state"]) == 1, "the wrong tray is refused, the ticket stays")
 	# two trays at once
 	p.position = S.get_script_constant_map()["COUNTER_FRONT"]
+	var line: String = ""
 	for k: int in 3:
 		st.call("_interact")
 		choice = st.get("choice")
 		if not choice.is_empty():
 			st.call("_number", int(choice["right"]))
+		if (st.get("carry") as Array).size() == 2 and line == "":
+			line = (st.get("prompt_label") as Label).text
 	_check((st.get("carry") as Array).size() == 2 and float(st.call("load_k")) >= 1.5, "two trays at once, never three")
+	_check(line.contains("chỉ bàn %d trước" % int((st.call("_next_drop") as Dictionary)["t"]["no"])), "two trays: the line says which table the arrow means")
 	st.set("tilt", 99.9)
 	st.set("bot", {"dir": Vector3.RIGHT})
 	st.call("_spill")
@@ -267,6 +271,12 @@ func _way() -> void:
 		_check((st.get("prompt_label") as Label).text.contains(side) and (((st.get("board_rows") as Array)[0] as Dictionary)["note"] as Label).text.contains(side), "table %d: the line and the board say %s" % [no, side])
 	_steps(90)
 	_check((st.get("camera") as Camera3D).is_position_in_frustum(p.global_position + Vector3(0.0, 0.1, 2.8)), "with a tray the camera shows 2.8 m of the way back (1.2 m without)")
+	# a campus column behind the player: the camera goes past it, the arrow stays above the tray panel
+	p.position = Vector3(-5.0, 0.0, -4.4)
+	_steps(120)
+	var cam: Camera3D = st.get("camera")
+	var feet: Vector2 = cam.unproject_position(p.global_position)
+	_check(cam.global_position.distance_to(p.global_position) > 5.0 and feet.y / cam.get_viewport().get_visible_rect().size.y < 0.77, "beside a column: camera %.1f m away, feet at %.2f of the screen" % [cam.global_position.distance_to(p.global_position), feet.y / cam.get_viewport().get_visible_rect().size.y])
 
 
 ## The clocks wait for the first key, 4 s at most; the mission line says how many tickets may be lost.

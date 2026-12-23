@@ -56,6 +56,7 @@ const CAREFUL_K: float = 0.5             # [Shift]: this much of the carrying sp
 const HALL_HALF: Vector2 = Vector2(14.5, 11.0)
 const BOARD_MAX: int = 3                 # tickets open at once
 const OPEN_S: float = 0.8                # a closed ticket's place on the board stays empty this long
+const CAM_ASIDE: float = 1.8             # m
 const HOLD_S: float = 4.0                # the shift's clocks wait for the first key, this long at most
 
 ## The five levels. tickets, time (s), walkers, soup (the soup ticket is in), notes (tickets with a note), stack (trays
@@ -125,7 +126,7 @@ const TOPPINGS: Array[String] = ["hành", "ớt", "rau thơm", "tương", "đồ
 const CROWDS: Array[Vector3] = [Vector3(0.0, 0.0, 3.0), Vector3(6.5, 0.0, 2.5), Vector3(-6.0, 0.0, 8.0)]
 
 const T_START: String = "[WASD] đi · giữ [Shift] đi chậm cho khay khỏi nghiêng · [E] lấy khay / giao bàn · [1] [2] [3] chọn phiếu"
-const T_TAKEN: String = "Đã lấy %s cho bàn %d: đi xuống, %s, theo mũi tên xanh dưới chân.%s%s"
+const T_TAKEN: String = "Đã lấy %s cho bàn %d: đi xuống, %s, %s.%s%s"
 const T_COUNTER: String = "Tới quầy cô Ba (bên trái) bấm [E] lấy khay cho phiếu đang chọn."
 const T_NO_TICKET: String = "Phiếu nào cũng có khay rồi, đem ra bàn đi!"
 const T_HANDS: String = "Tay hết chỗ bưng rồi, đi giao đã!"
@@ -199,6 +200,7 @@ var _choice_nodes: Array[Node3D] = []
 var _choice_labels: Array[Label3D] = []
 var _arrow_mesh: ArrayMesh
 var way_arrow: MeshInstance3D            # at the player's feet: to the table of the tray carried
+var _cam_side: float = 1.0
 var _back: float = 0.0                   # the indoor camera steps back while a tray is carried (0 to 1)
 var _shown_s: int = -1
 var _bracing: bool = false
@@ -684,6 +686,7 @@ func _build_player() -> void:
 	green.albedo_color = Color("#2BFF88")
 	green.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	green.cull_mode = BaseMaterial3D.CULL_DISABLED
+	green.no_depth_test = true               # a planter or a table must not hide it
 	way_arrow.material_override = green
 	way_arrow.position.y = 0.14
 	way_arrow.scale = Vector3(1.5, 1.0, 1.2)
@@ -964,7 +967,7 @@ func _refresh_board() -> void:
 		if String(t["note"]) != "":
 			bits.append("KHÔNG %s" % String(t["note"]).to_upper())
 		if _carried(t):
-			bits.append("đang bưng tới dãy %s" % side_of(int(t["no"])))
+			bits.append("đang bưng, %s" % side_of(int(t["no"])))
 		elif sel:
 			bits.append("lấy khay ở quầy")
 		(r["note"] as Label).text = " · ".join(bits) if not bits.is_empty() else "chờ lấy khay"
@@ -1252,7 +1255,8 @@ func _take_tray(t: Dictionary, ok: bool) -> void:
 	CharacterBuilder.play(player_visual, "carry")
 	GameFX.play_sfx("pop", -2.0)
 	var more: String = " Còn một tay: bấm [E] lấy thêm khay nữa cũng được." if carry.size() < stack_max() and not _wanted().is_empty() else ""
-	_say(T_TAKEN % [String(t["food"]), int(t["no"]), side_of(int(t["no"])), " Nước lèo đầy tô, đi nhẹ thôi!" if bool(t["soup"]) else "", more], GameFX.FPT_GREEN)
+	_say(T_TAKEN % [String(t["food"]), int(t["no"]), side_of(int(t["no"])),
+		"theo mũi tên xanh" if carry.size() == 1 else "mũi tên xanh chỉ bàn %d trước" % int((_next_drop()["t"] as Dictionary)["no"]), " Nước lèo đầy tô, đi nhẹ thôi!" if bool(t["soup"]) else "", more], GameFX.FPT_GREEN)
 	balance_hint.text = "[Shift] đi chậm giữ khay · đứng yên cho khay thẳng lại · [Space] giữ chặt, thẳng nhanh hơn"
 	_refresh_board()
 
@@ -1619,6 +1623,16 @@ func _update_camera(delta: float) -> void:
 		_cam_ray.from = p + Vector3(0.0, 1.6, 0.0)
 		_cam_ray.to = p + offset
 		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(_cam_ray)
+		if not hit.is_empty() and _back > 0.0:     # with a tray: past the column on one side, so the arrow stays in view
+			for side: float in [_cam_side, -_cam_side]:
+				var beside: Vector3 = offset + Vector3(CAM_ASIDE * side, 0.0, 0.0)
+				_cam_ray.to = p + beside
+				if get_world_3d().direct_space_state.intersect_ray(_cam_ray).is_empty():
+					_cam_side = side
+					offset = beside
+					hit = {}
+					break
+			_cam_ray.to = p + offset
 		if not hit.is_empty():
 			var k: float = maxf(0.3, _cam_ray.from.distance_to(hit["position"]) / _cam_ray.from.distance_to(_cam_ray.to) - 0.12)
 			offset = Vector3(0.0, 1.6, 0.0).lerp(offset, k)
