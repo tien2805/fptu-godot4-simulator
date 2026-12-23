@@ -1,0 +1,334 @@
+# File: res://tests/test_feats.gd
+# Headless test of the mission feats and the rewind card (Wave 11 stream story2, spec 17.9; plan 2026-12-24-w11-story2.md):
+#   A  the table: the 31 ranked beats of StoryRank.MISSIONS in story order, three rows each (93), short plain texts, no name
+#      twice; every condition reads something its mission records: an "@" path is a property of the mission's script (and of
+#      the engine class behind it), any other key is a base stat of StoryMission or written in the mission's own source.
+#   B  each feat fires from a stub stats dictionary, does not fire when one of its conditions is off or its key was never
+#      recorded, pays Payouts.FEAT once (the second run pays nothing), ticks [done] feat; count / text / the ledger group.
+#   C  StoryMission.finish: the "@" counters of a running mission, the counter / finisher tallies and the sprint seconds
+#      reach Feats.record; the card's lines name the new, the owned and the missing ones; an old profile has none.
+#   D  d4_escape through StoryDirector.on_horror_result; CHỌN CẢNH reads "Thành tích 2/3".
+#   E  the rewind card: actions only while the backup is further in the story; CHƠI LẠI rewinds to the same beat, QUAY VỀ
+#      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does.
+# Run:  bash tools/gdtest.sh tests/test_feats.gd
+extends SceneTree
+
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+const M: String = "res://scripts/story/missions/"
+## The mission script behind each mission beat kind that StoryRoam / the lairs name by a task.
+const FIGHTS: Array[String] = ["d1_brawl", "d2_duel", "d4_brawl"]
+const BASE_STATS: Array[String] = ["time", "fails", "dmg", "headshots", "counters", "finishers", "sprint_s"]
+const ENGINES: Dictionary = {"MissionBikeChase.gd": {"chase": "res://scripts/combat/bike/BikeChase.gd"},
+	"MissionTowerParking.gd": {"chase": "res://scripts/combat/bike/BikeChase.gd"},
+	"MissionDriftDuel.gd": {"duel": "res://scripts/combat/bike/DriftDuel.gd"},
+	"MissionHack.gd": {"hack": "res://scripts/story/StoryHack.gd"},
+	"MissionTowerTyping.gd": {"hack": "res://scripts/story/StoryHack.gd"}}
+
+var fails: Array[String] = []
+var sm: Node
+var sd: Node
+
+
+class FakeEngine extends RefCounted:
+	var attack_hits: int = 1
+
+
+class FakeHost extends Node3D:
+	var player: ThirdPersonController = null
+	var combat: PlayerCombat = null
+	var weapons: WeaponDirector = null
+	var mounted: bool = false
+
+
+class ChaseProbe extends StoryMission:
+	var chase: FakeEngine = FakeEngine.new()
+	func _cleanup() -> void:
+		chase = null                      # the real missions free their engines here
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+	print("  %s %s" % ["ok  " if ok else "FAIL", msg])
+	return ok
+
+
+func _initialize() -> void:
+	print("== test_feats")
+	call_deferred("_run")
+
+
+func _run() -> void:
+	sm = root.get_node("StageManager")
+	sd = root.get_node("StoryDirector")
+	sd.set("save_path", TmpUser.file("feats_save.cfg"))
+	sd.set("nav_enabled", false)
+	StoryChapters.unlocks_path = TmpUser.file("feats_unlocks.cfg")
+	StoryChapters.chapters_path = TmpUser.file("feats_chapters.cfg")
+	StoryChapters.backup_path = TmpUser.file("feats_backup.cfg")
+	Progress.path = TmpUser.file("feats_profile.cfg")
+	Progress.reset_for_test()
+	Progress.load_now()
+	_part_a()
+	_part_b()
+	await _part_c()
+	_part_d()
+	await _part_e()
+	sd.call("reset_state")
+	TmpUser.cleanup()
+	print("--- FEATS: %s ---" % ("SUCCESS" if fails.is_empty() else "FAIL (%d)" % fails.size()))
+	quit(0 if fails.is_empty() else 1)
+
+
+# ---------------------------------------------------------------------------
+# A: the table
+# ---------------------------------------------------------------------------
+static func plain(s: String) -> bool:
+	for i: int in s.length():
+		var u: int = s.unicode_at(i)
+		if u == 0x2026 or (u >= 0x2190 and u <= 0x2BFF) or u >= 0x1F000:
+			return false
+	return s == s.strip_edges() and s != ""
+
+
+func _script_of(beat: String) -> GDScript:
+	if beat in FIGHTS:
+		return load(M + "MissionFight.gd")
+	var b: Dictionary = StoryMissions.beat(beat)
+	var task: String = String(b.get("task", b.get("mission", "")))
+	if not String(b.get("lair", "")) in ["", "basement", "canal", "tower"]:
+		b = b.merged({"lair": ""}, true)       # Day 3's yard is played in free roam
+	for host: String in ["res://scripts/story/StoryRoam.gd", "res://scripts/story/StoryBasement.gd",
+			"res://scripts/story/StoryCanal.gd", "res://scripts/story/StoryTower.gd"]:
+		var lair: String = String({"StoryBasement.gd": "basement", "StoryCanal.gd": "canal", "StoryTower.gd": "tower"}.get(host.get_file(), ""))
+		if String(b.get("lair", "")) != lair:
+			continue
+		var map: Dictionary = (load(host) as GDScript).get_script_constant_map().get("MISSION_SCRIPTS", {})
+		if map.has(task):
+			return load(String(map[task]))
+	return null
+
+
+static func _has_prop(s: GDScript, prop: String) -> bool:
+	for p: Dictionary in s.get_script_property_list():
+		if String(p["name"]) == prop:
+			return true
+	return false
+
+
+## The mission's source and its parents' up to StoryMission.
+static func _source(s: GDScript) -> String:
+	var out: String = ""
+	var c: Script = s
+	while c != null and c.resource_path.get_file() != "StoryMission.gd":
+		out += (c as GDScript).source_code
+		c = c.get_base_script()
+	return out
+
+
+func _part_a() -> void:
+	print("  [part] A table")
+	_check(Feats.TABLE.keys() == StoryRank.MISSIONS.keys(), "the 31 ranked beats, in story order")
+	_check(Feats.ids().size() == 93, "93 feats (%d)" % Feats.ids().size())
+	var names: Dictionary = {}
+	var bad: Array[String] = []
+	for b: String in Feats.TABLE.keys():
+		var rows: Array = Feats.TABLE[b]
+		if rows.size() != Feats.PER_BEAT:
+			bad.append(b + " rows")
+		var s: GDScript = _script_of(b) if b != "d4_escape" else null
+		if s == null and b != "d4_escape":
+			bad.append(b + " has no mission script")
+			continue
+		var src: String = _source(s) if s else ""
+		for i: int in rows.size():
+			var row: Array = rows[i]
+			var id: String = Feats.id_of(b, i + 1)
+			if names.has(row[0]) and id != "d7_boss2.1":   # "Sạch bong" is the boss one, twice on purpose
+				bad.append("%s: the name %s twice" % [id, row[0]])
+			names[row[0]] = true
+			if not plain(String(row[0])) or not plain(String(row[1])) or String(row[0]).length() > 32 or String(row[1]).length() > 48:
+				bad.append(id + " text")
+			for c: Array in row[2]:
+				var k: String = String(c[0])
+				if not String(c[1]) in ["min", "max", "eq", "is", "has"]:
+					bad.append(id + " op")
+				if b == "d4_escape":
+					if not k in ["fails", "batteries"]:
+						bad.append("%s reads %s" % [id, k])
+				elif k.begins_with("@"):
+					var path: PackedStringArray = k.substr(1).split(".")
+					var ok: bool = _has_prop(s, path[0])
+					if ok and path.size() > 1:
+						var eng: String = String((ENGINES.get(s.resource_path.get_file(), {}) as Dictionary).get(path[0], ""))
+						ok = eng != "" and _has_prop(load(eng), path[1])
+					if not ok:
+						bad.append("%s reads %s: %s has no such counter" % [id, k, s.resource_path.get_file()])
+				elif not (k in BASE_STATS) and not src.contains("\"%s\"" % k):
+					bad.append("%s reads %s: %s never records it" % [id, k, s.resource_path.get_file()])
+	_check(bad.is_empty(), "every row is short, plain and reads a stat its mission records (%s)" % str(bad))
+
+
+# ---------------------------------------------------------------------------
+# B: each one fires, once
+# ---------------------------------------------------------------------------
+static func _stub(row: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for c: Array in row[2]:
+		out[String(c[0])] = [c[2]] if String(c[1]) == "has" else c[2]
+	return out
+
+
+static func _spoil(c: Array) -> Variant:
+	match String(c[1]):
+		"min":
+			return float(c[2]) - 1.0
+		"max", "eq":
+			return float(c[2]) + 1.0
+		"is":
+			return not bool(c[2])
+	return []
+
+
+func _part_b() -> void:
+	print("  [part] B firing and paying")
+	var w0: int = int(sm.get("wallet"))
+	var bad: Array[String] = []
+	for b: String in Feats.TABLE.keys():
+		for i: int in Feats.PER_BEAT:
+			var row: Array = Feats.TABLE[b][i]
+			var id: String = Feats.id_of(b, i + 1)
+			var st: Dictionary = _stub(row)
+			if not (i + 1) in Feats.met(b, st):
+				bad.append(id + " does not fire")
+			if not (i + 1) in Feats.met(b, {}, st):
+				bad.append(id + " does not fire from the done info")
+			for c: Array in row[2]:
+				var off: Dictionary = st.duplicate()
+				off[String(c[0])] = _spoil(c)
+				if (i + 1) in Feats.met(b, off):
+					bad.append("%s fires with %s off" % [id, c[0]])
+				off.erase(String(c[0]))
+				if not String(c[0]) in Feats.COUNTS and (i + 1) in Feats.met(b, off):
+					bad.append("%s fires without %s" % [id, c[0]])
+			var fresh: Array[Dictionary] = Feats.record(b, st)
+			if not fresh.any(func(f: Dictionary) -> bool: return String(f["id"]) == id) and not Feats.owned(b, i + 1):
+				bad.append(id + " not recorded")
+			if not Feats.record(b, st).is_empty():
+				bad.append(id + " recorded twice")
+	_check(bad.is_empty(), "each feat fires from a stub, and only then (%s)" % str(bad))
+	_check(Payouts.FEAT == 30 and int(sm.get("wallet")) == w0 + 93 * Payouts.FEAT, "93 x %d Cóc Vàng, each once (+%d)" % [Payouts.FEAT, int(sm.get("wallet")) - w0])
+	_check(Progress.count("feat") == 93 and Feats.count("d1_brawl") == 3 and Feats.text("d1_brawl") == "3/3" and Feats.text("d0_wake") == "", "ticked in [done] feat; count and text")
+	Feats.register_groups()
+	var g: Array = Progress.groups().filter(func(x: Dictionary) -> bool: return x["id"] == "feat")
+	_check(g.size() == 1 and int(g[0]["total"]) == 93, "the ledger group 'feat' of 93")
+	_check(Feats.record("d0_wake", {"dmg": 0.0}).is_empty(), "an unranked beat has none")
+	_check(not (1 in Feats.met("d2_duel", {})), "a run without a dmg stat is not a clean run")
+	_check(3 in Feats.met("d2_drift", {"time": 5.0}), "a count nobody wrote is 0 (no kick landed)")
+
+
+# ---------------------------------------------------------------------------
+# C: a mission
+# ---------------------------------------------------------------------------
+func _fresh_profile(n: String) -> void:
+	Progress.path = TmpUser.file(n)
+	Progress.reset_for_test()
+	Progress.load_now()
+
+
+func _part_c() -> void:
+	print("  [part] C StoryMission")
+	_fresh_profile("feats_c.cfg")
+	_check(Feats.count("d2_chase") == 0 and Feats.text("d2_chase") == "0/3", "a profile from before has none")
+	var host := FakeHost.new()
+	root.add_child(host)
+	host.combat = PlayerCombat.new()
+	host.combat.process_mode = Node.PROCESS_MODE_DISABLED
+	host.add_child(host.combat)
+	var m := ChaseProbe.new()
+	m.setup(host, {"id": "d2_chase", "title": "Bầy Sói"}, {"manual": true})
+	host.add_child(m)
+	StoryRankCard.skip_all = false
+	m.begin()
+	m.advance(10.0)
+	for i: int in 3:
+		host.combat.countered.emit(null)
+	host.combat.finisher.emit(null)
+	m.finish({"takedowns": 1, "escaped": 0})
+	_check(int(m.stats.get("counters", 0)) == 3 and int(m.stats.get("finishers", 0)) == 1, "counters and finishers are tallied (%s)" % str(m.stats))
+	_check(int(m.stats.get("@chase.attack_hits", -1)) == 1, "the engine's counter is read before the mission frees it")
+	var got: Array = m.feats_new.map(func(f: Dictionary) -> String: return String(f["id"]))
+	_check(got == ["d2_chase.2", "d2_chase.3"], "two feats earned (%s)" % str(got))
+	host.combat.countered.emit(null)
+	_check(int(m.stats["counters"]) == 3 and not host.combat.countered.is_connected(m._on_tally_counter), "the tally lets go at the end")
+	var lines: Array[String] = m.rank_card.extra_texts if m.rank_card else ([] as Array[String])
+	_check(lines.size() == 3 and lines[0] == "+30 Cóc Vàng · Không sót con nào" and lines[2].begins_with("Chưa có · Dọn đường: "), "the card: %s" % str(lines))
+	_check(m.rank_card != null and m.rank_card.actions.is_empty(), "no rewind, no actions")
+	_check(Feats.card_lines("d2_chase", [])[1] == "Đã có · Không sót con nào", "a later run reads 'Đã có'")
+	StoryRankCard.skip_all = true
+	host.queue_free()
+	await process_frame
+
+
+func _part_d() -> void:
+	print("  [part] D night escape, chapter row")
+	_fresh_profile("feats_d.cfg")
+	sd.call("new_story", {"female": false, "name": "Khoa", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
+	sd.set("step", "d4_escape")
+	sd.call("on_horror_result", 0, false)
+	_check(Feats.owned("d4_escape", 1) and Feats.count("d4_escape") == 1, "never caught: d4_escape.1 only (no scene, no batteries read)")
+	Feats.record("d4_escape", {"fails": 2, "batteries": 3})
+	_check(ChapterSelect.feats_text("d4_escape") == "Thành tích 2/3", "the row text (%s)" % ChapterSelect.feats_text("d4_escape"))
+
+
+# ---------------------------------------------------------------------------
+# E: the rewind card
+# ---------------------------------------------------------------------------
+func _walk(to: String) -> void:
+	var n: int = 0
+	while String(sd.get("step")) != to and n < 200:
+		sd.call("complete_step", String(sd.get("step")))
+		n += 1
+
+
+func _card() -> StoryRankCard:
+	var c: StoryRankCard = StoryRankCard.make(StoryRank.evaluate("d1_brawl", {"time": 60.0, "dmg": 10.0}), "Ba shipper", "")
+	c.actions = StoryRankCard.rewind_actions(sd, "d1_brawl")
+	c.set_meta("closed", 0)
+	c.closed.connect(func() -> void: c.set_meta("closed", int(c.get_meta("closed")) + 1))
+	root.add_child(c)
+	return c
+
+
+func _part_e() -> void:
+	print("  [part] E the rewind card")
+	sd.call("new_story", {"female": false, "name": "Khoa", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
+	_walk("d2_drift")
+	sd.call("save_game")
+	_check(StoryRankCard.rewind_actions(sd, "d2_drift").is_empty(), "no backup: a plain card")
+	_check(StoryChapters.rewind(sd, "d1_brawl") and String(sd.get("step")) == "d1_brawl", "rewound from d2_drift to d1_brawl")
+	var a: Array = StoryRankCard.rewind_actions(sd, "d1_brawl")
+	var keys: Array = a.map(func(x: Dictionary) -> String: return "%s %s" % [x["key"], x["label"]])
+	_check(keys == ["Enter TIẾP TỤC", "R CHƠI LẠI", "V QUAY VỀ TIẾN ĐỘ"], "the three actions (%s)" % str(keys))
+	var c1: StoryRankCard = _card()
+	sd.set("last_nav", "")
+	_check(c1.run_action("R") and int(c1.get_meta("closed")) == 0 and String(sd.get("step")) == "d1_brawl" and String(sd.get("last_nav")) == "roam",
+		"CHƠI LẠI: the same beat again, the mission's done never fires")
+	_check(StoryChapters.has_backup(sd), "the real progress is still backed up")
+	var c2: StoryRankCard = _card()
+	_check(c2.run_action("Enter") and int(c2.get_meta("closed")) == 1, "TIẾP TỤC closes like any card")
+	var c3: StoryRankCard = _card()
+	_check(c3.run_action("V") and int(c3.get_meta("closed")) == 0 and String(sd.get("step")) == "d2_drift" and not StoryChapters.has_backup(sd),
+		"QUAY VỀ TIẾN ĐỘ: back at d2_drift (%s)" % String(sd.get("step")))
+	_check(StoryRankCard.rewind_actions(sd, "d2_drift").is_empty(), "back at the real progress: a plain card again")
+	var c4: StoryRankCard = StoryRankCard.make(StoryRank.evaluate("d1_brawl", {"time": 60.0}), "Ba shipper", "")
+	c4.actions = [{"key": "V", "label": "x", "instead": true, "fn": func() -> bool: return false}]
+	var n4: Array[int] = [0]
+	c4.closed.connect(func() -> void: n4[0] += 1)
+	root.add_child(c4)
+	_check(c4.run_action("V") and n4[0] == 1, "a refused action goes on like TIẾP TỤC")
+	# the story caught up with the backup: no offer
+	StoryChapters.rewind(sd, "d1_brawl")
+	_walk("d2_bridge")
+	_check(StoryRankCard.rewind_actions(sd, "d2_bridge").is_empty(), "past the backup: a plain card")
+	await process_frame

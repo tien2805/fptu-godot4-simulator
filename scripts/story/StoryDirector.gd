@@ -84,6 +84,7 @@ var pct_at_launch: int = -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Feats.register_groups()   # W11 story2: the ledger row "Thành tích nhiệm vụ"
 
 
 # ---------------------------------------------------------------------------
@@ -1294,6 +1295,15 @@ func record_rank(id: String, letter: String) -> bool:
 	return true
 
 
+## W11 story2: the results card put a finished story back as the save (QUAY VỀ TIẾN ĐỘ): the main menu, nothing is saved.
+func leave_to_menu() -> void:
+	hide_result()
+	var sm: Node = _sm()
+	if sm:
+		sm.set("story_context", {})
+	_nav("menu")
+
+
 ## A catch in the Night Building is saved at once (flags.d4_catches): quitting to the menu and continuing does not reset
 ## the count, so E5 (never caught) cannot be save-scummed.
 func note_horror_catch(caught_count: int) -> void:
@@ -1316,10 +1326,26 @@ func on_horror_result(caught_count: int, go_roam: bool = true) -> bool:
 	if ctx.get("win_xf") is Transform3D:
 		spawn = ctx["win_xf"]
 	record_rank(step, StoryRank.report(step, {"fails": caught_count}))   # Wave 3: ranked from the catches (the card: StoryNightEscape)
+	Feats.record(step, _horror_stats(caught_count))   # W11 story2: shown by the Cóc Vàng toasts in free roam
 	complete_step(step)
 	if go_roam:
 		enter_roam()
 	return true
+
+
+## W11 story2: what the feats of the night escape read: the catches, and the batteries the player picked up (off the
+## running NightBuilding; left out when the escape is reported without the scene).
+func _horror_stats(catches: int) -> Dictionary:
+	var out: Dictionary = {"fails": catches}
+	var sc: Node = get_tree().current_scene if is_inside_tree() else null
+	var night: Variant = sc.get("night") if sc else null
+	if night is Object and is_instance_valid(night) and "batteries" in night:
+		var n: int = 0
+		for b: Dictionary in night.get("batteries"):
+			if bool(b.get("taken", false)):
+				n += 1
+		out["batteries"] = n
+	return out
 
 
 # ---------------------------------------------------------------------------

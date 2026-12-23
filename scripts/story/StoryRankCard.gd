@@ -24,6 +24,10 @@
 # key's release or a click on its button; no clock), `passive` (a stage run by a story beat: no keys, no clock; the
 # story's own result layer has the buttons). A card without letter (a fail) hides the letter column. skip_all never
 # touches a stage's card (StageShell builds it itself).
+# Wave 11 stream story2 (spec 17.9): the feat lines are extra_texts (Feats.card_lines). After a mission played from a
+# rewind (rewind_actions: the "before rewind" backup is further in the story) the card has three actions: [Enter] TIẾP
+# TỤC, [R] CHƠI LẠI (the same beat again), [V] QUAY VỀ TIẾN ĐỘ (the backup back). An action with "instead": true takes
+# the place of `closed`: its fn returns a bool, and only a false (the save could not be written) emits `closed` after all.
 class_name StoryRankCard
 extends CanvasLayer
 
@@ -42,6 +46,9 @@ const T_TITLE: String = "KẾT QUẢ"
 const T_BEST: String = "Kỷ lục: %s"
 const T_NEW_BEST: String = "Kỷ lục mới"
 const T_SKIP: String = "[E] / [Enter] tiếp tục"
+const T_GO_ON: String = "TIẾP TỤC"
+const T_AGAIN: String = "CHƠI LẠI"
+const T_BACK: String = "QUAY VỀ TIẾN ĐỘ"
 const CUE_DB: float = -6.0
 const MOUSE_ID: int = -1000              # the left button's id in _armed (keycodes are positive)
 ## Presses in the first ARM_S seconds never arm a skip (the fight's last attack clicks run into the card).
@@ -366,6 +373,11 @@ func run_action(key: String) -> bool:
 			continue
 		acted = key
 		var fn: Callable = ad.get("fn", Callable())
+		if bool(ad.get("instead", false)):
+			_shut()
+			if not (fn.is_valid() and bool(fn.call())):
+				closed.emit()
+			return true
 		skip()
 		if fn.is_valid():
 			fn.call()
@@ -386,13 +398,41 @@ func _pause_menu_open() -> bool:
 func skip() -> void:
 	if not is_open:
 		return
+	_shut()
+	closed.emit()
+
+
+func _shut() -> void:
 	is_open = false
 	visible = false
 	HudSlots.curtain(self, false)
 	if _prev_mouse >= 0 and _prev_mouse != Input.MOUSE_MODE_VISIBLE and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = _prev_mouse as Input.MouseMode
-	closed.emit()
 	queue_free()
+
+
+## W11 story2: the actions of the card of beat `id` while the story runs from a rewind; [] when there is no backup, or the
+## story has caught up with it. sd: StoryDirector (its step is still `id` while the card shows).
+static func rewind_actions(sd: Node, id: String) -> Array:
+	if sd == null or not sd.has_method("read_save") or not sd.has_method("to_dict") or not StoryChapters.has_backup(sd):
+		return []
+	var held: Dictionary = sd.call("read_save", StoryChapters.backup_path, false)
+	if StoryChapters.progress_of(held) <= StoryChapters.progress_of(sd.call("to_dict")):
+		return []
+	var out: Array = [{"key": "Enter", "label": T_GO_ON, "fn": Callable()}]
+	if not StoryChapters.snapshot(id).is_empty():
+		out.append({"key": "R", "label": T_AGAIN, "instead": true, "fn": func() -> bool: return StoryChapters.rewind(sd, id)})
+	out.append({"key": "V", "label": T_BACK, "instead": true, "fn": func() -> bool: return _go_back(sd)})
+	return out
+
+
+## The backup becomes the save again and the story continues from it. A finished story does not continue: the main menu.
+static func _go_back(sd: Node) -> bool:
+	if not StoryChapters.restore_backup(sd):
+		return false
+	if StoryChapters.last_restore_finished and sd.has_method("leave_to_menu"):
+		sd.call("leave_to_menu")
+	return true
 
 
 ## The short synthesized cue of a letter (an SFX through the A1 voice helpers, cached; no music).
