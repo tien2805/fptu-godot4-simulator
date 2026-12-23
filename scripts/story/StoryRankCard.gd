@@ -421,7 +421,7 @@ static func rewind_actions(sd: Node, id: String) -> Array:
 		return []
 	var out: Array = [{"key": "Enter", "label": T_GO_ON, "fn": Callable()}]
 	if not StoryChapters.snapshot(id).is_empty():
-		out.append({"key": "R", "label": T_AGAIN, "instead": true, "fn": func() -> bool: return StoryChapters.rewind(sd, id)})
+		out.append({"key": "R", "label": T_AGAIN, "instead": true, "fn": func() -> bool: return StoryChapters.rewind(sd, id, true)})
 	out.append({"key": "V", "label": T_BACK, "instead": true, "fn": func() -> bool: return _go_back(sd)})
 	return out
 

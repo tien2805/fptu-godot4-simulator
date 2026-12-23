@@ -12,6 +12,8 @@
 #      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does.
 #   F  the "before rewind" backup belongs to one story (review B1): another story's is never offered or restored, new_story
 #      and a rewind that needs its place move it to the dated folder; saves from before the story ids.
+#   G  the real progress survives every order of rewinds, replays and restarts (reviews B2, M6): a poorer run to the same
+#      beat never takes its place, CHƠI LẠI writes neither the backup nor a dated copy.
 # Run:  bash tools/gdtest.sh tests/test_feats.gd
 extends SceneTree
 
@@ -77,6 +79,7 @@ func _run() -> void:
 	_part_d()
 	await _part_e()
 	_part_f()
+	_part_g()
 	sd.call("reset_state")
 	TmpUser.cleanup()
 	print("--- FEATS: %s ---" % ("SUCCESS" if fails.is_empty() else "FAIL (%d)" % fails.size()))
@@ -456,3 +459,88 @@ func _part_f() -> void:
 	DirAccess.remove_absolute(String(sd.get("save_path")))
 	_check(StoryChapters.has_backup(sd) and StoryChapters.restore_backup(sd) and String(sd.get("step")) == "d3_boss", "no save at all: the backup is offered")
 	_check(not StoryChapters.has_backup(sd), "and used up")
+
+
+# ---------------------------------------------------------------------------
+# G: the real progress is never lost
+# ---------------------------------------------------------------------------
+## Cu at d3_boss with every crate smashed and the manifest (E4) taken: the real progress of the reviewer's probe B2.
+func _rich() -> void:
+	_clean_slate()
+	sd.call("new_story", CU)
+	_walk("d3_crates")
+	(sd.get("flags") as Dictionary)["d3_all_crates"] = true
+	sd.call("complete_step", "d3_crates")
+	sd.call("add_evidence", "E4")
+	(sd.get("flags") as Dictionary)["d3_manifest"] = true
+	sd.call("save_game")
+	_check(String(sd.get("step")) == "d3_boss" and bool(sd.call("has_evidence", "E4")), "the real progress: d3_boss with E4")
+
+
+func _is_rich(d: Dictionary) -> bool:
+	return String(d.get("step", "")) == "d3_boss" and "E4" in d.get("evidence", []) and bool((d.get("flags", {}) as Dictionary).get("d3_all_crates", false))
+
+
+func _dated() -> int:
+	return DirAccess.get_files_at(StoryChapters.backups_dir).size()
+
+
+## `key` on the results card of the beat the story is at.
+func _press(key: String) -> bool:
+	var c: StoryRankCard = StoryRankCard.make(StoryRank.evaluate("d1_brawl", {"time": 60.0}), "x", "")
+	c.actions = StoryRankCard.rewind_actions(sd, String(sd.get("step")))
+	root.add_child(c)
+	var ok: bool = c.run_action(key)
+	if is_instance_valid(c) and c.is_open:
+		c.skip()
+	return ok
+
+
+func _part_g() -> void:
+	print("  [part] G the real progress is never lost")
+	# the reviewer's probe: CHƠI LẠI after a poorer win of the same beat, then QUAY VỀ
+	_rich()
+	_check(StoryChapters.rewind(sd, "d3_crates"), "rewound to d3_crates")
+	sd.call("save_game")
+	sd.call("complete_step", "d3_crates")
+	_check(String(sd.get("step")) == "d3_boss" and not bool(sd.call("has_evidence", "E4")), "won again, without E4")
+	_check(StoryChapters.rewind(sd, "d3_crates", true) and _is_rich(_backup()), "CHƠI LẠI: the backup still has E4")
+	_check(StoryChapters.restore_backup(sd) and _is_rich(sd.call("to_dict")), "QUAY VỀ: E4 is back")
+	# the same from CHỌN CẢNH
+	StoryChapters.rewind(sd, "d3_crates")
+	sd.call("complete_step", "d3_crates")
+	_check(StoryChapters.rewind(sd, "d3_crates") and _is_rich(_backup()), "CHỌN CẢNH at the same beat but poorer: the backup stays")
+	# twice in a row
+	_rich()
+	_check(StoryChapters.rewind(sd, "d2_duel") and StoryChapters.rewind(sd, "d1_brawl") and _is_rich(_backup()), "two rewinds in a row: the backup is the real progress")
+	# restarts in between
+	_quit_and_reload()
+	_check(String(sd.get("step")) == "d1_brawl" and _is_rich(_backup()), "quit and reload: the rewound story, the same backup")
+	_check(_press("V") and _is_rich(sd.call("to_dict")) and _is_rich(_read(String(sd.get("save_path")))), "then QUAY VỀ: the real progress, in memory and on disk")
+	# replays, a restart, and back
+	StoryChapters.rewind(sd, "d1_brawl")
+	var n0: int = _dated()
+	var raw: PackedByteArray = FileAccess.get_file_as_bytes(StoryChapters.backup_path)
+	for i: int in 3:
+		var again: String = String(sd.get("step"))
+		_check(StoryRankCard.rewind_actions(sd, again).size() == 3 and StoryChapters.rewind(sd, again, true), "replay %d" % (i + 1))
+	_check(_dated() == n0, "replays add no dated copy (%d, %d)" % [n0, _dated()])
+	_check(FileAccess.get_file_as_bytes(StoryChapters.backup_path) == raw, "and never write the backup")
+	_quit_and_reload()
+	_check(_press("V") and _is_rich(sd.call("to_dict")), "QUAY VỀ after the replays and a restart")
+	_check(not StoryChapters.rewind(sd, "d1_brawl", true) and _is_rich(sd.call("to_dict")), "no backup: the card's replay is refused, nothing changes")
+	# a new story after a rewind: covered with its content in F; here the retired file still restores by hand
+	StoryChapters.rewind(sd, "d1_brawl")
+	sd.call("new_story", MOI)
+	_check(_retired().any(func(d: Dictionary) -> bool: return _is_rich(d)), "new_story after a rewind: the real progress, E4 too, is in the dated folder")
+	# further than the backup: it is the real progress now
+	_rich()
+	StoryChapters.rewind(sd, "d3_crates")
+	_walk("d4_canteen")
+	_check(StoryChapters.rewind(sd, "d1_brawl") and String(_backup()["step"]) == "d4_canteen", "past the backup: the new progress takes its place")
+	# a backup that cannot be written stops the rewind before anything changes
+	_rich()
+	var good: String = StoryChapters.backup_path
+	StoryChapters.backup_path = TmpUser.root_dir() + "/no_such_dir/backup.cfg"
+	_check(not StoryChapters.rewind(sd, "d1_brawl") and _is_rich(sd.call("to_dict")) and _is_rich(_read(String(sd.get("save_path")))), "no backup possible: no rewind")
+	StoryChapters.backup_path = good

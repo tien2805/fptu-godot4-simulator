@@ -456,16 +456,41 @@ static func _drop_backup() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 
-static func _copy(from: String, to: String) -> bool:
-	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(from)
-	if bytes.is_empty():
+## Writes the save that read_save really reads (the file, or its .bak / .tmp when it is damaged) as the "before rewind"
+## backup: a temp file, checked, then renamed. false = nothing changed, the old backup is still there. (Not SaveFile.write:
+## its .bak would come back as a backup once this one is used up.)
+static func _write_backup(sd: Node, save: String) -> bool:
+	var cfg: ConfigFile = SaveFile.read(save, Callable(sd, "_judge_save"))["cfg"]
+	if cfg == null:
 		return false
-	var f: FileAccess = FileAccess.open(to, FileAccess.WRITE)
+	var text: String = SaveFile.encode(cfg)
+	var tmp: String = backup_path + SaveFile.TMP_EXT
+	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_buffer(bytes)
+	f.store_string(text)
 	f.close()
-	return true
+	if FileAccess.get_file_as_string(tmp) != text:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return false
+	if FileAccess.file_exists(backup_path) and DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return false
+	# cut here, the backup is read from the temp file (SaveFile.read)
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(backup_path)) == OK
+
+
+## true when `cur`, at the same beat as `held`, lacks a piece of evidence or a flag that `held` has.
+static func _poorer(cur: Dictionary, held: Dictionary) -> bool:
+	for e: Variant in held.get("evidence", []):
+		if not e in cur.get("evidence", []):
+			return true
+	var have: Dictionary = cur.get("flags", {})
+	var had: Dictionary = held.get("flags", {})
+	for k: Variant in had:
+		if had[k] is bool and had[k] and not (have.get(k) is bool and have[k]):
+			return true
+	return false
 
 
 ## How far a saved state is in the story: the day first, then the place of its beat in the chain. A finished story is
@@ -499,6 +524,8 @@ static func keep_dated_copy(save: String, state: Dictionary, why: String) -> Str
 	while FileAccess.file_exists(dest):
 		n += 1
 		dest = "%s_%d.cfg" % [base, n]
+	if not FileAccess.file_exists(save):
+		save += SaveFile.BAK_EXT        # a write cut between its two renames: the save is its .bak
 	if not SaveFile.copy(save, dest):
 		return ""
 	prune_dated(dir)
@@ -521,9 +548,12 @@ static func prune_dated(dir: String) -> void:
 
 
 ## Rewinds to beat `id`: the current save is kept (a dated copy, and the "before rewind" backup unless that already
-## holds a save further in the story), the beat's snapshot becomes the save and the story continues from it like
-## TIẾP TỤC. false without a snapshot.
-static func rewind(sd: Node, id: String) -> bool:
+## holds a save further in the story, or one at the same beat with something this one lacks), the beat's snapshot becomes
+## the save and the story continues from it like TIẾP TỤC. false without a snapshot, or when a file cannot be written (the
+## story and its save stay as they are).
+## from_card: CHƠI LẠI on the results card of a rewound story (reviews B2, M6). The real progress is in the backup already:
+## it is never written here, and no dated copy is made of a run that is about to be played again.
+static func rewind(sd: Node, id: String, from_card: bool = false) -> bool:
 	var snap: Dictionary = snapshot(id)
 	var save: String = String(sd.get("save_path")) if sd else ""
 	if snap.is_empty() or save == "" or _guarded(save) or _guarded(backup_path):
@@ -532,22 +562,29 @@ static func rewind(sd: Node, id: String) -> bool:
 	var held: Dictionary = sd.call("read_save", backup_path, false)
 	# the snapshots are shared by every story: the rewound state goes on as the story that was rewound
 	var mine: String = story_id_of(cur) if not cur.is_empty() else story_id_of(held if not held.is_empty() else snap)
-	if not cur.is_empty():
+	if from_card and (held.is_empty() or story_id_of(held) != mine):
+		return false
+	if not cur.is_empty() and not from_card:
 		if held.is_empty() or story_id_of(held) != mine:
 			if not retire_backup():      # another story's, or one this build cannot read
 				return false
 			held = {}
 		keep_dated_copy(save, cur, "rewind")
 		# rewinding again from an already rewound story must not replace the backup of the real progress
-		if progress_of(cur) >= progress_of(held):
-			_copy(save, backup_path)
+		var ahead: int = progress_of(cur) - progress_of(held)
+		if (ahead > 0 or (ahead == 0 and not _poorer(cur, held))) and not _write_backup(sd, save):
+			return false
 	if not snap.has("week"):
 		snap = sd.call("migrate_dict", snap, 1)   # Wave 9: a snapshot from before the week (the legacy Ending F rule)
+	var before: Dictionary = sd.call("to_dict")
+	var was_active: bool = bool(sd.get("active"))
 	sd.call("from_dict", snap)
 	sd.set("story_id", mine)
 	merge_ranks(sd)                          # a rewind never loses a rank
 	sd.set("active", true)
 	if not bool(sd.call("save_game")):
+		sd.call("from_dict", before)
+		sd.set("active", was_active)
 		return false
 	return bool(sd.call("continue_story"))
 
