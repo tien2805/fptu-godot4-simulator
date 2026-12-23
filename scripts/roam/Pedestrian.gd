@@ -736,6 +736,7 @@ func _end_react() -> void:
 		_react_prop.queue_free()
 		_react_prop = null
 	react_kind = ""
+	_leg_node = -1   # a far walker sets its leg up again: heading and walk speed
 	CharacterBuilder.stop_clip(model)
 	CharacterBuilder.look_at_point(model, null)
 

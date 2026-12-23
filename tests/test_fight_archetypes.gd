@@ -252,6 +252,9 @@ func _grab() -> void:
 	combat.block_override = null
 	await _frames(2)
 	_check(combat.mash_left == 8 and combat.holds == 1 and not b.has_token, "8 presses to go, his turn to attack given to the others")
+	for i: int in 3:   # the HUD writes its texts in _process
+		await process_frame
+	_check(combat.hud.mash_text == CombatData.T_GRAB_MASH % 8, "the prompt says what to press (%s)" % combat.hud.mash_text)
 	_check(player.combat_speed_cap == 0.0 and combat.try_dodge() and combat.state != PlayerCombat.St.DODGE and combat.e_action().is_empty() and not combat.roll_ready,
 		"held: no walking, no roll, no [E]")
 	combat.heavy_override = true

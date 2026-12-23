@@ -583,8 +583,8 @@ class WorldLayer extends Control:
 	## Wave 11: the mash prompt under the screen's middle, clear of the two bodies, with a bar that fills press by press.
 	func _draw_mash(f: Font) -> void:
 		var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.68)
-		draw_string_outline(f, c - Vector2(200.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 26, 7, CombatHUD.INK)
-		draw_string(f, c - Vector2(200.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 26, CombatHUD.GOLD)
+		draw_string_outline(f, c - Vector2(300.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 26, 7, CombatHUD.INK)
+		draw_string(f, c - Vector2(300.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 26, CombatHUD.GOLD)
 		var k: float = 1.0 - float(hud.combat.mash_left) / float(maxi(CombatData.grab_presses(), 1))
 		var r := Rect2(c + Vector2(-90.0, 12.0), Vector2(180.0, 10.0))
 		draw_rect(r.grow(3.0), CombatHUD.INK)

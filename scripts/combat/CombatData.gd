@@ -257,7 +257,7 @@ const T_ENV: Dictionary = {"bin": "VÀO THÙNG!", "cart": "TRẮNG NHƯ BỘT!",
 const T_KICK_BACK: String = "TRẢ DÉP!"
 ## Wave 11: the brute's grab: the popup, the mash prompt (key glyph: a control hint; the presses left), tearing loose.
 const T_GRAB: String = "BỊ TÚM!"
-const T_GRAB_MASH: String = "[Chuột trái] giật ra · %d"
+const T_GRAB_MASH: String = "Bấm liên tục [Chuột trái] · còn %d"
 const T_GRAB_FREE: String = "THOÁT RỒI!"
 const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
