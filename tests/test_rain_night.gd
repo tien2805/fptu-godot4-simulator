@@ -137,8 +137,8 @@ func _a_b() -> void:
 	var nr: NightRoads = roam.night_roads
 	_check(rain.streaks.multimesh.instance_count >= nr.lamp_count() and nr.lamp_count() > 50, "%d streaks for %d lamps" % [rain.streaks.multimesh.instance_count, nr.lamp_count()])
 	var n: int = rain.puddles.multimesh.instance_count
-	_check(n > 20 and n < nr.lamp_count(), "%d puddles" % n)
-	for xf: Transform3D in RainNight.puddle_spots(nr):
+	_check(n > 500 and n < 6000, "%d puddles" % n)
+	for xf: Transform3D in RainNight.puddle_spots():
 		if not _check(MapBuilder._near_carriageway(Vector2(xf.origin.x, xf.origin.z), 0.0) and xf.basis.y.is_equal_approx(Vector3.UP) and xf.basis.determinant() > 0.0, "a puddle on the road, face up"):
 			break
 	_check(rain.find_children("*", "CollisionObject3D", true, false).is_empty() and rain.find_children("*", "GeometryInstance3D", true, false).size() == 3, "three draw calls, no collider")

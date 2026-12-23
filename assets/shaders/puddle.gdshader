@@ -6,7 +6,7 @@ render_mode cull_back, depth_draw_never, shadows_disabled, blend_mix;
 
 uniform sampler2D blob : repeat_disable, filter_linear_mipmap;
 uniform vec3 col : source_color = vec3(0.055, 0.06, 0.1);
-uniform vec3 sky : source_color = vec3(0.42, 0.34, 0.72);   // the night sky it mirrors at a low angle
+uniform vec3 sky : source_color = vec3(0.62, 0.60, 0.95);   // the night sky it mirrors at a low angle
 uniform float alpha = 0.8;
 uniform float reach = 90.0;
 
@@ -36,7 +36,8 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float graze = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 3.0);
 	ALBEDO = col;
-	EMISSION = sky * graze * 0.55;
+	float rim = 1.0 - smoothstep(0.55, 0.98, textureLod(blob, UV, 3.0).a);          // a paler edge, so it reads on dark asphalt
+	EMISSION = sky * (mix(0.12, 0.62, graze) + rim * 0.22);
 	METALLIC = 0.3;
 	ROUGHNESS = 0.05;
 	SPECULAR = 1.0;

@@ -28,9 +28,10 @@ const LAMP_SPECULAR: float = 1.0
 ## Material key (MapBuilder.materials / FPTUCampusBuilder.make_materials) -> its wet roughness.
 const WET: Dictionary = {"asphalt": 0.35, "parking": 0.35, "sidewalk": 0.5, "walk_tiles2": 0.5, "walk_forecourt": 0.5,
 	"campus_area": 0.5, "other": 0.5}
-const STREAKS_RAIN: int = 900
+const STREAKS_RAIN: int = 2200
 const STREAK_Y: float = NightRoads.POOL_Y + 0.012
 const PUDDLE_Y: float = NightRoads.POOL_Y + 0.006
+const PUDDLE_EVERY: float = 22.0
 const COVER_M: float = 30.0
 const SIGN_COLORS: Array[Color] = [Color("#ff4f9a"), Color("#4fe0ff"), Color("#ffb347"), Color("#ff6a4a"), Color("#7dffb0")]
 
@@ -262,7 +263,7 @@ func _build() -> void:
 	pmat.set_shader_parameter(&"blob", FPTUCampusBuilder.load_texture("puddle.png"))
 	pmat.render_priority = 1
 	puddles = _mmi("Puddles", pmat)
-	var xfs: Array[Transform3D] = puddle_spots(roam.get("night_roads") as NightRoads)
+	var xfs: Array[Transform3D] = puddle_spots()
 	var pm := MultiMesh.new()
 	pm.transform_format = MultiMesh.TRANSFORM_3D
 	pm.mesh = _quad
@@ -331,26 +332,33 @@ func _fill_streaks() -> void:
 	streaks.multimesh = mm
 
 
-## About two puddles for every three road lamps: on the carriageway, 0.4 to 1.6 m from the lamp's kerb, a few metres along
-## from it. Seeded by the lamp's index: the same puddles every night.
-static func puddle_spots(nr: NightRoads) -> Array[Transform3D]:
+## A puddle about every PUDDLE_EVERY m of every road, on alternate sides, 0.4 to 1.0 m from the kerb (so a few are always
+## in view, also where the lamps stand far back, as at BE6). Not on bridge decks. Seeded by the road's index: the same
+## puddles every night.
+static func puddle_spots() -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
-	if nr == null:
-		return out
 	var rng := RandomNumberGenerator.new()
-	for i: int in nr.lamp_base.size():
-		rng.seed = 1410 + i
-		if rng.randf() > 0.67 or nr.lamp_kind[i] == NightRoads.KIND_MEDIAN_LED or nr.lamp_kind[i] == NightRoads.KIND_MEDIAN_SODIUM:
+	for ci: int in MapBuilder._carriageways.size():
+		var width: float = float(MapBuilder._carriageways[ci][1])
+		if width < 5.0 or bool(MapBuilder._cway_bridge[ci]):
 			continue
-		var inw: Vector3 = nr.lamp_in[i]
-		var along := Vector3(-inw.z, 0.0, inw.x)
-		var ln: float = rng.randf_range(2.6, 5.2)
-		var wd: float = rng.randf_range(1.4, 2.4)
-		var p: Vector3 = nr.lamp_base[i] + inw * (NightRoads.KERB_OUT + rng.randf_range(0.4, 1.0) + wd * 0.5) + along * rng.randf_range(-9.0, 9.0)
-		if not MapBuilder._near_carriageway(Vector2(p.x, p.z), -wd * 0.4):
-			continue
-		var turn: float = -1.0 if i % 2 == 1 else 1.0          # one blob, two ways round
-		out.append(Transform3D(Basis(along * ln * turn, Vector3.UP, along.cross(Vector3.UP) * wd * turn), Vector3(p.x, PUDDLE_Y, p.z)))
+		rng.seed = 1410 + ci
+		var pts: PackedVector2Array = MapBuilder._carriageways[ci][0]
+		var way: float = 1.0 if ci % 2 == 0 else -1.0
+		var next: float = rng.randf_range(4.0, PUDDLE_EVERY)
+		var acc: float = 0.0
+		for i: int in pts.size() - 1:
+			var seg: Vector2 = pts[i + 1] - pts[i]
+			var ln: float = seg.length()
+			while next < acc + ln:
+				var d: Vector2 = seg / ln
+				var wd: float = rng.randf_range(1.6, 2.4)
+				var q: Vector2 = pts[i] + d * (next - acc) + Vector2(-d.y, d.x) * way * (width * 0.5 - rng.randf_range(0.4, 1.0) - wd * 0.5)
+				var along := Vector3(d.x, 0.0, d.y) * way      # one blob, two ways round
+				out.append(Transform3D(Basis(along * rng.randf_range(3.0, 6.0), Vector3.UP, along.cross(Vector3.UP) * wd), Vector3(q.x, PUDDLE_Y, q.y)))
+				way = -way
+				next += PUDDLE_EVERY * rng.randf_range(0.7, 1.3)
+			acc += ln
 	return out
 
 
