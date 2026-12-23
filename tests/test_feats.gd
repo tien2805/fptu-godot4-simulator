@@ -7,7 +7,8 @@
 #      recorded, pays Payouts.FEAT once (the second run pays nothing), ticks [done] feat; count / text / the ledger group.
 #   C  StoryMission.finish: the "@" counters of a running mission, the counter / finisher tallies and the sprint seconds
 #      reach Feats.record; the card's lines name the new, the owned and the missing ones; an old profile has none.
-#   D  d4_escape through StoryDirector.on_horror_result; CHỌN CẢNH reads "Thành tích 2/3".
+#   D  d4_escape through StoryDirector.on_horror_result; CHỌN CẢNH reads "Thành tích 2/3"; its card has the feat lines and
+#      the rewind choices (review S2).
 #   E  the rewind card: actions only while the backup is further in the story; CHƠI LẠI rewinds to the same beat, QUAY VỀ
 #      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does. Both ask first,
 #      by key and by button; the reload key [R] does nothing (review S1).
@@ -292,6 +293,30 @@ func _part_d() -> void:
 	_check(Feats.owned("d4_escape", 1) and Feats.count("d4_escape") == 1, "never caught: d4_escape.1 only (no scene, no batteries read)")
 	Feats.record("d4_escape", {"fails": 2, "batteries": 3})
 	_check(ChapterSelect.feats_text("d4_escape") == "Thành tích 2/3", "the row text (%s)" % ChapterSelect.feats_text("d4_escape"))
+	# its results card (review S2): the feat lines, and the two choices of a rewound story
+	_fresh_profile("feats_d2.cfg")
+	_check(Feats.horror_stats(null, 1) == {"fails": 1}, "no scene: no batteries read")
+	sd.call("new_story", {"female": false, "name": "Khoa", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
+	_walk("d5_duel")
+	_check(StoryChapters.rewind(sd, "d4_escape"), "rewound to d4_escape")
+	sm.set("story_context", {})
+	StoryRankCard.skip_all = false
+	var esc := StoryNightEscape.new()
+	esc.result_caught = 0
+	var c: StoryRankCard = esc._make_rank_card()
+	_check(c.extra_texts.size() == 3 and c.extra_texts[0].begins_with("+30 Cóc Vàng") and c.extra_texts[1].begins_with("Chưa có"), "the feat lines (%s)" % str(c.extra_texts))
+	_check(c.actions.map(func(a: Dictionary) -> String: return String(a["key"])) == ["Enter", "L", "V"], "the three choices")
+	_check(String((sd.get("ranks") as Dictionary).get("d4_escape", "")) == "S", "the rank is recorded before the card, like a mission's")
+	var w: int = int(sm.get("wallet"))
+	sd.call("on_horror_result", 0, false)
+	_check(int(sm.get("wallet")) == w and String(sd.get("step")) != "d4_escape", "TIẾP TỤC: the hand-off pays nothing twice")
+	StoryChapters.rewind(sd, "d4_escape")
+	var n: Array[int] = [0]
+	c.closed.connect(func() -> void: n[0] += 1)
+	root.add_child(c)
+	_check(c.run_action("V") and n[0] == 0 and String(sd.get("step")) == "d5_duel", "QUAY VỀ leaves without the hand-off")
+	StoryRankCard.skip_all = true
+	esc.free()
 
 
 # ---------------------------------------------------------------------------
@@ -322,7 +347,9 @@ func _tap(c: StoryRankCard, code: Key) -> void:
 
 
 func _wait(s: float) -> void:
-	await create_timer(s, true, false, true).timeout
+	var until: int = Time.get_ticks_msec() + int(s * 1000.0)   # the card's own clock
+	while Time.get_ticks_msec() < until:
+		await process_frame
 
 
 ## Review S1: CHƠI LẠI and QUAY VỀ need a second press; [R] (reload) does nothing.

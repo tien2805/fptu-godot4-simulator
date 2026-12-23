@@ -299,6 +299,8 @@ func _process(_d: float) -> bool:
 					"G1: the d4_escape results card (S on 0 catches) holds the hand-off (%s)" % (card.letter if card else "no card"))
 				if card != null:
 					_check(card.texts().has("Thử lại: 0") and card.title_text == "Thoát khỏi tòa nhà", "G1: the card's line and title (%s)" % str(card.line_texts))
+					_check(card.extra_texts.size() == Feats.PER_BEAT and card.extra_texts.all(func(t: String) -> bool: return t != "") and card.actions.is_empty(),
+						"W11 S2: the feat lines, no choices without a rewind (%s)" % str(card.extra_texts))
 					card.skip()
 				StoryRankCard.skip_all = true
 				_check(esc.result_caught == 0 and sd.call("has_evidence", "E5") and String(sd.get("step")) == "d4_end", "a clean escape: E5 (the proxy roster)")

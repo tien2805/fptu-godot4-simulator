@@ -257,6 +257,19 @@ static func probe(mission: Object, beat_id: String) -> Dictionary:
 	return out
 
 
+## What the feats of the night escape (d4_escape, not a StoryMission) read: the catches, and the batteries the player
+## picked up in `night` (a NightBuilding; left out when the escape is reported without the scene).
+static func horror_stats(night: Variant, catches: int) -> Dictionary:
+	var out: Dictionary = {"fails": catches}
+	if night is Object and is_instance_valid(night) and "batteries" in night:
+		var n: int = 0
+		for b: Dictionary in night.get("batteries"):
+			if bool(b.get("taken", false)):
+				n += 1
+		out["batteries"] = n
+	return out
+
+
 # ---------------------------------------------------------------------------
 # Recording
 # ---------------------------------------------------------------------------

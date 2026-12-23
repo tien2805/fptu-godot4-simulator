@@ -1333,26 +1333,13 @@ func on_horror_result(caught_count: int, go_roam: bool = true) -> bool:
 	if ctx.get("win_xf") is Transform3D:
 		spawn = ctx["win_xf"]
 	record_rank(step, StoryRank.report(step, {"fails": caught_count}))   # Wave 3: ranked from the catches (the card: StoryNightEscape)
-	Feats.record(step, _horror_stats(caught_count))   # W11 story2: shown by the Cóc Vàng toasts in free roam
+	# W11 story2: StoryNightEscape's card recorded these already (then this pays nothing); a run without the card has not
+	var sc: Node = get_tree().current_scene if is_inside_tree() else null
+	Feats.record(step, Feats.horror_stats(sc.get("night") if sc else null, caught_count))
 	complete_step(step)
 	if go_roam:
 		enter_roam()
 	return true
-
-
-## W11 story2: what the feats of the night escape read: the catches, and the batteries the player picked up (off the
-## running NightBuilding; left out when the escape is reported without the scene).
-func _horror_stats(catches: int) -> Dictionary:
-	var out: Dictionary = {"fails": catches}
-	var sc: Node = get_tree().current_scene if is_inside_tree() else null
-	var night: Variant = sc.get("night") if sc else null
-	if night is Object and is_instance_valid(night) and "batteries" in night:
-		var n: int = 0
-		for b: Dictionary in night.get("batteries"):
-			if bool(b.get("taken", false)):
-				n += 1
-		out["batteries"] = n
-	return out
 
 
 # ---------------------------------------------------------------------------
