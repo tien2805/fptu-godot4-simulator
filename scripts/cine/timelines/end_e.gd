@@ -2,10 +2,10 @@
 # end_e (27.000 s, story spec section 6, ending E "Còn cái nịt", plan 2026-11-01-w4-endings.md T1): expelled, credits over
 # memes. Morning at the FPTU main gate: the protagonist walks out with a cardboard box; Chú Bảy takes the student card back:
 # "Thẻ sinh viên đây con. Chú giữ lại nhé." - "Bảy ngày... mà bằng chứng không đủ." A gust (whoosh): the box drops, empty
-# but for a belt; the protagonist holds it up: "Còn... cái nịt." (toang sting, sad trombone). Phúc jogs in: "Ít ra mày còn
-# cái nịt! Tao mất cả cái nịt!" and gets a shiba-style bonk with stars. The meme credits roll (15.6-19.0 s), then (Wave 6,
-# plan 2026-11-05-w6-cines T5) Phúc snatches the belt: "Cái nịt này tao xin nha!" and jogs off - "...Cái nịt!" (19.0-21.4 s);
-# a second card "ĐÍNH CHÍNH" corrects the credits: "Tài sản còn lại: 0 cái nịt." (21.4-27.0 s, the scene 24 -> 27 s; its
+# but for a belt; the protagonist holds it up: "Còn... đúng cái này." (toang sting, sad trombone). Phúc jogs in: "Ít ra mày còn
+# cái đó! Tao mất cả cái đó!" and gets a shiba-style bonk with stars. The meme credits roll (15.6-19.0 s), then (Wave 6,
+# plan 2026-11-05-w6-cines T5) Phúc snatches the belt: "Cái này tao xin nha!" and jogs off - "Còn cái nịt!" (19.0-21.4 s);
+# a second card "ĐÍNH CHÍNH" corrects the credits: "Tài sản còn lại: 0 món." (21.4-27.0 s, the scene 24 -> 27 s; its
 # roll stops at 60 % so the hint line "Tìm đủ bằng chứng để mở kết khác." holds for about 3 s before the fade).
 # No ramps (story = real). Music slot end_e (owner file "Never Gonna Give You Up" for the credits, else silence).
 # Stage: the cine_d1_intro stage by the campus main gate (10 x 9), in the morning.
@@ -112,7 +112,7 @@ func build() -> void:
 	push_in("S3", 5.0, "hero", {"from": 2.6, "to": 2.1, "side_deg": -18.0, "look_y": 1.3})
 	shot("S4", 7.4, "static", "the box drops, empty but for a belt",
 		{"pos": Vector3(0.7, 0.8, 1.3), "look": Vector3(-0.1, 0.3, -0.2), "fov": 44.0})
-	hero_shot("S5", 9.1, "hero", {"side_deg": 15.0, "dist": 2.3})   # "Còn... cái nịt."
+	hero_shot("S5", 9.1, "hero", {"side_deg": 15.0, "dist": 2.3})   # "Còn... đúng cái này."
 	two_shot("S6", 12.4, "phuc", "hero", {"side": -1.0, "look_y": 1.25})
 	shot("S7", 14.6, "static", "Chú Bảy bonks Phúc: stars",
 		{"pos": Vector3(0.6, 1.5, 2.6), "look": Vector3(-0.4, 1.3, 0.6), "fov": 48.0})
@@ -120,16 +120,16 @@ func build() -> void:
 		{"pos": Vector3(1.6, 1.6, 3.2), "look": Vector3(-1.2, 1.1, 0.2), "fov": 50.0})
 	sub(2.5, 2.3, "chu_bay", "Thẻ sinh viên đây con. Chú giữ lại nhé.")
 	sub(5.0, 2.2, "hero", "Bảy ngày... mà bằng chứng không đủ.")
-	sub(9.4, 1.8, "hero", "Còn... cái nịt.")
-	sub(12.5, 2.2, "phuc", "Ít ra mày còn cái nịt! Tao mất cả cái nịt!")
+	sub(9.4, 1.8, "hero", "Còn... đúng cái này.")
+	sub(12.5, 2.2, "phuc", "Ít ra mày còn cái đó! Tao mất cả cái đó!")
 	sub(14.8, 0.8, "chu_bay", "Ồn ào!")
-	sub(GAG_R + 0.1, 1.45, "phuc", "Cái nịt này tao xin nha!")
-	sub(20.6, 0.8, "hero", "...Cái nịt!")
-	joke(GAG_R + 0.1, "after the credits: Phúc steals the last belt")
-	joke(9.4, "expelled with only a belt left: 'Còn cái nịt'")
+	sub(GAG_R + 0.1, 1.45, "phuc", "Cái này tao xin nha!")
+	sub(20.6, 0.8, "hero", "Còn cái nịt!")
+	joke(GAG_R + 0.1, "after the credits: Phúc steals the last belt: 'Còn cái nịt!' is the last line (W11 story2)")
+	joke(9.4, "expelled with only a belt left; nobody says its name yet")
 	card("screen", CREDITS_R, GAG_R - CREDITS_R, {"kind": "credits", "title": "KẾT E: CÒN CÁI NỊT", "lines": [
-		"%s: bị đuổi học." % hero_name, "Tài sản còn lại: một cái nịt.", "Sói Xám: vẫn chạy xe không gương.",
+		"%s: bị đuổi học." % hero_name, "Tài sản còn lại: một món, xem hình.", "Sói Xám: vẫn chạy xe không gương.",
 		"Alexander: vẫn đang giới thiệu tên."]})
 	card("screen", FIX_R, length - FIX_R, {"kind": "credits", "title": "ĐÍNH CHÍNH", "lines": [
-		"Tài sản còn lại: 0 cái nịt.", "Za Mẫn: đang pivot.", "Cừu Dolly: đang thi hộ ở đâu đó.",
+		"Tài sản còn lại: 0 món.", "Za Mẫn: đang pivot.", "Cừu Dolly: đang thi hộ ở đâu đó.",
 		"Lùm Văn Lọ: mở thêm ba cơ sở.", "Tìm đủ bằng chứng để mở kết khác."], "roll_end": 0.6})

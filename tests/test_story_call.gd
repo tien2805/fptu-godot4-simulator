@@ -96,7 +96,18 @@ func _run() -> void:
 	c.free()
 	# 4. hold-Esc skip, generic N
 	c = _make(3, {"manual": true, "reduce": false, "again": false})
-	_check(c.full_line() == "...Mày... còn... 3 ngày...", "generic in N")
+	var bad: Array[String] = []
+	for n: int in range(1, 8):
+		c.days = n
+		c.again = false
+		if not c.full_line().contains(str(n)) or c.full_line().length() > 70 or c.full_line().contains("{"):
+			bad.append(c.full_line())
+	_check(bad.is_empty(), "every night's line says how many days are left (%s)" % str(bad))
+	c.days = 2
+	_check(c.full_line().begins_with(StoryUtil.hero_name() + ": Còn 2 ngày, biết rồi, ngủ đi"), "two days left: the hero answers first (%s)" % c.full_line())
+	c.days = 5
+	_check(c.full_line() == "...Mày... còn... 5 ngày...", "a night without a joke keeps the plain line")
+	c.days = 3
 	_check(StoryVariants.call_line(3, true) == "Lại là mày à? ...Mày... còn... 3 ngày..." and StoryVariants.call_line(3, false) == "...Mày... còn... 3 ngày...",
 		"w9-hearing: a second playthrough opens with Lại là mày à?")
 	_run_until(c, 1.5)

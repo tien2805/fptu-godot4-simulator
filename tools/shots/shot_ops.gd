@@ -1071,6 +1071,27 @@ func op_rank_card(_s: Dictionary, beat: String, stats: Dictionary, info: Diction
 	return true
 
 
+## Wave 11 story2: the results card with its feat lines (Feats.record pays into the run's temp ledger) and, rewound, the
+## three buttons of a mission played from a rewind (for the picture: they do nothing).
+func op_feats_card(_s: Dictionary, beat: String, stats: Dictionary, rewound: bool = false) -> bool:
+	var ev: Dictionary = StoryRank.evaluate(beat, stats, stats)
+	if ev.is_empty():
+		return false
+	var c: StoryRankCard = StoryRankCard.make(ev, String(StoryMissions.beat(beat).get("title", "")), "B")
+	c.manual = true
+	c.extra_texts.append_array(Feats.card_lines(beat, Feats.record(beat, stats, stats)))
+	if rewound:
+		var none := func() -> bool: return true
+		c.actions = [{"key": "Enter", "label": StoryRankCard.T_GO_ON, "fn": Callable()},
+			{"key": "R", "label": StoryRankCard.T_AGAIN, "instead": true, "fn": none}, {"key": "V", "label": StoryRankCard.T_BACK, "instead": true, "fn": none}]
+	t.scene.add_child(c)
+	extras.append(c)
+	for i: int in range(120):
+		c.step(DT)
+	await t.frames(2)
+	return true
+
+
 ## The wanted system: heat for n stars (WantedDirector.add_heat), so officers are sent after the player.
 func op_heat(_s: Dictionary, amount: float) -> bool:
 	var w: Variant = roam.get("wanted") if roam else null

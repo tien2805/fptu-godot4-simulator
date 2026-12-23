@@ -122,7 +122,7 @@ func _start() -> void:
 		bb.visible = false
 	biker = {"body": bb, "path": [], "slot": -1, "tag": _tag(bb, "BẦY SÓI", Color("#FF8A3C"), 2.3), "bubble": _tag(bb, "", INK, 2.6)}
 	_fresh_shift()
-	_phuc("Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Nhanh tay lên mày!", 5.0)
+	_phuc("Nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Lẹ mày!", 5.0)
 
 
 ## A new shift (start and THỬ LẠI): trust, the queue, the events, the cups.
@@ -215,7 +215,7 @@ func _announce(ev: String) -> void:
 	match ev:
 		"biker":
 			play_cue("engine_roar", -6.0)
-			_phuc("Bầy Sói tới! Tụi nó gọi \"như cũ\" là ly L, trà truyền thống, trân châu. Nhớ nha!", 5.0)
+			_phuc("Bầy Sói! \"Như cũ\" là ly L, trà truyền thống, trân châu.", 5.0)
 		"rush":
 			rush_left = RUSH_N
 			popup(T_RUSH, 1.8, WARN)
@@ -224,7 +224,7 @@ func _announce(ev: String) -> void:
 		"intercom":
 			codeword = true
 			play_cue("static_burst", -8.0)
-			radio_as("thi_lo", "Alo alo. Từ giờ khách gọi \"Hồng phấn\" là trà sữa dâu nha. Đừng hỏi tại sao!", "", 5.5)
+			radio_as("thi_lo", "Từ giờ \"Hồng phấn\" là trà sữa dâu. Đừng hỏi tại sao!", "", 5.5)
 		"tam_tu":
 			pass
 		"vip":

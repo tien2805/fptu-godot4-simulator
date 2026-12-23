@@ -139,9 +139,9 @@ func _start() -> void:
 		_build_drops()
 		_reset_hide()
 		MusicDirector.warm([MEME_SLOT])
-		radio("Ma-nơ-canh full map, e cosplay ma-nơ-canh đi, giữ X đứng im khi đèn pin quét tới.", "Giữ [X] đứng im như ma-nơ-canh khi bị rọi đèn.", 6.0)
+		radio("Ma-nơ-canh full map, đèn pin quét tới thì e cosplay nha.", "Giữ [X] đứng im như ma-nơ-canh khi bị rọi đèn.", 6.0)
 	else:
-		radio("Wave guard incoming e ơi, hold Ctrl núp sau thùng rồi pop ra bắn.", "Giữ Ctrl để núp, nhắm bắn từng đứa.")
+		radio("Wave guard incoming e ơi, núp sau thùng rồi pop ra bắn.", "Giữ Ctrl để núp, nhắm bắn từng đứa.")
 
 
 ## T5: wave 1 from the gate (one pallet-shield guard: the shared stream's Gunman kind, ignored before the merge), wave 2
@@ -381,14 +381,14 @@ func _on_wave_started(i: int) -> void:
 		target = fight.gunmen[mini(2, fight.gunmen.size() - 1)] if w == 0 else fight.gunmen[0]
 	match w:
 		0:
-			radio("Guard spawn ở cổng kìa e, có đứa vác pallet làm khiên, đánh vòng sườn nó!", "Bọn ở cổng. Đứa cầm khiên pallet thì bắn từ bên hông.", 4.5)
+			radio("Guard ở cổng kìa e, có đứa vác pallet làm khiên, vòng sườn!", "Bọn ở cổng. Đứa cầm khiên pallet thì bắn từ bên hông.", 4.5)
 		1:
 			if crane:
 				target = crane.cabin_mark
 				crane_offered = true
 			radio_as("anh_duy", "Lên cần cẩu kìa e! Thả container đè tụi nó.", "Leo cần cẩu giữa bãi, thả container.", 4.5)
 		2:
-			radio("Tụi nó flank phía đông, thêm đứa khiên nữa. Đạn a thả ở bãi giữa đó.", "Bọn vòng sườn phía đông. Có đạn ở giữa bãi.", 4.5)
+			radio("Tụi nó flank phía đông. Đạn a thả ở bãi giữa đó.", "Bọn vòng sườn phía đông. Có đạn ở giữa bãi.", 4.5)
 	if drops.has(i) and is_instance_valid(drops[i]):
 		(drops[i] as AmmoPickup).reset()
 		if w == 1:

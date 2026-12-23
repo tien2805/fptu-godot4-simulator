@@ -27,6 +27,12 @@ const DUCK_KEY: String = "story_fail"
 const T_TIP: String = "Mẹo: %s"
 const T_EASY: String = "CHUYỂN SANG CHẾ ĐỘ DỄ VÀ THỬ LẠI"
 const T_EASY_ON: String = "Đang chơi Chế độ Dễ. Đổi lại trong Tạm dừng, mục Cài đặt."
+## Wave 11 story2 (spec 17.8): one line under the reason per kind of fail (by the card's title), the next one each time.
+const QUIPS: Dictionary = {
+	"TOANG!": ["Coi như thi thử, lần sau mới tính điểm.", "Không sao, điểm chuyên cần vẫn còn.", "Đứng dậy đi, sàn này chưa ai lau đâu."],
+	"BỊ LỘ": ["Đi nhẹ kiểu đó cả ký túc xá dậy luôn.", "Bảo vệ nhớ mặt mày hơn giảng viên nhớ.", "Núp vậy là núp với chính mình thôi."],
+	"08:00": ["Trễ một phút cũng là trễ, hỏi phòng thi đi.", "Mai mốt nhớ đặt năm cái báo thức.", "Cổng đóng rồi, năn nỉ chú bảo vệ không kịp đâu."],
+}
 const TIP_DEFAULT: String = "Đọc dòng phím trên màn hình rồi thử một cách khác. Hạng không chặn truyện."
 const TIP_FIGHT: String = "Giữ [Q] để đỡ đòn thường. Thấy vòng đỏ thì lăn né [Space]: đòn đó không đỡ được."
 const TIP_SWORD: String = "Giữ [Q] để đỡ và gạt kiếm, đòn nặng thì lăn né [Space]. Hắn choáng thì bấm [E] kết liễu."
@@ -72,6 +78,8 @@ var reason_label: Label
 var retry_button: Button
 var leave_button: Button
 var tip_label: Label
+var quip_label: Label
+static var _quip_i: int = 0
 var easy_button: Button
 var easy_note: Label
 var shown: int = 0
@@ -150,6 +158,12 @@ func _ready() -> void:
 	reason_label.add_theme_font_size_override("font_size", 18)
 	reason_label.add_theme_color_override("font_color", Color("#F4F1FF"))
 	vb.add_child(reason_label)
+	quip_label = Label.new()
+	quip_label.name = "FailQuip"
+	quip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quip_label.add_theme_font_size_override("font_size", 16)
+	quip_label.add_theme_color_override("font_color", Color("#FFD27A"))
+	vb.add_child(quip_label)
 	tip_label = Label.new()
 	tip_label.name = "FailTip"
 	tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -208,6 +222,15 @@ func _button(n: String, text: String) -> Button:
 	return b
 
 
+## The next line for this kind of fail ("" = an unknown title).
+static func next_quip(title: String) -> String:
+	var rows: Array = QUIPS.get(title, [])
+	if rows.is_empty():
+		return ""
+	_quip_i += 1
+	return String(rows[_quip_i % rows.size()])
+
+
 ## The tip of a mission (its beat id), TIP_DEFAULT for an unknown one.
 static func tip_for(beat_id: String) -> String:
 	return String(TIPS.get(beat_id, TIP_DEFAULT))
@@ -218,6 +241,7 @@ static func tip_for(beat_id: String) -> String:
 func show_fail(title: String, reason: String, mission: Node = null) -> void:
 	title_label.text = title
 	reason_label.text = reason
+	quip_label.text = next_quip(title)
 	var beat_id: String = ""
 	var fails: int = 0
 	if mission != null and is_instance_valid(mission):

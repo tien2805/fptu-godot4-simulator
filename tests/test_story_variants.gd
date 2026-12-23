@@ -135,8 +135,8 @@ func _radio() -> void:
 	_check(StoryRadio.lines("d6_shop") == StoryRadio.SCRIPTS["d6_shop"], "cover: the rows exactly as written")
 	var src: String = FileAccess.get_file_as_string("res://scripts/story/missions/MissionShop.gd")
 	_check(not src.contains("radio_as(\"phuc\""), "MissionShop: every Phúc line goes through StoryVariants.radio")
-	var shop_lines: Array = ["Khách gọi gì thì nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Nhanh tay lên mày!",
-		"Bầy Sói tới! Tụi nó gọi \"như cũ\" là ly L, trà truyền thống, trân châu. Nhớ nha!", "Tan ca rồi, khách vô ào ào kìa. Lẹ tay lên!"]
+	var shop_lines: Array = ["Nhìn ly trên quầy, bấm [1] tới [4] đưa đúng ly. Lẹ mày!",
+		"Bầy Sói! \"Như cũ\" là ly L, trà truyền thống, trân châu.", "Tan ca rồi, khách vô ào ào kìa. Lẹ tay lên!"]
 	for l: String in shop_lines:
 		_check(src.contains(l.replace("\"", "\\\"")), "MissionShop still has the line: %s" % l)
 		var v: Array = StoryVariants.radio("phuc", l, {"phuc": "report"})
