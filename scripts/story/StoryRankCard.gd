@@ -414,10 +414,10 @@ func _shut() -> void:
 ## W11 story2: the actions of the card of beat `id` while the story runs from a rewind; [] when there is no backup, or the
 ## story has caught up with it. sd: StoryDirector (its step is still `id` while the card shows).
 static func rewind_actions(sd: Node, id: String) -> Array:
-	if sd == null or not sd.has_method("read_save") or not sd.has_method("to_dict") or not StoryChapters.has_backup(sd):
+	if sd == null or not sd.has_method("read_save") or not sd.has_method("to_dict"):
 		return []
-	var held: Dictionary = sd.call("read_save", StoryChapters.backup_path, false)
-	if StoryChapters.progress_of(held) <= StoryChapters.progress_of(sd.call("to_dict")):
+	var held: Dictionary = StoryChapters.backup_state(sd)   # {} for another story's backup
+	if held.is_empty() or StoryChapters.progress_of(held) <= StoryChapters.progress_of(sd.call("to_dict")):
 		return []
 	var out: Array = [{"key": "Enter", "label": T_GO_ON, "fn": Callable()}]
 	if not StoryChapters.snapshot(id).is_empty():

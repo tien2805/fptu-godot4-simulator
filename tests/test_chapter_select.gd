@@ -496,7 +496,10 @@ func _after_rewind() -> void:
 	_check(StoryChapters.unlocked_beats().size() == before and StoryChapters.is_beat_unlocked("d2_morning"), "new story: the unlocks never shrink")
 	_check(not _snap("d2_morning").is_empty(), "new story: earlier snapshots stay")
 	_check(String(_read_save(TMP_SAVE).get("step", "")) == "d0_cold", "new story saved at d0_cold")
-	sd.call("complete_step", "d0_cold")   # past the cold open: d0_wake's snapshot is this story's (the rewind below plays it)
+	# W11 story2 (review B1): the old story's "before rewind" backup is not offered in the new one
+	_check(not StoryChapters.has_backup(sd) and not FileAccess.file_exists(TMP_B), "new story: the old story's backup is out of the way")
+	_walk_to("d2_morning")   # past the cold open: d0_wake's snapshot is this story's (the rewind below plays it)
+	_check(StoryChapters.rewind(sd, "d1_corridor"), "the new story rewinds too")
 	sd.call("on_leave_to_menu")
 	_open_cs()
 
@@ -640,9 +643,11 @@ func _phase_c() -> void:
 	sd.call("reset_state")
 	sd.call("from_dict", {"active": true, "day": 5, "tod": "night", "step": "d5_end_c", "evidence": ["E1"], "choices": {"zaman_offer": "accept"},
 		"flags": {"ending": "C"}, "protagonist": P, "texts": [], "objective": "", "spawn": null, "ending": "C"})
-	sd.call("save_game", TMP_B)
+	sd.call("save_game")
 	sd.call("reset_state")
-	sd.call("new_story", P)
+	_rm(TMP_B)
+	_check(StoryChapters.rewind(sd, "d1_corridor"), "a finished story rewinds")
+	sd.call("on_leave_to_menu")
 	_open_cs()
 	_check(cs.restore_btn.visible, "the restore button shows with a backup")
 	cs.ask_restore()

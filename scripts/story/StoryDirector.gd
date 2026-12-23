@@ -56,6 +56,9 @@ var spawn: Variant = null
 var ending: String = ""
 ## Wave 3: the best rank per ranked beat {beat id: "S" | "A" | "B" | "C"}.
 var ranks: Dictionary = {}
+## W11 story2 (review B1): which story this is. Made by new_story, kept in the save and in the "before rewind" backup, so a
+## backup of another story is never offered. A save from before it gets the one StoryChapters.story_id_of works out.
+var story_id: String = ""
 ## Wave 9: the student week (StoryWeek.default_week shape): slots per day, classes passed in a slot, hangouts.
 var week: Dictionary = StoryWeek.default_week()
 
@@ -104,12 +107,15 @@ func reset_state() -> void:
 	spawn = null
 	ending = ""
 	ranks = {}
+	story_id = ""
 	week = StoryWeek.default_week()
 
 
 ## Starts a new story with the creator's protagonist {female, name, variant, hair_style, hair_color, skin}; autosaves.
 func new_story(p: Dictionary) -> void:
+	StoryChapters.retire_backup()   # review B1: the old story's "before rewind" backup goes to the dated folder
 	reset_state()
+	story_id = StoryChapters.new_story_id()
 	protagonist = p.duplicate(true)
 	protagonist["name"] = clean_name(String(p.get("name", "")))
 	active = true
@@ -726,11 +732,12 @@ func to_dict() -> Dictionary:
 	return {"active": active, "day": day, "tod": tod, "step": step, "evidence": evidence.duplicate(),
 		"choices": choices.duplicate(true), "flags": flags.duplicate(true), "protagonist": protagonist.duplicate(true),
 		"texts": texts.duplicate(true), "objective": objective, "spawn": spawn, "ending": ending, "ranks": ranks.duplicate(),
-		"week": week.duplicate(true)}
+		"week": week.duplicate(true), "story_id": story_id}
 
 
 func from_dict(d: Dictionary) -> void:
 	reset_state()
+	story_id = str(d["story_id"]) if d.has("story_id") else StoryChapters.story_id_of(d)
 	day = clampi(int(d.get("day", 0)), 0, DAYS)
 	tod = String(d.get("tod", "morning"))
 	step = String(d.get("step", StoryMissions.first_beat()))

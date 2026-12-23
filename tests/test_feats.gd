@@ -10,6 +10,8 @@
 #   D  d4_escape through StoryDirector.on_horror_result; CHỌN CẢNH reads "Thành tích 2/3".
 #   E  the rewind card: actions only while the backup is further in the story; CHƠI LẠI rewinds to the same beat, QUAY VỀ
 #      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does.
+#   F  the "before rewind" backup belongs to one story (review B1): another story's is never offered or restored, new_story
+#      and a rewind that needs its place move it to the dated folder; saves from before the story ids.
 # Run:  bash tools/gdtest.sh tests/test_feats.gd
 extends SceneTree
 
@@ -74,6 +76,7 @@ func _run() -> void:
 	await _part_c()
 	_part_d()
 	await _part_e()
+	_part_f()
 	sd.call("reset_state")
 	TmpUser.cleanup()
 	print("--- FEATS: %s ---" % ("SUCCESS" if fails.is_empty() else "FAIL (%d)" % fails.size()))
@@ -332,3 +335,124 @@ func _part_e() -> void:
 	_walk("d2_bridge")
 	_check(StoryRankCard.rewind_actions(sd, "d2_bridge").is_empty(), "past the backup: a plain card")
 	await process_frame
+
+
+# ---------------------------------------------------------------------------
+# F: one backup, one story
+# ---------------------------------------------------------------------------
+const CU: Dictionary = {"female": false, "name": "Cu", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1}
+const MOI: Dictionary = {"female": true, "name": "Moi", "variant": 1, "hair_style": "bob", "hair_color": 2, "skin": 2}
+
+
+func _read(path: String) -> Dictionary:
+	return sd.call("read_save", path, false)
+
+
+func _backup() -> Dictionary:
+	return _read(StoryChapters.backup_path)
+
+
+## The retired backups in the dated folder: [state].
+func _retired() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for f: String in DirAccess.get_files_at(StoryChapters.backups_dir):
+		if f.begins_with("story_before_rewind_"):
+			out.append(_read(StoryChapters.backups_dir + f))
+	return out
+
+
+## No save, no backup, empty dated folder.
+func _clean_slate() -> void:
+	sd.call("reset_state")
+	for p: String in [String(sd.get("save_path")), StoryChapters.backup_path]:
+		DirAccess.remove_absolute(p)
+	for f: String in DirAccess.get_files_at(StoryChapters.backups_dir):
+		DirAccess.remove_absolute(StoryChapters.backups_dir + f)
+
+
+## To the main menu, and the game started again (nothing is left in memory).
+func _quit_and_reload() -> void:
+	sd.call("on_leave_to_menu")
+	sd.call("reset_state")
+	_check(bool(sd.call("continue_story")), "the save continues after a restart")
+
+
+func _strip_id(path: String) -> void:
+	var c: ConfigFile = SaveFile.load_cfg(path)
+	var d: Dictionary = str_to_var(String(c.get_value("story", "data")))
+	d.erase("story_id")
+	c.set_value("story", "data", var_to_str(d))
+	SaveFile.write(c, path)
+
+
+func _part_f() -> void:
+	print("  [part] F one backup, one story")
+	StoryChapters.backups_dir = TmpUser.dir("feats_backups")
+	# the reviewer's probe: "Cu" finished with ending C, rewound, dropped; "Moi" is another story
+	for finished: bool in [true, false]:
+		var tag: String = "finished" if finished else "unfinished"
+		_clean_slate()
+		sd.call("new_story", CU)
+		_walk("d5_duel")
+		if finished:
+			sd.set("ending", "C")
+		sd.call("save_game")
+		_check(StoryChapters.rewind(sd, "d1_brawl") and StoryChapters.has_backup(sd), "%s: Cu rewinds, the backup is his" % tag)
+		sd.call("on_leave_to_menu")
+		sd.call("reset_state")
+		_check(StoryChapters.has_backup(sd), "%s: CHỌN CẢNH offers it from the menu" % tag)
+		sd.call("new_story", MOI)
+		_check(not StoryChapters.has_backup(sd) and not FileAccess.file_exists(StoryChapters.backup_path), "%s: new_story clears the backup's place" % tag)
+		var kept: Array[Dictionary] = _retired()
+		_check(kept.size() == 1 and String((kept[0]["protagonist"] as Dictionary)["name"]) == "Cu" and String(kept[0]["step"]) == "d5_duel",
+			"%s: Cu's real progress is in the dated folder" % tag)
+		_walk("d2_duel")
+		_check(StoryRankCard.rewind_actions(sd, "d2_duel").is_empty() and not StoryChapters.restore_backup(sd), "%s: Moi's card is a plain one" % tag)
+		_check(String(sd.get("step")) == "d2_duel" and String(_read(String(sd.get("save_path")))["step"]) == "d2_duel", "%s: Moi's save is untouched" % tag)
+		# Moi rewinds inside her own story: her own progress is what gets backed up, whatever is further
+		_walk("d3_boss")
+		_check(StoryChapters.rewind(sd, "d2_duel"), "%s: Moi rewinds" % tag)
+		_check(String((_backup()["protagonist"] as Dictionary)["name"]) == "Moi" and String(_backup()["step"]) == "d3_boss", "%s: her backup" % tag)
+		_check(StoryChapters.restore_backup(sd) and String(sd.get("step")) == "d3_boss", "%s: and back" % tag)
+	# a backup of another story still in its place (it could not be moved, an old build left it): refused, then moved
+	_clean_slate()
+	sd.call("new_story", CU)
+	_walk("d5_duel")
+	var foreign: Dictionary = sd.call("to_dict")
+	sd.call("new_story", MOI)
+	_walk("d3_boss")
+	var hers: Dictionary = sd.call("to_dict")
+	sd.call("from_dict", foreign)
+	sd.call("save_game", StoryChapters.backup_path)
+	sd.call("from_dict", hers)
+	sd.set("active", true)
+	_check(not StoryChapters.has_backup(sd) and not StoryChapters.restore_backup(sd), "another story's backup is not offered")
+	_check(FileAccess.file_exists(StoryChapters.backup_path), "and stays where it is")
+	_check(StoryChapters.rewind(sd, "d2_duel") and String((_backup()["protagonist"] as Dictionary)["name"]) == "Moi", "a rewind backs up this story though Cu's was further")
+	_check(_retired().any(func(d: Dictionary) -> bool: return String(d["step"]) == "d5_duel"), "Cu's went to the dated folder first")
+	# old saves carry no id: the hero tells the story
+	_clean_slate()
+	sd.call("new_story", CU)
+	_walk("d3_boss")
+	StoryChapters.rewind(sd, "d1_brawl")
+	sd.call("on_leave_to_menu")
+	_strip_id(String(sd.get("save_path")))
+	_strip_id(StoryChapters.backup_path)
+	sd.call("reset_state")
+	_check(StoryChapters.has_backup(sd), "no ids, the same hero: offered from the menu")
+	_check(bool(sd.call("continue_story")) and String(sd.get("story_id")).begins_with("old-"), "an old save gets its id when it is loaded")
+	_walk("d2_duel")
+	_check(StoryChapters.has_backup(sd) and StoryRankCard.rewind_actions(sd, "d2_duel").size() == 3, "and still offered once the save has its id")
+	_check(StoryChapters.restore_backup(sd) and String(sd.get("step")) == "d3_boss", "restored")
+	StoryChapters.rewind(sd, "d1_brawl")
+	_strip_id(StoryChapters.backup_path)
+	sd.call("from_dict", hers)
+	sd.set("active", true)
+	sd.call("save_game")
+	_strip_id(String(sd.get("save_path")))
+	sd.call("reset_state")
+	_check(not StoryChapters.has_backup(sd) and FileAccess.file_exists(StoryChapters.backup_path), "no ids, another hero: not offered, kept")
+	# the save is gone: the backup is all there is
+	DirAccess.remove_absolute(String(sd.get("save_path")))
+	_check(StoryChapters.has_backup(sd) and StoryChapters.restore_backup(sd) and String(sd.get("step")) == "d3_boss", "no save at all: the backup is offered")
+	_check(not StoryChapters.has_backup(sd), "and used up")
