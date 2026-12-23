@@ -78,10 +78,24 @@ static func pause_muffle(on: bool) -> void:
 
 static func _room(id: int, on: bool) -> void:
 	if on:
+		if _rooms.is_empty():
+			_fresh_reverb()
 		_rooms[id] = true
 	else:
 		_rooms.erase(id)
 	_enable(&"SFX", "AudioEffectReverb", room_on())
+
+
+## Puts the reverb in anew, at its place on the bus: a switched-off effect keeps what still rang in it when the last room
+## was left (a siren, a shot) and would let it out in the next room.
+static func _fresh_reverb() -> void:
+	var b: int = AudioServer.get_bus_index("SFX")
+	var i: int = _find(b, "AudioEffectReverb") if b >= 0 else -1
+	if i < 0:
+		return
+	var rv: AudioEffect = AudioServer.get_bus_effect(b, i)
+	AudioServer.remove_bus_effect(b, i)
+	AudioServer.add_bus_effect(b, rv, i)
 
 
 # ---------------------------------------------------------------------------

@@ -913,6 +913,7 @@ func _cue(cue: String, at: Vector3, db: float = 0.0) -> void:
 		return                               # a Q2 layer still building on its worker: skipped, never waited for
 	p.stream = st
 	p.volume_db = db
+	p.pitch_scale = MixBus.cue_pitch()   # W11 sound3: lower in slow motion, like SfxVary's cues
 	p.global_position = at
 	p.play()
 
