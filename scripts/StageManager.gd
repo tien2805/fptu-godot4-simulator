@@ -72,8 +72,8 @@ const CONTROLS_GUIDE: Array = [
 	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: giữ [TAB] bỏ qua"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
 	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] phản đòn khi viền vàng sáng · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
-	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
-	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
+	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · giữ [SHIFT] đi cẩn thận · đứng yên giữ [SPACE] cân khay · [1]-[3] chọn phiếu / khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
+	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict, [↓] bỏ qua conflict giả · [1]-[3] chọn thẻ nâng cấp"],
 	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản · [TAB] nội quy ca thi · ca 4, 5: đang soi bấm [Q] nếu thi hộ"]
 ]
 var pause_layer: CanvasLayer

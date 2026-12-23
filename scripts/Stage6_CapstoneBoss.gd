@@ -48,7 +48,7 @@ const BOSS_MAX_HP: float = 1850.0     # level 1: about 30 words typed right at a
 const LEVEL_HP: Array[float] = [BOSS_MAX_HP, 1950.0, 2000.0, 2000.0, 2000.0]
 const LEVEL_FALL: Array[float] = [1.0, 0.86, 0.85, 0.85, 0.88]
 ## The clock seconds left until 23:59 when the fight starts.
-const LEVEL_TIME: Array[float] = [79.0, 76.0, 75.0, 73.0, 82.0]
+const LEVEL_TIME: Array[float] = [81.0, 76.0, 75.0, 73.0, 82.0]
 const LANE_COUNT: int = 4
 const WORDS_W1: Array[String] = ["404", "500", "null", "lag", "typo", "bug", "NaN", "undefined"]
 const WORDS_W2: Array[String] = ["NPE", "CORS", "leak", "OOM", "regex", "merge", "crash", "timeout", "403"]
