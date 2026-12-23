@@ -55,6 +55,7 @@ const WALK_SPEED_FREE: float = 4.6
 const CAREFUL_K: float = 0.5             # [Shift]: this much of the carrying speed
 const HALL_HALF: Vector2 = Vector2(14.5, 11.0)
 const BOARD_MAX: int = 3                 # tickets open at once
+const OPEN_S: float = 0.8                # a closed ticket's place on the board stays empty this long
 const HOLD_S: float = 4.0                # the shift's clocks wait for the first key, this long at most
 
 ## The five levels. tickets, time (s), walkers, soup (the soup ticket is in), notes (tickets with a note), stack (trays
@@ -1337,7 +1338,7 @@ func _close_ticket(t: Dictionary) -> void:
 	if not choice.is_empty() and is_same(choice["t"], t):
 		_close_choice()
 	((friends[int(t["no"])] as Dictionary)["root"] as Node3D).visible = false
-	_open_t = 0.8
+	_open_t = OPEN_S
 	_refresh_board()
 	if board.is_empty() and queue.all(func(q: Dictionary) -> bool: return int(q["state"]) != Ticket.WAIT):
 		_start_to_shop()
@@ -1394,6 +1395,8 @@ func _process_tickets(delta: float) -> void:
 		_open_t -= delta
 		if _open_t <= 0.0:
 			_open_next()
+			if board.size() < BOARD_MAX and queue.any(func(q: Dictionary) -> bool: return int(q["state"]) == Ticket.WAIT):
+				_open_t = OPEN_S               # two closed at once: the second place fills too
 
 ## Cột tròn của campus (CylinderShape3D bán kính < 0,5 m, cao > 3 m) trong hệ toạ độ của sảnh căn tin (x, z)
 func _campus_columns(campus_world: Node) -> Array[Vector2]:

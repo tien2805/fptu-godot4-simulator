@@ -209,6 +209,16 @@ func _tickets() -> void:
 	st.call("_process_tickets", DT)
 	_check(int(st.get("lost")) == 0, "Linh's free miss: the first lost ticket is not counted")
 	sm.set("story_context", {})
+	# two trays delivered at once: both places on the board fill again
+	_level(4, 9)
+	for k: int in 2:
+		var top: Dictionary = (st.get("board") as Array)[0]
+		st.call("_take_tray", top, true)
+		st.call("_deliver", (st.get("carry") as Array)[0])
+	_check((st.get("board") as Array).size() == 1, "two tickets closed at once")
+	for k: int in 110:
+		st.call("_process_tickets", DT)
+	_check((st.get("board") as Array).size() == 3, "both places fill again")
 	# Mr.T: opens after the first delivery, the clocks stand still while the camera shows him, his loss fails at once
 	_level(5, 9)
 	var first: Dictionary = (st.get("board") as Array)[0]
