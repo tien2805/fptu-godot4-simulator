@@ -1,21 +1,26 @@
 # File: res://scripts/StageExtra_EOSExam.gd
-# EXTRA: GIÁM THỊ COI THI EOS BẮT TOOL CHEAT (90s, 16 máy, 6 thánh tool random, cần bắt 5)
-#   - Đi tuần [WASD] hoặc xem CCTV top-down [C].
-#   - Thánh tool chỉ lộ "tell" trong cửa sổ ngắn: Alt+Tab lộ liễu (0-30s), điện thoại sáng gầm bàn (25s+),
-#     tai nghe bluetooth / đồng hồ Táo Cắn Dở (50s+, cửa sổ 0.85s). Sinh viên ngay thẳng cũng vươn vai, gãi đầu.
-#   - [F] chụp bằng chứng đúng lúc tell đang diễn ra (tối đa 8 ảnh; trong CCTV: rê chuột vào máy rồi [F] hoặc bấm chuột
-#     trái). [E] soi máy -> đối chiếu Quy chế thi -> chỉ lập biên bản được khi có bằng chứng của đúng máy. Ép biên bản không
-#     bằng chứng: trừ Uy tín.
-#   - Uy tín ≤ 0 = bị Phòng Khảo thí đình chỉ. Bắt đủ 5 = thắng, xếp hạng theo điểm & uy tín.
-# Wave 7 (plan 2026-11-17-w7-input.md): the photo has its own key. It was on [S], which also walks backwards, so stepping
-# back near a desk burned one of the 8 photos. Now [S] only walks; [F] takes the photo (PHOTO_KEY), and in the CCTV view a
-# left click on the hovered desk does too. "Chế độ Dễ" (Difficulty): every tell lasts 30 % longer (tell_scale) and there
-# are 10 photos (max_photos); Thường is unchanged.
-# Wave 9 (spec 8.7 interim): played as a class level (StageShell.class_id(), or force_level in tests and shots) the
-#   level sets the tell length (x1.3 / 1.15 / 1.0 / 0.9 / 0.8, times the Dễ factor) and the cheats to book (4 / 5 / 5 /
-#   6 / 6, need_caught()); the room always holds at least one cheat more than that (cheat_count()). The story beat
-#   d0_exam and free play (hub, menu, campus) keep the old rules (x1.0, five cheats), the glint and the replay untouched.
-#   The result goes through StageShell.finish (a passive card under StoryDirector's own result layer in the story).
+# EXTRA: TRỢ GIẢNG COI THI (spec 2026-11-17-waves-8-9-master-design.md 8.7; plan 2026-12-24-w11-stages3.md). 90 s in room 311:
+#   - Walk [WASD] or watch the CCTV [C] (20 s of battery per shift, 30 on Dễ). A cheat only gives himself away in a short
+#     "tell"; honest students stretch, scratch their heads and stare at the ceiling too.
+#   - [F] takes the evidence photo while the tell runs (8 photos, 10 on Dễ; in the CCTV view the left mouse button too).
+#     [E] inspects the desk: with a photo [Space] books the student, [Shift+Space] books without one (a gamble).
+#   - A wrongful booking costs Uy tín (at 0 the exam office sends you home) and the whole room turns to look at you.
+#   - [Tab] shows the shift's rule sheet (from shift 4 with the seat list).
+# The five shifts (SHIFTS; Wave 11) are the class levels. shift() picks the rules:
+#   1 Alt+Tab only, five cheats among twelve desks, tells 30 % longer (the story beat d0_exam always plays this one)
+#   2 phones under the desk   3 earbuds and the watch "Táo Cắn Dở"
+#   4 a seat swap: name and code on the tag both differ from the seat list -> [Q] books it, no photo needed; one wrong digit
+#     alone is a typing error on the list (innocent)
+#   5 a decoy who acts guilty and is not: his photo opens the booking too, but it shows what he really does; booking him
+#     costs double
+#   0 free play (hub, menu, campus): the old mixed exam, 16 desks, six cheats of all four kinds, five to book.
+# The booking pays off (_payoff_begin): the director's push-in in slow motion, the head drops to the desk, a stamp. The exam
+# clock and the keys wait meanwhile. The story's last booking keeps its own path (_story_finish: mark, 1 s, the replay).
+# The dossier (dossier, strip_label, card_panel): the first catch of each kind shows "THỦ ĐOẠN: ..." for 1.5 s and stays in
+# the strip at the top. The HUD pieces sit in HudSlots.
+# Tests and sims: force the shift with StageShell.force_level; `sim` = true skips every effect (sound, popups, tweens, cuts)
+# and lets tick(delta) be stepped by hand (tests/support/exam_bot.gd); `rng` seeds the deal. shell_retry() starts the shift
+# again in place. The result goes through StageShell.finish.
 class_name StageExtra_EOSExam
 extends Node3D
 
@@ -41,28 +46,87 @@ extends Node3D
 @onready var retry_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/RetryButton
 @onready var hud: CanvasLayer = $HUD
 
-enum Tell { NONE, ALT_TAB, PHONE, EARBUD, WATCH }
+enum Tell { NONE, ALT_TAB, PHONE, EARBUD, WATCH, SWAP }
 
 const STAGE_TIME: float = 90.0
-const NEED_CAUGHT: int = 5
 const MAX_PHOTOS: int = 8
 const MAX_PHOTOS_EASY: int = 10
 const TELL_SCALE_EASY: float = 1.3
-const LEVEL_TELL: Array[float] = [1.3, 1.15, 1.0, 0.9, 0.8]
-const LEVEL_NEED: Array[int] = [4, 5, 5, 6, 6]
+const CCTV_S: float = 20.0
+const CCTV_S_EASY: float = 30.0
+const REP_WRONG: int = 35
+const REP_DECOY: int = 70                   # the decoy costs double
+const REP_FORCED: int = 10                  # a real cheat booked without a photo
+## The shifts (index = shift(); 0 = free play). "tells": the kinds dealt, "starts": the exam second each of them wakes up
+## (empty: the kind's own TELL_INFO start), "swap": two students in each other's seats, "typo": one wrong digit on the seat
+## list, "decoy": the student who acts guilty, "rule": the sheet's new line.
+const SHIFTS: Array[Dictionary] = [
+	{"desks": 16, "need": 5, "scale": 1.0, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH],
+		"starts": [], "swap": false, "typo": false, "decoy": false, "rule": "Đủ mọi thủ đoạn, đủ mọi lý do."},
+	{"desks": 12, "need": 5, "scale": 1.3, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB],
+		"starts": [0.0, 0.0, 12.0, 26.0, 40.0], "swap": false, "typo": false, "decoy": false,
+		"rule": "Màn hình chớp XANH LÁ là Alt+Tab ra ngoài EOS."},
+	{"desks": 16, "need": 5, "scale": 1.15, "tells": [Tell.PHONE, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
+		"starts": [0.0, 0.0, 10.0, 20.0, 30.0, 40.0], "swap": false, "typo": false, "decoy": false,
+		"rule": "Cúi đầu, gầm bàn sáng XANH DƯƠNG là điện thoại."},
+	{"desks": 16, "need": 5, "scale": 1.0, "tells": [Tell.EARBUD, Tell.WATCH, Tell.ALT_TAB, Tell.WATCH, Tell.EARBUD, Tell.PHONE],
+		"starts": [0.0, 4.0, 8.0, 18.0, 28.0, 38.0], "swap": false, "typo": false, "decoy": false,
+		"rule": "Tay che tai có đốm sáng: tai nghe. Cổ tay sáng xanh: Táo Cắn Dở."},
+	{"desks": 16, "need": 6, "scale": 0.9, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
+		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": false,
+		"rule": "Đổi chỗ: thẻ lệch CẢ tên lẫn mã so với danh sách, bấm [Q] khi soi. Lệch một số là lỗi gõ máy."},
+	{"desks": 16, "need": 6, "scale": 0.8, "tells": [Tell.WATCH, Tell.EARBUD, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
+		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": true,
+		"rule": "Có một em nhìn rất gian mà oan. Đọc kỹ ảnh trước khi ký: bắt oan em này mất gấp đôi uy tín."}
+]
 ## The photo key (Wave 7: its own key, not the walk-back key) and its glyph in every prompt.
 const PHOTO_KEY: Key = KEY_F
 const T_PHOTO: String = "[F]"
 const INSPECT_RANGE: float = 3.2
 const TELL_INFO: Dictionary = {
-	Tell.ALT_TAB: {"name": "Alt+Tab giấu tài liệu", "rule": "Điều 1: Mở ứng dụng ngoài EOS", "dur": 1.5, "gap": [5.0, 8.0], "start": 0.0},
-	Tell.PHONE: {"name": "Điện thoại sáng dưới gầm bàn", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 1.2, "gap": [6.0, 9.0], "start": 25.0},
-	Tell.EARBUD: {"name": "Tai nghe bluetooth nhận đáp án", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0},
-	Tell.WATCH: {"name": "Đồng hồ Táo Cắn Dở hiện đáp án", "rule": "Điều 3: Thiết bị thông minh đeo tay", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0}
+	Tell.ALT_TAB: {"name": "Alt+Tab giấu tài liệu", "rule": "Điều 1: Mở ứng dụng ngoài EOS", "dur": 1.5, "gap": [5.0, 8.0], "start": 0.0,
+		"short": "Alt+Tab", "line": "Mở tài liệu, chớp mắt là về lại bài thi. Màn hình thì không biết nói dối."},
+	Tell.PHONE: {"name": "Điện thoại sáng xanh dưới gầm bàn", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 1.2, "gap": [6.0, 9.0], "start": 25.0,
+		"short": "Điện thoại gầm bàn", "line": "Không ai cười với đầu gối của mình lâu như vậy."},
+	Tell.EARBUD: {"name": "Tai nghe bluetooth nhận đáp án", "rule": "Điều 2: Thiết bị liên lạc trong phòng thi", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0,
+		"short": "Tai nghe", "line": "Tay che tai, miệng lẩm bẩm A, C, C, D. Đầu dây bên kia cũng rớt môn này."},
+	Tell.WATCH: {"name": "Đồng hồ Táo Cắn Dở hiện đáp án", "rule": "Điều 3: Thiết bị thông minh đeo tay", "dur": 0.85, "gap": [6.0, 9.5], "start": 50.0,
+		"short": "Táo Cắn Dở", "line": "Xem giờ 14 lần một phút. Đồng hồ nhắc: câu 7 chọn B."},
+	Tell.SWAP: {"name": "Đổi chỗ ngồi để chép bài", "rule": "Điều 4: Ngồi sai chỗ trong danh sách", "dur": 0.0, "gap": [0.0, 0.0], "start": 0.0,
+		"short": "Đổi chỗ", "line": "Hai em, hai cái thẻ, không cái nào đúng ghế."}
+}
+## What a photo of the decoy really shows (shift 5), by the act he copies.
+const DECOY_INFO: Dictionary = {
+	Tell.PHONE: "Ánh sáng VÀNG dưới gầm bàn là đèn pin soi bịch bánh tráng trộn",
+	Tell.WATCH: "Đồng hồ kim của ông nội, mặt tối thui, chết máy từ 2009"
 }
 const NAMES: Array[String] = ["Tuấn", "Linh", "Khoa", "My", "Đạt", "Trang", "Huy", "Ngân", "Phúc", "Vy", "Long", "Hà", "Quân", "Thảo", "Bảo", "Nhi"]
+const GREEN_SCREEN := Color("#1F7A4D")
+const BLUE_GLOW := Color("#74B9FF")
+const SNACK_GLOW := Color("#FFA63D")
+## A station is built at this scale (the desk is 0.8 m high); the student on it is scaled back to a real person.
+const STATION_K: float = 0.62
+const SEAT_X: float = 0.32                  # the student sits right of the screen, so it can be read over the shoulder
+## Poses {CharacterBuilder joint: Euler} over the "type" clip.
+const POSE_REST: Dictionary = {"torso": Vector3(-0.12, 0.0, 0.0), "head": Vector3(-0.18, 0.0, 0.0),
+	"shoulder_l": Vector3(0.45, 0.0, 0.14), "shoulder_r": Vector3(0.45, 0.0, -0.14), "elbow_l": Vector3(1.45, 0.0, 0.0), "elbow_r": Vector3(1.45, 0.0, 0.0)}
+const POSE_PHONE: Dictionary = {"torso": Vector3(-0.3, 0.0, 0.0), "head": Vector3(-0.6, 0.0, 0.0),
+	"shoulder_l": Vector3(0.3, 0.0, 0.1), "shoulder_r": Vector3(0.3, 0.0, -0.1), "elbow_l": Vector3(0.75, 0.0, 0.0), "elbow_r": Vector3(0.75, 0.0, 0.0)}
+const POSE_EARBUD: Dictionary = {"head": Vector3(-0.1, 0.0, 0.32), "shoulder_r": Vector3(1.15, 0.0, -0.55), "elbow_r": Vector3(2.35, 0.0, 0.0)}
+const POSE_WATCH: Dictionary = {"head": Vector3(-0.3, -0.35, 0.0), "shoulder_r": Vector3(1.05, 0.0, -0.1), "elbow_r": Vector3(1.75, 0.0, 0.0)}
+const POSE_SLUMP: Dictionary = {"torso": Vector3(-0.95, 0.0, 0.08), "head": Vector3(-0.5, 0.3, 0.2),
+	"shoulder_l": Vector3(1.3, 0.0, 0.3), "shoulder_r": Vector3(1.1, 0.0, -0.3), "elbow_l": Vector3(1.4, 0.0, 0.0), "elbow_r": Vector3(1.0, 0.0, 0.0)}
+const FIDGETS: Array[Dictionary] = [
+	{"shoulder_l": Vector3(2.6, 0.0, 0.35), "shoulder_r": Vector3(2.6, 0.0, -0.35), "elbow_l": Vector3(0.35, 0.0, 0.0), "elbow_r": Vector3(0.35, 0.0, 0.0), "head": Vector3(0.25, 0.0, 0.0)},
+	{"shoulder_l": Vector3(1.7, 0.0, 0.5), "elbow_l": Vector3(2.35, 0.0, 0.0), "head": Vector3(-0.1, 0.0, -0.15)},
+	{"head": Vector3(0.42, 0.25, 0.0), "torso": Vector3(0.05, 0.0, 0.0)}
+]
 
 var time_left: float = STAGE_TIME
+## The deal's own generator (sims seed it) and the no-effects switch (see the header).
+var rng := RandomNumberGenerator.new()
+var sim: bool = false
+var pool: Array[Dictionary] = []           # the sixteen built desks; `stations` is this shift's part of them
 var is_stage_ended: bool = false
 var stations: Array[Dictionary] = []
 var caught: int = 0
@@ -76,6 +140,7 @@ var is_cctv: bool = false
 var cctv_cam: Camera3D
 var cctv_hover_idx: int = -1
 var cctv_panel: PanelContainer
+@onready var top_bar: Control = $HUD/TopBar
 var cctv_label: Label
 var evidence_panel: PanelContainer
 var evidence_label: Label
@@ -83,6 +148,8 @@ var hint_label: Label
 var force_btn: Button
 var tex_eos: Texture2D
 var decoy_timer: float = 3.0
+var mat_desk: StandardMaterial3D
+var desk_meshes: Dictionary = {}
 var cctv_marker: MeshInstance3D
 var proctor_model: Node3D
 ## Story beat d0_exam (A2-D11): the protagonist replaces the proctor, Mr.T stands at the front desk, a replay recorder
@@ -108,6 +175,37 @@ var glint_fov0: float = 70.0
 var bag: Node3D
 var glint_star: MeshInstance3D
 var glint_cues: Array[String] = []
+## The booking payoff (real seconds): the push-in, the head on the desk, the stamp; a wrongful one: the room looks.
+const PAYOFF_S: float = 1.0
+const PAYOFF_CUT_S: float = 0.6
+const DROP_AT: float = 0.18
+const STAMP_AT: float = 0.34
+const WRONG_S: float = 1.1
+const CARD_S: float = 1.5
+const SHEET_AUTO_S: float = 7.0
+var payoff: Dictionary = {}                # {"st", "right", "t", "then": Callable, "dropped", "stamped"}
+var payoffs: int = 0                       # tests: how many ran, and the director cuts they got
+var payoff_cuts: int = 0
+var stamp_label: Label
+var dossier: Array[int] = []               # the tell kinds caught, in order
+var strip: PanelContainer
+var strip_row: HBoxContainer
+var card_panel: PanelContainer
+var card_title_label: Label
+var card_line_label: Label
+var card_t: float = 0.0
+var card_kind: int = Tell.NONE             # waits for the payoff's end
+var cctv_left: float = CCTV_S
+var cctv_bar: ProgressBar
+var meter_panel: PanelContainer
+var meter_label: Label
+var sheet: PanelContainer
+var sheet_box: VBoxContainer
+var sheet_auto: float = SHEET_AUTO_S       # the sheet shows itself at the start, then closes ([Tab] takes over)
+var seat_labels: Array[Label] = []
+var swap_btn: Button
+var won: bool = false
+var _meter_secs: int = -1
 var cam_yaw: float = PI # yaw camera đang bám (PI = nhìn về phía bảng / cửa sổ D1)
 
 ## Photos for the whole exam: 8 on Thường, 10 on Dễ.
@@ -115,26 +213,40 @@ static func max_photos() -> int:
 	return int(Difficulty.pick(MAX_PHOTOS, MAX_PHOTOS_EASY))
 
 
-## How long a tell stays visible, as a factor: 1 on Thường, 1.3 on Dễ.
+## The rules that play: 0 free play, 1 the story beat, 1 to 5 the class level (see SHIFTS).
+static func shift() -> int:
+	if classed():
+		return clampi(StageShell.level(), 1, SHIFTS.size() - 1)
+	return 1 if StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) else 0
+
+
+static func rules() -> Dictionary:
+	return SHIFTS[shift()]
+
+
+## Seconds of CCTV battery for the shift: 20 on Thường, 30 on Dễ.
+static func cctv_max() -> float:
+	return float(Difficulty.pick(CCTV_S, CCTV_S_EASY))
+
+
+## How long a tell stays visible, as a factor (the shift's, x1.3 on Dễ).
 static func tell_scale() -> float:
-	var k: float = LEVEL_TELL[StageShell.level() - 1] if classed() else 1.0
-	return k * float(Difficulty.pick(1.0, TELL_SCALE_EASY))
+	return float(rules()["scale"]) * float(Difficulty.pick(1.0, TELL_SCALE_EASY))
 
 
-## Cheats to book: the class level's number, five in the story and in free play.
+## Cheats to book.
 static func need_caught() -> int:
-	return LEVEL_NEED[StageShell.level() - 1] if classed() else NEED_CAUGHT
+	return int(rules()["need"])
 
 
-## Played as a class level (not the story beat, not free play): the interim levels apply.
+## Played as a class level (not the story beat, not free play).
 static func classed() -> bool:
 	return not StoryStage.in_story(StageManager.StageID.STAGE_EXTRA_EOS) and (StageShell.class_id() != "" or StageShell.force_level > 0)
 
 
-## Cheats in the room: six, and always one more than the shift needs (a missed or burnt cheat never makes it
-## unwinnable).
+## Cheats in the room: the tells and the two swapped students.
 static func cheat_count() -> int:
-	return maxi(6, need_caught() + 1)
+	return (rules()["tells"] as Array).size() + (2 if bool(rules()["swap"]) else 0)
 
 
 ## The card's title: the shift's level only in a class.
@@ -175,15 +287,20 @@ func _ready() -> void:
 
 	_load_eos_texture()
 	_build_room_311_world()
+	rng.randomize()
 	_build_exam_stations()
 	_build_cctv()
 	_build_hud_extras()
+	_deal_shift()
 
 	confiscate_btn.pressed.connect(_on_confiscate_pressed)
 	close_btn.pressed.connect(_on_close_inspect)
 	replay_btn.pressed.connect(_on_replay_pressed)
 	menu_btn.pressed.connect(_on_menu_pressed)
 	retry_btn.pressed.connect(_on_retry_pressed)
+	CameraDirector.ensure(self)
+	Impact.prepare(self)
+	StingerAudio.warm()
 	GameFX.disable_button_focus(hud)
 	GameFX.upgrade_scene_visuals(self, "exam")
 	GameFX.music_play("stage_extra_exam", 0.3)
@@ -197,7 +314,7 @@ func _ready() -> void:
 		_setup_story()
 		GameFX.popup(StoryUtil.fmt("Mr.T nhờ {name} làm giám thị phụ – chụp bằng chứng giúp thầy. %s chụp · [E] lập biên bản · [C] CCTV" % T_PHOTO), GameFX.FPT_YELLOW, 24, 4.0)
 	else:
-		GameFX.popup("08:00 – GIỜ THI EOS BẮT ĐẦU. QUAN SÁT → %s CHỤP BẰNG CHỨNG → [E] LẬP BIÊN BẢN. [C] XEM CCTV" % T_PHOTO, GameFX.FPT_YELLOW, 24, 3.5)
+		GameFX.popup(("CA %d · " % shift() if classed() else "") + "GIỜ THI EOS BẮT ĐẦU. QUAN SÁT → %s CHỤP → [E] LẬP BIÊN BẢN" % T_PHOTO, GameFX.FPT_YELLOW, 24, 3.5)
 
 ## Story: Mr.T (the fictional lecturer, role mr_t) at the front desk by the board, facing the class; the replay recorder.
 func _setup_story() -> void:
@@ -214,12 +331,22 @@ func _setup_story() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position = Vector3(0.0, 2.0, 0.0)
 	mr_t.add_child(tag)
+	_build_bag()
+	_reset_story()
+
+
+## The replay recorder on this deal's cheats, and the glint armed again (also on a retry in place).
+func _reset_story() -> void:
+	if story_rec and is_instance_valid(story_rec):
+		story_rec.queue_free()
 	var tracked: Array = [proctor_model]
 	for st: Dictionary in stations:
 		if bool(st["is_cheater"]):
 			tracked.append(st["student"])
 	story_rec = StoryStage.make_recorder(self, tracked)
-	_build_bag()
+	story_finishing = false
+	glint_state = ""
+	glint_t = 0.0
 
 
 ## The protagonist's backpack on the floor by the front desk, the planted smart glasses peeking out, a hidden red glint.
@@ -340,152 +467,213 @@ func _load_eos_texture() -> void:
 # ===========================================================================
 # DỰNG PHÒNG THI
 # ===========================================================================
+## The sixteen desks, built once; _deal_shift() hands out the seats, the names and the cheats (again on a retry).
 func _build_exam_stations() -> void:
 	var root: Node3D = $ExamRoom/Stations
-	var mat_desk := StandardMaterial3D.new()
+	mat_desk = StandardMaterial3D.new()
 	mat_desk.albedo_color = Color("#34495E")
-
-	# Chọn 6 thánh tool: 2 cấp 1 (Alt+Tab), 2 cấp 2 (điện thoại), 2 cấp 3 (tai nghe / watch)
-	var all_idx: Array[int] = []
-	for i: int in range(16):
-		all_idx.append(i)
-	all_idx.shuffle()
-	var cheat_types: Array[int] = [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH]
-	while cheat_types.size() < cheat_count():
-		cheat_types.append(Tell.ALT_TAB if cheat_types.size() % 2 == 0 else Tell.PHONE)
-	var assigned: Dictionary = {}
-	for k: int in range(cheat_types.size()):
-		assigned[all_idx[k]] = cheat_types[k]
-
-	var idx: int = 0
-	for row: int in range(4):
-		for col: int in range(4):
-			var x_pos: float = (col - 1.5) * 2.6
-			var z_pos: float = (row - 1.5) * 2.35
-			var station := Node3D.new()
-			station.position = Vector3(x_pos, 0.0, z_pos)
-			station.scale = Vector3(0.62, 0.62, 0.62)
-			root.add_child(station)
-
-			var desk := MeshInstance3D.new()
-			var dm := BoxMesh.new()
-			dm.size = Vector3(2.6, 1.3, 1.4)
-			desk.mesh = dm
-			desk.material_override = mat_desk
-			desk.position = Vector3(0.0, 0.65, 0.0)
-			station.add_child(desk)
-
-			var mat_screen := StandardMaterial3D.new()
-			if tex_eos:
-				mat_screen.albedo_texture = tex_eos
-				mat_screen.emission_enabled = true
-				mat_screen.emission_texture = tex_eos
-				mat_screen.emission_energy_multiplier = 0.75
-			else:
-				mat_screen.albedo_color = Color("#3498DB")
-				mat_screen.emission_enabled = true
-				mat_screen.emission = Color("#3498DB")
-			var monitor := MeshInstance3D.new()
-			var mm := BoxMesh.new()
-			mm.size = Vector3(1.2, 0.8, 0.1)
-			monitor.mesh = mm
-			monitor.material_override = mat_screen
-			monitor.position = Vector3(0.0, 1.7, -0.3)
-			station.add_child(monitor)
-
-			var student: Node3D = CharacterBuilder.build({"preset": "student", "seed": 900 + idx * 23, "name": "Student%02d" % idx, "backpack": false, "animate": false})
-			student.position = Vector3(0.0, 0.0, 0.6)
-			station.add_child(student)
-			# ghế cao: hông ở 0.78 (đơn vị trạm) để đầu nhô khỏi bàn 1.3
-			CharacterBuilder.pose(student, "type", float(idx) * 0.7, {"sit_height": 0.95})
-			var head: Node3D = CharacterBuilder.get_pivot(student, "head")
-			# Tai nghe (ẩn) gắn tai phải
-			var earbud := MeshInstance3D.new()
-			var em := SphereMesh.new()
-			em.radius = 0.022
-			em.height = 0.044
-			earbud.mesh = em
-			var mat_e := StandardMaterial3D.new()
-			mat_e.albedo_color = Color.WHITE
-			mat_e.emission_enabled = true
-			mat_e.emission = Color.WHITE * 1.5
-			earbud.material_override = mat_e
-			earbud.position = Vector3(0.108, 0.115, 0.0)
-			earbud.visible = false
-			head.add_child(earbud)
-			# Cẳng tay phải + đồng hồ (sáng lên khi gian lận)
-			var arm: Node3D = CharacterBuilder.get_pivot(student, "elbow_r")
-			var watch := MeshInstance3D.new()
-			var wm := BoxMesh.new()
-			wm.size = Vector3(0.035, 0.03, 0.012)
-			watch.mesh = wm
-			var mat_w := StandardMaterial3D.new()
-			mat_w.albedo_color = Color("#111111")
-			mat_w.emission_enabled = true
-			mat_w.emission = Color.BLACK
-			watch.material_override = mat_w
-			watch.position = Vector3(0.0, -0.23, -0.045)
-			arm.add_child(watch)
-			# Điện thoại + đèn dưới gầm bàn (ẩn)
-			var phone := MeshInstance3D.new()
-			var pm := BoxMesh.new()
-			pm.size = Vector3(0.14, 0.02, 0.28)
-			phone.mesh = pm
-			var mat_p := StandardMaterial3D.new()
-			mat_p.albedo_color = Color("#74B9FF")
-			mat_p.emission_enabled = true
-			mat_p.emission = Color("#74B9FF") * 1.5
-			phone.material_override = mat_p
-			phone.position = Vector3(0.2, 0.55, 0.45)
-			phone.visible = false
-			station.add_child(phone)
-			var light := OmniLight3D.new()
-			light.light_color = Color("#74B9FF")
-			light.light_energy = 0.0
-			light.omni_range = 2.2
-			light.position = Vector3(0.2, 0.5, 0.5)
-			station.add_child(light)
-
-			var tag := Label3D.new()
-			tag.text = "MÁY %02d" % (idx + 1)
-			tag.font_size = 20
-			tag.outline_size = 6
-			tag.modulate = Color("#BDC3C7")
-			tag.position = Vector3(0.0, 2.3, -0.3)
-			tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			station.add_child(tag)
-
-			var area := Area3D.new()
-			var c_shape := CollisionShape3D.new()
-			var b_box := BoxShape3D.new()
-			b_box.size = Vector3(3.4, 2.5, 3.4)
-			c_shape.shape = b_box
-			area.add_child(c_shape)
-			area.position = Vector3(0.0, 1.2, 0.6)
-			station.add_child(area)
-
-			var tell_type: int = int(assigned.get(idx, Tell.NONE))
-			var st: Dictionary = {
-				"idx": idx, "node": station, "monitor_mat": mat_screen, "student": student, "head": head,
-				"earbud": earbud, "arm": arm, "watch_mat": mat_w, "phone": phone, "light": light, "tag": tag,
-				"is_cheater": tell_type != Tell.NONE, "tell": tell_type,
-				"next_tell": 0.0, "tell_active": false, "tell_left": 0.0,
-				"evidence": 0, "booked": false, "name": NAMES[idx % NAMES.size()]
-			}
-			if st["is_cheater"]:
-				var info: Dictionary = TELL_INFO[tell_type]
-				st["next_tell"] = float(info["start"]) + randf_range(1.5, 4.0)
-			stations.append(st)
-			idx += 1
-
+	for idx: int in 16:
+		pool.append(_build_station(root, idx))
 	# Bảng quy chế trên tường phía D1 (tường -Z)
 	var board := Label3D.new()
-	board.text = "PHÒNG 311 – EOS PRACTICAL CODING – 08:00 → 09:30\nĐ1 Ứng dụng ngoài EOS · Đ2 Thiết bị liên lạc · Đ3 Thiết bị đeo tay"
+	board.text = "PHÒNG 311 – EOS PRACTICAL CODING – 08:00 → 09:30\nĐ1 Ứng dụng ngoài EOS · Đ2 Thiết bị liên lạc · Đ3 Thiết bị đeo tay · Đ4 Ngồi đúng chỗ"
 	board.font_size = 22
 	board.outline_size = 7
 	board.modulate = Color("#F1C40F")
 	board.position = Vector3(0.0, 2.85, -4.86)
 	$ExamRoom.add_child(board)
+
+
+## One box of the desk or the chair (station units); the box meshes are shared by the sixteen desks.
+func _desk_box(parent: Node3D, size: Vector3, pos: Vector3) -> void:
+	if not desk_meshes.has(size):
+		var bm := BoxMesh.new()
+		bm.size = size
+		desk_meshes[size] = bm
+	var mi := MeshInstance3D.new()
+	mi.mesh = desk_meshes[size]
+	mi.material_override = mat_desk
+	mi.position = pos
+	parent.add_child(mi)
+
+
+func _build_station(root: Node3D, idx: int) -> Dictionary:
+	var station := Node3D.new()
+	station.scale = Vector3.ONE * STATION_K
+	root.add_child(station)
+	# a real desk, open on the student's side (the phone under it must be seen), and a chair
+	_desk_box(station, Vector3(2.5, 0.08, 1.25), Vector3(0.0, 1.22, -0.05))
+	_desk_box(station, Vector3(0.08, 1.18, 1.1), Vector3(-1.2, 0.59, -0.05))
+	_desk_box(station, Vector3(0.08, 1.18, 1.1), Vector3(1.2, 0.59, -0.05))
+	_desk_box(station, Vector3(2.32, 0.7, 0.06), Vector3(0.0, 0.8, -0.6))
+	_desk_box(station, Vector3(0.7, 0.07, 0.7), Vector3(SEAT_X, 0.68, 1.02))
+	_desk_box(station, Vector3(0.7, 0.55, 0.06), Vector3(SEAT_X, 1.12, 1.42))
+	_desk_box(station, Vector3(0.1, 0.66, 0.1), Vector3(SEAT_X, 0.33, 1.02))
+
+	var mat_screen := StandardMaterial3D.new()
+	var monitor := MeshInstance3D.new()
+	var mm := BoxMesh.new()
+	mm.size = Vector3(1.2, 0.8, 0.08)
+	monitor.mesh = mm
+	monitor.material_override = mat_screen
+	monitor.position = Vector3(-0.5, 1.72, -0.3)
+	monitor.rotation.y = 0.18
+	station.add_child(monitor)
+
+	var student: Node3D = CharacterBuilder.build({"preset": "student", "seed": 900 + idx * 23, "name": "Student%02d" % idx, "backpack": false, "animate": false})
+	student.scale = Vector3.ONE / STATION_K
+	student.position = Vector3(SEAT_X, 0.0, 0.95)
+	station.add_child(student)
+	var head: Node3D = CharacterBuilder.get_pivot(student, "head")
+	# Tai nghe (ẩn) gắn tai phải
+	var earbud := MeshInstance3D.new()
+	var em := SphereMesh.new()
+	em.radius = 0.03
+	em.height = 0.06
+	earbud.mesh = em
+	var mat_e := StandardMaterial3D.new()
+	mat_e.albedo_color = Color.WHITE
+	mat_e.emission_enabled = true
+	mat_e.emission = Color.WHITE * 1.5
+	earbud.material_override = mat_e
+	earbud.position = Vector3(0.108, 0.115, 0.0)
+	earbud.visible = false
+	head.add_child(earbud)
+	# Đồng hồ trên cẳng tay phải (sáng lên khi gian lận)
+	var watch := MeshInstance3D.new()
+	var wm := BoxMesh.new()
+	wm.size = Vector3(0.085, 0.05, 0.085)
+	watch.mesh = wm
+	var mat_w := StandardMaterial3D.new()
+	mat_w.albedo_color = Color("#111111")
+	mat_w.emission_enabled = true
+	mat_w.emission = Color.BLACK
+	watch.material_override = mat_w
+	watch.position = Vector3(0.0, -0.21, 0.0)
+	CharacterBuilder.get_pivot(student, "elbow_r").add_child(watch)
+	# Điện thoại + đèn dưới gầm bàn (ẩn)
+	var phone := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.18, 0.03, 0.32)
+	phone.mesh = pm
+	var mat_p := StandardMaterial3D.new()
+	mat_p.emission_enabled = true
+	phone.material_override = mat_p
+	phone.position = Vector3(SEAT_X, 0.98, 0.5)
+	phone.rotation.x = 0.5
+	phone.visible = false
+	station.add_child(phone)
+	var light := OmniLight3D.new()
+	light.light_energy = 0.0
+	light.omni_range = 1.7
+	light.position = Vector3(SEAT_X, 0.8, 0.55)
+	station.add_child(light)
+
+	var tag := Label3D.new()
+	tag.font_size = 20
+	tag.outline_size = 6
+	tag.position = Vector3(-0.5, 2.3, -0.3)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	station.add_child(tag)
+	return {"idx": idx, "node": station, "monitor_mat": mat_screen, "student": student, "head": head, "earbud": earbud,
+		"watch_mat": mat_w, "phone": phone, "phone_mat": mat_p, "light": light, "tag": tag}
+
+
+## Hands the shift out: which desks are used, who sits where, who cheats and how, and every desk back to its first state.
+func _deal_shift() -> void:
+	var cfg: Dictionary = rules()
+	var desks: int = int(cfg["desks"])
+	var rows: int = int(ceil(desks / 4.0))
+	var pitch: float = 2.35 if rows == 4 else 2.75
+	stations.clear()
+	dossier.clear()
+	card_kind = Tell.NONE
+	card_t = 0.0
+	cctv_left = cctv_max()
+	var order: Array[int] = []
+	for i: int in pool.size():
+		var st: Dictionary = pool[i]
+		var node: Node3D = st["node"]
+		node.visible = i < desks
+		if i >= desks:
+			continue
+		node.position = Vector3((i % 4 - 1.5) * 2.6, 0.0, (floorf(i / 4.0) - (rows - 1) * 0.5) * pitch)
+		var code: String = "SE%04d" % rng.randi_range(1000, 9999)
+		st.merge({"is_cheater": false, "tell": Tell.NONE, "decoy": false, "next_tell": 0.0, "tell_active": false, "tell_left": 0.0,
+			"evidence": 0, "booked": false, "fidget": 0.0, "typo": false, "name": NAMES[i], "code": code, "list_name": NAMES[i], "list_code": code}, true)
+		if not sim:
+			CharacterBuilder.pose(st["student"], "type", float(i) * 0.7)
+			_set_screen(st, "exam")
+			_set_tell_visual(st, false)
+			(st["tag"] as Label3D).text = "MÁY %02d" % (i + 1)
+			(st["tag"] as Label3D).modulate = Color("#BDC3C7")
+		stations.append(st)
+		order.append(i)
+	for i: int in range(order.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var t: int = order[i]
+		order[i] = order[j]
+		order[j] = t
+	var tells: Array = cfg["tells"]
+	var starts: Array = cfg["starts"]
+	for k: int in tells.size():
+		var st: Dictionary = stations[order.pop_back()]
+		st["is_cheater"] = true
+		st["tell"] = int(tells[k])
+		var from: float = float(starts[k]) if k < starts.size() else float(TELL_INFO[int(tells[k])]["start"])
+		st["next_tell"] = from + rng.randf_range(1.5, 4.0)
+	if bool(cfg["swap"]):
+		var a: Dictionary = stations[order.pop_back()]
+		var b: Dictionary = stations[order.pop_back()]
+		for pair: Array in [[a, b], [b, a]]:
+			(pair[0] as Dictionary).merge({"is_cheater": true, "tell": Tell.SWAP, "name": (pair[1] as Dictionary)["list_name"], "code": (pair[1] as Dictionary)["list_code"]}, true)
+	if bool(cfg["typo"]):
+		var ty: Dictionary = stations[order.pop_back()]
+		ty["typo"] = true
+		var c: String = ty["list_code"]
+		var at: int = rng.randi_range(2, 5)
+		ty["list_code"] = c.substr(0, at) + str((int(c[at]) + rng.randi_range(1, 9)) % 10) + c.substr(at + 1)
+	if bool(cfg["decoy"]):
+		var de: Dictionary = stations[order.pop_back()]
+		de["decoy"] = true
+		de["tell"] = Tell.PHONE if rng.randf() < 0.5 else Tell.WATCH
+		de["next_tell"] = 8.0 + rng.randf_range(1.5, 4.0)
+	if not sim:
+		_fill_sheet()
+		_fill_strip()
+
+
+## The shift again from the start, in place (StageShell's retry: no reload of the campus).
+func shell_retry() -> void:
+	_payoff_clear()
+	time_left = STAGE_TIME
+	is_stage_ended = false
+	won = false
+	sheet_auto = SHEET_AUTO_S
+	caught = 0
+	wrong_books = 0
+	photos_used = 0
+	reputation = 100
+	score = 0
+	current_idx = -1
+	evidence_log.clear()
+	decoy_timer = 3.0
+	inspect_panel.visible = false
+	prompt_panel.visible = false
+	if is_cctv:
+		_toggle_cctv()
+	_deal_shift()
+	proctor.global_position = Vector3(0.0, 0.85, 0.0)
+	proctor.velocity = Vector3.ZERO
+	proctor.rotation.y = PI
+	cam_yaw = PI
+	if story:
+		_reset_story()
+	if not sim:
+		_update_walk_camera(1.0)
+		_update_hud()
+		GameFX.music_play("stage_extra_exam", 0.3)
+
 
 ## PHÒNG 311 THẬT: cánh trước, module 4, lầu 3 – cửa sổ hai phía (D1 ở -Z, sân trong ở +Z); trần ở layer 2
 ## để camera CCTV gắn trần (cull_mask = 1) nhìn xuyên xuống lớp.
@@ -510,6 +698,7 @@ func _build_cctv() -> void:
 	cctv_cam.fov = 92.0
 	cctv_cam.position = Vector3(5.55, 3.1, 4.6)
 	cctv_cam.current = false
+	cctv_cam.cull_mask = 1                  # not the ceiling, nor its own housing and lamp (layer 2)
 	add_child(cctv_cam)
 	cctv_cam.look_at(Vector3(-0.8, 0.3, -1.6), Vector3.UP)
 	# Hộp camera + đèn đỏ ở góc trần
@@ -520,6 +709,7 @@ func _build_cctv() -> void:
 	var mat_cam := StandardMaterial3D.new()
 	mat_cam.albedo_color = Color("#ECEFF1")
 	cam_box.material_override = mat_cam
+	cam_box.layers = 2
 	$ExamRoom.add_child(cam_box)
 	cam_box.look_at_from_position(Vector3(5.55, 3.05, 4.6), Vector3(-0.8, 0.3, -1.6), Vector3.UP)
 	var cam_led := MeshInstance3D.new()
@@ -533,6 +723,7 @@ func _build_cctv() -> void:
 	mat_led.emission = Color("#E74C3C") * 2.0
 	cam_led.material_override = mat_led
 	cam_led.position = Vector3(5.5, 2.98, 4.52)
+	cam_led.layers = 2
 	$ExamRoom.add_child(cam_led)
 	# Vòng đánh dấu máy đang rê chuột trong CCTV
 	cctv_marker = MeshInstance3D.new()
@@ -548,34 +739,186 @@ func _build_cctv() -> void:
 	cctv_marker.visible = false
 	add_child(cctv_marker)
 
+## A panel in a HudSlots place (it grows with its text).
+func _slot_panel(slot: int, order: int, border: Color, min_w: float) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(min_w, 0.0)
+	p.add_theme_stylebox_override("panel", GameFX.make_panel_style(border))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(p)
+	hud.move_child(p, 0)                    # under the inspect window
+	HudSlots.claim(p, slot, order, {"fit": true})
+	return p
+
+
+func _fit_top_bar() -> void:
+	top_bar.custom_minimum_size = Vector2(get_viewport().get_visible_rect().size.x - HudSlots.SIDE * 2.0, 60.0)
+
+
 func _build_hud_extras() -> void:
-	cctv_panel = GameFX.anchored_panel(hud, Control.PRESET_TOP_LEFT, Vector2(300, 0), 90, Color("#E74C3C"))
-	cctv_label = GameFX.make_label(_cctv_text(0), 14, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT)
+	_fit_top_bar()
+	get_viewport().size_changed.connect(_fit_top_bar)
+	HudSlots.claim(top_bar, HudSlots.TOP_CENTER, 0, {"fit": true})
+	# the dossier strip and its card
+	strip = _slot_panel(HudSlots.TOP_CENTER, 1, GameFX.FPT_YELLOW, 0.0)
+	strip.name = "DossierStrip"
+	strip_row = HBoxContainer.new()
+	strip_row.add_theme_constant_override("separation", 16)
+	strip.add_child(strip_row)
+	card_panel = _slot_panel(HudSlots.TOP_CENTER, 2, Color("#E74C3C"), 560.0)
+	card_panel.name = "DossierCard"
+	var cv := VBoxContainer.new()
+	card_panel.add_child(cv)
+	card_title_label = GameFX.make_label("", 28, GameFX.FPT_YELLOW)
+	cv.add_child(card_title_label)
+	card_line_label = GameFX.make_label("", 17, Color.WHITE)
+	cv.add_child(card_line_label)
+	card_panel.visible = false
+	# the CCTV battery, always on screen; the REC line only in the CCTV view
+	meter_panel = _slot_panel(HudSlots.TOP_LEFT, 0, Color("#E74C3C"), 270.0)
+	meter_panel.name = "CctvMeter"
+	var mv := VBoxContainer.new()
+	meter_panel.add_child(mv)
+	meter_label = GameFX.make_label("", 14, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT)
+	mv.add_child(meter_label)
+	cctv_bar = GameFX.make_bar(100.0, Color("#FF7675"), 8)
+	cctv_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mv.add_child(cctv_bar)
+	cctv_panel = _slot_panel(HudSlots.TOP_LEFT, 1, Color("#E74C3C"), 270.0)
+	cctv_label = GameFX.make_label(_cctv_text(0), 13, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT)
 	cctv_panel.add_child(cctv_label)
 	cctv_panel.visible = false
+	sheet = _slot_panel(HudSlots.TOP_LEFT, 2, Color("#8FF6FF"), 270.0)
+	sheet.name = "RuleSheet"
+	sheet_box = VBoxContainer.new()
+	sheet_box.add_theme_constant_override("separation", 3)
+	sheet.add_child(sheet_box)
 
-	evidence_panel = GameFX.anchored_panel(hud, Control.PRESET_TOP_RIGHT, Vector2(300, 0), 90, GameFX.FPT_YELLOW)
+	evidence_panel = _slot_panel(HudSlots.TOP_RIGHT, 0, GameFX.FPT_YELLOW, 280.0)
 	var vb := VBoxContainer.new()
 	evidence_panel.add_child(vb)
 	vb.add_child(GameFX.make_label("SỔ BẰNG CHỨNG (0/%d ảnh)" % max_photos(), 15, GameFX.FPT_YELLOW))
 	evidence_label = GameFX.make_label(_no_evidence_text(), 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
 	vb.add_child(evidence_label)
 
-	var hint_panel: PanelContainer = GameFX.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24, Color("#BDC3C7"))
-	hint_label = GameFX.make_label("[WASD] đi tuần · [C] CCTV · %s chụp bằng chứng · [E] soi máy & lập biên bản · Bắt oan = -35 uy tín" % T_PHOTO, 13, Color("#BDC3C7"))
+	var hint_panel: PanelContainer = _slot_panel(HudSlots.BOTTOM_CENTER, 0, Color("#BDC3C7"), 760.0)
+	hint_label = GameFX.make_label("[WASD] đi tuần · [C] CCTV · %s chụp bằng chứng · [E] soi máy & lập biên bản · [Tab] phiếu coi thi" % T_PHOTO, 13, Color("#BDC3C7"))
 	hint_panel.add_child(hint_label)
+	prompt_panel.custom_minimum_size = Vector2(760.0, 52.0)
+	HudSlots.claim(prompt_panel, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
 
+	swap_btn = Button.new()
+	swap_btn.text = "LẬP BIÊN BẢN ĐỔI CHỖ: TÊN VÀ MÃ ĐỀU LỆCH [Q]"
+	swap_btn.custom_minimum_size = Vector2(0, 38)
+	swap_btn.focus_mode = Control.FOCUS_NONE
+	swap_btn.pressed.connect(_on_swap_book)
 	force_btn = Button.new()
 	force_btn.text = "ÉP LẬP BIÊN BẢN KHÔNG BẰNG CHỨNG (rủi ro bắt oan) [Shift+Space]"
 	force_btn.custom_minimum_size = Vector2(0, 38)
 	force_btn.focus_mode = Control.FOCUS_NONE
 	force_btn.pressed.connect(_on_force_book)
-	inspect_vbox.add_child(force_btn)
-	inspect_vbox.move_child(force_btn, inspect_vbox.get_child_count() - 2)
+	for b: Button in [swap_btn, force_btn]:
+		inspect_vbox.add_child(b)
+		inspect_vbox.move_child(b, inspect_vbox.get_child_count() - 2)
+	# the stamp of a booking
+	stamp_label = Label.new()
+	stamp_label.name = "BookingStamp"
+	stamp_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	stamp_label.offset_left = -360.0
+	stamp_label.offset_right = 360.0
+	stamp_label.offset_top = 90.0
+	stamp_label.offset_bottom = 250.0
+	stamp_label.pivot_offset = Vector2(360.0, 80.0)
+	stamp_label.rotation = deg_to_rad(-9.0)
+	stamp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stamp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamp_label.add_theme_font_size_override("font_size", 96)
+	stamp_label.add_theme_color_override("font_outline_color", Color.WHITE)
+	stamp_label.add_theme_constant_override("outline_size", 14)
+	stamp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp_label.visible = false
+	hud.add_child(stamp_label)
+
+
+## The rule sheet [Tab]: the shift's numbers, its rules (the new one lit), and from shift 4 the seat list.
+func _fill_sheet() -> void:
+	for c: Node in sheet_box.get_children():
+		c.queue_free()
+	seat_labels.clear()
+	var n: int = shift()
+	var grey := Color("#BDC3C7")
+	sheet_box.add_child(GameFX.make_label("PHIẾU COI THI" + (" · CA %d" % n if classed() else "") + "  [Tab]", 16, Color("#8FF6FF")))
+	sheet_box.add_child(GameFX.make_label("Bắt %d em · %d ảnh · CCTV %d giây" % [need_caught(), max_photos(), int(cctv_max())], 13, GameFX.FPT_YELLOW, HORIZONTAL_ALIGNMENT_LEFT))
+	for i: int in range(1, SHIFTS.size()):
+		if (n == 0 and i <= 3) or i <= n:
+			sheet_box.add_child(GameFX.make_label(("MỚI: " if i == n and n > 1 else "- ") + String(SHIFTS[i]["rule"]), 13, Color.WHITE if i == n or n == 0 else grey, HORIZONTAL_ALIGNMENT_LEFT))
+	sheet_box.add_child(GameFX.make_label("Bắt oan: -%d uy tín, cả phòng quay lại nhìn." % REP_WRONG, 13, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT))
+	if bool(rules()["swap"]):
+		sheet_box.add_child(GameFX.make_label("DANH SÁCH CHỖ NGỒI", 13, GameFX.FPT_YELLOW))
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 0)
+		sheet_box.add_child(grid)
+		for i: int in stations.size():
+			var l: Label = GameFX.make_label("%02d %s %s" % [i + 1, stations[i]["list_name"], stations[i]["list_code"]], 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			l.custom_minimum_size.x = 114.0
+			grid.add_child(l)
+			seat_labels.append(l)
+	sheet.visible = true
+
+
+## The strip: one chip per kind this shift can hold, "???" until its first catch.
+func _fill_strip() -> void:
+	for c: Node in strip_row.get_children():
+		c.queue_free()
+	var kinds: Array[int] = []
+	for t: int in rules()["tells"]:
+		if not kinds.has(t):
+			kinds.append(t)
+	kinds.sort()
+	if bool(rules()["swap"]):
+		kinds.append(Tell.SWAP)
+	var texts: Array = [["THỦ ĐOẠN:", GameFX.FPT_YELLOW]]
+	for k: int in kinds:
+		texts.append([String(TELL_INFO[k]["short"]), Color.WHITE] if dossier.has(k) else ["???", Color(1.0, 1.0, 1.0, 0.55)])
+	for t: Array in texts:
+		var l: Label = GameFX.make_label(String(t[0]), 14, t[1])
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		strip_row.add_child(l)
+
+
+## The first catch of a kind: its card (after the payoff) and its place in the strip.
+func _note_catch(kind: int) -> void:
+	if dossier.has(kind):
+		return
+	dossier.append(kind)
+	card_kind = kind
+	if not sim:
+		_fill_strip()
+
+
+func _show_card() -> void:
+	if card_kind == Tell.NONE or is_stage_ended:
+		return
+	card_title_label.text = "THỦ ĐOẠN: %s" % TELL_INFO[card_kind]["short"]
+	card_line_label.text = String(TELL_INFO[card_kind]["line"])
+	card_kind = Tell.NONE
+	card_t = CARD_S
+	card_panel.visible = true
+	StingerAudio.one_shot(self, "card_flip", -4.0)
+
+
+func _toggle_sheet() -> void:
+	sheet_auto = 0.0
+	sheet.visible = not sheet.visible
+	StingerAudio.one_shot(self, "card_flip", -8.0)
+
 
 ## The CCTV panel's two lines at exam second `secs`.
 func _cctv_text(secs: int) -> String:
-	return "● REC  CCTV PHÒNG 311 – CAM 01\n08:%02d:%02d  ·  rê chuột vào máy, %s hoặc chuột trái chụp · [E] soi" % [secs / 60, secs % 60, T_PHOTO]
+	return "REC · CCTV PHÒNG 311 · CAM 01\n08:%02d:%02d  ·  rê chuột vào máy, %s hoặc chuột trái chụp · [E] soi" % [secs / 60, secs % 60, T_PHOTO]
 
 
 func _no_evidence_text() -> String:
@@ -583,6 +926,8 @@ func _no_evidence_text() -> String:
 
 
 func _update_hud() -> void:
+	if sim:
+		return
 	count_label.text = "THÁNH TOOL: %d / %d · ẢNH %d/%d · UY TÍN %d · ĐIỂM %d" % [caught, need_caught(), photos_used, max_photos(), reputation, score]
 	var kid: Node = evidence_panel.get_child(0).get_child(0)
 	if kid is Label:
@@ -593,7 +938,7 @@ func _update_hud() -> void:
 # INPUT
 # ===========================================================================
 func _input(event: InputEvent) -> void:
-	if is_stage_ended or story_finishing or glint_state == "push":
+	if is_stage_ended or story_finishing or glint_state == "push" or not payoff.is_empty():
 		return
 	if event is InputEventMouseButton:
 		# Wave 7: in the CCTV view (the mouse is the pointer there) a left click on the hovered desk takes the photo. On foot
@@ -604,8 +949,14 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():
 		var key: int = event.physical_keycode
+		if key == KEY_TAB:
+			_toggle_sheet()
+			get_viewport().set_input_as_handled()
+			return
 		if inspect_panel.visible:
-			if key == KEY_SPACE and event.shift_pressed:
+			if key == KEY_Q and swap_btn.visible:
+				_on_swap_book()
+			elif key == KEY_SPACE and event.shift_pressed:
 				_on_force_book()
 			elif key in [KEY_SPACE, KEY_ENTER] and not confiscate_btn.disabled:
 				_on_confiscate_pressed()
@@ -639,18 +990,22 @@ func _process(delta: float) -> void:
 	if glint_state == "push":
 		_tick_glint(delta)   # the exam waits while the camera pushes in on the bag
 		return
-	time_left -= delta
-	var elapsed: float = STAGE_TIME - time_left
+	if not payoff.is_empty():
+		_tick_payoff(delta / maxf(Engine.time_scale, 0.01))   # the exam waits while the booking plays
+		return
+	var elapsed: float = STAGE_TIME - time_left + delta
 	if story and glint_state == "" and elapsed >= GLINT_AT and bag != null and not inspect_panel.visible:
+		time_left -= delta
 		_start_glint()
 		return
+	tick(delta)
+	if is_stage_ended:
+		return
+	_tick_hud(delta)
 	var secs: int = int(elapsed)
 	timer_label.text = "08:%02d:%02d · còn %ds" % [secs / 60, secs % 60, int(ceil(maxf(0.0, time_left)))]
 	if cctv_panel.visible:
 		cctv_label.text = _cctv_text(secs)
-
-	_update_tells(delta, elapsed)
-	_update_decoys(delta)
 	if not inspect_panel.visible:
 		if is_cctv:
 			_update_cctv_hover()
@@ -658,8 +1013,47 @@ func _process(delta: float) -> void:
 			_handle_movement(delta)
 			_update_proximity()
 
+
+## One step of the exam itself: the clock, the tells, the battery. _process calls it; the sims step it by hand.
+func tick(delta: float) -> void:
+	time_left -= delta
+	_update_tells(delta, STAGE_TIME - time_left)
+	_update_decoys(delta)
+	if is_cctv and not inspect_panel.visible:
+		cctv_left = maxf(0.0, cctv_left - delta)
+		if cctv_left <= 0.0:
+			_toggle_cctv()
+			_say("CCTV HẾT PIN! Đi bộ thôi thầy.", GameFX.FPT_RED, 24, 1.6)
 	if time_left <= 0.0:
 		_fail_stage("HẾT GIỜ THI! Bạn mới bắt %d/%d thánh tool. Phòng Khảo thí: 'Lần sau tinh mắt hơn nha!'" % [caught, need_caught()])
+
+## The dossier card, the sheet's first seconds, the battery.
+func _tick_hud(delta: float) -> void:
+	if card_t > 0.0:
+		card_t -= delta
+		if card_t <= 0.0:
+			card_panel.visible = false
+	if sheet_auto > 0.0:
+		sheet_auto -= delta
+		if sheet_auto <= 0.0:
+			sheet.visible = false
+	cctv_bar.value = 100.0 * cctv_left / cctv_max()
+	var secs: int = int(ceil(cctv_left))
+	if secs != _meter_secs:
+		_meter_secs = secs
+		meter_label.text = ("[C] CCTV · pin còn %d giây" % secs) if secs > 0 else "CCTV hết pin"
+
+
+## A popup / a sound, silent in a sim.
+func _say(text: String, color: Color, font_size: int, secs: float) -> void:
+	if not sim:
+		GameFX.popup(text, color, font_size, secs)
+
+
+func _sfx(cue: String, db: float = 0.0, pitch: float = 1.0) -> void:
+	if not sim:
+		GameFX.play_sfx(cue, db, pitch)
+
 
 ## Camera đi tuần góc nhìn thứ ba: XOAY THEO HƯỚNG NHÂN VẬT (lười theo sau lưng, lệch vai phải), kẹp trong phòng
 ## 12 × 10 m. Không đuổi theo khi nhân vật quay ngược lại phía camera (>110°) để tránh quay vòng vô tận khi giữ [S].
@@ -740,7 +1134,8 @@ func _update_proximity() -> void:
 		else:
 			var st: Dictionary = stations[best]
 			prompt_panel.visible = true
-			prompt_label.text = "MÁY %02d (%s) – %s CHỤP BẰNG CHỨNG · [E] SOI & LẬP BIÊN BẢN%s" % [best + 1, st["name"], T_PHOTO, (" · ĐÃ ĐÌNH CHỈ" if st["booked"] else "")]
+			prompt_label.text = "MÁY %02d (%s) – %s CHỤP BẰNG CHỨNG · [E] SOI & LẬP BIÊN BẢN%s" % [best + 1, _tag_text(st), T_PHOTO, (" · ĐÃ LẬP BIÊN BẢN" if st["booked"] else "")]
+		_mark_seat(best)
 
 func _update_cctv_hover() -> void:
 	var mouse: Vector2 = get_viewport().get_mouse_position()
@@ -760,12 +1155,33 @@ func _update_cctv_hover() -> void:
 	if best != -1:
 		cctv_marker.global_position = (stations[best]["node"] as Node3D).global_position + Vector3(0, 0.2, 0.3)
 		prompt_panel.visible = true
-		prompt_label.text = "CCTV → MÁY %02d (%s): %s / CHUỘT TRÁI CHỤP · [E] SOI" % [best + 1, stations[best]["name"], T_PHOTO]
+		prompt_label.text = "CCTV → MÁY %02d (%s): %s / CHUỘT TRÁI CHỤP · [E] SOI" % [best + 1, _tag_text(stations[best]), T_PHOTO]
+		_mark_seat(best)
 	else:
 		prompt_panel.visible = false
 
+## What the name tag on the desk says (the code only where the seat list matters).
+func _tag_text(st: Dictionary) -> String:
+	return ("thẻ: %s · %s" % [st["name"], st["code"]]) if bool(rules()["swap"]) else String(st["name"])
+
+
+## Dễ: the seat list lights the row of the desk in front of you.
+func _mark_seat(idx: int) -> void:
+	if not Difficulty.easy:
+		return
+	for i: int in seat_labels.size():
+		if is_instance_valid(seat_labels[i]):
+			seat_labels[i].add_theme_color_override("font_color", GameFX.FPT_YELLOW if i == idx else Color.WHITE)
+
+
 func _toggle_cctv() -> void:
+	if not is_cctv and cctv_left <= 0.0:
+		_say("CCTV hết pin", GameFX.FPT_RED, 22, 0.9)
+		_sfx("error", -6.0)
+		return
 	is_cctv = not is_cctv
+	if sim:
+		return
 	cctv_cam.current = is_cctv
 	walk_cam.current = not is_cctv
 	cctv_panel.visible = is_cctv
@@ -784,108 +1200,145 @@ func _toggle_cctv() -> void:
 # ===========================================================================
 func _update_tells(delta: float, elapsed: float) -> void:
 	for st: Dictionary in stations:
-		if not st["is_cheater"] or st["booked"]:
+		var kind: int = int(st["tell"])
+		if kind == Tell.NONE or kind == Tell.SWAP or st["booked"]:
 			continue
-		var info: Dictionary = TELL_INFO[int(st["tell"])]
 		if st["tell_active"]:
 			st["tell_left"] = float(st["tell_left"]) - delta
 			if float(st["tell_left"]) <= 0.0:
-				_set_tell_visual(st, false)
 				st["tell_active"] = false
-				var gap: Array = info["gap"]
-				st["next_tell"] = elapsed + randf_range(float(gap[0]), float(gap[1]))
-		elif elapsed >= float(st["next_tell"]) and elapsed >= float(info["start"]):
+				var gap: Array = TELL_INFO[kind]["gap"]
+				st["next_tell"] = elapsed + rng.randf_range(float(gap[0]), float(gap[1]))
+				if not sim:
+					_set_tell_visual(st, false)
+		elif elapsed >= float(st["next_tell"]):
 			st["tell_active"] = true
-			st["tell_left"] = float(info["dur"]) * tell_scale()   # Dễ: the tell stays 30 % longer
-			_set_tell_visual(st, true)
+			st["tell_left"] = float(TELL_INFO[kind]["dur"]) * tell_scale()   # Dễ: the tell stays 30 % longer
+			if not sim:
+				_set_tell_visual(st, true)
+
+
+## The screen: "exam" (the EOS page), "alt" (the hidden document, green), "off" (booked).
+func _set_screen(st: Dictionary, mode: String) -> void:
+	var m: StandardMaterial3D = st["monitor_mat"]
+	m.emission_enabled = true
+	var exam: bool = mode == "exam"
+	m.albedo_texture = tex_eos if exam else null
+	m.emission_texture = tex_eos if exam else null
+	match mode:
+		"exam":
+			m.albedo_color = Color.WHITE if tex_eos else Color("#3498DB")
+			# the emission colour ADDS to its texture: white here washed the page out for the rest of the exam, so every
+			# Alt+Tab cheat was marked after the first tell
+			m.emission = Color.BLACK if tex_eos else Color("#3498DB")
+			m.emission_energy_multiplier = 0.75
+		"alt":
+			m.albedo_color = GREEN_SCREEN
+			m.emission = Color("#2ECC71")
+			m.emission_energy_multiplier = 1.4
+		_:
+			m.albedo_color = Color("#2A1018")
+			m.emission = Color("#7A1626")
+			m.emission_energy_multiplier = 0.5
+
+
+## Turns the student's joints to `pose` over `secs` (bones on the rigged bodies: get_pivot() does not turn a bone).
+func _pose_to(st: Dictionary, pose: Dictionary, secs: float) -> void:
+	if sim:
+		return
+	var student: Node3D = st["student"]
+	var sk: Skeleton3D = student.get_meta("skeleton", null) as Skeleton3D
+	var old: Tween = st.get("tween", null)
+	if old != null and old.is_valid():
+		old.kill()
+	if sk == null:
+		for j: String in pose:
+			var pv: Node3D = CharacterBuilder.get_pivot(student, j)
+			if pv:
+				pv.rotation = pose[j]
+		return
+	var tw := create_tween()
+	st["tween"] = tw
+	tw.tween_method(func(w: float) -> void: CharacterBuilder._apply_bone_pose(sk, pose, w), 0.15, 1.0, secs)
+
 
 func _set_tell_visual(st: Dictionary, on: bool) -> void:
-	match int(st["tell"]):
-		Tell.ALT_TAB:
-			var m: StandardMaterial3D = st["monitor_mat"]
-			if on:
-				m.albedo_texture = null
-				m.emission_texture = null
-				m.albedo_color = Color("#1F7A4D")
-				m.emission = Color("#2ECC71")
-				m.emission_energy_multiplier = 1.4
-			else:
-				m.albedo_texture = tex_eos
-				m.emission_texture = tex_eos
-				m.albedo_color = Color.WHITE
-				m.emission = Color.WHITE
-				m.emission_energy_multiplier = 0.75
-		Tell.PHONE:
-			(st["phone"] as MeshInstance3D).visible = on
-			(st["light"] as OmniLight3D).light_energy = 2.4 if on else 0.0
-			var head: Node3D = st["head"]
-			var tw := create_tween()
-			tw.tween_property(head, "rotation_degrees:x", -38.0 if on else -10.0, 0.2)
-		Tell.EARBUD:
-			(st["earbud"] as MeshInstance3D).visible = on
-			var head: Node3D = st["head"]
-			var tw := create_tween()
-			tw.tween_property(head, "rotation_degrees:z", 24.0 if on else 0.0, 0.2)
-		Tell.WATCH:
-			var wm: StandardMaterial3D = st["watch_mat"]
-			wm.emission = Color("#74B9FF") * (2.0 if on else 0.0)
-			var arm: Node3D = st["arm"]
-			var tw := create_tween()
-			tw.tween_property(arm, "rotation_degrees:x", 138.0 if on else 83.0, 0.2)
+	var kind: int = int(st["tell"])
+	var fake: bool = bool(st["decoy"])
+	if kind == Tell.ALT_TAB:
+		_set_screen(st, "alt" if on else "exam")
+		return
+	var glow: Color = SNACK_GLOW if fake else BLUE_GLOW
+	var pm: StandardMaterial3D = st["phone_mat"]
+	pm.albedo_color = glow
+	pm.emission = glow * 1.5
+	(st["phone"] as MeshInstance3D).visible = on and kind == Tell.PHONE
+	(st["light"] as OmniLight3D).light_color = glow
+	(st["light"] as OmniLight3D).light_energy = 2.2 if on and kind == Tell.PHONE else 0.0
+	(st["earbud"] as MeshInstance3D).visible = on and kind == Tell.EARBUD
+	(st["watch_mat"] as StandardMaterial3D).emission = BLUE_GLOW * (2.5 if on and kind == Tell.WATCH and not fake else 0.0)
+	if not on:
+		_pose_to(st, POSE_REST, 0.25)
+	else:
+		match kind:
+			Tell.PHONE:
+				_pose_to(st, POSE_PHONE, 0.2)
+			Tell.EARBUD:
+				_pose_to(st, POSE_EARBUD, 0.2)
+			Tell.WATCH:
+				_pose_to(st, POSE_WATCH, 0.2)
 
+
+## Honest students move too: stretch, scratch, stare at the ceiling (never a tell). `fidget` = seconds left of it.
 func _update_decoys(delta: float) -> void:
-	# Sinh viên ngay thẳng cũng cử động: vươn vai / gãi đầu / nhìn trần (KHÔNG phải vi phạm)
+	for st: Dictionary in stations:
+		if float(st["fidget"]) > 0.0:
+			st["fidget"] = float(st["fidget"]) - delta
+			if float(st["fidget"]) <= 0.0 and not st["booked"] and not st["tell_active"]:
+				_pose_to(st, POSE_REST, 0.35)
 	decoy_timer -= delta
 	if decoy_timer > 0.0:
 		return
-	decoy_timer = randf_range(2.5, 4.5)
-	var innocents: Array[Dictionary] = []
+	decoy_timer = rng.randf_range(2.5, 4.5)
+	var honest: Array[Dictionary] = []
 	for st: Dictionary in stations:
-		if not st["is_cheater"] and not st["booked"]:
-			innocents.append(st)
-	if innocents.is_empty():
+		if (not st["is_cheater"] or int(st["tell"]) == Tell.SWAP) and not st["booked"] and not st["tell_active"]:
+			honest.append(st)
+	if honest.is_empty():
 		return
-	var st: Dictionary = innocents[randi() % innocents.size()]
-	var head: Node3D = st["head"]
-	var tw := create_tween()
-	match randi() % 3:
-		0:
-			var hy: float = head.position.y
-			tw.tween_property(head, "position:y", hy + 0.08, 0.35)
-			tw.tween_property(head, "position:y", hy, 0.35)
-		1:
-			tw.tween_property(head, "rotation_degrees:y", 40.0, 0.4)
-			tw.tween_property(head, "rotation_degrees:y", 4.6, 0.4)
-		_:
-			tw.tween_property(head, "rotation_degrees:x", 22.0, 0.4)
-			tw.tween_property(head, "rotation_degrees:x", -10.0, 0.4)
+	var pick: Dictionary = honest[rng.randi_range(0, honest.size() - 1)]
+	pick["fidget"] = 1.0
+	_pose_to(pick, FIDGETS[rng.randi_range(0, FIDGETS.size() - 1)], 0.35)
+
 
 # ===========================================================================
 # CHỤP BẰNG CHỨNG & LẬP BIÊN BẢN
 # ===========================================================================
 func _take_photo(idx: int) -> void:
 	if idx == -1:
-		GameFX.popup("Chụp gì vậy? Lại gần một máy đã!", Color("#BDC3C7"), 20, 0.8)
+		_say("Chụp gì vậy? Lại gần một máy đã!", Color("#BDC3C7"), 20, 0.8)
 		return
 	if photos_used >= max_photos():
-		GameFX.popup("HẾT %d ẢNH! Dùng bằng chứng đã có thôi." % max_photos(), GameFX.FPT_RED, 22, 1.0)
-		GameFX.play_sfx("error", -6.0)
+		_say("HẾT %d ẢNH! Dùng bằng chứng đã có thôi." % max_photos(), GameFX.FPT_RED, 22, 1.0)
+		_sfx("error", -6.0)
 		return
 	photos_used += 1
-	GameFX.play_sfx("shutter", 0.0)
-	GameFX.flash(Color.WHITE, 0.5, 0.18)
+	_sfx("shutter", 0.0)
+	if not sim:
+		GameFX.flash(Color.WHITE, 0.5, 0.18)
 	var st: Dictionary = stations[idx]
-	if st["is_cheater"] and st["tell_active"]:
+	if st["tell_active"]:                       # the decoy's act is on the photo too; what it shows is in _inspect_station
 		st["evidence"] = int(st["evidence"]) + 1
-		var info: Dictionary = TELL_INFO[int(st["tell"])]
-		evidence_log.append("#%d Máy %02d (%s): %s" % [photos_used, idx + 1, st["name"], info["name"]])
-		GameFX.popup("BẰNG CHỨNG #%d: Máy %02d – %s!" % [photos_used, idx + 1, info["name"]], GameFX.FPT_GREEN, 26, 1.4)
+		var what: String = "nhìn gian lắm, vào [E] đọc kỹ ảnh" if st["decoy"] else String(TELL_INFO[int(st["tell"])]["name"])
+		evidence_log.append("#%d Máy %02d (%s): %s" % [photos_used, idx + 1, st["name"], what])
+		_say("ẢNH #%d: Máy %02d – %s!" % [photos_used, idx + 1, what], GameFX.FPT_GREEN, 26, 1.4)
 		(st["tag"] as Label3D).modulate = Color("#E74C3C")
 		(st["tag"] as Label3D).text = "MÁY %02d · %d ẢNH" % [idx + 1, int(st["evidence"])]
 	else:
 		evidence_log.append("#%d Máy %02d: ...không có gì (tốn 1 ảnh)" % [photos_used, idx + 1])
-		GameFX.popup("Máy %02d: đang làm bài bình thường. Tốn 1 ảnh!" % (idx + 1), Color("#BDC3C7"), 22, 1.0)
+		_say("Máy %02d: đang làm bài bình thường. Tốn 1 ảnh!" % (idx + 1), Color("#BDC3C7"), 22, 1.0)
 	_update_hud()
+
 
 func _inspect_station(idx: int) -> void:
 	current_idx = idx if not is_cctv else current_idx
@@ -893,25 +1346,28 @@ func _inspect_station(idx: int) -> void:
 	inspect_panel.visible = true
 	inspect_panel.set_meta("idx", idx)
 	inspect_title.text = "SOI MÁY %02d – THÍ SINH %s" % [idx + 1, st["name"]]
+	swap_btn.visible = bool(rules()["swap"]) and not st["booked"]
+	force_btn.visible = not st["booked"]
 	if st["booked"]:
-		inspect_text.text = "Thí sinh đã bị lập biên bản và đình chỉ thi."
+		inspect_text.text = "Máy này đã lập biên bản rồi."
 		inspect_text.modulate = Color("#BDC3C7")
 		confiscate_btn.disabled = true
-		force_btn.visible = false
 		return
-	force_btn.visible = true
+	var card: String = ("THẺ DỰ THI: %s · %s   (so với danh sách trên phiếu [Tab])\n" % [st["name"], st["code"]]) if swap_btn.visible else ""
 	var ev: int = int(st["evidence"])
-	if ev > 0:
-		var info: Dictionary = TELL_INFO[int(st["tell"])]
-		inspect_text.text = "Có %d bằng chứng ảnh: %s\nĐối chiếu: %s → VI PHẠM.\nĐủ căn cứ lập biên bản đình chỉ thi." % [ev, info["name"], info["rule"]]
-		inspect_text.modulate = Color("#E74C3C")
-		confiscate_btn.disabled = false
-		confiscate_btn.text = "LẬP BIÊN BẢN ĐÌNH CHỈ THI [SPACE]"
-	else:
-		inspect_text.text = "Chưa có bằng chứng ảnh nào của máy này.\nMàn hình hiện EOS bình thường, ngăn bàn trống (lúc này).\nLập biên bản không bằng chứng = rủi ro bắt oan (-35 uy tín)."
+	confiscate_btn.disabled = ev == 0
+	confiscate_btn.text = "LẬP BIÊN BẢN ĐÌNH CHỈ THI [SPACE]" if ev > 0 else "LẬP BIÊN BẢN (cần ≥1 bằng chứng)"
+	if ev > 0 and st["decoy"]:
+		inspect_text.text = card + "Có %d ảnh. Trên ảnh: %s.\nĐối chiếu phiếu coi thi: không thấy điều nào cấm. Ký hay không, thầy quyết." % [ev, DECOY_INFO[int(st["tell"])]]
 		inspect_text.modulate = Color("#F1C40F")
-		confiscate_btn.disabled = true
-		confiscate_btn.text = "LẬP BIÊN BẢN (cần ≥1 bằng chứng)"
+	elif ev > 0:
+		var info: Dictionary = TELL_INFO[int(st["tell"])]
+		inspect_text.text = card + "Có %d ảnh. Trên ảnh: %s.\nĐối chiếu: %s → VI PHẠM." % [ev, info["name"], info["rule"]]
+		inspect_text.modulate = Color("#E74C3C")
+	else:
+		inspect_text.text = card + "Chưa có bằng chứng ảnh nào của máy này.\nMàn hình hiện EOS bình thường, ngăn bàn trống (lúc này).\nLập biên bản không bằng chứng = rủi ro bắt oan (-%d uy tín)." % REP_WRONG
+		inspect_text.modulate = Color("#F1C40F")
+
 
 func _on_confiscate_pressed() -> void:
 	if not inspect_panel.visible or confiscate_btn.disabled:
@@ -921,6 +1377,7 @@ func _on_confiscate_pressed() -> void:
 		return
 	_book(idx, false)
 
+
 func _on_force_book() -> void:
 	if not inspect_panel.visible:
 		return
@@ -929,47 +1386,135 @@ func _on_force_book() -> void:
 		return
 	_book(idx, true)
 
-func _book(idx: int, forced: bool) -> void:
+
+func _on_swap_book() -> void:
+	if not inspect_panel.visible or not swap_btn.visible:
+		return
+	var idx: int = int(inspect_panel.get_meta("idx", -1))
+	if idx == -1 or stations[idx]["booked"]:
+		return
+	_book(idx, false, true)
+
+
+## Books desk `idx`: forced = without a photo, as_swap = for sitting in someone else's seat ([Q], no photo needed).
+func _book(idx: int, forced: bool, as_swap: bool = false) -> void:
 	var st: Dictionary = stations[idx]
+	if is_stage_ended or st["booked"]:
+		return
 	st["booked"] = true
+	st["tell_active"] = false
 	inspect_panel.visible = false
-	var student: Node3D = st["student"]
-	if st["is_cheater"]:
+	var right: bool = bool(st["is_cheater"])
+	if right:
 		caught += 1
 		var gain: int = 100 + (50 if int(st["evidence"]) >= 2 else 0)
-		if forced and int(st["evidence"]) == 0:
-			reputation -= 10
+		if (forced and int(st["evidence"]) == 0) or (as_swap and int(st["tell"]) != Tell.SWAP):
+			reputation -= REP_FORCED
 			gain = 40
-			GameFX.popup("ĐÌNH CHỈ MÁY %02d – đúng là thánh tool, nhưng thiếu bằng chứng: SV khiếu nại (-10 uy tín)" % (idx + 1), GameFX.FPT_YELLOW, 24, 1.8)
+			_say("ĐÌNH CHỈ MÁY %02d – đúng là có tội, nhưng biên bản sai căn cứ: SV khiếu nại (-%d uy tín)" % [idx + 1, REP_FORCED], GameFX.FPT_YELLOW, 24, 1.8)
 		else:
-			GameFX.popup("ĐÌNH CHỈ MÁY %02d! %s: 'Dạ em... em xin lỗi thầy cô' (+%d)" % [idx + 1, st["name"], gain], GameFX.FPT_GREEN, 26, 1.6)
+			_say("ĐÌNH CHỈ MÁY %02d! %s: 'Dạ em... em xin lỗi thầy cô' (+%d)" % [idx + 1, st["name"], gain], GameFX.FPT_GREEN, 26, 1.6)
 		score += gain
-		_set_tell_visual(st, false)
-		st["tell_active"] = false
-		GameFX.play_sfx("success")
+		_sfx("success", -4.0)
 		(st["tag"] as Label3D).text = "MÁY %02d · ĐÌNH CHỈ" % (idx + 1)
 		(st["tag"] as Label3D).modulate = Color("#E74C3C")
-		var tw := create_tween()
-		tw.tween_property(student, "position", student.position + Vector3(0, 0, 1.5), 0.5)
-		tw.tween_property(student, "scale", Vector3(0.01, 0.01, 0.01), 0.3)
+		_note_catch(int(st["tell"]))
 	else:
 		wrong_books += 1
-		reputation -= 35
+		var loss: int = REP_DECOY if st["decoy"] else REP_WRONG
+		reputation -= loss
 		score = maxi(0, score - 50)
-		GameFX.play_sfx("miss")
-		GameFX.shake(0.4)
-		GameFX.flash(GameFX.FPT_RED, 0.35, 0.4)
-		GameFX.popup("BẮT OAN! %s khóc: 'EM OAN MÀ THẦY ƠI!' – cả phòng xì xào (-35 uy tín)" % st["name"], GameFX.FPT_RED, 26, 2.2)
+		_sfx("miss")
+		if st["decoy"]:
+			_say("BẮT OAN! %s giơ bịch bánh tráng: 'EM CÓ LÀM GÌ ĐÂU!' (-%d uy tín)" % [st["name"], loss], GameFX.FPT_RED, 26, 2.2)
+		else:
+			_say("BẮT OAN! %s khóc: 'EM OAN MÀ THẦY ƠI!' (-%d uy tín)" % [st["name"], loss], GameFX.FPT_RED, 26, 2.2)
 		(st["tag"] as Label3D).text = "MÁY %02d · OAN" % (idx + 1)
 		(st["tag"] as Label3D).modulate = Color("#F1C40F")
 	_update_hud()
+	if right and not sim:
+		_set_tell_visual(st, false)
+		_set_screen(st, "off")
+	var then := Callable()
 	if reputation <= 0:
-		_fail_stage("UY TÍN VỀ 0! Phòng Khảo thí: 'Thầy/cô bắt oan quá nhiều, đình chỉ coi thi.' (bắt đúng %d, bắt oan %d)" % [caught, wrong_books])
+		then = _fail_stage.bind("UY TÍN VỀ 0! Phòng Khảo thí: 'Thầy/cô bắt oan quá nhiều, đình chỉ coi thi.' (bắt đúng %d, bắt oan %d)" % [caught, wrong_books])
 	elif caught >= need_caught():
 		if story and story_rec:
+			_payoff_clear()
+			_pose_to(st, POSE_SLUMP, 0.2)
+			StingerAudio.one_shot(self, "stamp", 0.0)
 			_story_finish(st)
+			return
+		then = _complete_stage
+	_payoff_begin(st, right, then)
+
+
+# ===========================================================================
+# THE BOOKING PAYOFF
+# ===========================================================================
+## Right: the director's push-in on the student (slow motion), the head on the desk, the stamp. Wrong: every head in the room
+## turns to you. The keys and the exam clock wait; `then` (the win, the fail) runs at its end. At once in a sim.
+func _payoff_begin(st: Dictionary, right: bool, then: Callable) -> void:
+	if sim:
+		if then.is_valid():
+			then.call()
+		return
+	_payoff_clear()
+	payoffs += 1
+	payoff = {"st": st, "right": right, "t": 0.0, "then": then, "dropped": false, "stamped": false}
+	prompt_panel.visible = false
+	cctv_marker.visible = false
+	stamp_label.text = "ĐÌNH CHỈ" if right else "BẮT OAN"
+	stamp_label.add_theme_color_override("font_color", Color("#E8323C") if right else Color("#F1A40F"))
+	if right:
+		var cd: CameraDirector = CameraDirector.live()
+		if cd != null and cd.preview_cut(st["student"], PAYOFF_CUT_S, {"dist": 1.9, "up": 0.75}):
+			payoff_cuts += 1
+	else:
+		_room_looks(st)
+
+
+func _tick_payoff(rdt: float) -> void:
+	var t: float = float(payoff["t"]) + rdt
+	payoff["t"] = t
+	var st: Dictionary = payoff["st"]
+	var right: bool = payoff["right"]
+	if right and not payoff["dropped"] and t >= DROP_AT:
+		payoff["dropped"] = true
+		_pose_to(st, POSE_SLUMP, 0.14 * Engine.time_scale)   # the tween runs in the slow motion's time
+	if not payoff["stamped"] and t >= STAMP_AT:
+		payoff["stamped"] = true
+		stamp_label.visible = true
+		StingerAudio.one_shot(self, "stamp", 2.0)
+		StageShell.impact(st["student"], "heavy" if right else "light", {"fx_k": 0.35})   # little dust: the head must be seen
+	if stamp_label.visible:
+		var u: float = clampf((t - STAMP_AT) / 0.12, 0.0, 1.0)
+		stamp_label.scale = Vector2.ONE * lerpf(2.0, 1.0, u * u * (3.0 - 2.0 * u))
+	if t >= (PAYOFF_S if right else WRONG_S):
+		var then: Callable = payoff["then"]
+		_payoff_clear()
+		if then.is_valid():
+			then.call()
 		else:
-			_complete_stage()
+			_show_card()
+
+
+func _payoff_clear() -> void:
+	payoff = {}
+	if stamp_label:
+		stamp_label.visible = false
+
+
+## A wrongful booking: everybody who still sits the exam turns to the proctor.
+func _room_looks(booked: Dictionary) -> void:
+	for st: Dictionary in stations:
+		if st["booked"] and not is_same(st, booked):
+			continue
+		var p: Vector3 = (st["student"] as Node3D).to_local(proctor.global_position)
+		var yaw: float = clampf(atan2(-p.x, -p.z), -1.9, 1.9)
+		_pose_to(st, {"head": Vector3(0.02, yaw * 0.6, 0.0), "torso": Vector3(-0.05, yaw * 0.4, 0.0)}, 0.22)
+		st["fidget"] = 1.0                      # back to the exam a second after the clock runs again
+
 
 func _on_close_inspect() -> void:
 	inspect_panel.visible = false
@@ -977,14 +1522,27 @@ func _on_close_inspect() -> void:
 # ===========================================================================
 # KẾT THÚC
 # ===========================================================================
+## The result card is coming: nothing of the exam's own HUD stays over it.
+func _quiet_hud() -> void:
+	_payoff_clear()
+	inspect_panel.visible = false
+	prompt_panel.visible = false
+	card_panel.visible = false
+	sheet.visible = false
+	GameFX.clear_vignette()
+
+
 func _complete_stage() -> void:
 	if is_stage_ended:
 		return
 	is_stage_ended = true
-	inspect_panel.visible = false
-	GameFX.clear_vignette()
+	won = true
+	if sim:
+		return
+	_quiet_hud()
 	var total: int = score + int(maxf(0.0, time_left) * 8.0) + reputation * 3
-	var rank: String = GameFX.rank_for(float(total), 1100.0, 850.0, 600.0)
+	var more: float = float(need_caught() - 5) * 100.0   # a sixth cheat is worth 100 more points
+	var rank: String = GameFX.rank_for(float(total), 1100.0 + more, 850.0 + more, 600.0 + more)
 	if wrong_books > 0 and rank == "S":
 		rank = "A"
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 2.0)
@@ -1002,8 +1560,10 @@ func _fail_stage(reason: String) -> void:
 	if is_stage_ended:
 		return
 	is_stage_ended = true
-	inspect_panel.visible = false
-	GameFX.clear_vignette()
+	won = false
+	if sim:
+		return
+	_quiet_hud()
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
 	StageShell.finish(StageManager.StageID.STAGE_EXTRA_EOS, {"won": false, "score": score, "host": self,
 		"title": card_title(), "detail": reason, "tip": reason,
@@ -1017,3 +1577,44 @@ func _on_menu_pressed() -> void:
 
 func _on_retry_pressed() -> void:
 	get_tree().reload_current_scene()
+
+
+## The screenshot tool: shift `n` dealt from a fixed seed, then `what`: "tells" (every tell of the room shown and held),
+## "book" / "wrong" / "decoy" (one of them booked now), "card" (the dossier card), "swap" (a swapped student's desk
+## inspected with the sheet open), "cctv", "" (just the shift).
+func shot_pose(n: int, what: String = "") -> void:
+	StageShell.force_level = n
+	rng.seed = 11
+	shell_retry()
+	decoy_timer = 99.0
+	sheet_auto = 0.0
+	sheet.visible = what in ["", "swap"]
+	var pick := func(f: Callable) -> Dictionary:
+		var best: Dictionary = {}
+		for st: Dictionary in stations:
+			var z: float = (st["node"] as Node3D).position.z
+			if f.call(st) and z < 0.5 and (best.is_empty() or z > (best["node"] as Node3D).position.z):
+				best = st
+		return best if not best.is_empty() else stations.filter(f)[0]
+	match what:
+		"tells":
+			for st: Dictionary in stations:
+				if int(st["tell"]) in [Tell.NONE, Tell.SWAP]:
+					continue
+				st["tell_active"] = true
+				st["tell_left"] = 99.0
+				_set_tell_visual(st, true)
+		"book", "card":
+			_book(int(pick.call(func(st: Dictionary) -> bool: return st["is_cheater"])["idx"]), false)
+		"wrong":
+			_book(int(pick.call(func(st: Dictionary) -> bool: return not st["is_cheater"] and not st["decoy"])["idx"]), true)
+		"decoy":
+			var de: Dictionary = pick.call(func(st: Dictionary) -> bool: return st["decoy"])
+			de["evidence"] = 1
+			_inspect_station(int(de["idx"]))
+		"swap":
+			var sw: Dictionary = pick.call(func(st: Dictionary) -> bool: return int(st["tell"]) == Tell.SWAP)
+			proctor.global_position = (sw["node"] as Node3D).global_position + Vector3(0.6, 0.85, 1.6)
+			_inspect_station(int(sw["idx"]))
+		"cctv":
+			_toggle_cctv()
