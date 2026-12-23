@@ -173,11 +173,14 @@ func _c() -> void:
 	rain.refresh()
 	_check(RainNight.raining(), "and rain after it")
 	# the mission node itself: dry at once, before its begin() touches the environment (MissionBridge's bank fog)
-	var env_dry: Environment = roam.get_meta("look_base_env")
 	var m := StoryMission.new()
 	roam.mission = true
 	roam.add_child(m)
-	_check(not RainNight.raining() and (roam.get_node("WorldEnvironment") as WorldEnvironment).environment == env_dry, "dry on the mission's first frame, on the night's own environment")
+	var we: WorldEnvironment = roam.get_node("WorldEnvironment")
+	var env_m: Environment = we.environment
+	_check(not RainNight.raining() and LookPresets.active(roam) != RainNight.LOOK, "dry on the mission's first frame")
+	rain.refresh()
+	_check(we.environment == env_m, "and the mission keeps the environment it started with")
 	roam.remove_child(m)
 	m.free()
 	roam.mission = false
