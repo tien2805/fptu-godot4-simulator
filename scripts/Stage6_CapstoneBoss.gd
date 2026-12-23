@@ -43,13 +43,12 @@ extends Node3D
 
 enum State { INTRO, BATTLE, GIT, FINAL_PUSH, WIN, LOSE, MEMORY }
 
-const BATTLE_TIME: float = 90.0
 const BOSS_MAX_HP: float = 1850.0     # level 1: about 30 words typed right at an average combo
 ## Boss HP per level (level 5 "Bảo vệ đồ án" 2 000) and how much of the fall time is left.
 const LEVEL_HP: Array[float] = [BOSS_MAX_HP, 1950.0, 2000.0, 2000.0, 2000.0]
 const LEVEL_FALL: Array[float] = [1.0, 0.86, 0.85, 0.85, 0.88]
 ## The clock seconds left until 23:59 when the fight starts.
-const LEVEL_TIME: Array[float] = [BATTLE_TIME, 82.0, 78.0, 78.0, 86.0]
+const LEVEL_TIME: Array[float] = [83.0, 80.0, 75.0, 75.0, 84.0]
 const LANE_COUNT: int = 4
 const WORDS_W1: Array[String] = ["404", "500", "null", "lag", "typo", "bug", "NaN", "undefined"]
 const WORDS_W2: Array[String] = ["NPE", "CORS", "leak", "OOM", "regex", "merge", "crash", "timeout", "403"]
@@ -107,9 +106,9 @@ const T_HINT: String = "Gõ chữ trên viên đạn để bắn · [Backspace] 
 
 var state: int = State.INTRO
 var intro_timer: float = 2.0
-var time_left: float = BATTLE_TIME
-## The shift's real length (BATTLE_TIME x time_k()); _elapsed() is in clock seconds (0 to BATTLE_TIME).
-var battle_len: float = BATTLE_TIME
+var time_left: float = LEVEL_TIME[0]
+## The shift's real length (battle_time() x time_k()); _elapsed() is in clock seconds (0 to battle_time()).
+var battle_len: float = LEVEL_TIME[0]
 var boss_hp: float = BOSS_MAX_HP
 ## This shift's boss HP (boss_max_hp(): Dễ spawns fewer words, so the boss has that much less HP).
 var boss_max: float = BOSS_MAX_HP
@@ -161,6 +160,7 @@ var _fireworks: Array[Node] = []
 var arena: Control
 var lane_rects: Array[ColorRect] = []
 var member_cards: Array[Dictionary] = []
+var typing_panel: PanelContainer
 var typing_label: Label
 var hint_label: Label
 var phone_panel: PanelContainer
@@ -326,6 +326,7 @@ func start_session() -> void:
 	mem_queue.assign(pool.slice(0, question_count()))
 	for p: Control in [git_panel, phone_panel, card_panel, mem_panel]:
 		p.visible = false
+	typing_panel.visible = true
 	for n: Node in _fireworks:
 		_free_node(n)
 	_fireworks.clear()
@@ -342,7 +343,7 @@ func start_session() -> void:
 	clock_label.modulate = Color.WHITE
 	hint_label.text = T_HINT
 	log_lines.clear()
-	_log("BẢO VỆ ĐỒ ÁN! Hội đồng đã ngồi vào ghế. Gõ tên lỗi để bắn hạ, nhớ kỹ những gì họ hỏi." if StageShell.level() >= 5
+	_log("BẢO VỆ ĐỒ ÁN! Hội đồng đã tới đông đủ. Gõ tên lỗi để bắn hạ, nhớ kỹ những gì họ hỏi." if StageShell.level() >= 5
 		else "ĐỒNG HỒ ĐIỂM 23:57! QUÁI VẬT DEADLINE XUẤT HIỆN! GÕ TÊN LỖI ĐỂ BẮN HẠ. [TAB] ĐỔI NGƯỜI · [ENTER] SKILL")
 	_refresh_typing_label()
 	_refresh_cards()
@@ -579,6 +580,7 @@ func _refresh_cards() -> void:
 func _build_typing_ui() -> void:
 	var panel: PanelContainer = GameFX.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24, Color("#F1C40F"))
 	# đặt ngay trên LogPanel: dời lên bằng margin bottom lớn hơn
+	typing_panel = panel
 	var holder: MarginContainer = panel.get_parent()
 	holder.add_theme_constant_override("margin_bottom", 236)
 	var vb := VBoxContainer.new()
@@ -673,7 +675,7 @@ func _build_council() -> void:
 	$Arena.add_child(council)
 	var k: int = 0
 	for at: Vector3 in [Vector3(-2.7, 0.0, -1.3), Vector3(-3.7, 0.0, -0.7), Vector3(3.0, 0.0, -1.1)]:
-		var p: Node3D = CharacterBuilder.build({"preset": "lecturer", "seed": 1995 + k * 41, "glasses": k != 1, "female": k == 1, "name": "Council%d" % k, "clip": "idle" if k != 2 else "phone"})
+		var p: Node3D = CharacterBuilder.build({"preset": "lecturer", "seed": 1995 + k * 41, "glasses": k != 1, "female": k == 1, "name": "Council%d" % k, "clip": "idle"})
 		p.position = at
 		p.rotation.y = PI + atan2(at.x, 5.0 - at.z)
 		council.add_child(p)
@@ -1338,7 +1340,7 @@ func _deal_cards() -> void:
 		if on:
 			var c: Dictionary = TypingCore.CARDS[hand[i]]
 			card_labels[i].text = "[%d] %s\n%s" % [i + 1, String(c["name"]), String(c["desc"])]
-	card_panel.visible = true
+	_show_front(card_panel, true)
 	GameFX.play_sfx("whoosh", -2.0)
 
 
@@ -1346,7 +1348,7 @@ func _card_pause(delta: float) -> void:
 	card_pause -= delta
 	if card_pause > 0.0:
 		return
-	card_panel.visible = false
+	_show_front(card_panel, false)
 	if not hand.is_empty():
 		var bits: PackedStringArray = []
 		for i: int in hand.size():
@@ -1355,10 +1357,16 @@ func _card_pause(delta: float) -> void:
 		hint_label.add_theme_color_override("font_color", GameFX.FPT_YELLOW)
 
 
+## The cards and the council's question take the place of the typing panel.
+func _show_front(panel: Control, on: bool) -> void:
+	panel.visible = on
+	typing_panel.visible = not on
+
+
 func _drop_hand() -> void:
 	hand.clear()
 	card_pause = 0.0
-	card_panel.visible = false
+	_show_front(card_panel, false)
 	hint_label.text = T_HINT
 	hint_label.add_theme_color_override("font_color", Color("#BDC3C7"))
 
@@ -1393,9 +1401,9 @@ func _ask_memory(after: Callable) -> void:
 	mem_t = mem_show_s()
 	mem_shown = true
 	mem_typed = ""
-	mem_ask.text = "HỘI ĐỒNG HỎI: \"%s\" Nhìn cho kỹ, chữ sắp biến mất." % String(mem["ask"])
+	mem_ask.text = "HỘI ĐỒNG: \"%s\"\nNhớ kỹ đáp án, chữ sắp biến mất." % String(mem["ask"])
 	mem_word.text = String(mem["word"])
-	mem_panel.visible = true
+	_show_front(mem_panel, true)
 	GameFX.play_sfx("beep", -2.0)
 
 
@@ -1411,7 +1419,7 @@ func _process_memory(delta: float) -> void:
 	if mem_shown:
 		mem_shown = false
 		mem_t = MEM_ANSWER_S
-		mem_ask.text = "HỘI ĐỒNG HỎI: \"%s\" Gõ lại rồi bấm [Enter]." % String(mem["ask"])
+		mem_ask.text = "HỘI ĐỒNG: \"%s\"\nGõ lại đáp án rồi bấm [Enter]." % String(mem["ask"])
 		_show_mem_typed()
 	else:
 		_answer(false)
@@ -1441,7 +1449,7 @@ func _memory_key(key: int, uni: int) -> void:
 
 
 func _answer(right: bool) -> void:
-	mem_panel.visible = false
+	_show_front(mem_panel, false)
 	if right:
 		mem_right += 1
 		score += MEM_PTS
@@ -1537,6 +1545,7 @@ func _hide_panels() -> void:
 	_drop_hand()
 	for p: Control in [git_panel, phone_panel, mem_panel]:
 		p.visible = false
+	typing_panel.visible = true
 
 
 func _lose(reason: String) -> void:
@@ -1558,3 +1567,24 @@ func restart_at(n: int, at_s: float = 0.0, sd: int = 5) -> void:
 	start_session()
 	intro_timer = 0.0
 	time_left -= at_s * time_k()
+
+
+## Tools (tools/shots): "tokens" wave 3 with symbol tokens in the air, "card" the level 5 result card.
+func shot_pose(what: String) -> void:
+	if what == "tokens":
+		restart_at(3, 62.0)
+		state = State.BATTLE
+		cards_dealt = CARD_AT.size()
+		for i: int in 4:
+			var b: Dictionary = {"word": ["null->ptr", "git rebase -i", "deadlock", "i:=0"][i], "lane": i, "y": 0.05 + 0.1 * i, "dead": false}
+			b["node"] = _make_bullet_node(b)
+			bullets.append(b)
+		return
+	restart_at(5, 60.0)
+	score = 2650
+	max_combo = 24
+	conflicts.assign(CONFLICT_POOL.slice(0, 4))
+	conflicts_right = 4
+	mem_right = 2
+	state = State.WIN
+	_show_win_modal()

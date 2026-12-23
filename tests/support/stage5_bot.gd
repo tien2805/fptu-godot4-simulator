@@ -24,6 +24,7 @@ var rng := RandomNumberGenerator.new()
 var gw: int = 0
 var gh: int = 0
 var blocked: PackedByteArray = PackedByteArray()
+var _grid0: PackedByteArray = PackedByteArray()   # as built; a run may block cells it got stuck at
 var path: PackedVector3Array = PackedVector3Array()
 var path_i: int = 0
 var path_goal: Vector3 = Vector3(INF, 0.0, INF)
@@ -56,6 +57,7 @@ func _init(stage: Node3D, seed_v: int, clean_v: bool = false) -> void:
 ## A new attempt on the same hall (the grid is kept).
 func restart(seed_v: int) -> void:
 	rng.seed = seed_v
+	blocked = _grid0.duplicate()
 	path = PackedVector3Array()
 	path_goal = Vector3(INF, 0.0, INF)
 	stall = 0.0
@@ -88,6 +90,7 @@ func build_grid() -> void:
 		for x: int in gw:
 			q.transform = Transform3D(Basis.IDENTITY, Vector3(GX0 + x * CELL, 0.9, GZ0 + z * CELL))
 			blocked[z * gw + x] = 0 if space.intersect_shape(q, 1).is_empty() else 1
+	_grid0 = blocked.duplicate()
 
 
 func unreachable_goals() -> String:
@@ -157,7 +160,7 @@ func _plan(from: Vector3, goal: Vector3, radius: float) -> PackedVector3Array:
 ## The direction to walk towards a goal area (a circle of `radius` around `goal`).
 func _dir_to(goal: Vector3, radius: float, dt: float) -> Vector3:
 	var pp: Vector3 = (st.get("player") as Node3D).position
-	stall = stall + dt if wanted_move and pp.distance_to(last_pos) < 0.3 * dt else 0.0
+	stall = stall + dt if wanted_move and float(st.get("_mop_t")) <= 0.0 and pp.distance_to(last_pos) < 0.3 * dt else 0.0
 	last_pos = pp
 	if stall > 0.4 and path_i < path.size():
 		blocked[_cell_of(path[path_i])] = 1        # the grid let a corner through that the capsule cannot pass

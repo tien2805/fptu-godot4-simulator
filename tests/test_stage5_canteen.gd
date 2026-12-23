@@ -1,367 +1,321 @@
 # File: res://tests/test_stage5_canteen.gd
-# Test headless Màn 5: bot đi bằng phím WASD (parse_input_event) tới quầy lấy khay, bưng tới bàn bạn,
-# cân khay bằng Space khi nghiêng, giao 2 đơn, đi tới Cóc Mart và giải combo đúng ngân sách rồi thanh toán.
-# Kỳ vọng: không lỗi script, kết thúc THẮNG.
-# Wave 9 fix round: the same bot then plays levels 3, 4 and 5 (3 / 3 / 4 tickets in 52 / 48 / 44 s): each must be won
-# (reachability), and the rank thresholds rise with the tickets.
-# The bot walks on paths, not straight lines: at each level it builds a walk grid of the hall from the physics world (a
-# 0.42 m capsule query per 0.3 m cell: tables, stools, the standing crowds, the campus columns and walls) and walks a BFS
-# path to the counter, the table and Cóc Mart; a stall marks the cell ahead blocked and plans again. Every goal must be
-# reachable on that grid (a player can always get there). The stage is stepped by hand, one fixed step per physics tick
-# (its own _process is off), with the global RNG seeded per level, so the run does not depend on the machine's load.
-# Chạy:  godot --headless --path . --script tests/test_stage5_canteen.gd
+# Headless test of Màn 5 "Ca phụ căn tin" (Wave 11 stream stages2, spec 8.5): the tray rule (tilt_rate: only the player's
+# speed and bumps, standing levels, [Shift] holds, soup x2, a stack x1.5), the five levels' numbers and Dễ's, the board
+# of three tickets, the walkers' tell (stand, look, floor arrow, then go), the noted trays, the stack of two, Mr.T's
+# ticket, the level 5 shop puzzle (exactly two baskets), the lunch in the bag (a class only, a full bag refuses), the
+# key path (WASD, [Shift], [Space] through Input), a pass and a fail report through StageShell and the retry in place.
+# Then the clean bot (tests/support/stage5_bot.gd) wins every level on Thường, and every goal is reachable on its grid.
+# Run:  bash tools/gdtest.sh tests/test_stage5_canteen.gd
 extends SceneTree
 
-var stage: Node3D
-var frames: int = 0
-var started: bool = false
-var keys_down: Dictionary = {}
-var last_pos: Vector3 = Vector3.ZERO
-var stall_frames: int = 0
-var shop_started: bool = false
-const MAX_FRAMES: int = 60 * 60 * 5
-# the walk grid (hall coordinates; the hall sits at the origin, as the stage's own distance checks assume)
-const CELL: float = 0.3
-const GX0: float = -14.4
-const GZ0: float = -10.8
-const BOT_R: float = 0.42
-var gw: int = 0
-var gh: int = 0
-var blocked: PackedByteArray = PackedByteArray()
-var grid_wait: int = 2                 # physics ticks before the grid is built (the bodies are in the space)
-var path: PackedVector3Array = PackedVector3Array()
-var path_i: int = 0
-var path_goal: Vector3 = Vector3(INF, 0.0, INF)
-var replans: int = 0
-var wanted_move: bool = false          # the bot held a direction last tick (a stall only counts then)
-var unreachable: String = ""
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+const Bot: Script = preload("res://tests/support/stage5_bot.gd")
+const DT: float = 1.0 / 60.0
+
+var st: Node3D
+var S: Script
+var sm: Node
+var fails: Array[String] = []
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
 
 func _initialize() -> void:
-	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
-		if not root.has_node(pair[0]):
-			var s: Script = load(pair[1])
-			var n: Node = s.new()
-			n.name = pair[0]
-			root.add_child(n)
-	var packed: PackedScene = load("res://scenes/Stage5_Canteen.tscn")
-	seed(5501)
-	stage = packed.instantiate()
-	root.add_child(stage)
-	stage.set_process(false)                # stepped by _physics_process, one fixed step a tick
-	# Wave 9 interim levels (spec 8.5): tickets 2/2/3/3/4, 60/56/52/48/44 s, Dễ +25 %; free play is level 1
-	var lv_ok: bool = int(stage.call("tickets")) == 2 and is_equal_approx(float(stage.call("serve_time")), 60.0)   # the orders themselves: "Giao đơn: 2/2" on the card
-	StageShell.force_level = 5
-	lv_ok = lv_ok and int(stage.call("tickets")) == 4 and is_equal_approx(float(stage.call("serve_time")), 44.0)
-	Difficulty.set_easy(true)
-	lv_ok = lv_ok and is_equal_approx(float(stage.call("serve_time")), 55.0)
-	Difficulty.set_easy(false)
-	lv_ok = lv_ok and is_equal_approx((stage.call("rank_thresholds") as Vector3).x, 1850.0)
-	StageShell.force_level = 0
-	lv_ok = lv_ok and is_equal_approx((stage.call("rank_thresholds") as Vector3).x, 1250.0)
-	if not lv_ok:
-		print("❌ FAILED: the interim level numbers")
-		quit(1)
-		return
-	Engine.time_scale = 2.5
-	print("--- TEST MÀN 5: BƯNG KHAY OVERCOOKED + CÓC MART COMBO ---")
-	started = true
+	print("== test_stage5_canteen")
+	_run.call_deferred()
 
-func _set_key(code: int, down: bool) -> void:
-	if keys_down.get(code, false) == down:
+
+func _level(lv: int, sd: int = 5) -> void:
+	st.call("restart_at", lv, sd)
+
+
+func _steps(n: int) -> void:
+	for i: int in n:
+		st.call("_process", DT)
+
+
+func _run() -> void:
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("s5_profile.cfg")
+	sm = root.get_node("StageManager")
+	sm.set("story_context", {})
+	st = (load("res://scenes/Stage5_Canteen.tscn") as PackedScene).instantiate()
+	S = st.get_script()
+	root.add_child(st)
+	st.set_process(false)
+	for i: int in 3:
+		await physics_frame
+	_rules()
+	_levels()
+	_tell()
+	_notes_and_stack()
+	_tickets()
+	_shop()
+	await _keys()
+	await _bot_runs()
+	StageShell.force_level = 0
+	Difficulty.set_easy(false)
+	sm.set("story_context", {})
+	Progress.reset_for_test()
+	TmpUser.cleanup()
+	Engine.time_scale = 1.0
+	if fails.is_empty():
+		print("✅ SUCCESS: THE TRAY, THE BOARD, FIVE LEVELS, THE SHOP AND THE BAG; THE CLEAN BOT WINS EVERY LEVEL")
+	else:
+		print("❌ FAILED: %d checks: %s" % [fails.size(), " | ".join(PackedStringArray(fails))])
+	quit(0 if fails.is_empty() else 1)
+
+
+func _rules() -> void:
+	StageShell.force_level = 1
+	var walk: float = st.call("tilt_rate", 1.0, 1.0)
+	_check(walk > 0.0 and float(st.call("tilt_rate", 0.0, 1.0)) < 0.0, "walking tips the tray, standing levels it")
+	_check(float(st.call("tilt_rate", 0.5, 2.0)) <= 0.0, "[Shift] holds even the soup")
+	_check(float(st.call("tilt_rate", 0.0, 1.0, true)) < float(st.call("tilt_rate", 0.0, 1.0)), "[Space] levels faster than standing")
+	_check(is_equal_approx(float(st.call("tilt_rate", 1.0, st.call("load_factor", 1, true))), walk * 2.0), "the soup tips twice as fast")
+	_check(is_equal_approx(float(st.call("load_factor", 2, false)), 1.5), "two trays tip half as fast again")
+	_check(int(st.call("tip_for", 3, 0.5, false)) > int(st.call("tip_for", 1, 0.5, false)), "the tip grows with the chain")
+	# standing with a tray for 5 s: level, whatever the clock does (the old drift timer is gone)
+	_level(1)
+	st.call("_take_tray", (st.get("board") as Array)[0], true)
+	for n: Dictionary in st.get("npcs"):
+		(n["node"] as Node3D).position = Vector3(12.0, 0.0, 10.0)
+		n["pause"] = 60.0
+	_steps(300)
+	_check(absf(float(st.get("tilt"))) < 0.01, "standing still the tray stays level (tilt %.1f)" % float(st.get("tilt")))
+	# a bump tips it further, away from the walker
+	st.set("tilt", 20.0)
+	var w: Node3D = (st.get("npcs") as Array)[0]["node"]
+	w.position = (st.get("player") as Node3D).position + Vector3(0.5, 0.0, 0.0)
+	st.call("_bump", w)
+	_check(absf(float(st.get("tilt"))) > 20.0 and int(st.get("bumps")) == 1, "a bump always tips it further")
+
+
+func _levels() -> void:
+	var want: Array = [[3, 14], [4, 14], [4, 14], [5, 21], [5, 21]]
+	for lv: int in range(1, 6):
+		_level(lv, 40 + lv)
+		var q: Array = st.get("queue")
+		_check(q.size() == int(want[lv - 1][0]) and (st.get("npcs") as Array).size() == int(want[lv - 1][1]), "level %d: %d tickets, %d walkers" % [lv, q.size(), (st.get("npcs") as Array).size()])
+		_check((st.get("board") as Array).size() == 3, "level %d: three tickets on the board at once" % lv)
+		var soup: int = q.filter(func(t: Dictionary) -> bool: return bool(t["soup"])).size()
+		var notes: int = q.filter(func(t: Dictionary) -> bool: return String(t["note"]) != "").size()
+		var vip: int = q.filter(func(t: Dictionary) -> bool: return bool(t["vip"])).size()
+		_check(soup == (1 if lv >= 2 else 0) and notes == (3 if lv >= 3 else 0) and vip == (1 if lv >= 5 else 0), "level %d: soup %d, notes %d, Mr.T %d" % [lv, soup, notes, vip])
+		_check(int(st.call("stack_max")) == (2 if lv >= 4 else 1), "level %d: trays at once" % lv)
+		var normal: Array = [st.call("serve_time"), st.call("patience", 0), st.call("bump_tilt"), st.call("tilt_rate", 1.0, 1.0), st.call("shop_time"), st.call("lost_allowed")]
+		Difficulty.set_easy(true)
+		var easy: Array = [st.call("serve_time"), st.call("patience", 0), st.call("bump_tilt"), st.call("tilt_rate", 1.0, 1.0), st.call("shop_time"), st.call("lost_allowed")]
+		Difficulty.set_easy(false)
+		_check(easy[0] > normal[0] and easy[1] > normal[1] and easy[2] < normal[2] and easy[3] < normal[3] and easy[4] > normal[4] and easy[5] > normal[5], "level %d: Dễ gives more time and a calmer tray" % lv)
+		if lv > 1:
+			StageShell.force_level = lv - 1
+			var below: Vector3 = st.call("rank_thresholds")
+			StageShell.force_level = lv
+			_check((st.call("rank_thresholds") as Vector3).x >= below.x, "level %d: the S score does not fall" % lv)
+	StageShell.force_level = 5
+	_check(is_equal_approx(float(st.call("patience", 0, true)), 20.0), "Mr.T's ticket is 20 s")
+	StageShell.force_level = 4
+	_check(is_equal_approx(float(int(st.call("walkers"))), 14.0 * 1.5), "rush hour: half as many walkers again")
+
+
+## A walker stands, turns the head and shows the arrow for at least tell_s() before the first step.
+func _tell() -> void:
+	_level(1, 77)
+	(st.get("player") as Node3D).position = Vector3(0.0, 0.0, 10.5)
+	var told: Dictionary = {}
+	var short_s: float = INF
+	var starts: int = 0
+	var npcs: Array = st.get("npcs")
+	for i: int in 1200:
+		var was: Array = npcs.map(func(n: Dictionary) -> Vector3: return (n["node"] as Node3D).position)
+		st.call("_process_npcs", DT)
+		for k: int in npcs.size():
+			var n: Dictionary = npcs[k]
+			var moved: bool = (n["node"] as Node3D).position.distance_to(was[k]) > 0.001
+			if moved and told.has(k):
+				starts += 1
+				short_s = minf(short_s, float(i - int(told[k])) * DT)
+				told.erase(k)
+			elif not moved and (n["arrow"] as Node3D).visible and not told.has(k):
+				told[k] = i
+			elif moved and not (n["arrow"] as Node3D).visible:
+				told.erase(k)
+	_check(starts > 10 and short_s >= float(st.call("tell_s")) - 0.05, "every start is told %.2f s before (%d starts)" % [short_s, starts])
+
+
+func _notes_and_stack() -> void:
+	_level(4, 12)
+	var p: Node3D = st.get("player")
+	p.position = S.get_script_constant_map()["COUNTER_FRONT"]
+	var noted: Dictionary = {}
+	var i: int = 0
+	for t: Dictionary in st.get("board"):
+		if String(t["note"]) != "" and noted.is_empty():
+			noted = t
+			i = (st.get("board") as Array).find(t)
+	if noted.is_empty():
+		_check(false, "a noted ticket is on the board")
 		return
-	keys_down[code] = down
+	st.call("_number", i)
+	st.call("_interact")
+	var choice: Dictionary = st.get("choice")
+	_check(not choice.is_empty() and (choice["opts"] as Array).size() == 3 and not String(choice["opts"][int(choice["right"])]).contains(String(noted["note"])), "three trays, the right one lacks the note")
+	st.call("_number", (int(choice["right"]) + 1) % 3)
+	_check((st.get("carry") as Array).size() == 1 and (st.get("choice") as Dictionary).is_empty(), "a tray is picked")
+	p.position = st.call("table_pos", int(noted["no"]))
+	st.call("_interact")
+	_check(int(st.get("wrongs")) == 1 and int(st.get("orders_done")) == 0 and (st.get("carry") as Array).is_empty() and int(noted["state"]) == 1, "the wrong tray is refused, the ticket stays")
+	# two trays at once
+	p.position = S.get_script_constant_map()["COUNTER_FRONT"]
+	for k: int in 3:
+		st.call("_interact")
+		choice = st.get("choice")
+		if not choice.is_empty():
+			st.call("_number", int(choice["right"]))
+	_check((st.get("carry") as Array).size() == 2 and float(st.call("load_k")) >= 1.5, "two trays at once, never three")
+	st.set("tilt", 99.9)
+	st.set("bot", {"dir": Vector3.RIGHT})
+	st.call("_spill")
+	_check((st.get("carry") as Array).is_empty() and int(st.get("spills")) == 1 and int(st.get("chain")) == 0, "a spill drops both trays and the chain")
+
+
+func _tickets() -> void:
+	# each ticket has its own timer; one may run out on Thường, the second one fails the shift
+	_level(1, 3)
+	var b: Array = (st.get("board") as Array).duplicate()
+	_check(float(b[0]["left"]) < float(b[1]["left"]) and float(b[1]["left"]) < float(b[2]["left"]), "three timers")
+	b[0]["left"] = 0.01
+	st.call("_process_tickets", DT)
+	_check(int(st.get("lost")) == 1 and not bool(st.get("is_stage_ended")), "one ticket may run out")
+	b[1]["left"] = 0.01
+	st.call("_process_tickets", DT)
+	_check(bool(st.get("is_stage_ended")) and String(StageShell.last.get("result", "")) == "fail" and " | ".join(PackedStringArray(StageShell.last["texts"])).contains("Giao đơn"), "the second fails the shift through StageShell")
+	st.call("shell_retry")
+	_check(not bool(st.get("is_stage_ended")) and int(st.get("lost")) == 0 and (st.get("board") as Array).size() == 3, "the retry starts the shift in place")
+	# Linh's free miss: the first ticket is not counted
+	sm.set("story_context", {"class": "ca_phu", "level": 1, "free_misses": 1})
+	StageShell.force_level = 0
+	st.call("start_session")
+	(st.get("board") as Array)[0]["left"] = 0.01
+	st.call("_process_tickets", DT)
+	_check(int(st.get("lost")) == 0, "Linh's free miss: the first lost ticket is not counted")
+	sm.set("story_context", {})
+	# Mr.T: opens after the first delivery, the clocks stand still while the camera shows him, his loss fails at once
+	_level(5, 9)
+	var first: Dictionary = (st.get("board") as Array)[0]
+	st.call("_take_tray", first, true)
+	st.call("_deliver", (st.get("carry") as Array)[0])
+	_check(int(st.get("orders_done")) == 1 and int(st.get("tips")) > 0, "a delivery pays a tip")
+	for k: int in 60:
+		st.call("_process_tickets", DT)
+	_check(float(st.get("_cut_t")) > 0.0, "Mr.T sits down: the camera cut")
+	var before: float = st.get("time_left")
+	st.call("_process", DT)
+	_check(is_equal_approx(before, float(st.get("time_left"))), "the clocks stand still in the cut")
+	for t: Dictionary in (st.get("board") as Array).duplicate():
+		if bool(t["vip"]):
+			t["left"] = 0.01
+	st.call("_process_tickets", DT)
+	_check(bool(st.get("is_stage_ended")) and String(StageShell.last.get("result", "")) == "fail", "Mr.T may not wait")
+
+
+func _shop() -> void:
+	var bot: RefCounted = Bot.new(st, 1, true)
+	_check((bot.call("solutions", 50, 80, 60) as Array).size() == 2, "level 5's puzzle has exactly two baskets")
+	for budget: int in [30, 40, 50]:
+		_check((bot.call("solutions", budget, 50, 30) as Array).size() >= 2, "budget %dk can be solved" % budget)
+	# in a class the lunch goes in the bag as real items; a full bag refuses the rest
+	for full: bool in [false, true]:
+		Progress.reset_for_test()
+		Progress.path = TmpUser.file("s5_bag_%s.cfg" % str(full))
+		sm.set("story_context", {"class": "ca_phu", "level": 5})
+		StageShell.force_level = 5
+		st.call("start_session")
+		if full:
+			for k: int in 3:
+				Buffs.bag_add("banh_mi")
+		st.call("_open_shop")
+		_check(int(st.get("budget")) == 50 and int(st.get("target_energy")) == 80, "level 5: 50k, 80 energy")
+		var sols: Array = bot.call("solutions", 50, 80, 60)
+		var pick: int = 0
+		for k: int in sols.size():
+			for it: int in sols[k]:
+				if String((S.get_script_constant_map()["SHOP_ITEMS"] as Array)[it]["id"]) == "banh_bao":
+					pick = k
+		bot.call("buy", pick)
+		_check(bool(st.get("has_won")), "the basket is paid with the keys")
+		var bag: PackedStringArray = Buffs.bag()
+		if full:
+			_check(not bag.has("banh_bao") and not bag.has("quai_thu") and int(st.get("bag_refused")) >= 1, "a full bag refuses the lunch")
+		else:
+			_check(bag.has("banh_bao") and int(st.get("bag_refused")) == 0, "the lunch is in the bag: %s" % str(bag))
+		_check(" | ".join(PackedStringArray(StageShell.last.get("texts", []))).contains("Túi đồ"), "the card tells the bag")
+	sm.set("story_context", {})
+	StageShell.force_level = 1
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("s5_free.cfg")
+	st.call("_pack_lunch")
+	_check(Buffs.bag_free() == 3, "free play puts nothing in the bag")
+
+
+func _press(code: int, down: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.physical_keycode = code
 	ev.keycode = code
 	ev.pressed = down
 	Input.parse_input_event(ev)
-	Input.flush_buffered_events()           # the stage reads Input.is_key_pressed in the same tick
-
-func _release_all() -> void:
-	for code: int in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE]:
-		_set_key(code, false)
-
-## The walk grid from the physics world: a cell is blocked when a BOT_R capsule (0.2 to 1.6 m high, above the floor)
-## there touches a static body other than the player.
-func _build_grid() -> void:
-	gw = int(round(-GX0 * 2.0 / CELL)) + 1
-	gh = int(round(-GZ0 * 2.0 / CELL)) + 1
-	blocked = PackedByteArray()
-	blocked.resize(gw * gh)
-	var space: PhysicsDirectSpaceState3D = stage.get_world_3d().direct_space_state
-	var q := PhysicsShapeQueryParameters3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = BOT_R
-	cap.height = 1.4
-	q.shape = cap
-	q.collide_with_areas = false
-	q.exclude = [(stage.get("player") as CharacterBody3D).get_rid()]
-	var n_blocked: int = 0
-	for z: int in gh:
-		for x: int in gw:
-			q.transform = Transform3D(Basis.IDENTITY, Vector3(GX0 + x * CELL, 0.9, GZ0 + z * CELL))
-			var hit: bool = not space.intersect_shape(q, 1).is_empty()
-			blocked[z * gw + x] = 1 if hit else 0
-			n_blocked += 1 if hit else 0
-	print("  walk grid %dx%d, %d of %d cells blocked" % [gw, gh, n_blocked, gw * gh])
+	Input.flush_buffered_events()
 
 
-func _cell_of(p: Vector3) -> int:
-	var x: int = clampi(int(round((p.x - GX0) / CELL)), 0, gw - 1)
-	var z: int = clampi(int(round((p.z - GZ0) / CELL)), 0, gh - 1)
-	return z * gw + x
+## The real keys: [D] walks, [Shift] halves the speed with a tray, [Space] stands.
+func _keys() -> void:
+	_level(1, 8)
+	st.call("_take_tray", (st.get("board") as Array)[0], true)
+	var p: CharacterBody3D = st.get("player")
+	_press(KEY_W, true)
+	_steps(20)
+	var full: float = Vector2(p.velocity.x, p.velocity.z).length()
+	_press(KEY_SHIFT, true)
+	_steps(20)
+	var slow: float = Vector2(p.velocity.x, p.velocity.z).length()
+	_press(KEY_SPACE, true)
+	_steps(20)
+	var stand: float = Vector2(p.velocity.x, p.velocity.z).length()
+	for code: int in [KEY_W, KEY_SHIFT, KEY_SPACE]:
+		_press(code, false)
+	_check(full > 2.5 and is_equal_approx(slow, full * 0.5) and stand < 0.05, "keys: walk %.1f, [Shift] %.1f, [Space] %.1f m/s" % [full, slow, stand])
+	await physics_frame
 
 
-func _cell_pos(c: int) -> Vector3:
-	return Vector3(GX0 + float(c % gw) * CELL, 0.0, GZ0 + float(c / gw) * CELL)
-
-
-## BFS on the 8-connected grid (no corner cutting) from `from` to the nearest cell within `radius` of `goal`.
-func _plan(from: Vector3, goal: Vector3, radius: float) -> PackedVector3Array:
-	var start: int = _cell_of(from)
-	var prev := PackedInt32Array()
-	prev.resize(gw * gh)
-	prev.fill(-1)
-	prev[start] = start
-	var queue := PackedInt32Array([start])
-	var head: int = 0
-	var found: int = -1
-	var g2 := Vector2(goal.x, goal.z)
-	while head < queue.size():
-		var c: int = queue[head]
-		head += 1
-		var cp: Vector3 = _cell_pos(c)
-		if Vector2(cp.x, cp.z).distance_to(g2) <= radius and blocked[c] == 0:
-			found = c
-			break
-		var cx: int = c % gw
-		var cz: int = c / gw
-		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
-			var nx: int = cx + d.x
-			var nz: int = cz + d.y
-			if nx < 0 or nz < 0 or nx >= gw or nz >= gh:
-				continue
-			var nc: int = nz * gw + nx
-			if prev[nc] != -1 or blocked[nc] != 0:
-				continue
-			if d.x != 0 and d.y != 0 and (blocked[cz * gw + nx] != 0 or blocked[nz * gw + cx] != 0):
-				continue
-			prev[nc] = c
-			queue.append(nc)
-	var out := PackedVector3Array()
-	if found < 0:
-		return out
-	var c2: int = found
-	while c2 != start:
-		out.append(_cell_pos(c2))
-		c2 = prev[c2]
-	out.reverse()
-	return out
-
-
-## Walks the planned path towards a goal area (a circle of `radius` around `goal`); returns the distance to `goal`.
-func _walk_to(goal: Vector3, radius: float) -> float:
-	var player: CharacterBody3D = stage.get("player")
-	var pp: Vector3 = player.global_position
-	var dist: float = Vector2(goal.x - pp.x, goal.z - pp.z).length()
-	if wanted_move and pp.distance_to(last_pos) < 0.01:
-		stall_frames += 1
-	else:
-		stall_frames = 0
-	last_pos = pp
-	if stall_frames > 30 and path_i < path.size():
-		# the grid let a corner through that the capsule cannot pass: block the cell ahead and plan again
-		blocked[_cell_of(path[path_i])] = 1
-		path = PackedVector3Array()
-		stall_frames = 0
-		replans += 1
-	if path.is_empty() or not goal.is_equal_approx(path_goal):
-		path = _plan(pp, goal, radius)
-		path_i = 0
-		path_goal = goal
-		if path.is_empty() and dist > radius:
-			unreachable = "no path from (%.1f, %.1f) to (%.1f, %.1f)" % [pp.x, pp.z, goal.x, goal.z]
-	while path_i < path.size() - 1 and Vector2(path[path_i].x - pp.x, path[path_i].z - pp.z).length() < 0.22:
-		path_i += 1
-	var target: Vector3 = path[path_i] if path_i < path.size() else goal
-	var to := Vector3(target.x - pp.x, 0.0, target.z - pp.z)
-	if path_i >= path.size() - 1 and to.length() < 0.12:
-		to = Vector3.ZERO
-	var dir: Vector3 = to.normalized()
-	wanted_move = dir != Vector3.ZERO
-	_set_key(KEY_W, dir.z < -0.38)
-	_set_key(KEY_S, dir.z > 0.38)
-	_set_key(KEY_A, dir.x < -0.38)
-	_set_key(KEY_D, dir.x > 0.38)
-	return dist
-
-
-func _bot_serve() -> void:
-	var has_tray: bool = stage.get("has_tray")
-	var tilt: float = stage.get("tilt")
-	if has_tray and absf(tilt) > 55.0:
-		# Dừng lại cân khay
-		_set_key(KEY_W, false); _set_key(KEY_S, false); _set_key(KEY_A, false); _set_key(KEY_D, false)
-		_set_key(KEY_SPACE, true)
-		wanted_move = false
-		return
-	_set_key(KEY_SPACE, false)
-	if not has_tray:
-		# the stage takes the tray within 2.8 m of COUNTER_FRONT
-		if _walk_to(stage.get("COUNTER_FRONT"), 2.3) < 2.6:
-			stage.call("_interact")
-	else:
-		# the stage takes the delivery within 2.4 m of the table's centre (any side the bot can stand on)
-		if _walk_to(stage.call("_current_table"), 2.0) < 2.25:
-			stage.call("_interact")
-
-func _bot_to_shop() -> void:
-	# the stage opens Cóc Mart within 3.0 m of SHOP_FRONT
-	if _walk_to(stage.get("SHOP_FRONT"), 2.4) < 2.8:
-		stage.call("_interact")
-
-func _bot_shop() -> void:
-	if shop_started:
-		return
-	shop_started = true
-	_release_all()
-	var budget: int = stage.get("budget")
-	var items: Array = stage.get("SHOP_ITEMS")
-	var by_id: Dictionary = {}
-	for it: Dictionary in items:
-		by_id[it["id"]] = it
-	var plan: Array[String] = []
-	match budget:
-		30: plan = ["indomie", "banh_bao", "sting", "tra"]
-		40: plan = ["indomie", "banh_bao", "sting", "tra", "keo"]
-		_: plan = ["indomie", "banh_bao", "monster"]
-	# Thử thêm món vượt ngân sách để kiểm tra từ chối
-	stage.call("add_to_basket", by_id["monster"])
-	stage.call("add_to_basket", by_id["monster"])
-	stage.call("add_to_basket", by_id["monster"])
-	var basket: Array = stage.get("basket")
-	while basket.size() > 0:
-		stage.call("remove_from_basket", 0)
-		basket = stage.get("basket")
-	# Mua HOÀN TOÀN BẰNG PHÍM: di chuyển con trỏ lưới 4x2 tới từng món, Enter; Backspace thử bỏ 1 món rồi thêm lại; Space trả tiền
-	var ids: Array[String] = []
-	for it: Dictionary in items:
-		ids.append(String(it["id"]))
-	for id: String in plan:
-		_shop_move_to(ids.find(id))
-		_tap_key(KEY_ENTER)
-	_tap_key(KEY_BACKSPACE)
-	_shop_move_to(ids.find(plan[plan.size() - 1]))
-	_tap_key(KEY_ENTER)
-	var pay: Button = stage.get("pay_btn")
-	print("  budget=%dk plan=%s (bằng phím) pay_enabled=%s totals=%s" % [budget, str(plan), str(not pay.disabled), (stage.get("totals_label") as Label).text])
-	_tap_key(KEY_SPACE)
-
-func _tap_key(code: int) -> void:
-	for pressed: bool in [true, false]:
-		var ev := InputEventKey.new()
-		ev.physical_keycode = code
-		ev.keycode = code
-		ev.pressed = pressed
-		stage.call("_unhandled_input", ev)
-
-func _shop_move_to(target: int) -> void:
-	var cols: int = 4
-	var guard: int = 0
-	while int(stage.get("shop_focus_idx")) != target and guard < 12:
-		guard += 1
-		var cur: int = int(stage.get("shop_focus_idx"))
-		if cur / cols != target / cols:
-			_tap_key(KEY_DOWN)
-		elif cur % cols < target % cols:
-			_tap_key(KEY_RIGHT)
-		else:
-			_tap_key(KEY_LEFT)
-
-func _physics_process(delta: float) -> bool:
-	if not started or stage == null:
-		return false
-	if grid_wait > 0:
-		grid_wait -= 1
-		if grid_wait == 0:
-			_build_grid()
-			# every goal of the level must be reachable from the start (a player can always get there)
-			var start: Vector3 = (stage.get("player") as CharacterBody3D).global_position
-			var goals: Array = [[stage.get("COUNTER_FRONT"), 2.3], [stage.get("SHOP_FRONT"), 2.4]]
-			for o: Dictionary in stage.get("orders"):
-				goals.append([(stage.get("table_spots") as Dictionary).get(o["table"], o["table"]), 2.0])
-			for gl: Array in goals:
-				if _plan(start, gl[0], gl[1]).is_empty():
-					print("❌ FAILED: level %d: %s cannot be reached" % [maxi(1, StageShell.force_level), str(gl[0])])
-					quit(1)
-					return true
-		return false
-	frames += 1
-	var phase: int = stage.get("phase")
-	match phase:
-		0: _bot_serve()
-		1: _bot_to_shop()
-		2: _bot_shop()
-	if unreachable != "":
-		print("❌ FAILED: level %d: %s" % [maxi(1, StageShell.force_level), unreachable])
-		quit(1)
-		return true
-	stage.call("_process", delta)
-	if frames % 300 == 0:
-		var player: CharacterBody3D = stage.get("player")
-		print("  tick %d: phase %d, time_left %.1f, pos (%.1f, %.1f), tray=%s tilt=%.0f orders=%d spills=%d bumps=%d replans=%d" % [
-			frames, phase, stage.get("time_left"), player.global_position.x, player.global_position.z, str(stage.get("has_tray")), stage.get("tilt"), stage.get("orders_done"), stage.get("spills"), stage.get("bumps"), replans])
-	if stage.get("is_stage_ended"):
-		_release_all()
-		var title: String = String(StageShell.last.get("headline", ""))   # Wave 9: the shell's card
-		var texts: String = " | ".join(PackedStringArray(StageShell.last.get("texts", [])))
-		print("  shell card: %s" % texts)
-		print("  Kết thúc sau %d tick: %s" % [frames, title])
-		var sm: Node = root.get_node_or_null("StageManager")
-		var monsters: int = int(sm.call("item_count", "monster")) if sm else -1
-		print("  orders=%d spills=%d bumps=%d monster_in_inventory=%d" % [stage.get("orders_done"), stage.get("spills"), stage.get("bumps"), monsters])
-		var want: String = "Giao đơn: %d/%d" % [int(stage.call("tickets")), int(stage.call("tickets"))]
-		var lv: int = maxi(1, StageShell.force_level)
-		print("  RUN level %d: %s, %s, score %d, rank %s, time left %.1f s" % [lv, title, want, int(StageShell.last.get("score", 0)), String(StageShell.last.get("rank", "")), float(stage.get("time_left"))])
-		if not (title == "QUA MÔN!" and texts.contains(want) and (StageShell.last.get("actions", []) as Array).has("[Enter] MÀN TIẾP")):
-			print("❌ FAILED: unexpected ending at level %d" % lv)
-			StageShell.force_level = 0
-			quit(1)
-			return true
-		if levels_left.is_empty():
-			StageShell.force_level = 0
-			print("✅ SUCCESS: SERVE + SHOP LOOP COMPLETED WITH A WIN (levels 1, 3, 4, 5)")
-			quit(0)
-			return true
-		_next_level(int(levels_left.pop_front()))
-		return false
-	if frames >= MAX_FRAMES:
-		print("❌ FAILED: timeout in phase %d (level %d)" % [phase, maxi(1, StageShell.force_level)])
-		StageShell.force_level = 0
-		quit(1)
-		return true
-	return false
-
-
-var levels_left: Array = [3, 4, 5]
-
-
-## The next bot run: a fresh stage at level `lv` (its tickets and serving time), the bot's state reset.
-func _next_level(lv: int) -> void:
-	stage.queue_free()
-	StageShell.force_level = lv
-	_release_all()
-	keys_down.clear()
-	stall_frames = 0
-	wanted_move = false
-	shop_started = false
-	frames = 0
-	path = PackedVector3Array()
-	path_goal = Vector3(INF, 0.0, INF)
-	replans = 0
-	grid_wait = 2
-	seed(5501 + lv * 97)
-	stage = (load("res://scenes/Stage5_Canteen.tscn") as PackedScene).instantiate()
-	root.add_child(stage)
-	stage.set_process(false)
-	last_pos = Vector3.ZERO
+func _bot_runs() -> void:
+	var bot: RefCounted = Bot.new(st, 1, true)
+	bot.call("build_grid")
+	for lv: int in range(1, 6):
+		var won: bool = false
+		for attempt: int in 4:
+			_level(lv, 300 + lv * 10 + attempt)
+			bot.call("restart", 60 + attempt)
+			if attempt == 0:
+				var no: String = bot.call("unreachable_goals")
+				_check(no == "", "level %d: %s" % [lv, no])
+			var t: float = 0.0
+			while not bool(st.get("is_stage_ended")) and t < 260.0:
+				for k: int in 8:
+					if not bool(st.get("is_stage_ended")):
+						bot.call("step", DT)
+						st.call("_process", DT)
+						t += DT
+				await physics_frame
+			won = bool(st.get("has_won"))
+			var texts: String = " | ".join(PackedStringArray(StageShell.last.get("texts", [])))
+			print("  RUN level %d.%d: %s, score %d, rank %s: %s" % [lv, attempt, StageShell.last.get("headline", ""), int(StageShell.last.get("score", 0)), StageShell.last.get("rank", ""), texts])
+			if won:
+				_check(String(StageShell.last["headline"]) == "QUA MÔN!" and texts.contains("Giao đơn") and (StageShell.last["actions"] as Array).has("[Enter] MÀN TIẾP"), "level %d: the shell card" % lv)
+				break
+		_check(won, "level %d: the clean bot passes" % lv)

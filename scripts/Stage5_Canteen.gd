@@ -60,15 +60,15 @@ const BOARD_MAX: int = 3                 # tickets open at once
 ## carried at once), vip (Mr.T), patience (the first three tickets' clocks, s), next_patience (every later ticket's).
 const LEVELS: Array[Dictionary] = [
 	{"tickets": 3, "time": 60.0, "walkers": 14, "soup": false, "notes": 0, "stack": 1, "vip": false,
-		"patience": [11.0, 16.0, 22.0], "next_patience": 26.0},
+		"patience": [15.5, 23.0, 31.0], "next_patience": 30.0},
 	{"tickets": 4, "time": 72.0, "walkers": 14, "soup": true, "notes": 0, "stack": 1, "vip": false,
-		"patience": [19.0, 28.0, 39.0], "next_patience": 30.0},
+		"patience": [25.0, 37.0, 51.0], "next_patience": 38.0},
 	{"tickets": 4, "time": 76.0, "walkers": 14, "soup": true, "notes": 3, "stack": 1, "vip": false,
-		"patience": [22.0, 34.0, 46.0], "next_patience": 34.0},
-	{"tickets": 5, "time": 76.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": false,
-		"patience": [28.0, 39.0, 53.0], "next_patience": 42.0},
-	{"tickets": 5, "time": 80.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": true,
-		"patience": [30.0, 42.0, 57.0], "next_patience": 44.0},
+		"patience": [28.0, 43.0, 57.0], "next_patience": 42.0},
+	{"tickets": 5, "time": 92.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": false,
+		"patience": [41.0, 60.0, 80.0], "next_patience": 60.0},
+	{"tickets": 5, "time": 86.0, "walkers": 21, "soup": true, "notes": 3, "stack": 2, "vip": true,
+		"patience": [38.0, 52.0, 70.0], "next_patience": 54.0},
 ]
 const VIP_S: float = 20.0
 const VIP_AT: int = 3                    # Mr.T's place in the queue: he sits down when the first ticket closes
@@ -76,16 +76,19 @@ const VIP_CUT_S: float = 0.7
 const RUSH_WALKERS: int = 5              # the bell after the second delivery sends this many more
 
 ## The tray. Tilt runs from 0 to +-100 (a spill).
-const SWAY: float = 24.0                 # /s at full carrying speed
+const SWAY: float = 28.0                 # /s at full carrying speed
 const CALM: float = 0.55                 # share of full speed the tray still holds at
 const LEVEL_STILL: float = 40.0          # /s standing
 const LEVEL_BRACE: float = 70.0          # /s standing with [Space]
 const SOUP_K: float = 2.0
 const STACK_K: float = 1.5
-const BUMP: float = 45.0
+const BUMP: float = 52.0
 const BUMP_R: float = 0.75
 const TELL_S: float = 0.4
 
+## A spill is mopped up on the spot: the player stands that long.
+const MOP_S: float = 1.6
+const EASY_MOP_S: float = 0.6
 const EASY_TIME_K: float = 1.25
 const EASY_PATIENCE_K: float = 1.45
 const EASY_SWAY_K: float = 0.7
@@ -113,8 +116,8 @@ const ORDERS: Array[Dictionary] = [
 ]
 const VIP_ORDER: Dictionary = {"food": "Cơm gà xối mỡ", "no": 1, "friend": "Thầy T", "kind": "com", "soup": false}
 ## Table number -> the design position (table_spots gives where it really stands).
-const TABLES: Dictionary = {1: Vector3(10.0, 0.0, 0.0), 2: Vector3(10.0, 0.0, 5.0), 3: Vector3(-10.0, 0.0, 5.0),
-	4: Vector3(4.0, 0.0, 10.0), 5: Vector3(-4.0, 0.0, 10.0), 6: Vector3(-10.0, 0.0, 0.0)}
+const TABLES: Dictionary = {1: Vector3(-10.0, 0.0, 0.0), 2: Vector3(10.0, 0.0, 5.0), 3: Vector3(-10.0, 0.0, 5.0),
+	4: Vector3(4.0, 0.0, 10.0), 5: Vector3(-4.0, 0.0, 10.0), 6: Vector3(10.0, 0.0, 0.0)}
 ## A note is one of these to leave out; each of the three trays lacks exactly one of the three it is drawn from.
 const TOPPINGS: Array[String] = ["hành", "ớt", "rau thơm", "tương", "đồ chua"]
 const CROWDS: Array[Vector3] = [Vector3(0.0, 0.0, 3.0), Vector3(6.5, 0.0, 2.5), Vector3(-6.0, 0.0, 8.0)]
@@ -193,6 +196,8 @@ var _choice_labels: Array[Label3D] = []
 var _arrow_mesh: ArrayMesh
 var _shown_s: int = -1
 var _bracing: bool = false
+var _mop_t: float = 0.0                 # still mopping up a spill
+var _cam_ray: PhysicsRayQueryParameters3D
 var _warned: bool = false                # the red zone's beep was given
 ## A bot's keys instead of the keyboard: {"dir": Vector3, "careful": bool, "brace": bool} ({} = the keyboard).
 var bot: Dictionary = {}
@@ -365,6 +370,7 @@ func start_session() -> void:
 	score_phase1 = 0
 	_open_t = 0.0
 	_cut_t = 0.0
+	_mop_t = 0.0
 	_rushed = false
 	basket.clear()
 	bagged.clear()
@@ -655,6 +661,7 @@ func _build_player() -> void:
 	cs.shape = cap
 	cs.position = Vector3(0.0, 0.85, 0.0)
 	player.add_child(cs)
+	_cam_ray = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.UP, 0xFFFFFFFF, [player.get_rid()])
 
 	# Người chơi: CharacterBuilder "player" (áo FPT, ba lô, vòng tay vàng); bước đi do Animator lái theo vận tốc
 	player_visual = CharacterBuilder.build({"preset": "player", "seed": 2805, "name": "PlayerVisual", "glasses": false})
@@ -1126,7 +1133,7 @@ func _open_next() -> void:
 			if bool(t["vip"]):
 				_cut_t = VIP_CUT_S
 				GameFX.play_sfx("beep", -2.0)
-				GameFX.popup("THẦY T NGỒI XUỐNG BÀN 1! %d GIÂY!" % int(t["patience"]), GameFX.FPT_YELLOW, 30, 1.6)
+				_say("THẦY T TỚI BÀN 1! Lấy khay cho thầy trước, thầy chỉ chờ %d giây." % int(t["patience"]), GameFX.FPT_RED)
 			_refresh_board()
 			return
 
@@ -1395,6 +1402,7 @@ func _spill() -> void:
 		_drop_entry(e)
 	spills += 1
 	tilt = 0.0
+	_mop_t = float(Difficulty.pick(MOP_S, EASY_MOP_S))
 	if not _forgive():
 		chain = 0
 	var at: Vector3 = player.global_position
@@ -1402,7 +1410,7 @@ func _spill() -> void:
 	GameFX.play_sfx("miss", -4.0)
 	GameFX.flash(GameFX.FPT_RED, 0.3, 0.35)
 	GameFX.popup("ĐỔ CƠM! Cô Ba: \"TRỜI ƠI CƠM CỦA TUI!\"", GameFX.FPT_RED, 28, 1.8)
-	_say("Đổ rồi, quay lại quầy cô Ba lấy khay mới. Phiếu vẫn đang chạy giờ!", GameFX.FPT_RED)
+	_say("Đổ rồi! Lau vội cho sạch rồi quay lại quầy lấy khay mới. Phiếu vẫn đang chạy giờ!", GameFX.FPT_RED)
 	# Vũng cơm trên sàn
 	var puddle := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -1453,12 +1461,12 @@ func _process(delta: float) -> void:
 				_fail_stage("HẾT GIỜ! Thu ngân Cóc Mart: \"Em ơi 13:00 vào lớp rồi, tính tiền chưa?\"")
 
 
-## Mr.T sits down: the camera shows him and every clock stands still.
+## Mr.T comes to his table: the camera shows him and every clock stands still.
 func _vip_cut(delta: float) -> void:
 	_cut_t -= delta
 	var at: Vector3 = (friends[int(VIP_ORDER["no"])] as Dictionary)["root"].global_position
-	camera.global_position = at + Vector3(-1.6, 1.9, 3.0)
-	camera.look_at(at + Vector3(0.0, 1.35, 0.0), Vector3.UP)
+	camera.global_position = at + Vector3(-1.1, 1.8, -3.4)
+	camera.look_at(at + Vector3(0.0, 1.6, 0.0), Vector3.UP)
 	if _cut_t <= 0.0:
 		_update_camera(1.0)
 
@@ -1483,7 +1491,8 @@ func _process_walk(delta: float) -> void:
 		careful = bool(bot.get("careful", false))
 		brace = bool(bot.get("brace", false))
 	_bracing = brace and not carry.is_empty()
-	if _bracing:
+	_mop_t = maxf(0.0, _mop_t - delta)
+	if _bracing or _mop_t > 0.0:
 		dir = Vector3.ZERO
 	dir = dir.normalized()
 	var speed: float = WALK_SPEED_FREE if carry.is_empty() else (WALK_SPEED * CAREFUL_K if careful else WALK_SPEED)
@@ -1537,6 +1546,14 @@ func _update_camera(delta: float) -> void:
 	var p: Vector3 = player.global_position
 	var indoor: float = clampf((2.6 - p.z) / 2.5, 0.0, 1.0)
 	var offset: Vector3 = Vector3(0.0, 7.5, 7.5).lerp(Vector3(0.0, 2.75, 3.9), indoor)
+	# a campus column between the two would hide the player: the camera comes in front of it
+	if indoor > 0.5 and _cam_ray != null:
+		_cam_ray.from = p + Vector3(0.0, 1.6, 0.0)
+		_cam_ray.to = p + offset
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(_cam_ray)
+		if not hit.is_empty():
+			var k: float = maxf(0.3, _cam_ray.from.distance_to(hit["position"]) / _cam_ray.from.distance_to(_cam_ray.to) - 0.12)
+			offset = Vector3(0.0, 1.6, 0.0).lerp(offset, k)
 	camera.global_position = camera.global_position.lerp(p + offset, minf(1.0, delta * 6.0))
 	var look: Vector3 = p + Vector3(0.0, 0.8, -0.5).lerp(Vector3(0.0, 0.9, -3.0), indoor)
 	camera.look_at(look, Vector3.UP)
@@ -1801,3 +1818,46 @@ func restart_at(n: int, sd: int = 5) -> void:
 	StageShell.force_level = n
 	rng.seed = sd
 	start_session()
+
+
+## Tools (tools/shots): one posed moment: "choice" the noted trays, "vip" Mr.T sits down, "stack" two trays, "card".
+func shot_pose(what: String) -> void:
+	restart_at(3 if what == "choice" else 5, 9)
+	match what:
+		"choice":
+			player.position = COUNTER_FRONT
+			for t: Dictionary in board:
+				if String(t["note"]) != "" and choice.is_empty():
+					picked = t
+					_at_counter()
+		"vip":
+			for t: Dictionary in queue:
+				if bool(t["vip"]):
+					board.erase(board[0])
+					t["state"] = Ticket.WAIT
+					queue.push_front(t)
+					queue.remove_at(queue.rfind(t))
+					break
+			_open_next()
+			_cut_t = 600.0
+		"stack":
+			for t: Dictionary in board.slice(0, 2):
+				_take_tray(t, true)
+			player.position = Vector3(-5.0, 0.0, -4.4)
+			player_visual.rotation.y = 0.6
+		"walkers":
+			player.position = Vector3(-1.0, 0.0, 8.0)
+			_take_tray(board[0], true)
+			for n: Dictionary in npcs:
+				n["pause"] = 2.0 + tell_s()
+				n["told"] = false
+		"card":
+			orders_done = queue.size()
+			tips = 640
+			best_chain = 5
+			score_phase1 = 2300
+			basket.assign([SHOP_ITEMS[0], SHOP_ITEMS[1]])
+			budget = 50
+			shop_len = shop_time()
+			time_left = 20.0
+			_complete_stage()
