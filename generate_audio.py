@@ -1,10 +1,19 @@
+"""Writes the sound effects of assets/audio (effects only: the game's music is never made in code).
+
+  python generate_audio.py                        every file
+  python generate_audio.py engine slipstream      only the named ones (see SOUNDS at the end)
+
+Files go to assets/audio beside this script (AUDIO_OUT=<folder> writes somewhere else, to listen before replacing). The
+noise is seeded per sound, so the same script always writes the same bytes.
+"""
 import wave
 import math
 import struct
 import random
 import os
+import sys
 
-OUT_DIR = r"C:\Users\nguye\.gemini\antigravity-ide\scratch\fptu-godot4-simulator\assets\audio"
+OUT_DIR = os.environ.get("AUDIO_OUT") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "audio")
 os.makedirs(OUT_DIR, exist_ok=True)
 SAMPLE_RATE = 44100
 
@@ -22,28 +31,55 @@ def write_wav(filename, samples, sample_rate=SAMPLE_RATE):
         wav_file.writeframes(packed_data)
     print(f"Generated {filename} ({len(samples)} samples)")
 
-# 1. 4-Stroke Motorcycle Engine Loop (Honda Wave / Exciter idle rumble)
+# 1. The scooter's engine loop: 2 s, 56 firing strokes at 28 Hz (the old loop's pitch: every pitch_scale in the game stays
+#    right). Each stroke is a pressure pulse and a puff of noise, a little different from the last one, ringing through the
+#    exhaust and the body. The old loop was a 28 Hz hum clipped flat, 99 % of it under 150 Hz: a laptop speaker plays
+#    nothing down there. Here about half of the energy sits between 150 Hz and 2 kHz. The ringing is run through the loop
+#    twice and the second round is kept, so the end already carries into the start: no seam.
+ENGINE_BODY = [   # frequency (Hz), ring time (s), level
+    (62.0, 0.012, 0.32), (125.0, 0.014, 0.42), (225.0, 0.012, 1.00), (390.0, 0.009, 1.60),
+    (680.0, 0.007, 1.90), (1180.0, 0.004, 1.80), (2050.0, 0.0025, 1.30),
+]
+
 def make_engine_loop():
-    duration = 0.5
-    num_samples = int(duration * SAMPLE_RATE)
-    periods = 14
-    freq = periods / duration # 28 Hz
+    n = 2 * SAMPLE_RATE
+    strokes = 56
+    step = n // strokes
+    rng = random.Random(2811)
+    exc = [0.0] * n
+    for k in range(strokes):
+        amp = 1.0 + rng.uniform(-0.10, 0.10)
+        at = k * step + rng.randint(-14, 14)
+        for i in range(int(0.0045 * SAMPLE_RATE)):   # the pressure pulse
+            exc[(at + i) % n] += amp * math.sin(math.pi * i / (0.0045 * SAMPLE_RATE)) * 0.55
+        for i in range(int(0.016 * SAMPLE_RATE)):    # the puff
+            exc[(at + i) % n] += amp * rng.uniform(-1.0, 1.0) * 0.42 * math.exp(-i / (0.0045 * SAMPLE_RATE))
+        back = at + step // 2                        # the valves on the way back, much softer
+        for i in range(int(0.006 * SAMPLE_RATE)):
+            exc[(back + i) % n] += rng.uniform(-1.0, 1.0) * 0.12 * math.exp(-i / (0.002 * SAMPLE_RATE))
+    out = [0.0] * n
+    for freq, ring, level in ENGINE_BODY:
+        r = math.exp(-1.0 / (ring * SAMPLE_RATE))
+        a1 = 2.0 * r * math.cos(2.0 * math.pi * freq / SAMPLE_RATE)
+        a2 = -r * r
+        g = level * (1.0 - r)
+        y1 = y2 = 0.0
+        for lap in range(2):
+            for i in range(n):
+                y = g * (exc[i] - exc[i - 2]) + a1 * y1 + a2 * y2
+                y2, y1 = y1, y
+                if lap == 1:
+                    out[i] += y
+    mean = sum(out) / n
+    peak = max(abs(v - mean) for v in out)
+    drive = 1.6
     samples = []
-    
-    for i in range(num_samples):
-        t = i / SAMPLE_RATE
-        phase = 2.0 * math.pi * freq * t
-        
-        # 4-stroke firing pulse
-        pulse = math.sin(phase) + 0.65 * math.sin(2.0 * phase) + 0.45 * math.sin(3.0 * phase) + 0.3 * math.sin(4.0 * phase)
-        metallic = 0.15 * math.sin(16.0 * phase) * math.exp(-3.0 * (math.fmod(phase, math.pi * 2) / (math.pi * 2)))
-        rumble = 0.25 * math.sin(2.0 * math.pi * 65.0 * t)
-        noise = (random.random() * 2.0 - 1.0) * 0.08
-        
-        s = 0.65 * pulse + metallic + rumble + noise
-        samples.append(s)
-        
+    for v in out:
+        x = (v - mean) / peak * drive                # a warm push instead of a flat top
+        samples.append(ENGINE_PEAK * x / (1.0 + abs(x)) * (1.0 + drive) / drive)
     write_wav("bike_engine_loop.wav", samples)
+
+ENGINE_PEAK = 0.7
 
 # 2. Dual-Tone Motorcycle Horn (Bim bim!)
 def make_horn():
@@ -169,27 +205,35 @@ def make_victory_fanfare():
         samples.append(s)
     write_wav("victory_fanfare.wav", samples)
 
-# 9. Slipstream Charge & Boost Sound
+# 9. Slipstream Charge & Boost Sound: air rushing past, noise through a band-pass that sweeps up under a sine swell, with the
+#    old rising whine kept low inside it.
 def make_slipstream_boost():
     duration = 0.8
-    num_samples = int(duration * SAMPLE_RATE)
-    samples = []
-    for i in range(num_samples):
-        t = i / SAMPLE_RATE
-        f = 250.0 + 700.0 * (t / duration) ** 2
-        env = math.sin(math.pi * (t / duration))
-        s = math.sin(2.0 * math.pi * f * t) * env * 0.4
-        samples.append(s)
-    write_wav("slipstream_boost.wav", samples)
+    n = int(duration * SAMPLE_RATE)
+    rng = random.Random(909)
+    low = band = 0.0
+    phase = 0.0
+    out = []
+    for i in range(n):
+        u = i / n
+        env = math.sin(math.pi * u)
+        fc = 320.0 * (2600.0 / 320.0) ** u
+        f = 2.0 * math.sin(math.pi * fc / SAMPLE_RATE)
+        high = rng.uniform(-1.0, 1.0) - low - 0.7 * band
+        band += f * high
+        low += f * band
+        phase += 2.0 * math.pi * (250.0 + 700.0 * u * u) / SAMPLE_RATE
+        out.append((band, math.sin(phase), env))
+    peak = max(abs(b * e) for b, _, e in out)
+    write_wav("slipstream_boost.wav", [(b / peak * 0.62 + s * 0.13) * e for b, s, e in out])
+
+SOUNDS = {
+    "engine": make_engine_loop, "horn": make_horn, "wind": make_wind_loop, "skid": make_tire_skid,
+    "crash": make_crash_bump, "checkpoint": make_checkpoint_chime, "absent": make_absent_alarm,
+    "victory": make_victory_fanfare, "slipstream": make_slipstream_boost,
+}
 
 if __name__ == "__main__":
-    make_engine_loop()
-    make_horn()
-    make_wind_loop()
-    make_tire_skid()
-    make_crash_bump()
-    make_checkpoint_chime()
-    make_absent_alarm()
-    make_victory_fanfare()
-    make_slipstream_boost()
-    print("ALL AUDIO ASSETS GENERATED SUCCESSFULLY!")
+    for name in sys.argv[1:] or list(SOUNDS):
+        random.seed(name)
+        SOUNDS[name]()
