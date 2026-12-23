@@ -11,16 +11,14 @@ var sum: int = 0
 var n_samples: int = 0
 
 
-func _initialize() -> void:
-	super._initialize()
-	var wet := GDScript.new()
-	wet.source_code = "extends RefCounted\nstatic func raining() -> bool:\n\treturn true\n"
-	wet.reload()
-	for a: Node in roam.find_children("*", "RoamAmbience", true, false):
-		(a as RoamAmbience)._rain = wet
-
-
 func _on_physics() -> void:
+	if frames == 120:   # the roam's systems are attached by now
+		var wet := GDScript.new()
+		wet.source_code = "extends RefCounted\nstatic func raining() -> bool:\n\treturn true\n"
+		wet.reload()
+		var amb: RoamAmbience = roam.find_child("RoamAmbience", true, false) as RoamAmbience
+		if amb != null:
+			amb._rain = wet
 	if frames % 6 == 0 and phase in ["chase", "w1", "w2_wait", "w2"]:
 		var now: Dictionary = {}
 		_count(root, now)
