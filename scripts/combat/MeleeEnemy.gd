@@ -685,7 +685,7 @@ func _enter(s: int, length: float = 0.0) -> void:
 		St.HOWL:
 			pose.set_pose("howl", 0.6)
 		St.GRAB:
-			pose.set_pose("grab", 1.0)
+			pose.set_pose("grab_down", 1.0)
 		St.ATTACK, St.STAGGER, St.KNOCKDOWN, St.FLEE, St.HELD, St.FINALE:
 			pose.clear()
 		St.KO, St.FLED:

@@ -133,6 +133,7 @@ const GRAB_PRESSES: Vector2i = Vector2i(8, 6)   # Thường, Dễ
 const GRAB_HOLD_S: float = 4.0
 const GRAB_CD_S: float = 8.0
 const GRAB_GAP_M: float = 0.75
+const GRAB_ARMS_DOWN: float = 0.45       # rad, the pose "grab_down"
 const GRAB_STUN_S: float = 1.0
 const GRAB_FREE_S: float = 0.35          # nobody hits him in the first moments after he tears loose
 const ENEMY_THROW: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
@@ -348,6 +349,11 @@ static func pose(pose_name: String, u: float) -> Dictionary:
 			return _pose_cache[pose_name]
 		"stunned", "taunt", "dodge_lean", "hip_throw", "winded", "grab":   # grab: Wave 10 fight2, the sleeper hold
 			return CineMoves.code_pose(pose_name, u)
+		"grab_down":             # Wave 11: the brute's hold: "grab" with the arms reaching down onto a smaller man's shoulders
+			var gd: Dictionary = CineMoves.code_pose("grab", u)
+			for s: String in ["shoulder_l", "shoulder_r"]:
+				gd[s] = (gd[s] as Vector3) - Vector3(GRAB_ARMS_DOWN, 0.0, 0.0)
+			return gd
 		"react_front", "react_back", "react_l", "react_r":
 			return _react_pose(pose_name, u)
 		"howl":                  # Sói Xám: head thrown back, arms spread, a tremble (loop phase u; one reused Dictionary)
