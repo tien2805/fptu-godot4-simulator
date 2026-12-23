@@ -64,6 +64,7 @@ func _run() -> void:
 	_core()
 	_levels()
 	_cards()
+	_half_word()
 	_tokens()
 	_phone_and_git()
 	_council()
@@ -163,6 +164,26 @@ func _cards() -> void:
 	_word("x=1")
 	_type("x=1")
 	_check((st.get("cards") as Array).is_empty() and int(st.get("words_destroyed")) == 1, "a digit inside a word does not pick a card")
+
+
+## The cards come by the clock, so a word is often half typed: a digit still takes the card and the word goes on.
+func _half_word() -> void:
+	for in_pause: bool in [true, false]:
+		_fight(2, 30.1)
+		var w: Dictionary = _word("deadlock")
+		_type("dea")
+		st.set("combo", 10)
+		st.call("_process", DT)
+		if not in_pause:
+			for i: int in 130:
+				st.call("_process", DT)
+			_check(float(st.get("card_pause")) <= 0.0 and (st.get("hand") as Array).size() == 3, "the fight goes on, the cards are open")
+		var id: String = (st.get("hand") as Array)[1]
+		_tap(KEY_2)
+		var where: String = "in the pause" if in_pause else "after the pause"
+		_check((st.get("cards") as Array) == [id] and st.get("typed") == "dea" and int(st.get("typos")) == 0 and int(st.get("combo")) == 10, "\"dea\" typed, [2] %s takes the card, no typo" % where)
+		_type("dlock")
+		_check(bool(w["dead"]), "the half typed word is finished after the pick %s" % where)
 
 
 func _tokens() -> void:

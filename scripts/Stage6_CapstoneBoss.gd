@@ -717,12 +717,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_memory_key(key, event.unicode)
 		get_viewport().set_input_as_handled()
 		return
-	if not hand.is_empty() and typed.is_empty():
+	if not hand.is_empty():
 		var pick: int = [KEY_1, KEY_2, KEY_3].find(key)
 		if pick < 0:
 			pick = [KEY_KP_1, KEY_KP_2, KEY_KP_3].find(key)
-		if pick >= 0:
-			_pick_card(pick)
+		if pick >= 0 and _digit_picks(pick):
+			_pick_card(pick)                   # a half typed word stays
 			return
 	if card_pause > 0.0:
 		return                             # the fight stands still: a word half typed waits, nothing counts as a typo
@@ -750,6 +750,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				var ch: String = String.chr(uni).to_lower()
 				_type_char(ch)
 	_refresh_typing_label()
+
+## With the cards open: a digit takes a card, unless the fight goes on and the digit is the next letter of a word ("x=1").
+func _digit_picks(i: int) -> bool:
+	return card_pause > 0.0 or typed.is_empty() or _find_bullet_with_prefix(typed + str(i + 1)).is_empty()
+
 
 ## The locked word goes on with a space ("git rebase -i").
 func _wants_space() -> bool:

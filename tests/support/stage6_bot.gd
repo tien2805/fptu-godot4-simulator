@@ -110,13 +110,20 @@ func _memory() -> void:
 	type_char(ch)
 
 
+## The word being typed goes on with a digit: finish that first, it would not take a card.
+func _digit_next() -> bool:
+	var typed: String = st.get("typed")
+	var locked: Dictionary = st.get("locked")
+	return typed != "" and not locked.is_empty() and str(locked["word"]).substr(typed.length(), 1).is_valid_int()
+
+
 func _fight(state: int) -> void:
 	var hand: Array = st.get("hand")
 	if hand.is_empty():
 		card_at = -1.0
 	elif card_at < 0.0:
 		card_at = t + (0.5 if clean else rng.randf_range(1.0, 3.5))
-	elif t >= card_at and String(st.get("typed")) == "":
+	elif t >= card_at and not _digit_next():
 		key(KEY_1 + rng.randi() % hand.size())
 		return
 	if float(st.get("card_pause")) > 0.0:
