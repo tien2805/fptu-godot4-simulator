@@ -18,7 +18,7 @@ SHOT S8     19.000  static    wide past the gate: Phúc snatches the belt and jo
 SUB    2.500 -  4.800  Chú Bảy: Thẻ sinh viên đây con. Chú giữ lại nhé.
 SUB    5.000 -  7.200  Bạn: Bảy ngày... mà bằng chứng không đủ.
 SUB    9.400 - 11.200  Bạn: Còn... đúng cái này.
-SUB   12.500 - 14.700  Phúc: Ít ra mày còn cái đó! Tao mất cả cái đó!
+SUB   12.500 - 14.700  Phúc: Ít ra mày còn một món! Tao không còn món nào!
 SUB   14.800 - 15.600  Chú Bảy: Ồn ào!
 SUB   19.100 - 20.550  Phúc: Cái này tao xin nha!
 SUB   20.600 - 21.400  Bạn: Còn cái nịt!

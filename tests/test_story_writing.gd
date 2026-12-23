@@ -2,7 +2,8 @@
 # The writing rules of Wave 11 stream story2 (spec 17.8), scanned from the sources:
 #   A  action radio lines are at most 60 characters: StoryRadio.SCRIPTS, CastD7.RADIO, StoryVariants' swaps, LiftRide, and
 #      every radio(...) / radio_as(...) call (and the constants it names) of every scripts/story/missions/*.gd
-#   B  "cái nịt" is said twice in the whole story: Day 6's punchline and ending E's last line
+#   B  "cái nịt" is said twice in the whole story: Day 6's punchline and ending E's last line; no title or credits card
+#      names it
 #   C  the morning line: another one each day, none on Day 7; the choice prompts: one short question; Lọ's recording
 #   D  the fail card: 2-3 lines per kind of fail, never the same one twice in a row
 # Run:  godot --headless --path . --script tests/test_story_writing.gd
@@ -122,13 +123,17 @@ func _a_radio() -> void:
 func _b_nit() -> void:
 	print("B. cái nịt")
 	var said: Array[String] = []
-	var sub_re: RegEx = RegEx.create_from_string("(?i)\\t(sub|card)\\(.*cái nịt")
+	# review M8: whole calls, cards too (a credits card spans lines, and its title gave the last line away)
+	var call_re: RegEx = RegEx.create_from_string("\\t(sub|card)\\(")
 	for f: String in DirAccess.get_files_at(TIMELINES):
 		if f.ends_with(".gd"):
-			for m: RegExMatch in sub_re.search_all(FileAccess.get_file_as_string(TIMELINES + f)):
-				said.append("%s %s" % [f, m.get_string().strip_edges()])
-	var subs: Array[String] = said.filter(func(s: String) -> bool: return s.contains("sub("))
-	_check(subs.size() == 2 and subs[0].begins_with("cine_d6_caught") and subs[1].begins_with("end_e"), "said twice: Day 6 and ending E (%s)" % str(subs))
+			var text: String = FileAccess.get_file_as_string(TIMELINES + f)
+			for m: RegExMatch in call_re.search_all(text):
+				var row: String = _span(text, m.get_end() - 1)
+				if row.to_lower().contains("cái nịt"):
+					said.append("%s %s%s" % [f, m.get_string(1), row])
+	_check(said.size() == 2 and said[0].begins_with("cine_d6_caught.gd sub(") and said[1].begins_with("end_e.gd sub("),
+		"twice, both spoken: Day 6 and ending E, on no card (%s)" % str(said))
 	var src: String = FileAccess.get_file_as_string(TIMELINES + "end_e.gd")
 	_check(src.rfind("\tsub(") == src.find("\tsub(20.6") and src.substr(src.rfind("\tsub("), 60).contains("Còn cái nịt!"), "and it is the last line of ending E")
 

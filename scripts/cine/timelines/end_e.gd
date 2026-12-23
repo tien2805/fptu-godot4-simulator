@@ -121,13 +121,13 @@ func build() -> void:
 	sub(2.5, 2.3, "chu_bay", "Thẻ sinh viên đây con. Chú giữ lại nhé.")
 	sub(5.0, 2.2, "hero", "Bảy ngày... mà bằng chứng không đủ.")
 	sub(9.4, 1.8, "hero", "Còn... đúng cái này.")
-	sub(12.5, 2.2, "phuc", "Ít ra mày còn cái đó! Tao mất cả cái đó!")
+	sub(12.5, 2.2, "phuc", "Ít ra mày còn một món! Tao không còn món nào!")
 	sub(14.8, 0.8, "chu_bay", "Ồn ào!")
 	sub(GAG_R + 0.1, 1.45, "phuc", "Cái này tao xin nha!")
 	sub(20.6, 0.8, "hero", "Còn cái nịt!")
 	joke(GAG_R + 0.1, "after the credits: Phúc steals the last belt: 'Còn cái nịt!' is the last line (W11 story2)")
 	joke(9.4, "expelled with only a belt left; nobody says its name yet")
-	card("screen", CREDITS_R, GAG_R - CREDITS_R, {"kind": "credits", "title": "KẾT E: CÒN CÁI NỊT", "lines": [
+	card("screen", CREDITS_R, GAG_R - CREDITS_R, {"kind": "credits", "title": "KẾT E: TRẮNG TAY", "lines": [
 		"%s: bị đuổi học." % hero_name, "Tài sản còn lại: một món, xem hình.", "Sói Xám: vẫn chạy xe không gương.",
 		"Alexander: vẫn đang giới thiệu tên."]})
 	card("screen", FIX_R, length - FIX_R, {"kind": "credits", "title": "ĐÍNH CHÍNH", "lines": [
