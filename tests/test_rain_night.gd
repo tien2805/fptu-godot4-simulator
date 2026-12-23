@@ -185,6 +185,12 @@ func _c() -> void:
 	m.free()
 	roam.mission = false
 	rain.refresh()
+	# an art-style change empties the caches the wet materials come from: the world keeps wearing them (cross review M1)
+	var n_wet: int = rain._remember().size()
+	var mats: Dictionary = MapBuilder._mats
+	MapBuilder._mats = {}
+	_check(n_wet > 0 and rain._remember().size() == n_wet, "the wet materials are remembered (%d)" % n_wet)
+	MapBuilder._mats = mats
 	# classic: the materials get their own values back, and no rain there
 	ViceStyle.unstylize_materials(roam)
 	_check(not RainNight.raining() and rain._saved.is_empty(), "classic: dry")

@@ -46,6 +46,7 @@ var puddles: MultiMeshInstance3D
 var sheet: MeshInstance3D
 var fronts_done: bool = false
 var covered: bool = false
+var _known: Array = []        # [material, wet roughness] seen so far (_remember)
 var _saved: Array = []                       # [material, roughness, specular_mode, metallic_specular]
 var _lamp_spec: float = 0.3
 var _t: float = 0.0
@@ -103,6 +104,7 @@ func setup(r: Node3D) -> void:
 
 
 func _ready() -> void:
+	_remember()
 	refresh()
 
 
@@ -215,10 +217,19 @@ static func wet_materials() -> Array:
 	return out
 
 
+## The world's wet materials, kept once seen: an art-style change empties the caches wet_materials() reads, while the world
+## goes on wearing the same materials (cross review M1).
+func _remember() -> Array:
+	for e: Array in wet_materials():
+		if not _known.any(func(k: Array) -> bool: return k[0] == e[0]):
+			_known.append(e)
+	return _known
+
+
 func _wet() -> void:
 	if not _saved.is_empty():
 		return
-	for e: Array in wet_materials():
+	for e: Array in _remember():
 		var m: BaseMaterial3D = e[0]
 		_saved.append([m, m.roughness, m.specular_mode, m.metallic_specular])
 		m.roughness = e[1]
