@@ -1186,6 +1186,12 @@ func _phone_start() -> void:
 	GameFX.play_sfx("ring", -2.0)
 	_log("Gọi bạn seen không rep... (bấm liên tục [SPACE] %d lần trong 4s)" % PHONE_PRESSES)
 
+## The Git phase and the council's question end a running call: no answer, no wait.
+func _phone_drop() -> void:
+	phone_active = false
+	phone_panel.visible = false
+
+
 func _phone_press() -> void:
 	phone_presses += 1
 	GameFX.play_sfx("tick", -8.0, 1.0 + phone_presses * 0.03)
@@ -1235,6 +1241,7 @@ func _check_boss_phase() -> void:
 
 func _start_git_phase() -> void:
 	state = State.GIT
+	_phone_drop()
 	typed = ""
 	locked = {}
 	_refresh_typing_label()
@@ -1408,6 +1415,7 @@ func _ask_memory(after: Callable) -> void:
 	mem_asked += 1
 	_after_mem = after
 	state = State.MEMORY
+	_phone_drop()
 	mem_t = mem_show_s()
 	mem_shown = true
 	mem_typed = ""

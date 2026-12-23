@@ -67,6 +67,7 @@ func _run() -> void:
 	_half_word()
 	_tokens()
 	_phone_and_git()
+	_call_dropped()
 	_council()
 	_ends()
 	await _bot_runs()
@@ -232,6 +233,23 @@ func _phone_and_git() -> void:
 	_check(int(st.get("conflicts_right")) == 5 and int(st.get("state")) == St.FINAL_PUSH, "all right: the push")
 	_type("git push origin main")
 	_check(int(st.get("state")) == St.WIN, "level 4: one command wins")
+
+
+func _call_dropped() -> void:
+	for ask: bool in [false, true]:
+		_fight(5)
+		st.call("_select_member", 3)
+		_tap(KEY_ENTER)
+		_check(bool(st.get("phone_active")), "the phone rings")
+		if ask:
+			st.call("_ask_memory", func() -> void: st.set("state", St.BATTLE))
+		else:
+			st.call("_start_git_phase")
+		_check(not bool(st.get("phone_active")) and not (st.get("phone_panel") as Control).visible and float(st.get("phone_cd")) <= 0.0, "the call ends when the %s opens" % ("question" if ask else "Git phase"))
+	# and the push's spaces are typed
+	st.call("_start_final_push")
+	_type("git push")
+	_check(st.get("typed") == "git push" and int(st.get("typos")) == 0, "[Space] types in the push")
 
 
 func _council() -> void:
