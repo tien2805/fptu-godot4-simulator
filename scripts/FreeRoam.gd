@@ -2935,7 +2935,8 @@ class RoamMap extends Control:
 		x = _legend(ci, font, x, y1, "rect", REGION_COLORS["corridor"], "dọc tuyến đường")
 		x = _legend(ci, font, x, y1, "rect", REGION_COLORS["campus"], "khu campus FPTU")
 		x = _legend(ci, font, x, y1, "square", Color("#3FF2FF"), SIDE_LEGEND)
-		_legend(ci, font, x, y1, "dot", Waypoint.COLOR, "điểm đến của bạn")
+		x = _legend(ci, font, x, y1, "dot", Waypoint.COLOR, "điểm đến của bạn")
+		_legend(ci, font, x, y1, "camera", TEXT, "chỗ chụp ảnh")
 		x = PAD
 		var y2: float = 72.0
 		x = _legend(ci, font, x, y2, "rect", WATER, "nước")
@@ -2946,8 +2947,7 @@ class RoamMap extends Control:
 		x = _legend(ci, font, x, y2, "dot", GATE, "cổng FPTU")
 		x = _legend(ci, font, x, y2, "dot", Color("#F1C40F"), "điểm nóng [E] (màu theo màn)")
 		x = _legend(ci, font, x, y2, "dot", Color.WHITE, "bạn")
-		x = _legend(ci, font, x, y2, "diamond", BIKE, "xe máy đang đỗ")
-		_legend(ci, font, x, y2, "camera", TEXT, "chỗ chụp ảnh")
+		_legend(ci, font, x, y2, "diamond", BIKE, "xe máy đang đỗ")
 		font.draw_string(ci, Vector2(PAD, size.y - 30.0), ATTR_OSM, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		font.draw_string(ci, Vector2(PAD, size.y - 12.0), ATTR_MSFT, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 
