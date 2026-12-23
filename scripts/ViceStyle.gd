@@ -10,7 +10,7 @@
 # trước autoload khi chạy test --script).
 #
 # apply(root, preset, quality, trails):
-#   - WorldEnvironment đầu tiên dưới root nhận một Environment MỚI (ProceduralSky theo look, ambient theo màu, tắt
+#   - WorldEnvironment đầu tiên dưới root nhận một Environment MỚI (trời sky_vice.gdshader theo look, ambient theo màu, tắt
 #     SDFGI/SSIL/SSAO/SSR/sương thể tích, sương DEPTH, glow mức 1-4, tonemap Filmic, adjustments + LUT 3D 32³ tách tông);
 #     Environment gốc của cảnh được giữ ở meta "vice_base_env" của node để restore_classic() trả lại.
 #   - DirectionalLight3D đầu tiên: hướng / màu / cường độ nắng theo look (+ tinh chỉnh theo preset), bóng 2/4 split.
@@ -59,7 +59,7 @@ const FACADE_META: StringName = &"facade_style"
 const NIGHT_LINE_ENERGY: float = 0.45
 const VICE_TAGS: Array[StringName] = [&"vice_done", &"vice_orig", &"vice_soft_emitter", &"vice_window", &"vice_window_k", &"vice_day_albedo"]
 
-## Bảng look theo giờ. top/horizon/ground_* = ProceduralSky; sun/energy/elev/azim = DirectionalLight3D;
+## Bảng look theo giờ. top/horizon/ground_* = màu trời (sky_vice.gdshader, thêm bảng SKY); sun/energy/elev/azim = DirectionalLight3D;
 ## fog_* = sương DEPTH (fog_max = độ đặc ở fog_end, fog_on = false trong nhà); glow/bloom/thr = glow;
 ## exposure/sat/contrast = tonemap + adjustments; amb/amb_col = ambient màu; shadow/high/lift (+ high_w/shadow_w) = LUT tách tông;
 ## cap = glow_hdr_luminance_cap; windows = hệ số đèn mặt tiền (W8: x window_energy / sign_energy; 0 = tắt); neon /
@@ -115,6 +115,21 @@ const LOOKS: Dictionary = {
 		"amb": 0.75, "amb_col": Color("#ffe9d6"), "shadow": Color("#3a3a6e"), "high": Color("#fff0dc"), "lift": 0.03,
 		"high_w": 0.04, "cap": 1.6, "shadow_opacity": 0.65, "windows": 0.0, "neon": false, "soft_emitters": false, "trails": 0.0},
 }
+
+## W11 look3 (spec 14.9): what sky_vice.gdshader adds to each look's top / horizon colours: the third band at the horizon
+## (strength toward the sun, share on the other side, thinness), the disc (radius in degrees; col = its top, low = its lower
+## edge; elev = its own height when the light's is out of every picture), the halo, the moon and the stars.
+const SKY_SHADER: String = "res://assets/shaders/sky_vice.gdshader"
+const SKY: Dictionary = {
+	"dawn": {"band": Color("#ffd98a"), "band_amount": 0.85, "band_far": 0.45, "band_width": 8.0, "disc": 3.2, "col": Color("#fff3c4"), "low": Color("#ffb35c"), "disc_energy": 1.35, "halo": 0.5, "halo_tight": 42.0},
+	"day": {"band": Color("#fff6de"), "band_amount": 0.7, "band_far": 0.8, "band_width": 11.0, "disc": 1.3, "col": Color("#fffdf2"), "low": Color("#fffdf2"), "disc_energy": 1.6, "halo": 0.35, "halo_tight": 90.0},
+	"sunset": {"band": Color("#ffb347"), "band_amount": 0.95, "band_far": 0.4, "band_width": 7.0, "disc": 4.6, "col": Color("#ffe08a"), "low": Color("#ff5a4e"), "disc_energy": 1.3, "halo": 0.55, "halo_tight": 34.0},
+	"night": {"band": Color("#a03a8c"), "band_amount": 0.55, "band_far": 0.75, "band_width": 9.0, "disc": 2.4, "col": Color("#eef1ff"), "low": Color("#dfe4ff"), "disc_energy": 1.7, "halo": 0.16, "halo_tight": 70.0, "moon": true, "elev": 27.0, "stars": 1.5},
+	"indoor": {"band": Color("#fff6de"), "band_amount": 0.6, "band_far": 0.8, "band_width": 11.0, "disc": 0.0, "col": Color.WHITE, "low": Color.WHITE, "disc_energy": 1.0, "halo": 0.0, "halo_tight": 90.0},
+}
+## Nodes of this group hear on_vice_look(root, look) after every apply() of their scene ("" when it goes back to classic):
+## SkyDome's clouds and skyline, RainNight.
+const LOOK_GROUP: StringName = &"vice_look_listener"
 
 ## Split-tone LUTs that are not a look of their own: lut("night_deep") = the night LUT before Wave 7 (crushed blue-black
 ## shadows), used by LookPresets presets with "lut": "night_deep" (the horror corridor) so they keep their darkness.
@@ -210,6 +225,7 @@ static func apply(root: Node, preset: String, quality: int, trails_enabled: bool
 	root.set_meta("vice_look", look)
 	root.set_meta("vice_trails", trails_enabled and float(p["trails"]) > 0.0)
 	_watch(root)
+	_tell_listeners(root, look)
 	root.set_meta("vice_apply_ms", float(Time.get_ticks_usec() - t0) / 1000.0)
 
 
@@ -337,6 +353,7 @@ static func restore_classic(root: Node) -> void:
 	set_night_layers(root, "")
 	if root.has_meta("vice_look"):
 		root.remove_meta("vice_look")
+		_tell_listeners(root, "")
 	if root.has_meta("vice_trails"):
 		root.remove_meta("vice_trails")
 
@@ -349,6 +366,8 @@ static func restore_classic(root: Node) -> void:
 static func unstylize_materials(root: Node) -> int:
 	if root == null:
 		return 0
+	if root.has_meta("vice_look"):
+		_tell_listeners(root, "")
 	for k: String in ["vice_look", "vice_trails"]:
 		if root.has_meta(k):
 			root.remove_meta(k)
@@ -451,17 +470,9 @@ static func _find_first(node: Node, cls: String) -> Node:
 
 static func _build_environment(look: String, p: Dictionary) -> Environment:
 	var e := Environment.new()
-	var skm := ProceduralSkyMaterial.new()
-	skm.sky_top_color = p["top"]
-	skm.sky_horizon_color = p["horizon"]
-	skm.ground_horizon_color = p["ground_h"]
-	skm.ground_bottom_color = p["ground_b"]
-	skm.sun_angle_max = 32.0
-	skm.sun_curve = 0.14
-	skm.use_debanding = true
-	skm.sky_energy_multiplier = float(p["sky_energy"])
 	var sky := Sky.new()
-	sky.sky_material = skm
+	sky.sky_material = sky_material(look, p)
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL   # the radiance map only after a change, spread over frames
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -505,6 +516,35 @@ static func _build_environment(look: String, p: Dictionary) -> Environment:
 	e.adjustment_saturation = float(p["sat"])
 	e.adjustment_color_correction = lut(look)
 	return e
+
+
+## The sky of one look (sky_vice.gdshader). The disc stands where _apply_sun puts the light.
+static func sky_material(look: String, p: Dictionary) -> ShaderMaterial:
+	var k: Dictionary = SKY.get(look, SKY["day"])
+	var m := ShaderMaterial.new()
+	m.shader = load(SKY_SHADER) as Shader
+	for e: Array in [["top_col", p["top"]], ["horizon_col", p["horizon"]], ["ground_h", p["ground_h"]], ["ground_b", p["ground_b"]],
+			["energy", float(p["sky_energy"])], ["band_col", k["band"]], ["band_amount", k["band_amount"]], ["band_far", k["band_far"]],
+			["band_width", k["band_width"]], ["disc_dir", sun_direction(float(k.get("elev", p["elev"])), float(p["azim"]))],
+			["disc_col", k["col"]], ["disc_low", k["low"]], ["disc_size", deg_to_rad(float(k["disc"]))], ["disc_energy", k["disc_energy"]],
+			["halo", k["halo"]], ["halo_tight", k["halo_tight"]], ["moon", bool(k.get("moon", false))], ["stars", float(k.get("stars", 0.0))],
+			["overcast", 0.0]]:
+		m.set_shader_parameter(StringName(e[0]), e[1])
+	return m
+
+
+## Unit vector toward a light turned (-elev, azim, 0) degrees.
+static func sun_direction(elev: float, azim: float) -> Vector3:
+	var e: float = deg_to_rad(elev)
+	var a: float = deg_to_rad(azim)
+	return Vector3(sin(a) * cos(e), sin(e), cos(a) * cos(e))
+
+
+static func _tell_listeners(root: Node, look: String) -> void:
+	if root.is_inside_tree():
+		for n: Node in root.get_tree().get_nodes_in_group(LOOK_GROUP):
+			if n.has_method("on_vice_look"):
+				n.call("on_vice_look", root, look)
 
 
 static func _apply_sun(sun: DirectionalLight3D, p: Dictionary, outdoor: bool, q: int) -> void:
