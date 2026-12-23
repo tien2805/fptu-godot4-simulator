@@ -17,7 +17,8 @@
 #   - the bail: free roam only (bail_ok()). The rider gets off (FreeRoam.dismount_bike) at the seat and the real on-foot body
 #     flies (ThirdPersonController.fling: walls stop it, it lands in the harmless SPLAT), low where water is near, so he
 #     never passes over the bank wall. [F], or BAIL_BACK_S after the landing, puts him back on the bike where it stopped.
-#     A mission, a cinematic, a trip or a bust meanwhile ends it: the bike stands up again, parked.
+#     A mission, a cinematic, a trip or a bust meanwhile ends it: the bike stands up again, parked. The phone, the map, a
+#     shop panel, a card or a fade on the screen holds the remount; up on his feet by then, the bike stays parked.
 # Updates on its own 4 Hz timer and on the bike's signal; nothing per frame, except _physics_process during a bail. No GameFX identifier (class_name scripts
 # compile before the autoloads in --script tests): the popup goes through /root/GameFX.
 class_name RideFeel
@@ -258,8 +259,28 @@ func _physics_process(delta: float) -> void:
 		bail_state = "down"
 	if bail_state == "down":
 		_down_t += delta
-	if _down_t >= BAIL_BACK_S or _bail_t >= BAIL_MAX_S:
+	if (_down_t >= BAIL_BACK_S or _bail_t >= BAIL_MAX_S) and not _screen_taken():
 		remount()
+
+
+## Something else has the player: the phone, the map, a shop panel, a card (its curtain moves the HUD away), a bus trip or
+## the room's fade. No bike under it: the bail waits, and once he is on his feet it ends with the bike parked.
+func _screen_taken() -> bool:
+	if roam.has_method("phone_open") and bool(roam.call("phone_open")):
+		return true
+	var map: Variant = roam.get("map_overlay")
+	if map is CanvasItem and is_instance_valid(map) and (map as CanvasItem).visible:
+		return true
+	var h: Variant = roam.get("hud")
+	if h is CanvasLayer and is_instance_valid(h) and (h as CanvasLayer).offset != Vector2.ZERO:
+		return true
+	var shops: ShopHost = roam.get_node_or_null(^"ShopHost") as ShopHost
+	if shops != null and (shops.ui().is_open() or shops.bus.riding):
+		return true
+	if bool(roam.get_meta(&"in_room", false)):
+		return true
+	var room: Node = roam.get_node_or_null(^"BE6Home/HomeRoom")
+	return room != null and bool(room.get("busy"))
 
 
 func _bail_goes_on() -> bool:
@@ -273,7 +294,7 @@ func _bail_goes_on() -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var k: InputEventKey = event as InputEventKey
-	if bail_state != "" and k and k.pressed and not k.echo and k.physical_keycode == KEY_F and _bail_goes_on():
+	if bail_state != "" and k and k.pressed and not k.echo and k.physical_keycode == KEY_F and _bail_goes_on() and not _screen_taken():
 		get_viewport().set_input_as_handled()
 		remount()
 

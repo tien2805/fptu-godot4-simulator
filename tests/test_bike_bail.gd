@@ -9,6 +9,7 @@
 #      over a low obstacle he flies on; at 60 km/h, along the wall, or in an activity / a mission hold it is today's
 #      crash; a wheelie crash is a bail at any speed;
 #   C. a cinematic or a mission that begins mid-bail ends it: the bike parked and upright, no remount;
+#      the phone, the map, a shop panel, a card, a bus trip or the room's fade holds the remount and [F];
 #   D. at the canal: 12 banks at full speed, the bank wall head-on: rider and bike stay out of the water.
 # Run:  bash tools/gdtest.sh tests/test_bike_bail.gd
 extends SceneTree
@@ -98,6 +99,7 @@ func _run() -> void:
 	await _wheelie()
 	await _bail()
 	await _interrupted()
+	await _screens()
 	await _canal()
 	_release()
 	print("SUCCESS" if fails.is_empty() else "FAIL: %d (%s)" % [fails.size(), ", ".join(fails)])
@@ -327,6 +329,49 @@ func _interrupted() -> void:
 	await ticks(3)
 	_check(rf.bail_state == "" and p.move_state == "GROUND" and p.global_position.distance_to(AT + Vector3(50.0, 0.0, 50.0)) < 1.0
 		and not bool(fr.get("mounted")), "a trip mid-bail: he stays where it put him")
+
+
+## Fix round S2: nobody rides while something else has the screen.
+func _screens() -> void:
+	var host: ShopHost = fr.get_node_or_null(^"ShopHost") as ShopHost
+	var room: Node = fr.get_node_or_null(^"BE6Home/HomeRoom")
+	_check(host != null and room != null, "the shops and the room are there")
+	if host == null or room == null:
+		return
+	var hud: CanvasLayer = fr.get("hud")
+	var cases: Array = [
+		["the phone", func() -> void: fr.call("toggle_free_phone"), func() -> void: fr.call("active_phone").call("close"), func() -> bool: return bool(fr.call("phone_open"))],
+		["the map", func() -> void: fr.call("toggle_map"), func() -> void: fr.call("toggle_map"), func() -> bool: return (fr.get("map_overlay") as Control).visible],
+		["a shop panel", func() -> void: host.ui().open(fr, "Test", "", func() -> Array: return []), func() -> void: host.ui().close(), func() -> bool: return host.ui().is_open()],
+		["a card", func() -> void: hud.offset = HudSlots.CURTAIN_SHIFT, func() -> void: hud.offset = Vector2.ZERO, func() -> bool: return true],
+		["a bus trip", func() -> void: host.bus.set("riding", true), func() -> void: host.bus.set("riding", false), func() -> bool: return true],
+		["the room's fade", func() -> void: room.set("busy", true), func() -> void: room.set("busy", false), func() -> bool: return true]]
+	host.set_process(false)
+	host.bus.set_process(false)
+	for c: Array in cases:
+		await ride(27.0)
+		box(AT + Vector3(0.0, 5.0, -16.0), Vector3(30.0, 10.0, 2.0))
+		var n0: int = rf.bails
+		while rf.bails == n0:
+			await physics_frame
+		await ticks(20)
+		(c[1] as Callable).call()
+		await ticks(3)
+		var on: bool = bool((c[3] as Callable).call())
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEY_F
+		ev.pressed = true
+		rf._unhandled_input(ev)
+		var rode: bool = false
+		for i: int in 240:
+			await physics_frame
+			rode = rode or bool(fr.get("mounted"))
+		(c[2] as Callable).call()
+		await ticks(60)
+		_check(on and not rode and not bool(fr.get("mounted")) and rf.bail_state == "" and not bike.bailing and p.move_state == "GROUND",
+			"%s up mid-bail: no remount, the bike parked by him (open %s, rode %s, %s)" % [c[0], on, rode, p.move_state])
+	host.set_process(true)
+	host.bus.set_process(true)
 
 
 func _in_water(q: Vector2, water: Array) -> bool:
