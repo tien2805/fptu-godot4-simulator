@@ -350,6 +350,8 @@ static func build_front(p: Dictionary, s: Dictionary) -> Node3D:
 			_build_clothes(body, String(p["name"]), col)
 		"booth":
 			_build_booth(body, String(p["name"]), col)
+		"toys":
+			_build_toys(body, String(p["name"]), col)
 		_:
 			_build_cart(body, String(p["name"]), col)
 	if merge_fronts:
@@ -600,8 +602,8 @@ static func _build_clothes(body: StaticBody3D, title: String, col: Color) -> voi
 	CharacterBuilder._cyl(body, Vector3(1.6, 1.0, 0.0), 0.2, 0.15, 0.62, _mat(Color("#FF8A5B"))).name = "Dummy"
 	CharacterBuilder._cyl(body, Vector3(1.6, 1.37, 0.0), 0.05, 0.05, 0.12, skin)
 	CharacterBuilder._sphere(body, Vector3(1.6, 1.5, 0.0), 0.11, skin)
-	_sign(body, Vector3(0.0, 3.35, -0.6), title, 60, col, 3.4)
-	_slogan(body, Vector3(0.0, 2.62, -0.62), ShopData.CLOTHES_SLOGAN)
+	_sign(body, Vector3(0.0, 3.6, -0.6), title, 60, col, 3.4)
+	_slogan(body, Vector3(0.0, 3.14, -0.68), ShopData.CLOTHES_SLOGAN)
 	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
 	for k2: int in 7:
 		CharacterBuilder._box(body, Vector3(-1.8 + 0.6 * float(k2), 2.72, -0.66), Vector3(0.07, 0.07, 0.07), bulb)
@@ -629,6 +631,48 @@ static func _build_booth(body: StaticBody3D, title: String, col: Color) -> void:
 	_sign(body, Vector3(0.0, 2.65, -0.48), title, 48, col, 2.3)
 	_slogan(body, Vector3(0.0, 2.33, -0.52), ShopData.BOOTH_SLOGAN)
 	_lamp(body, Vector3(0.0, 2.1, -0.9), Color("#FFD9E8"))
+
+
+## The toy stall (spec 12.5): the cart's canopy over a stepped shelf of toys, balloons on a post, the leaf blower and the
+## feather dusters hung at the side.
+static func _build_toys(body: StaticBody3D, title: String, col: Color) -> void:
+	var paint: StandardMaterial3D = _mat(col)
+	var white: StandardMaterial3D = _mat(Color("#F4F1FF"))
+	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
+	var hues: Array[Color] = [Color("#E4572E"), Color("#5B8DEF"), Color("#F2C14E"), Color("#C77DFF"), Color("#3FB8AF"), Color("#FF6FB5")]
+	for step: int in 3:
+		CharacterBuilder._box(body, Vector3(0.0, 0.35 + 0.28 * float(step), -0.25 + 0.3 * float(step)), Vector3(2.0, 0.06, 0.32), white)
+		CharacterBuilder._box(body, Vector3(0.0, 0.17 + 0.14 * float(step), -0.1 + 0.3 * float(step)), Vector3(1.96, 0.34 + 0.28 * float(step), 0.05), paint)
+		for i: int in 7:
+			var at := Vector3(-0.84 + 0.28 * float(i), 0.45 + 0.28 * float(step), -0.25 + 0.3 * float(step))
+			var m: StandardMaterial3D = _mat(hues[(i + step * 2) % hues.size()])
+			match (i + step) % 3:
+				0:
+					CharacterBuilder._sphere(body, at, 0.085, m)          # balls
+				1:                                                     # water guns
+					CharacterBuilder._box(body, at + Vector3(0.0, 0.02, 0.0), Vector3(0.2, 0.07, 0.05), m)
+					CharacterBuilder._box(body, at + Vector3(0.05, -0.05, 0.0), Vector3(0.05, 0.1, 0.045), dark)
+				_:
+					CharacterBuilder._cyl(body, at, 0.05, 0.07, 0.15, m)  # powder tins
+	for corner: Vector2 in [Vector2(-1.08, -0.6), Vector2(1.08, -0.6), Vector2(-1.08, 0.6), Vector2(1.08, 0.6)]:
+		CharacterBuilder._box(body, Vector3(corner.x, 1.4, corner.y), Vector3(0.05, 2.8, 0.05), dark)
+	for k: int in 6:
+		CharacterBuilder._box(body, Vector3(-0.95 + 0.38 * float(k), 2.82, 0.0), Vector3(0.38, 0.05, 1.45), paint if k % 2 == 0 else white).rotation_degrees.x = -6.0
+	for d: int in 3:                              # feather dusters on the left post
+		CharacterBuilder._cyl(body, Vector3(-1.2, 1.5, -0.45 + 0.24 * float(d)), 0.012, 0.012, 0.5, _mat(Color("#8A5A32")))
+		CharacterBuilder._sphere(body, Vector3(-1.2, 1.15, -0.45 + 0.24 * float(d)), 0.09, _mat(hues[(d * 2) % hues.size()]), Vector3(1.0, 2.0, 1.0))
+	CharacterBuilder._cyl(body, Vector3(1.22, 1.35, -0.3), 0.06, 0.09, 0.6, _mat(Color("#F28C28")), Vector3(1.1, 0.0, 0.0))   # the blower
+	CharacterBuilder._box(body, Vector3(1.22, 1.5, 0.0), Vector3(0.2, 0.24, 0.26), _mat(Color("#F28C28")))
+	for b: int in 5:                              # balloons
+		var bp := Vector3(1.05 + 0.16 * float(b % 2), 2.25 + 0.2 * float(b), 0.75 + 0.14 * float((b * 2) % 3))
+		CharacterBuilder._sphere(body, bp, 0.15, _mat(hues[b % hues.size()]), Vector3(1.0, 1.2, 1.0))
+	CharacterBuilder._cyl(body, Vector3(1.1, 1.5, 0.8), 0.008, 0.008, 1.9, white)
+	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
+	for k2: int in 7:
+		CharacterBuilder._box(body, Vector3(-1.05 + 0.35 * float(k2), 2.7, -0.7), Vector3(0.07, 0.07, 0.07), bulb).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sign(body, Vector3(0.0, 3.25, -0.6), title, 50, col, 2.7)
+	_lamp(body, Vector3(0.0, 2.45, -0.5), Color("#FFE3A0"))
+	_collide(body, Vector3(0.0, 0.7, 0.05), Vector3(2.1, 1.4, 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -674,6 +718,8 @@ func open_place(place_id: String) -> bool:
 			return ui_node.open(roam, String(p["name"]), ShopData.GARAGE_SLOGAN, Garage.rows.bind(_bike_fn), _closes.bind(place_id))
 		"clothes":
 			return ui_node.open(roam, String(p["name"]), Outfits.T_SUB, Outfits.rows.bind(_roam_fn), _closes.bind(place_id))
+		"toys":
+			return ui_node.open(roam, String(p["name"]), PrankTools.T_SHOP_SUB, PrankTools.shop_rows, _closes.bind(place_id))
 		"booth":
 			return ui_node.open(roam, String(p["name"]), Outfits.T_BOOTH_SUB, Outfits.booth_rows.bind(_roam_fn), _closes.bind(place_id))
 	return ui_node.open(roam, String(p["name"]), T_FOOD_SUB, food_rows.bind(place_id), _closes.bind(place_id))
@@ -690,6 +736,16 @@ func _bike_fn() -> PlayerBike:
 
 func _roam_fn() -> Node:
 	return roam
+
+
+## The screenshot tool (tools/shots): puts the player at a place's counter, facing it.
+func shot_stand(place_id: String) -> void:
+	var s: Dictionary = place_all(roam).get(place_id, {})
+	var pl: Variant = roam.get("player")
+	if s.is_empty() or not (pl is Node3D):
+		return
+	var d: Vector3 = (s["pos"] as Vector3) - (s["front"] as Vector3)
+	(pl as Node3D).call("teleport", (s["front"] as Vector3) + Vector3(0.0, 0.1, 0.0), atan2(-d.x, -d.z))
 
 
 ## The rows of a food place.

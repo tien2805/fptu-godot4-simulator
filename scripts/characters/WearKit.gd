@@ -4,13 +4,14 @@
 # holds on a hero (the animator, the skeleton, the weapon pivots, the head) is rebuilt.
 #   - Body: the seven Quaternius bodies share one 62-bone rest pose per sex, so the skinned Body / Legs / Feet meshes of
 #     another body fit the hero's skeleton as they are ("m" / "f" of the spec name them, CharacterBuilder.BODIES_*).
-#     cut() re-dresses triangles by bone: skin on the arms becomes a sleeve ("arms"), cloth on the shoulders ("tank") and
-#     below the knee ("shorts") becomes skin. Cached per body part and cut.
+#     _cut() re-dresses the surface by bone, along a clean line: skin on the arms becomes a sleeve ("arms"), cloth on the
+#     arms ("tank") and below the knee ("shorts") becomes skin. Cached per body part and cut.
 #   - Props (vice style only, they need CharacterBuilder._body_fit): the outfit keys of _rig_torso_extras_ps2 (belt,
 #     badge, delivery box, seams), a see-through poncho whose hem flaps, a wrap skirt.
 #   - Head: the hats of PS2Head (nón lá, bucket, cap) and new ones (hood, wig, egg helmet), dark glasses, a mask, a
 #     cartoon mask. On the bike the rider's helmet stays on: hats are left out, except the egg helmet, which replaces it.
-# The spec is plain data (Outfits.look): {"m","f": body key, "shirt","collar","trousers","shoe","sole","inner","tie":
+# The spec is plain data (Outfits.look): {"m","f": body key, "m_legs","f_legs": the body the legs and
+# feet come from (default the same), "shirt","collar","trousers","shoe","sole","inner","tie":
 # colours ("#rrggbb", "floral:a", "dots:#base:#dot", "skin"), "arms","tank","shorts","badge","ship_box": bool, "seams",
 # "seam_color","belt","poncho","skirt": colours, "hat","hat_color","glasses","mask","mask_face"}.
 # No autoload identifiers here.
@@ -113,30 +114,10 @@ static func _dress_body(root: Node3D, model: Node3D, sk: Skeleton3D, rig: Dictio
 	for c: Node in sk.get_children():
 		if c is MeshInstance3D and (c as MeshInstance3D).skin != null:
 			_hide(c as Node3D, rec)
-	var ps: PackedScene = CharacterBuilder._body_scene(rel)
-	if ps == null:
-		return
-	var src: Node = ps.instantiate()
-	var ssk: Skeleton3D = src.find_child("Skeleton3D", true, false) as Skeleton3D
-	for c2: Node in ssk.get_children():
-		var smi := c2 as MeshInstance3D
-		if smi == null or not "_" in String(smi.name):
-			continue
-		var part: String = String(smi.name).get_slice("_", String(smi.name).get_slice_count("_") - 1)
-		if not part in ["Body", "Legs", "Feet"]:
-			continue
-		var cut: Dictionary = _cut(smi, ssk, "%s|%s|%s" % [rel, part, cut_key], part, spec)
-		var mi := MeshInstance3D.new()
-		mi.name = "Wear_" + part
-		mi.mesh = cut["mesh"]
-		mi.skin = smi.skin
-		var roles: Array = cut["roles"]
-		for si: int in roles.size():
-			mi.set_surface_override_material(si, o[String(roles[si])] as Material)
-		sk.add_child(mi)
-		mi.skeleton = NodePath("..")
-		(rec["added"] as Array[Node]).append(mi)
-	src.free()
+	var legs: String = String(table.get(String(spec.get("f_legs" if female else "m_legs", "")), rel))
+	_add_parts(sk, rel, ["Body"] if legs != rel else ["Body", "Legs", "Feet"], cut_key, spec, o, rec)
+	if legs != rel:
+		_add_parts(sk, legs, ["Legs", "Feet"], cut_key, spec, o, rec)
 	if not bool(root.get_meta("ps2_head", false)):
 		return
 	# the props: the hero's own (polo logo, backpack, lanyard) hide, the outfit's come from the same builder
@@ -164,7 +145,35 @@ static func _dress_body(root: Node3D, model: Node3D, sk: Skeleton3D, rig: Dictio
 				(rec["added"] as Array[Node]).append(c4)
 
 
-## The material per role of cut() plus the prop keys of _rig_torso_extras_ps2.
+## Adds the named parts of a body under the hero's skeleton, in the outfit's cloth.
+static func _add_parts(sk: Skeleton3D, rel: String, parts: Array, cut_key: String, spec: Dictionary, o: Dictionary, rec: Dictionary) -> void:
+	var ps: PackedScene = CharacterBuilder._body_scene(rel)
+	if ps == null:
+		return
+	var src: Node = ps.instantiate()
+	var ssk: Skeleton3D = src.find_child("Skeleton3D", true, false) as Skeleton3D
+	for c2: Node in ssk.get_children():
+		var smi := c2 as MeshInstance3D
+		if smi == null or not "_" in String(smi.name):
+			continue
+		var part: String = String(smi.name).get_slice("_", String(smi.name).get_slice_count("_") - 1)
+		if not part in parts:
+			continue
+		var cut: Dictionary = _cut(smi, ssk, "%s|%s|%s" % [rel, part, cut_key], part, spec)
+		var mi := MeshInstance3D.new()
+		mi.name = "Wear_" + part
+		mi.mesh = cut["mesh"]
+		mi.skin = smi.skin
+		var roles: Array = cut["roles"]
+		for si: int in roles.size():
+			mi.set_surface_override_material(si, o[String(roles[si])] as Material)
+		sk.add_child(mi)
+		mi.skeleton = NodePath("..")
+		(rec["added"] as Array[Node]).append(mi)
+	src.free()
+
+
+## The material per role of _cut() plus the prop keys of _rig_torso_extras_ps2.
 static func _outfit(root: Node3D, spec: Dictionary) -> Dictionary:
 	var shirt: String = String(spec.get("shirt", "#ECF0F1"))
 	var o: Dictionary = {
@@ -189,8 +198,7 @@ static func _outfit(root: Node3D, spec: Dictionary) -> Dictionary:
 	return o
 
 
-## The mesh of a body part with its triangles split by role. Vertex data stays shared per surface; only the index lists
-## split, so the skin weights and normals are the body's own.
+## The mesh of a body part with its triangles split by role (_split); an uncut surface keeps its own vertex data.
 static func _cut(smi: MeshInstance3D, ssk: Skeleton3D, key: String, part: String, spec: Dictionary) -> Dictionary:
 	if _cuts.has(key):
 		return _cuts[key]
@@ -245,18 +253,10 @@ static func _cut(smi: MeshInstance3D, ssk: Skeleton3D, key: String, part: String
 			other = "skin"
 		var keep := PackedInt32Array()
 		var moved := PackedInt32Array()
-		for t: int in range(0, idx.size(), 3):
-			var hits: int = 0
-			if other != "":
-				for c: int in 3:
-					var r: int = _region_of(idx[t + c], bones, weights, per, region)
-					if (part == "Legs" and r == 3) or (part == "Body" and (r == 1 or r == 2)):
-						hits += 1
-			for c2: int in 3:
-				if hits >= 2:
-					moved.append(idx[t + c2])
-				else:
-					keep.append(idx[t + c2])
+		if other == "":
+			keep = idx
+		else:
+			_split(arr, bones, weights, per, region, part == "Legs", keep, moved)
 		for pair: Array in [[keep, role], [moved, other]]:
 			if (pair[0] as PackedInt32Array).is_empty():
 				continue
@@ -274,16 +274,90 @@ static func _mat_name(mesh: Mesh, si: int) -> String:
 	return m.resource_name if m != null else ""
 
 
-## The region of the bone that pulls a vertex most.
-static func _region_of(v: int, bones: PackedInt32Array, weights: PackedFloat32Array, per: int, region: Array[int]) -> int:
-	var best: int = 0
-	var bw: float = -1.0
+## Splits the triangles of one surface along the line where half of the skin weight belongs to the arms (legs: the shins),
+## so a sleeve or a trouser leg ends in a clean edge. arr gains the vertices on that line (its arrays are replaced);
+## keep and moved receive the indices of the two sides.
+static func _split(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Array, per: int, region: Array[int], legs: bool,
+		keep: PackedInt32Array, moved: PackedInt32Array) -> void:
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+	var field := PackedFloat32Array()        # weight of the region - 0.5: positive = the re-dressed side
+	field.resize(vs.size())
+	for v: int in vs.size():
+		var w: float = -0.5
+		for k: int in per:
+			var b: int = bones[v * per + k]
+			var r: int = region[b] if b < region.size() else 0
+			if (legs and r == 3) or (not legs and (r == 1 or r == 2)):
+				w += weights[v * per + k]
+		field[v] = w if absf(w) > 0.001 else 0.001
+	var mids: Dictionary = {}                # edge -> the vertex on the line
+	for t: int in range(0, idx.size(), 3):
+		var tri: Array[int] = [idx[t], idx[t + 1], idx[t + 2]]
+		var up: int = int(field[tri[0]] > 0.0) + int(field[tri[1]] > 0.0) + int(field[tri[2]] > 0.0)
+		if up == 0 or up == 3:
+			for c: int in 3:
+				if up == 3:
+					moved.append(tri[c])
+				else:
+					keep.append(tri[c])
+			continue
+		var lone: int = 0                        # the corner alone on its side
+		for c2: int in 3:
+			if (field[tri[c2]] > 0.0) == (up == 1):
+				lone = c2
+		var a: int = tri[lone]
+		var b1: int = tri[(lone + 1) % 3]
+		var c1: int = tri[(lone + 2) % 3]
+		var m: Array[int] = []
+		for e: int in [b1, c1]:
+			var key := Vector2i(mini(a, e), maxi(a, e))
+			if not mids.has(key):
+				var p: int = key.x
+				var q: int = key.y
+				var f: float = field[p] / (field[p] - field[q])
+				mids[key] = vs.size()
+				vs.append(vs[p].lerp(vs[q], f))
+				ns.append(ns[p].lerp(ns[q], f).normalized())
+				if not uvs.is_empty():
+					uvs.append(uvs[p].lerp(uvs[q], f))
+				_mix_bones(bones, weights, per, p, q, f)
+			m.append(int(mids[key]))
+		var one: PackedInt32Array = PackedInt32Array([a, m[0], m[1]])
+		var two: PackedInt32Array = PackedInt32Array([m[0], b1, c1, m[0], c1, m[1]])
+		if field[a] > 0.0:
+			moved.append_array(one)
+			keep.append_array(two)
+		else:
+			keep.append_array(one)
+			moved.append_array(two)
+	for k2: int in arr.size():                 # only what the cloth shader reads (no tangents, no second UV)
+		arr[k2] = null
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	if not uvs.is_empty():
+		arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+	arr[Mesh.ARRAY_INDEX] = idx
+
+
+## Appends the skin weights of a point between the vertices p and q (its `per` strongest bones).
+static func _mix_bones(bones: PackedInt32Array, weights: PackedFloat32Array, per: int, p: int, q: int, f: float) -> void:
+	var sum: Dictionary = {}
 	for k: int in per:
-		var w: float = weights[v * per + k]
-		if w > bw:
-			bw = w
-			best = bones[v * per + k]
-	return region[best] if best < region.size() else 0
+		sum[bones[p * per + k]] = float(sum.get(bones[p * per + k], 0.0)) + weights[p * per + k] * (1.0 - f)
+		sum[bones[q * per + k]] = float(sum.get(bones[q * per + k], 0.0)) + weights[q * per + k] * f
+	var order: Array = sum.keys()
+	order.sort_custom(func(x: int, y: int) -> bool: return float(sum[x]) > float(sum[y]))
+	var total: float = 0.0
+	for i: int in mini(per, order.size()):
+		total += float(sum[order[i]])
+	for i2: int in per:
+		bones.append(int(order[i2]) if i2 < order.size() else 0)
+		weights.append(float(sum[order[i2]]) / maxf(total, 0.0001) if i2 < order.size() else 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +501,8 @@ static func _dress_head(rig: Dictionary, spec: Dictionary, bike: bool, rec: Dict
 		match hat:
 			"non_la":
 				PS2Head._build_non_la(fit)
+				fit.scale.y = 1.35                             # a taller cone than the crowd's, clear of his hair
+				fit.position.y = -0.35 * PS2Head.NON_LA_Y
 			"bucket":
 				PS2Head._build_bucket(fit, hc, w)
 			"cap":

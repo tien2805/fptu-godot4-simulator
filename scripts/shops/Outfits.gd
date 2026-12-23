@@ -63,18 +63,18 @@ const LIST: Dictionary = {
 	"outfit.ninja": {"name": "Ninja chống nắng", "price": 600,
 		"desc": "Áo chống nắng trùm mũ, khẩu trang, váy quấn. Không ai nhận ra bạn: người đi đường không mách bảo vệ nữa.",
 		"lines": ["Ninja kìa, né ra tụi bây!", "Kín mít vậy ai mà biết là ai."],
-		"look": {"m": "hoodie", "f": "casual", "shirt": "#F2A7C3", "trousers": "#4A3B4F", "arms": true, "skirt": "floral:b", "seams": "zip",
+		"look": {"m": "hoodie", "m_legs": "casual", "f": "casual", "shirt": "#F2A7C3", "trousers": "#4A3B4F", "arms": true, "skirt": "floral:b", "seams": "zip",
 			"hat": "hood", "hat_color": "#F2A7C3", "mask": "#2B2B33", "shoe": "#5B3A1E"},
 		"perk": {"no_snitch": true, "line": "người đi đường không mách bảo vệ"}},
 	"outfit.ba_lo": {"name": "Áo ba lỗ quần đùi hoa", "price": 400,
 		"desc": "Áo ba lỗ trắng, quần đùi hoa. Đồng phục mùa hè của mọi con hẻm.",
 		"lines": ["Mát ha, đi biển hả?", "Quần hoa của má ai vậy?"],
-		"look": {"m": "casual", "f": "casual", "shirt": "#F7F7F2", "trousers": "floral:a", "tank": true, "shorts": true,
+		"look": {"m": "casual", "m_legs": "hoodie", "f": "casual", "shirt": "#F7F7F2", "trousers": "floral:a", "tank": true, "shorts": true,
 			"shoe": "skin", "sole": "#3C7DD9"}},
 	"outfit.shipper": {"name": "Đồ shipper", "price": 600,
 		"desc": "Áo khoác xanh và thùng giao hàng. Bảo vệ cho vào tòa nhà để giao đồ, tiền giao hàng thêm 10 %.",
 		"lines": ["Đơn của em hả anh?", "Shipper ơi, để hàng ở sảnh giùm!"],
-		"look": {"m": "hoodie", "f": "casual", "shirt": "#1E8C4E", "trousers": "#2B2F3A", "arms": true, "ship_box": true, "seams": "zip"},
+		"look": {"m": "hoodie", "m_legs": "casual", "f": "casual", "shirt": "#1E8C4E", "trousers": "#2B2F3A", "arms": true, "ship_box": true, "seams": "zip"},
 		"perk": {"delivery_pay": 1.1, "line": "giao hàng được thêm 10 % tiền"}},
 	"outfit.bao_ve": {"name": "Đồ bảo vệ", "price": 800,
 		"desc": "Sơ mi bảo vệ, mũ có phù hiệu. Bảo vệ thật tưởng đồng nghiệp: một sao tan nhanh hơn 15 %.",
@@ -90,12 +90,12 @@ const LIST: Dictionary = {
 	"outfit.lo_academy": {"name": "Vest Lọ Academy", "price": 900, "lock": "ending",
 		"desc": "Vest trắng, sơ mi hồng, đúng mẫu thầy Lọ. Mặc cho vui, không dạy ai được điều gì.",
 		"lines": ["Khóa này học phí bao nhiêu vậy thầy?", "Trời, tưởng ông Lọ quay lại!"],
-		"look": {"m": "suit", "f": "formal", "shirt": "#F6F4EE", "trousers": "#F6F4EE", "inner": "#FF8FB8", "tie": "#C2185B", "arms": true,
+		"look": {"m": "suit", "f": "worker", "shirt": "#F6F4EE", "collar": "#FF8FB8", "trousers": "#F6F4EE", "inner": "#FF8FB8", "tie": "#C2185B", "arms": true,
 			"shoe": "#FFFFFF", "sole": "#D9D9D9"}},
 	"outfit.huyen_thoai": {"name": "Áo khoác Đại ca", "price": 0,
 		"desc": "Quà mốc 75 % của hồ sơ. Áo khoác đen viền vàng, đi tới đâu người ta nhường đường tới đó.",
 		"lines": ["Đại ca tới, đại ca tới!", "Áo này đâu có bán, phải lì mới có."],
-		"look": {"m": "hoodie", "f": "casual", "shirt": "#17171C", "trousers": "#22242C", "arms": true, "seams": "zip", "seam_color": "#E8B923",
+		"look": {"m": "hoodie", "m_legs": "casual", "f": "casual", "shirt": "#17171C", "trousers": "#22242C", "arms": true, "seams": "zip", "seam_color": "#E8B923",
 			"shoe": "#17171C", "sole": "#E8B923"}},
 }
 const HATS: Dictionary = {
@@ -222,22 +222,14 @@ static func buy(id: String, roam: Node = null) -> String:
 	var it: Dictionary = item(id)
 	if it.is_empty():
 		return ShopUI.T_EMPTY
-	if Progress.has(id):
-		return wear(slot_of(id), id, roam)
-	var p: int = int(it["price"])
-	if p <= 0:
-		return T_NOT_OWNED
-	var why: String = locked(id)
-	if why != "":
-		return why
-	if Progress.wallet() < p:
-		return ShopUI.T_SHORT
-	if not ShopUI.writable():
-		return ShopUI.T_NOSAVE
-	if not Progress.unlock(id) or not ShopUI.kept(id):
-		ShopUI.undo_unlock(id)
-		return ShopUI.T_NOSAVE
-	Progress.spend(p, T_REASON)
+	if not Progress.has(id):
+		if int(it["price"]) <= 0:
+			return T_NOT_OWNED
+		var why: String = locked(id)
+		if why == "":
+			why = ShopUI.buy_once(id, int(it["price"]), T_REASON)
+		if why != "":
+			return why
 	return wear(slot_of(id), id, roam)
 
 

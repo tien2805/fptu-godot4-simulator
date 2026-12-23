@@ -5,7 +5,7 @@
 #   BUFFS   id -> {name, secs, desc}; the numbers live in Perks.TABLE (rows "buff.<id>"), held by Buffs while they last
 #   GARAGE  [{id, name, price, kind ("tier", "underglow", "horn", "paint"), ...}] in the panel's order
 #   PLACES  [{id, name, kind ("food", "garage", "clothes", "booth", "toys"), at (a map Vector2 or a named anchor), sells, style}]
-#   Wave 11 (stream shops2): the clothes are Outfits.LIST / HATS, the toys ShopData.TOYS, the room's things DecorShop.ITEMS.
+#   Wave 11 (stream shops2): the clothes are Outfits.LIST / HATS, the toys PrankTools.TOOLS, the room's things DecorShop.ITEMS.
 # Shop names come from StreetNames (spec 18.3) and from nowhere else: name_ok() is checked by tests/test_shops.gd.
 # Buff values: no tuned number moves more than 10 % (spec 12.1 "capped at 10 % on tuned numbers", and the Perks cap of
 # 15 % with every source stacked), so the food buffs are +10 % (or -10 % damage taken, +10 max health) everywhere, and
@@ -123,6 +123,7 @@ const PLACES: Array[Dictionary] = [
 	# Wave 11 (spec 12.4, 12.5), after the others so the twelve old places keep their spots
 	{"id": "si_tuyen", "name": "Shop Đồ Si Tuyển", "kind": "clothes", "at": Vector2(3022.9, -391.6), "style": "clothes", "color": "#FF6FB5"},
 	{"id": "fitting_booth", "name": "Shop Đồ Si Tuyển", "kind": "booth", "at": Vector2(3568.0, -231.0), "style": "booth", "color": "#FF6FB5"},
+	{"id": "ba_tron", "name": "Sạp Đồ Chơi Ba Trợn", "kind": "toys", "at": Vector2(1962.7, -83.0), "style": "toys", "color": "#7CDB5A"},
 ]
 
 ## The driver's announcements on the bus card (spec 12.3), one picked per ride.

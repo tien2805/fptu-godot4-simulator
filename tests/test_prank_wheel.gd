@@ -12,6 +12,7 @@
 #            with the back turned, once per 3 minutes); Bó tay / Tấn are answered within 8 / 10 m; Vẫy gọi brings people
 #            over; Nằm ăn vạ gathers people who film; Ngủ gật makes people near tiptoe. A real clip emote (Bó tay) is refused
 #            until owned, plays its 1.8 s and gives the player his physics back.
+# Wave 11 (w11-shops2): six tools on the wheel; the four bought ones are tested in tests/test_prank_tools.gd.
 # Progress points at a TmpUser file (never the owner's user://).
 # Run:  bash tools/gdtest.sh tests/test_prank_wheel.gd
 extends SceneTree
@@ -148,7 +149,13 @@ func _wheel() -> void:
 	Progress.unlock("toy.banana", true)
 	Progress.unlock("toy.confetti", true)
 	pw.key_down()
-	_check(pw.wheel.is_enabled(0) and pw.wheel.is_enabled(1) and not pw.wheel.is_enabled(2), "owned tools light up, slot 3 stays Sắp có")
+	_check(pw.wheel.is_enabled(0) and pw.wheel.is_enabled(1) and not pw.wheel.is_enabled(2), "owned tools light up, the bought ones not yet")
+	var names: PackedStringArray = []
+	for s: Dictionary in pw.wheel.slots:
+		names.append(String(s["name"]))
+	_check(", ".join(names) == "Vỏ chuối, Pháo giấy, Súng nước, Chổi lông gà, Bột ngứa, Máy thổi lá, %s, %s" % [AllyPowers.T_LU, RadialWheel.SOON],
+		"six tools, Lu's whistle, one Sắp có (%s)" % ", ".join(names))
+	_check(String(pw.wheel.slots[2]["off_text"]) == PrankTools.T_HOW_SHOP, "a tool not bought says where to buy it")
 	_check(pw.key_up() and pw.tools.peels.size() == 1, "a tap drops a peel")
 	pw.key_down()
 	_check(not pw.key_up(), "the banana cools down 2 s")

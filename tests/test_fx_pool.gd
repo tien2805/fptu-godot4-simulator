@@ -12,7 +12,7 @@
 # Run: godot --headless --path . --script tests/test_fx_pool.gd
 extends SceneTree
 
-const MAX_PARTICLES: int = 860   # Wave 8 mischief: +80 for the two confetti emitters (spec 9.4: 2 x 40), was 800
+const MAX_PARTICLES: int = 1000   # Wave 8 mischief: +80 for the two confetti emitters (spec 9.4: 2 x 40), was 800; w11-shops2: +142 for the toys
 
 var done: bool = false
 var frame: int = 0
@@ -71,7 +71,7 @@ func _part_a() -> bool:
 		total += int(FxPool.KINDS[k]["budget"])
 		if not _check(_emitters(k).size() == pool.budget(k), "kind %s: %d emitters, budget %d" % [k, _emitters(k).size(), pool.budget(k)]):
 			return false
-	if not _check(FxPool.KINDS.size() == 11 and pool.emitter_count() == total and pool.get_child_count() == total, "emitter count %d / %d" % [pool.emitter_count(), total]):
+	if not _check(FxPool.KINDS.size() == 15 and pool.emitter_count() == total and pool.get_child_count() == total, "emitter count %d / %d" % [pool.emitter_count(), total]):
 		return false
 	for c: Node in pool.get_children():
 		if not _check(c is CPUParticles3D and not (c as CPUParticles3D).emitting and not (c as CPUParticles3D).local_coords, "emitter %s not an idle world-space CPUParticles3D" % c.name):

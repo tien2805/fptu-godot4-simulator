@@ -90,6 +90,20 @@ static func writable() -> bool:
 		and Progress.load_now() in ["ok", "recovered", "missing", "corrupt"]
 
 
+## A one-time purchase (w11-shops2: outfits, toys, the room's things): the wallet, a profile that can be saved, the unlock
+## read back from the file, then the spend. "" = bought, else why not (nothing spent, nothing unlocked).
+static func buy_once(id: String, p: int, reason: String) -> String:
+	if Progress.wallet() < p:
+		return T_SHORT
+	if not writable():
+		return T_NOSAVE
+	if not Progress.unlock(id) or not kept(id):
+		undo_unlock(id)
+		return T_NOSAVE
+	Progress.spend(p, reason)
+	return ""
+
+
 ## Undoes an unlock that did not reach the disk: Progress.unlock keeps the key in memory when its write fails, and the
 ## next good write of anything would save it for free. Progress has no lock(): the key goes from its ConfigFile, then
 ## one more write (best effort) so the disk agrees.

@@ -96,7 +96,7 @@ func _fronts() -> void:
 			before[k] += sa[k]
 			after[k] += sb[k]
 		after["ranged"] += sb["ranged"]
-	print("  the 12 fronts: %d draw calls, %d shadow-casting, %d nodes before; %d, %d, %d after; %d shared materials" % [
+	print("  the fronts: %d draw calls, %d shadow-casting, %d nodes before; %d, %d, %d after; %d shared materials" % [
 		before["draws"], before["shadow"], before["nodes"], after["draws"], after["shadow"], after["nodes"], mats.size()])
 	_check(after["draws"] * 3 <= before["draws"] and after["shadow"] * 4 <= before["shadow"],
 		"the fronts cost a third of the draws or less, a quarter of the shadow draws or less")
@@ -114,7 +114,7 @@ func _data() -> void:
 			price_ok = false
 	_check(price_ok, "every dish costs 5 to 50 Cóc Vàng")
 	var food: int = 0
-	var garage: int = 0
+	var kinds: Dictionary = {}
 	var sold: Dictionary = {}
 	var names_ok: bool = true
 	for p: Dictionary in ShopData.PLACES:
@@ -122,12 +122,13 @@ func _data() -> void:
 			food += 1
 			for d: Variant in p["sells"]:
 				sold[String(d)] = true
-		else:
-			garage += 1
+		kinds[p["kind"]] = int(kinds.get(p["kind"], 0)) + 1
 		if not ShopData.name_ok(String(p["name"])):
 			names_ok = false
 			print("    not a StreetNames name: ", p["name"])
-	_check(food == 10 and garage == 2, "ten food places and two garage branches")
+	_check(food == 10 and kinds["garage"] == 2, "ten food places and two garage branches")
+	_check(kinds.get("clothes", 0) == 1 and kinds.get("booth", 0) == 1 and kinds.get("toys", 0) == 1 and ShopData.PLACES.size() == 15,
+		"Wave 11: the clothes shop, its booth and the toy stall")
 	_check(sold.size() == 13, "every dish is sold somewhere (%d)" % sold.size())
 	_check(names_ok, "every shop name comes from StreetNames")
 	var tiers: int = 0
@@ -154,7 +155,7 @@ func _data() -> void:
 			rows_ok = false
 	_check(rows_ok, "every buff and every tier has its Perks.TABLE row")
 	var dots: PackedStringArray = []
-	for f: String in ["ShopData", "ShopHost", "ShopUI", "Buffs", "BusStops", "Garage"]:
+	for f: String in ["ShopData", "ShopHost", "ShopUI", "Buffs", "BusStops", "Garage", "Outfits"]:
 		var t: String = FileAccess.get_file_as_string("res://scripts/shops/%s.gd" % f)
 		if t.find("…") >= 0:
 			dots.append(f)
@@ -415,6 +416,13 @@ func _world() -> void:
 	_check(host.hong_pin is Vector2 and line == (ShopHost.T_HONG_CARD_MAP if host.pin_on_map(host.hong_pin) else ShopHost.T_HONG_CARD),
 		"Trà đá's \"Hóng chuyện\" pins a lost card and says where it really is (%s)" % ("map" if host.pin_on_map(host.hong_pin) else "radar only"))
 	_check(not ShopHost.T_HONG_CARD.contains("bản đồ"), "the radar-only text does not promise the map")
+	# Wave 11: the clothes shop, the booth and the toy stall
+	for w11: Array in [["si_tuyen", "Ghé Shop Đồ Si Tuyển", 16], ["fitting_booth", "Vào phòng thử đồ", 17], ["ba_tron", "Ghé Sạp Đồ Chơi Ba Trợn", 4]]:
+		var sp: Dictionary = spots[w11[0]]
+		pl.global_position = (sp["front"] as Vector3) + Vector3(0.0, 0.1, 0.0)
+		_check(String(Interact.best(sp["front"], false, fr).get("label", "")) == String(w11[1]), "[E] %s" % w11[1])
+		_check(host.open_place(w11[0]) and ui.rows.size() == int(w11[2]), "its panel lists %d rows (%d)" % [w11[2], ui.rows.size()])
+		ui.close()
 	# the garage panel
 	pl.global_position = (gg["front"] as Vector3) + Vector3(0.0, 0.1, 0.0)
 	_check(host.open_place("garage_corridor") and ui.rows.size() > 9, "the garage panel lists the lines and the looks")
