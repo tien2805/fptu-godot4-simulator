@@ -47,7 +47,8 @@ func _initialize() -> void:
 	root.add_child(stage)
 	# (through the instance: the stage's class uses the GameFX autoload, so a --script test cannot name the class itself)
 	Difficulty.set_easy(true)
-	# Wave 9 fix round: free play keeps the old tuning (tells x1.0, five cheats); the interim levels apply in a class
+	# Free play is the old mixed exam (tells x1.0, five cheats of six), with longer waits between two tells since Wave 11
+	# (SHIFTS[0]["gap"], decided by the integrator: Thường stays hard there too); the five shifts are for a class
 	_check(int(stage.call("max_photos")) == 10 and is_equal_approx(float(stage.call("tell_scale")), 1.3), "Dễ: 10 photos, tells 30 % longer")
 	Difficulty.set_easy(false)
 	_check(int(stage.call("max_photos")) == 8 and is_equal_approx(float(stage.call("tell_scale")), 1.0), "Thường free play: 8 photos, tells unchanged")
