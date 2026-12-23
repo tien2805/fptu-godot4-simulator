@@ -1083,7 +1083,8 @@ func op_feats_card(_s: Dictionary, beat: String, stats: Dictionary, rewound: boo
 	if rewound:
 		var none := func() -> bool: return true
 		c.actions = [{"key": "Enter", "label": StoryRankCard.T_GO_ON, "fn": Callable()},
-			{"key": "R", "label": StoryRankCard.T_AGAIN, "instead": true, "fn": none}, {"key": "V", "label": StoryRankCard.T_BACK, "instead": true, "fn": none}]
+			{"key": "L", "label": StoryRankCard.T_AGAIN, "ask": StoryRankCard.T_ASK_AGAIN, "instead": true, "fn": none},
+			{"key": "V", "label": StoryRankCard.T_BACK, "ask": StoryRankCard.T_ASK_BACK, "instead": true, "fn": none}]
 	t.scene.add_child(c)
 	extras.append(c)
 	for i: int in range(120):

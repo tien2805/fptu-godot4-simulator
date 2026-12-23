@@ -9,7 +9,8 @@
 #      reach Feats.record; the card's lines name the new, the owned and the missing ones; an old profile has none.
 #   D  d4_escape through StoryDirector.on_horror_result; CHỌN CẢNH reads "Thành tích 2/3".
 #   E  the rewind card: actions only while the backup is further in the story; CHƠI LẠI rewinds to the same beat, QUAY VỀ
-#      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does.
+#      TIẾN ĐỘ puts the real progress back (a round trip), neither emits `closed`; a refused action does. Both ask first,
+#      by key and by button; the reload key [R] does nothing (review S1).
 #   F  the "before rewind" backup belongs to one story (review B1): another story's is never offered or restored, new_story
 #      and a rewind that needs its place move it to the dated folder; saves from before the story ids.
 #   G  the real progress survives every order of rewinds, replays and restarts (reviews B2, M6): a poorer run to the same
@@ -312,6 +313,47 @@ func _card() -> StoryRankCard:
 	return c
 
 
+func _tap(c: StoryRankCard, code: Key) -> void:
+	for down: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.pressed = down
+		c._input(ev)
+
+
+func _wait(s: float) -> void:
+	await create_timer(s, true, false, true).timeout
+
+
+## Review S1: CHƠI LẠI and QUAY VỀ need a second press; [R] (reload) does nothing.
+func _asks_first() -> void:
+	StoryChapters.rewind(sd, "d1_brawl")
+	var c: StoryRankCard = _card()
+	for t: String in c.texts():
+		_check(plain(t) or t in ["", " "], "plain: " + t)
+	await _wait(StoryRankCard.ARM_S + 0.05)
+	sd.set("last_nav", "")
+	_tap(c, KEY_R)
+	_check(c.is_open and c.asking == "" and String(sd.get("last_nav")) == "", "[R], the reload key, does nothing")
+	_tap(c, KEY_L)
+	_tap(c, KEY_L)
+	_check(c.is_open and c.asking == "L" and String(sd.get("last_nav")) == "", "[L] twice at once only asks")
+	_check(c.ask_label.text == StoryRankCard.T_ASK_AGAIN and (c.action_buttons["L"] as Button).text == "[L] BẤM LẦN NỮA", "the question is on the card")
+	await _wait(StoryRankCard.ASK_GAP_S + 0.05)
+	_tap(c, KEY_V)
+	_check(c.is_open and c.asking == "V" and (c.action_buttons["L"] as Button).text == "[L] CHƠI LẠI" and c.ask_label.text == StoryRankCard.T_ASK_BACK, "another key asks its own question")
+	await _wait(StoryRankCard.ASK_GAP_S + 0.05)
+	(c.action_buttons["V"] as Button).pressed.emit()
+	_check(not c.is_open and String(sd.get("step")) == "d2_drift" and not StoryChapters.has_backup(sd), "the second press goes back")
+	StoryChapters.rewind(sd, "d1_brawl")
+	var c2: StoryRankCard = _card()
+	await _wait(StoryRankCard.ARM_S + 0.05)
+	_tap(c2, KEY_V)
+	_tap(c2, KEY_ENTER)
+	_check(not c2.is_open and c2.acted == "Enter" and int(c2.get_meta("closed")) == 1 and StoryChapters.has_backup(sd), "[Enter] goes on without asking")
+	StoryChapters.restore_backup(sd)
+
+
 func _part_e() -> void:
 	print("  [part] E the rewind card")
 	sd.call("new_story", {"female": false, "name": "Khoa", "variant": 0, "hair_style": "short", "hair_color": 0, "skin": 1})
@@ -321,10 +363,10 @@ func _part_e() -> void:
 	_check(StoryChapters.rewind(sd, "d1_brawl") and String(sd.get("step")) == "d1_brawl", "rewound from d2_drift to d1_brawl")
 	var a: Array = StoryRankCard.rewind_actions(sd, "d1_brawl")
 	var keys: Array = a.map(func(x: Dictionary) -> String: return "%s %s" % [x["key"], x["label"]])
-	_check(keys == ["Enter TIẾP TỤC", "R CHƠI LẠI", "V QUAY VỀ TIẾN ĐỘ"], "the three actions (%s)" % str(keys))
+	_check(keys == ["Enter TIẾP TỤC", "L CHƠI LẠI", "V QUAY VỀ TIẾN ĐỘ"], "the three actions (%s)" % str(keys))
 	var c1: StoryRankCard = _card()
 	sd.set("last_nav", "")
-	_check(c1.run_action("R") and int(c1.get_meta("closed")) == 0 and String(sd.get("step")) == "d1_brawl" and String(sd.get("last_nav")) == "roam",
+	_check(c1.run_action("L") and int(c1.get_meta("closed")) == 0 and String(sd.get("step")) == "d1_brawl" and String(sd.get("last_nav")) == "roam",
 		"CHƠI LẠI: the same beat again, the mission's done never fires")
 	_check(StoryChapters.has_backup(sd), "the real progress is still backed up")
 	var c2: StoryRankCard = _card()
@@ -339,6 +381,7 @@ func _part_e() -> void:
 	c4.closed.connect(func() -> void: n4[0] += 1)
 	root.add_child(c4)
 	_check(c4.run_action("V") and n4[0] == 1, "a refused action goes on like TIẾP TỤC")
+	await _asks_first()
 	# the story caught up with the backup: no offer
 	StoryChapters.rewind(sd, "d1_brawl")
 	_walk("d2_bridge")
