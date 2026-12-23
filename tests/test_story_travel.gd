@@ -576,7 +576,7 @@ func _part_g() -> void:
 	_check(rc.said == 2 and sr.toast_label.text.begins_with("Tèo: ") and sr.toast_typer.body == String(RideCalls.CALLS[0]["lines"][1][1]), "then the hero answers")
 	# a mission HUD: the call is over, nothing queued
 	var holder := Node.new()
-	root.add_child(holder)
+	fr.add_child(holder)
 	HudSlots.hold(holder)
 	sr.set("_toast_t", 0.0)
 	sr.toast_panel.visible = false
