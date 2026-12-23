@@ -52,30 +52,31 @@ const STAGE_TIME: float = 90.0
 const MAX_PHOTOS: int = 8
 const MAX_PHOTOS_EASY: int = 10
 const TELL_SCALE_EASY: float = 1.3
+const GAP_EASY: float = 0.45                # Dễ: the cheats show themselves more often
 const CCTV_S: float = 20.0
 const CCTV_S_EASY: float = 30.0
 const REP_WRONG: int = 35
 const REP_DECOY: int = 70                   # the decoy costs double
 const REP_FORCED: int = 10                  # a real cheat booked without a photo
 ## The shifts (index = shift(); 0 = free play). "tells": the kinds dealt, "starts": the exam second each of them wakes up
-## (empty: the kind's own TELL_INFO start), "swap": two students in each other's seats, "typo": one wrong digit on the seat
+## (empty: the kind's own TELL_INFO start), "gap": the factor on the wait between two tells of a cheat, "swap": two students in each other's seats, "typo": one wrong digit on the seat
 ## list, "decoy": the student who acts guilty, "rule": the sheet's new line.
 const SHIFTS: Array[Dictionary] = [
-	{"desks": 16, "need": 5, "scale": 1.0, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH],
+	{"desks": 16, "need": 5, "scale": 1.0, "gap": 1.65, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH],
 		"starts": [], "swap": false, "typo": false, "decoy": false, "rule": "Đủ mọi thủ đoạn, đủ mọi lý do."},
-	{"desks": 12, "need": 5, "scale": 1.3, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB],
-		"starts": [0.0, 0.0, 12.0, 26.0, 40.0], "swap": false, "typo": false, "decoy": false,
+	{"desks": 12, "need": 5, "scale": 1.3, "gap": 2.2, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB],
+		"starts": [0.0, 4.0, 18.0, 34.0, 50.0], "swap": false, "typo": false, "decoy": false,
 		"rule": "Màn hình chớp XANH LÁ là Alt+Tab ra ngoài EOS."},
-	{"desks": 16, "need": 5, "scale": 1.15, "tells": [Tell.PHONE, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
-		"starts": [0.0, 0.0, 10.0, 20.0, 30.0, 40.0], "swap": false, "typo": false, "decoy": false,
+	{"desks": 16, "need": 5, "scale": 1.15, "gap": 2.6, "tells": [Tell.PHONE, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
+		"starts": [0.0, 4.0, 15.0, 28.0, 40.0, 52.0], "swap": false, "typo": false, "decoy": false,
 		"rule": "Cúi đầu, gầm bàn sáng XANH DƯƠNG là điện thoại."},
-	{"desks": 16, "need": 5, "scale": 1.0, "tells": [Tell.EARBUD, Tell.WATCH, Tell.ALT_TAB, Tell.WATCH, Tell.EARBUD, Tell.PHONE],
+	{"desks": 16, "need": 5, "scale": 1.0, "gap": 1.5, "tells": [Tell.EARBUD, Tell.WATCH, Tell.ALT_TAB, Tell.WATCH, Tell.EARBUD, Tell.PHONE],
 		"starts": [0.0, 4.0, 8.0, 18.0, 28.0, 38.0], "swap": false, "typo": false, "decoy": false,
 		"rule": "Tay che tai có đốm sáng: tai nghe. Cổ tay sáng xanh: Táo Cắn Dở."},
-	{"desks": 16, "need": 6, "scale": 0.9, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
+	{"desks": 16, "need": 6, "scale": 0.9, "gap": 1.45, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
 		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": false,
 		"rule": "Đổi chỗ: thẻ lệch CẢ tên lẫn mã so với danh sách, bấm [Q] khi soi. Lệch một số là lỗi gõ máy."},
-	{"desks": 16, "need": 6, "scale": 0.8, "tells": [Tell.WATCH, Tell.EARBUD, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
+	{"desks": 16, "need": 6, "scale": 0.8, "gap": 1.35, "tells": [Tell.WATCH, Tell.EARBUD, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
 		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": true,
 		"rule": "Có một em nhìn rất gian mà oan. Đọc kỹ ảnh trước khi ký: bắt oan em này mất gấp đôi uy tín."}
 ]
@@ -234,9 +235,9 @@ static func tell_scale() -> float:
 	return float(rules()["scale"]) * float(Difficulty.pick(1.0, TELL_SCALE_EASY))
 
 
-## Cheats to book.
+## Cheats to book: the shift's number, one fewer on Dễ in the two swap shifts.
 static func need_caught() -> int:
-	return int(rules()["need"])
+	return int(rules()["need"]) - (1 if Difficulty.easy and bool(rules()["swap"]) else 0)
 
 
 ## Played as a class level (not the story beat, not free play).
@@ -1208,7 +1209,7 @@ func _update_tells(delta: float, elapsed: float) -> void:
 			if float(st["tell_left"]) <= 0.0:
 				st["tell_active"] = false
 				var gap: Array = TELL_INFO[kind]["gap"]
-				st["next_tell"] = elapsed + rng.randf_range(float(gap[0]), float(gap[1]))
+				st["next_tell"] = elapsed + rng.randf_range(float(gap[0]), float(gap[1])) * float(rules()["gap"]) * float(Difficulty.pick(1.0, GAP_EASY))
 				if not sim:
 					_set_tell_visual(st, false)
 		elif elapsed >= float(st["next_tell"]):
