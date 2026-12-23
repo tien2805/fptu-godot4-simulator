@@ -84,6 +84,8 @@ const SHIFTS: Array[Dictionary] = [
 const PHOTO_KEY: Key = KEY_F
 const T_PHOTO: String = "[F]"
 const INSPECT_RANGE: float = 3.2
+## The hint and the prompt fit between the two 270-280 px columns, so an open rule sheet never pushes them up the screen.
+const BOTTOM_W: float = 676.0
 const TELL_INFO: Dictionary = {
 	Tell.ALT_TAB: {"name": "Alt+Tab giấu tài liệu", "rule": "Điều 1: Mở ứng dụng ngoài EOS", "dur": 1.5, "gap": [5.0, 8.0], "start": 0.0,
 		"short": "Alt+Tab", "line": "Mở tài liệu, chớp mắt là về lại bài thi. Màn hình thì không biết nói dối."},
@@ -802,10 +804,11 @@ func _build_hud_extras() -> void:
 	evidence_label = GameFX.make_label(_no_evidence_text(), 13, Color("#DFE6E9"), HORIZONTAL_ALIGNMENT_LEFT)
 	vb.add_child(evidence_label)
 
-	var hint_panel: PanelContainer = _slot_panel(HudSlots.BOTTOM_CENTER, 0, Color("#BDC3C7"), 760.0)
+	var hint_panel: PanelContainer = _slot_panel(HudSlots.BOTTOM_CENTER, 0, Color("#BDC3C7"), BOTTOM_W)
 	hint_label = GameFX.make_label("[WASD] đi tuần · [C] CCTV · %s chụp bằng chứng · [E] soi máy & lập biên bản · [Tab] phiếu coi thi" % T_PHOTO, 13, Color("#BDC3C7"))
 	hint_panel.add_child(hint_label)
-	prompt_panel.custom_minimum_size = Vector2(760.0, 52.0)
+	prompt_panel.custom_minimum_size = Vector2(BOTTOM_W, 52.0)
+	prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # a long text grows upwards, never sideways
 	HudSlots.claim(prompt_panel, HudSlots.BOTTOM_CENTER, 1, {"fit": true})
 
 	swap_btn = Button.new()
@@ -841,7 +844,8 @@ func _build_hud_extras() -> void:
 	hud.add_child(stamp_label)
 
 
-## The rule sheet [Tab]: the shift's numbers, its rules (the new one lit), and from shift 4 the seat list.
+## The rule sheet [Tab]: the shift's numbers, its rules (the new one lit), and from shift 4 the seat list. With the list
+## there is room for the rules that belong to it only: the tells of shifts 1 to 3 are known by then.
 func _fill_sheet() -> void:
 	for c: Node in sheet_box.get_children():
 		c.queue_free()
@@ -851,7 +855,7 @@ func _fill_sheet() -> void:
 	sheet_box.add_child(GameFX.make_label("PHIẾU COI THI" + (" · CA %d" % n if classed() else "") + "  [Tab]", 16, Color("#8FF6FF")))
 	sheet_box.add_child(GameFX.make_label("Bắt %d em · %d ảnh · CCTV %d giây" % [need_caught(), max_photos(), int(cctv_max())], 13, GameFX.FPT_YELLOW, HORIZONTAL_ALIGNMENT_LEFT))
 	for i: int in range(1, SHIFTS.size()):
-		if (n == 0 and i <= 3) or i <= n:
+		if (n == 0 and i <= 3) or (i <= n and (n < 4 or i >= 4)):
 			sheet_box.add_child(GameFX.make_label(("MỚI: " if i == n and n > 1 else "- ") + String(SHIFTS[i]["rule"]), 13, Color.WHITE if i == n or n == 0 else grey, HORIZONTAL_ALIGNMENT_LEFT))
 	sheet_box.add_child(GameFX.make_label("Bắt oan: -%d uy tín, cả phòng quay lại nhìn." % REP_WRONG, 13, Color("#FF7675"), HORIZONTAL_ALIGNMENT_LEFT))
 	if bool(rules()["swap"]):
@@ -1133,9 +1137,8 @@ func _update_proximity() -> void:
 		if best == -1:
 			prompt_panel.visible = false
 		else:
-			var st: Dictionary = stations[best]
 			prompt_panel.visible = true
-			prompt_label.text = "MÁY %02d (%s) – %s CHỤP BẰNG CHỨNG · [E] SOI & LẬP BIÊN BẢN%s" % [best + 1, _tag_text(st), T_PHOTO, (" · ĐÃ LẬP BIÊN BẢN" if st["booked"] else "")]
+			prompt_label.text = _desk_prompt(best, false)
 		_mark_seat(best)
 
 func _update_cctv_hover() -> void:
@@ -1156,10 +1159,21 @@ func _update_cctv_hover() -> void:
 	if best != -1:
 		cctv_marker.global_position = (stations[best]["node"] as Node3D).global_position + Vector3(0, 0.2, 0.3)
 		prompt_panel.visible = true
-		prompt_label.text = "CCTV → MÁY %02d (%s): %s / CHUỘT TRÁI CHỤP · [E] SOI" % [best + 1, _tag_text(stations[best]), T_PHOTO]
+		prompt_label.text = _desk_prompt(best, true)
 		_mark_seat(best)
 	else:
 		prompt_panel.visible = false
+
+## The prompt of desk `idx`: one line of BOTTOM_W, so the swap shifts (a longer tag) say it shorter.
+func _desk_prompt(idx: int, cctv: bool) -> String:
+	var st: Dictionary = stations[idx]
+	var who: String = "MÁY %02d (%s)" % [idx + 1, _tag_text(st)]
+	if st["booked"]:
+		return who + " · ĐÃ LẬP BIÊN BẢN"
+	if cctv:
+		return "CCTV → %s: %s / CHUỘT TRÁI CHỤP · [E] SOI" % [who, T_PHOTO]
+	return "%s – %s %s · [E] SOI & LẬP BIÊN BẢN" % [who, T_PHOTO, "CHỤP" if bool(rules()["swap"]) else "CHỤP BẰNG CHỨNG"]
+
 
 ## What the name tag on the desk says (the code only where the seat list matters).
 func _tag_text(st: Dictionary) -> String:

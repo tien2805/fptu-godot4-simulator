@@ -355,6 +355,31 @@ func _payoff_checks() -> void:
 	await _payoff_over()
 
 
+## Fix round S1: the sheet open next to a desk, on foot and in the CCTV view, the photo log full: nothing covers anything,
+## the bottom panels stay at the bottom, and every desk's prompt is one line.
+func _layouts(lv: int) -> void:
+	await _shift(lv)
+	for i: int in int(stage.max_photos()):
+		stage._take_photo(i)
+	var h: float = root.get_visible_rect().size.y
+	for cctv: bool in [false, true]:
+		if cctv:
+			stage._toggle_cctv()
+		var where: String = "shift %d, %s" % [lv, "CCTV" if cctv else "on foot"]
+		for i: int in (stage.stations as Array).size():
+			for booked: bool in [false, true]:
+				stage.stations[i]["booked"] = booked
+				stage.prompt_label.text = stage._desk_prompt(i, cctv)
+				stage.prompt_panel.visible = true
+				HudSlots.layout_now()
+				_check((stage.prompt_label as Label).get_line_count() == 1, "%s: a one-line prompt (%s)" % [where, stage.prompt_label.text])
+			stage.stations[i]["booked"] = false
+		_check((stage.sheet as Control).visible and HudSlots.problems().is_empty(), "%s, the sheet open: no HUD piece covers another: %s" % [where, str(HudSlots.problems())])
+		for c: Control in [stage.prompt_panel, stage.hint_label.get_parent()]:
+			_check(HudSlots.rect_of(c).position.y > h * 0.75, "%s: %s stays at the bottom %s" % [where, c.name, str(HudSlots.rect_of(c))])
+	stage._toggle_cctv()
+
+
 func _hud_checks() -> void:
 	await _shift(2)
 	_check((stage.sheet as Control).visible, "the sheet is open at the start")
@@ -364,6 +389,9 @@ func _hud_checks() -> void:
 	_check((stage.sheet as Control).visible, "[Tab] opens it")
 	HudSlots.layout_now()
 	_check(HudSlots.problems().is_empty(), "the exam's HUD pieces never cover each other: %s" % str(HudSlots.problems()))
+	for lv: int in range(0, 6):
+		await _layouts(lv)
+	await _shift(2)
 	await _press(KEY_C)
 	_check(stage.is_cctv and (stage.cctv_panel as Control).visible, "[C] opens the CCTV")
 	stage.cctv_left = 0.001
