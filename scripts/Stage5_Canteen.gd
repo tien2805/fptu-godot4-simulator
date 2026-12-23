@@ -55,6 +55,7 @@ const WALK_SPEED_FREE: float = 4.6
 const CAREFUL_K: float = 0.5             # [Shift]: this much of the carrying speed
 const HALL_HALF: Vector2 = Vector2(14.5, 11.0)
 const BOARD_MAX: int = 3                 # tickets open at once
+const HOLD_S: float = 4.0                # the shift's clocks wait for the first key, this long at most
 
 ## The five levels. tickets, time (s), walkers, soup (the soup ticket is in), notes (tickets with a note), stack (trays
 ## carried at once), vip (Mr.T), patience (the first three tickets' clocks, s), next_patience (every later ticket's).
@@ -188,6 +189,7 @@ var free_left: int = 0
 var score_phase1: int = 0
 var npcs: Array[Dictionary] = []
 var friends: Dictionary = {}             # table number -> {"root", "person", "label"}
+var hold: float = 0.0
 var _open_t: float = 0.0
 var _cut_t: float = 0.0
 var _rushed: bool = false
@@ -351,6 +353,7 @@ func start_session() -> void:
 	has_won = false
 	phase = Phase.SERVE
 	time_left = serve_time()
+	hold = HOLD_S
 	free_left = StageShell.free_misses()
 	for e: Dictionary in carry:
 		_free_node(e.get("node"))
@@ -973,7 +976,7 @@ func _refresh_mission() -> void:
 	match phase:
 		Phase.SERVE:
 			mission_label.text = "CA TRƯA CẤP %d · giao %d/%d · còn %ds%s%s" % [StageShell.level(), orders_done, queue.size(), int(ceil(maxf(0.0, time_left))),
-				" · chuỗi boa x%d" % chain if chain > 1 else "", " · mất %d phiếu" % lost if lost > 0 else ""]
+				" · chuỗi boa x%d" % chain if chain > 1 else "", " · mất %d/%d phiếu" % [lost, lost_allowed()]]
 		Phase.TO_SHOP:
 			mission_label.text = "XONG CA! Ghé Cóc Mart (bên phải) bấm [E] mua đồ ăn · còn %ds" % int(ceil(maxf(0.0, time_left)))
 
@@ -986,6 +989,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var digit: int = TypingCore.digit_key(event, _held)
 	if is_stage_ended:
 		return
+	if event.is_pressed() and not event.is_echo():
+		hold = 0.0
 	if digit >= 0:
 		_number(digit)
 		return
@@ -1478,6 +1483,8 @@ func _process(delta: float) -> void:
 			if _cut_t > 0.0:
 				_vip_cut(delta)
 				return
+			if hold > 0.0 and _holding(delta):
+				return
 			time_left -= delta
 			_process_walk(delta)
 			_process_npcs(delta)
@@ -1503,6 +1510,19 @@ func _process(delta: float) -> void:
 			shop_timer_bar.value = time_left / shop_len * 100.0
 			if time_left <= 0.0:
 				_fail_stage("HẾT GIỜ! Thu ngân Cóc Mart: \"Em ơi 13:00 vào lớp rồi, tính tiền chưa?\"")
+
+
+## The start of the shift: time to read the line and the board. A key, a step (a direction already held) or a bot ends it.
+func _holding(delta: float) -> bool:
+	hold = hold - delta if bot.is_empty() else 0.0
+	if hold <= 0.0:
+		return false
+	_process_walk(delta)
+	_process_npcs(delta)
+	_update_camera(delta)
+	if Vector2(player.velocity.x, player.velocity.z).length() > 0.1:
+		hold = 0.0
+	return true
 
 
 ## Mr.T comes to his table: the camera shows him and every clock stands still.
@@ -1863,6 +1883,7 @@ func restart_at(n: int, sd: int = 5) -> void:
 	StageShell.force_level = n
 	rng.seed = sd
 	start_session()
+	hold = 0.0
 
 
 ## Tools (tools/shots): one posed moment: "choice" the noted trays, "vip" Mr.T sits down, "stack" two trays, "card".

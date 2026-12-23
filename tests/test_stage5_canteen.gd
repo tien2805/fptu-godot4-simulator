@@ -56,6 +56,7 @@ func _run() -> void:
 	_notes_and_stack()
 	_tickets()
 	_way()
+	_hold()
 	_shop()
 	_digit_keys()
 	await _keys()
@@ -253,6 +254,26 @@ func _way() -> void:
 		_check((st.get("prompt_label") as Label).text.contains(side) and (((st.get("board_rows") as Array)[0] as Dictionary)["note"] as Label).text.contains(side), "table %d: the line and the board say %s" % [no, side])
 	_steps(90)
 	_check((st.get("camera") as Camera3D).is_position_in_frustum(p.global_position + Vector3(0.0, 0.1, 2.8)), "with a tray the camera shows 2.8 m of the way back (1.2 m without)")
+
+
+## The clocks wait for the first key, 4 s at most; the mission line says how many tickets may be lost.
+func _hold() -> void:
+	for with_key: bool in [true, false]:
+		st.call("start_session")
+		var left: float = st.get("time_left")
+		var t: Dictionary = (st.get("board") as Array)[0]
+		_steps(120)
+		_check(is_equal_approx(left, float(st.get("time_left"))) and is_equal_approx(float(t["left"]), float(t["patience"])), "2 s without a key: no clock has moved")
+		if with_key:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = KEY_E
+			ev.pressed = true
+			st.call("_unhandled_input", ev)
+			_steps(2)
+		else:
+			_steps(130)
+		_check(float(st.get("time_left")) < left and float(t["left"]) < float(t["patience"]), "the clocks run %s" % ("from the first key" if with_key else "after 4 s"))
+	_check((st.get("mission_label") as Label).text.contains("mất 0/%d phiếu" % int(st.call("lost_allowed"))), "the mission line: %s" % (st.get("mission_label") as Label).text)
 
 
 func _shop() -> void:
