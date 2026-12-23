@@ -333,6 +333,10 @@ func _page() -> void:
 	for n: Node in box.get_children():
 		if n is Label:
 			text += (n as Label).text + "\n"
+	var hints: int = 0
+	for i: int in PhotoSpots.SPOTS.size():
+		hints += int(text.contains(PhotoSpots.T_AREA % String(PhotoSpots.SPOTS[i]["area"])))
+	_check(hints == 8 and PhotoSpots.open_points().size() == 8, "an area hint for each spot not taken yet (%d)" % hints)
 	_check(has and text.contains(String(PhotoSpots.SPOTS[1]["name"])) and text.contains("8 điểm"), "the profile page counts them and lists the taken ones")
 	await frames(2)                          # (GameFX themes the new labels deferred)
 	box.free()

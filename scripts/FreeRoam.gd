@@ -2399,7 +2399,8 @@ func _unhandled_input(event: InputEvent) -> void:
 # their pixel size, so they are a second small list (_map_ci) sent again when the view changes (view_draws). Shop and
 # POI names show from the second step, bus stops at the third. The map opens on OPEN_STEP centred on the player, shows
 # the mouse while it is open and takes its buttons (_input). A right click sets the waypoint (Waypoint), a right click on
-# it takes it away. The OSM / Microsoft colour legend is gone; the two attribution lines stay (the licences ask for them).
+# it takes it away. A small camera marks each photo spot not taken yet from the second step (the moving layer, so a picture
+# taken is gone at once). The OSM / Microsoft colour legend is gone; the two attribution lines stay (the licences ask for them).
 # static_draws / dynamic_draws và static_draw_usec / dynamic_draw_usec: số lần vẽ + thời gian lần vẽ gần nhất của từng
 # lớp (tests/test_free_roam.gd đo).
 # ===========================================================================
@@ -2479,6 +2480,7 @@ class RoamMap extends Control:
 	var pois: Array = []                 # [Vector2, display name, is a bus stop]
 	var shop_names: Dictionary = {}      # ShopData.PLACES names: their pin labels wait for NAME_STEP
 	var names_shown: Array[String] = []  # the POI names of the last view
+	var photo_marks: int = 0             # the camera marks of the last dynamic draw (photo spots not taken yet)
 	var waypoint: Waypoint = null
 	var dragging: bool = false
 	var _view_queued: bool = false
@@ -2934,7 +2936,8 @@ class RoamMap extends Control:
 		x = _legend(ci, font, x, y2, "dot", GATE, "cổng FPTU")
 		x = _legend(ci, font, x, y2, "dot", Color("#F1C40F"), "điểm nóng [E] (màu theo màn)")
 		x = _legend(ci, font, x, y2, "dot", Color.WHITE, "bạn")
-		_legend(ci, font, x, y2, "diamond", BIKE, "xe máy đang đỗ")
+		x = _legend(ci, font, x, y2, "diamond", BIKE, "xe máy đang đỗ")
+		_legend(ci, font, x, y2, "camera", TEXT, "chỗ chụp ảnh")
 		font.draw_string(ci, Vector2(PAD, size.y - 30.0), ATTR_OSM, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		font.draw_string(ci, Vector2(PAD, size.y - 12.0), ATTR_MSFT, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 
@@ -2954,6 +2957,8 @@ class RoamMap extends Control:
 				RenderingServer.canvas_item_add_circle(ci, c, 4.5, col)
 			"diamond":
 				RenderingServer.canvas_item_add_polygon(ci, PackedVector2Array([c + Vector2(0.0, -6.0), c + Vector2(6.0, 0.0), c + Vector2(0.0, 6.0), c + Vector2(-6.0, 0.0)]), PackedColorArray([col]))
+			"camera":
+				_camera_mark(ci, c)
 			"square":
 				RenderingServer.canvas_item_add_rect(ci, Rect2(x + 2.0, y - 10.0, 10.0, 10.0), col)
 		font.draw_string(ci, Vector2(x + 19.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
@@ -2996,6 +3001,15 @@ class RoamMap extends Control:
 		RenderingServer.canvas_item_add_polyline(ci, px, PackedColorArray([col]), 3.5, true)
 		_ring(ci, px[px.size() - 1], 11.0, col, 2.5)
 
+	## A photo spot not taken yet: a small camera, 14 x 10 px.
+	static func _camera_mark(ci: RID, at: Vector2) -> void:
+		RenderingServer.canvas_item_add_rect(ci, Rect2(at + Vector2(-9.0, -7.0), Vector2(18.0, 14.0)), INK)
+		RenderingServer.canvas_item_add_rect(ci, Rect2(at + Vector2(-4.0, -9.0), Vector2(8.0, 3.0)), INK)
+		RenderingServer.canvas_item_add_rect(ci, Rect2(at + Vector2(-7.0, -5.0), Vector2(14.0, 10.0)), TEXT)
+		RenderingServer.canvas_item_add_rect(ci, Rect2(at + Vector2(-2.5, -7.5), Vector2(5.0, 3.0)), TEXT)
+		RenderingServer.canvas_item_add_circle(ci, at, 3.8, INK)
+		RenderingServer.canvas_item_add_circle(ci, at, 2.2, PhotoSpots.CYAN)
+
 	static func _ring(ci: RID, at: Vector2, r: float, col: Color, w: float) -> void:
 		var pts := PackedVector2Array()
 		for i: int in 25:
@@ -3012,6 +3026,13 @@ class RoamMap extends Control:
 		if not ci.is_valid():
 			return
 		RenderingServer.canvas_item_clear(ci)
+		photo_marks = 0
+		if zoom_step >= NAME_STEP:
+			for q: Vector2 in PhotoSpots.open_points():
+				var at: Vector2 = xf * q
+				if content_rect().has_point(at):
+					_camera_mark(ci, at)
+					photo_marks += 1
 		if not guides.is_empty():
 			if not size.is_equal_approx(_guide_size):
 				_guide_size = size

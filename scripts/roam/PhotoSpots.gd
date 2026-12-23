@@ -7,7 +7,8 @@
 #     middle, hold steady, [E] again. A framed shot saves a small picture with its caption to the album
 #     (PhoneCamera.album_dir) and pays PAY Cóc Vàng the first time (Progress.pay_once("photo.<id>"), then [done] photo);
 #     a later one only replaces the picture.
-#   - The phone's "Hồ sơ" page: the group "photo", its list with the pictures (build_list).
+#   - The phone's "Hồ sơ" page: the group "photo", its list with the pictures (build_list); a spot not taken yet shows its
+#     area there and a camera mark on the [M] map from the second zoom step (open_points).
 # Where: SPOTS holds the stand point (map x, z), found once with a real roam: dry free floor off the carriageways with a
 # clear line to the landmark. Every spot keeps NightRoads.CINE_CLEAR m from the baked cinematic stage points except the
 # ones marked "near" (the BE6 and the campus exception of the Wave 11 brief): those stand outside every stage box and
@@ -33,29 +34,30 @@ const T_AGAIN: String = "Chụp lại: %s"
 const T_TAG: String = "ĐIỂM SỐNG ẢO"
 const T_DONE: String = "Đã đăng: %s · \"%s\" · Ảnh %d/%d"
 const T_RETAKE: String = "Ảnh mới của %s đã vào album."
-const T_UNKNOWN: String = "  ??? (%d điểm chưa chụp)"
-## id, name, caption, at (map x, z: where he stands), target (the landmark's middle), half (its half size, m), fov.
+const T_UNKNOWN: String = "Còn %d điểm chưa chụp, có dấu máy ảnh trên bản đồ [M] khi phóng to:"
+const T_AREA: String = "  ??? · %s"
+## id, name, caption, area (the hint of the album list while it is not taken), at (map x, z: where he stands), target (the landmark's middle), half (its half size, m), fov.
 const SPOTS: Array = [
 	{"id": "be6", "name": "Quảng trường BE6", "caption": "BE6 chiều nay, deadline chiều mai",
-		"at": Vector2(3897.1, -449.2), "target": Vector3(3910.6, 12.0, -409.1), "half": 16.0, "fov": 58.0, "near": true},
+		"area": "Vinhomes, trước sảnh BE6", "at": Vector2(3897.1, -449.2), "target": Vector3(3910.6, 12.0, -409.1), "half": 16.0, "fov": 58.0, "near": true},
 	{"id": "vinmall", "name": "VinMall", "caption": "Đi mall cho mát, ví cũng mát theo",
-		"at": Vector2(3550.0, -121.0), "target": Vector3(3555.5, 7.0, -152.2), "half": 10.0, "fov": 52.0},
+		"area": "Vinhomes, vỉa hè trước trung tâm thương mại", "at": Vector2(3550.0, -121.0), "target": Vector3(3555.5, 7.0, -152.2), "half": 10.0, "fov": 52.0},
 	{"id": "hoa_giay", "name": "Kênh Hoa Giấy", "caption": "Kênh thì có, hoa giấy chỉ có trên bảng tên đường",
-		"at": Vector2(3891.6, -698.0), "target": Vector3(3850.0, 2.5, -713.0), "half": 12.0, "fov": 58.0},
+		"area": "Vinhomes, bờ kênh phía bắc BE6", "at": Vector2(3891.6, -698.0), "target": Vector3(3850.0, 2.5, -713.0), "half": 12.0, "fov": 58.0},
 	{"id": "anh_sang", "name": "Vòng xoay Công viên Ánh Sáng", "caption": "Đi vòng vòng tìm ánh sáng cuộc đời",
-		"at": Vector2(3721.0, 160.0), "target": Vector3(3753.0, 3.0, 97.0), "half": 14.0, "fov": 46.0},
+		"area": "Vinhomes, gần vòng xoay phía nam", "at": Vector2(3721.0, 160.0), "target": Vector3(3753.0, 3.0, 97.0), "half": 14.0, "fov": 46.0},
 	{"id": "rach_ham", "name": "Cầu Rạch Hầm", "caption": "Qua cầu rút ván, qua môn rút kinh nghiệm",
-		"at": Vector2(2099.3, 167.5), "target": Vector3(2122.0, 3.0, 156.0), "half": 9.0, "fov": 48.0},
+		"area": "Đường Nguyễn Xiển, bờ rạch cạnh cầu", "at": Vector2(2099.3, 167.5), "target": Vector3(2122.0, 3.0, 156.0), "half": 9.0, "fov": 48.0},
 	{"id": "d1", "name": "Vòng xoay D1", "caption": "Xoay ba vòng vẫn chưa ra trường",
-		"at": Vector2(105.5, 214.9), "target": Vector3(68.5, 4.5, 178.0), "half": 8.0, "fov": 46.0},
+		"area": "Khu Công nghệ cao, vòng xoay gần trường", "at": Vector2(105.5, 214.9), "target": Vector3(68.5, 4.5, 178.0), "half": 8.0, "fov": 46.0},
 	{"id": "fptu", "name": "Cổng trường FPTU", "caption": "Cổng vào thì rộng, cổng ra thì hẹp",
-		"at": Vector2(2.6, 122.1), "target": Vector3(16.1, 4.0, 99.5), "half": 8.0, "fov": 50.0, "near": true},
+		"area": "Đường D1, trước cổng trường", "at": Vector2(2.6, 122.1), "target": Vector3(16.1, 4.0, 99.5), "half": 8.0, "fov": 50.0, "near": true},
 	{"id": "ho_sen", "name": "Hồ sen", "caption": "Sen còn nở được, GPA thì chưa",
-		"at": Vector2(-8.7, -2.7), "target": Vector3(-16.9, 0.4, -8.1), "half": 5.0, "fov": 54.0, "near": true},
+		"area": "Trong trường, bên hồ nước", "at": Vector2(-8.7, -2.7), "target": Vector3(-16.9, 0.4, -8.1), "half": 5.0, "fov": 54.0, "near": true},
 	{"id": "coc_vang", "name": "Tượng Cóc Vàng", "caption": "Sờ Cóc Vàng lấy vía qua môn",
-		"at": Vector2(-25.4, 2.2), "target": Vector3(-20.4, 2.2, 12.8), "half": 2.0, "fov": 40.0, "near": true},
+		"area": "Trong trường, cạnh linh vật", "at": Vector2(-25.4, 2.2), "target": Vector3(-20.4, 2.2, 12.8), "half": 2.0, "fov": 40.0, "near": true},
 	{"id": "hutech", "name": "Cổng HUTECH", "caption": "Sang hàng xóm xem cỏ có xanh hơn không",
-		"at": Vector2(-91.0, 28.0), "target": Vector3(-108.4, 4.5, 42.6), "half": 8.0, "fov": 58.0},
+		"area": "Đường D1, trước cổng trường hàng xóm", "at": Vector2(-91.0, 28.0), "target": Vector3(-108.4, 4.5, 42.6), "half": 8.0, "fov": 58.0},
 ]
 const SHADER: String = """
 shader_type spatial;
@@ -112,6 +114,15 @@ static func keepout(_m: MapData) -> Array:
 	var out: Array = []
 	for s: Dictionary in SPOTS:
 		out.append([s["at"], KEEP_M])
+	return out
+
+
+## The spots not taken yet (map points): the [M] map marks them.
+static func open_points() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i: int in SPOTS.size():
+		if not taken(i):
+			out.append(SPOTS[i]["at"])
 	return out
 
 
@@ -247,10 +258,10 @@ func _process(delta: float) -> void:
 # The phone list
 # ---------------------------------------------------------------------------
 static func build_list(list: VBoxContainer, _phone: StoryPhone) -> void:
-	var left: int = 0
+	var left: Array[String] = []
 	for i: int in SPOTS.size():
 		if not taken(i):
-			left += 1
+			left.append(T_AREA % String(SPOTS[i]["area"]))
 			continue
 		list.add_child(_row("%s: \"%s\"" % [String(SPOTS[i]["name"]), String(SPOTS[i]["caption"])], Color("#F4F1FF")))
 		var tex: Texture2D = picture(String(SPOTS[i]["id"]))
@@ -262,8 +273,10 @@ static func build_list(list: VBoxContainer, _phone: StoryPhone) -> void:
 			t.custom_minimum_size = Vector2(0.0, 150.0)
 			t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			list.add_child(t)
-	if left > 0:
-		list.add_child(_row(T_UNKNOWN % left, Color("#B8A9D9")))
+	if not left.is_empty():
+		list.add_child(_row(T_UNKNOWN % left.size(), Color("#B8A9D9")))
+		for line: String in left:
+			list.add_child(_row(line, Color("#B8A9D9")))
 
 
 ## The album's picture of a spot, null when there is none (or this run may not read the owner's files).

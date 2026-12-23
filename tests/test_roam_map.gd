@@ -3,7 +3,8 @@
 #   A. it opens on the second of three steps, centred on the player; the wheel zooms about the pointer and stops at both
 #      ends; a left drag pans (not on the whole map) and the middle stays inside the map; none of it sends the static
 #      layer again (static_draws) or changes the mesh;
-#   B. shop and POI names from the second step, the bus stops' at the third, none on the whole map, none overlapping;
+#   B. shop and POI names from the second step, the bus stops' at the third, none on the whole map, none overlapping, no
+#      name twice in one place, none under the player; a camera mark at the photo spots not taken yet;
 #   C. a right click sets the waypoint: RoadNav's route on the map (owner "waypoint", next to the story's line), a violet
 #      line on the road, a radar diamond; a second right click there, or coming within 20 m, takes it off; off a road it
 #      keeps its pin; it pauses in a mission, a side activity and a cinematic;
@@ -13,6 +14,8 @@
 #      name the Wave 11 moves and grew by one line at most.
 # Run:  bash tools/gdtest.sh tests/test_roam_map.gd
 extends SceneTree
+
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
 
 var story_line := PackedVector2Array([Vector2(3800.0, -400.0), Vector2(3700.0, -300.0)])
 
@@ -39,6 +42,8 @@ func _check(ok: bool, msg: String) -> void:
 func _initialize() -> void:
 	Engine.max_fps = 0
 	print("--- TEST ROAM MAP ---")
+	Progress.path = TmpUser.file("map_profile.cfg")
+	Progress.reset_for_test()
 	_run.call_deferred()
 
 
@@ -86,6 +91,7 @@ func _run() -> void:
 	_strips()
 	print("SUCCESS" if fails.is_empty() else "FAIL: %d (%s)" % [fails.size(), ", ".join(fails)])
 	fr.free()
+	TmpUser.cleanup()
 	quit(0 if fails.is_empty() else 1)
 
 
@@ -161,6 +167,17 @@ func _names() -> void:
 			stops[String(poi[1])] = true
 	var early: int = some.filter(func(n: String) -> bool: return stops.has(n)).size()
 	_check(none == 0 and some.size() >= 3 and early == 0, "no names on the whole map, %d from the second step, no bus stops yet" % some.size())
+	# the photo spots not taken yet (fix round M1)
+	map.call("centre_on", PhotoSpots.SPOTS[1]["at"])
+	await frames(3)
+	var marks: int = int(map.get("photo_marks"))
+	Progress.mark(PhotoSpots.GROUP, String(PhotoSpots.SPOTS[1]["id"]))
+	map.call("refresh_dynamic")
+	await frames(2)
+	var after: int = int(map.get("photo_marks"))
+	map.call("set_zoom", 0)
+	await frames(3)
+	_check(marks >= 2 and after == marks - 1 and int(map.get("photo_marks")) == 0, "a camera marks the photo spots not taken yet, on the zoomed map only (%d, then %d)" % [marks, after])
 	var found: bool = false
 	for poi: Array in map.get("pois"):
 		if bool(poi[2]) and not found:
