@@ -64,7 +64,7 @@ const REP_FORCED: int = 10                  # a real cheat booked without a phot
 const SHIFTS: Array[Dictionary] = [
 	{"desks": 16, "need": 5, "scale": 1.0, "gap": 1.65, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH],
 		"starts": [], "swap": false, "typo": false, "decoy": false, "rule": "Đủ mọi thủ đoạn, đủ mọi lý do."},
-	{"desks": 12, "need": 5, "scale": 1.3, "gap": 2.2, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB],
+	{"desks": 12, "need": 5, "scale": 1.3, "gap": 2.35, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB, Tell.ALT_TAB],
 		"starts": [0.0, 4.0, 18.0, 34.0, 50.0], "swap": false, "typo": false, "decoy": false,
 		"rule": "Màn hình chớp XANH LÁ là Alt+Tab ra ngoài EOS."},
 	{"desks": 16, "need": 5, "scale": 1.15, "gap": 2.6, "tells": [Tell.PHONE, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
@@ -73,7 +73,7 @@ const SHIFTS: Array[Dictionary] = [
 	{"desks": 16, "need": 5, "scale": 1.0, "gap": 1.5, "tells": [Tell.EARBUD, Tell.WATCH, Tell.ALT_TAB, Tell.WATCH, Tell.EARBUD, Tell.PHONE],
 		"starts": [0.0, 4.0, 8.0, 18.0, 28.0, 38.0], "swap": false, "typo": false, "decoy": false,
 		"rule": "Tay che tai có đốm sáng: tai nghe. Cổ tay sáng xanh: Táo Cắn Dở."},
-	{"desks": 16, "need": 6, "scale": 0.9, "gap": 1.45, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
+	{"desks": 16, "need": 6, "scale": 0.9, "gap": 1.55, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
 		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": false,
 		"rule": "Đổi chỗ: thẻ lệch CẢ tên lẫn mã so với danh sách, bấm [Q] khi soi. Lệch một số là lỗi gõ máy."},
 	{"desks": 16, "need": 6, "scale": 0.8, "gap": 1.35, "tells": [Tell.WATCH, Tell.EARBUD, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],

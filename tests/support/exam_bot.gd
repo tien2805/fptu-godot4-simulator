@@ -23,6 +23,7 @@ const GIVE_UP_S: float = 11.0
 const BURST_S: float = 7.0
 const WALK_S: float = 8.0
 const SPEED: float = 4.2
+const STOP_M: float = 0.9                # under half the 2.35 m between two rows: the desk it walked to is the nearest one
 const NONE: int = 0
 const PHONE: int = 2
 const EARBUD: int = 3
@@ -192,7 +193,7 @@ func _decide() -> void:
 	if goal == -1:
 		return
 	var to: Vector2 = _at(goal) - pos
-	if to.length() > 1.2:
+	if to.length() > STOP_M:
 		face = to.normalized()
 		pos += face * SPEED * DT
 	elif suspects.has(goal):
