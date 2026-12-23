@@ -27,6 +27,7 @@ const BASE_STATS: Array[String] = ["time", "fails", "dmg", "headshots", "counter
 const ENGINES: Dictionary = {"MissionBikeChase.gd": {"chase": "res://scripts/combat/bike/BikeChase.gd"},
 	"MissionTowerParking.gd": {"chase": "res://scripts/combat/bike/BikeChase.gd"},
 	"MissionDriftDuel.gd": {"duel": "res://scripts/combat/bike/DriftDuel.gd"},
+	"MissionTowerForklift.gd": {"pf": "res://scripts/combat/guns/PlayerForklift.gd"},
 	"MissionHack.gd": {"hack": "res://scripts/story/StoryHack.gd"},
 	"MissionTowerTyping.gd": {"hack": "res://scripts/story/StoryHack.gd"}}
 

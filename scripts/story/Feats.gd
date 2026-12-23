@@ -54,7 +54,7 @@ const TABLE: Dictionary = {
 		["Né như né deadline", "Dính tối đa 1 đòn", [["@chase.attack_hits", "max", 1]]]],
 	"d2_drift": [
 		["Một phát ăn luôn", "Thắng ngay lần đua đầu", [["losses", "eq", 0]]],
-		["Vua ôm cua", "8 cua drift đẹp", [["@duel.corner_bonuses", "min", 8]]],
+		["Vua ôm cua", "Drift đẹp 7 trên 8 cua, không thua lần nào", [["@duel.corner_bonuses", "min", 7], ["losses", "eq", 0]]],
 		["Đua sạch", "Thắng mà không đạp phát nào", [["ko", "eq", 0]]]],
 	"d2_bridge": [
 		["Chạy trước tính sau", "Tới bờ kênh trong 12 giây", [["time", "max", 12]]],
@@ -125,7 +125,7 @@ const TABLE: Dictionary = {
 		["Gửi xe miễn phí", "Không rớt lần nào", [["fails", "eq", 0]]],
 		["Chưa ai chạm được", "Dính tối đa 1 đòn", [["@chase.attack_hits", "max", 1]]]],
 	"d7_warehouse": [
-		["Bằng lái B2, thi lại", "Húc trúng hông 3 lần", [["rams", "min", 3]]],
+		["Hoàn hàng, không nhận", "Ném thùng trả lại, trúng Húc 1 lần", [["@pf.throw_hits", "min", 1]]],
 		["Kho gọn trong 90 giây", "Xong trong 90 giây", [["time", "max", 90]]],
 		["Bảo hiểm khỏi đền", "Mất tối đa 100 máu", [["dmg", "max", 100]]]],
 	"d7_servers": [
