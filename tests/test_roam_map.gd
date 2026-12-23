@@ -7,7 +7,8 @@
 #   C. a right click sets the waypoint: RoadNav's route on the map (owner "waypoint", next to the story's line), a violet
 #      line on the road, a radar diamond; a second right click there, or coming within 20 m, takes it off; off a road it
 #      keeps its pin; it pauses in a mission, a side activity and a cinematic;
-#   D. the buttons never reach the game while the map is open, and do once it is closed;
+#   D. the buttons never reach the game while the map is open, and do once it is closed; a card
+#      over the open map gets its own clicks;
 #   E. the colour legend of the two footprint sources is gone, both attribution lines are still drawn.
 # Run:  bash tools/gdtest.sh tests/test_roam_map.gd
 extends SceneTree
@@ -78,6 +79,7 @@ func _run() -> void:
 	await _view()
 	await _names()
 	await _waypoint()
+	await _card()
 	await _mouse()
 	_legend()
 	print("SUCCESS" if fails.is_empty() else "FAIL: %d (%s)" % [fails.size(), ", ".join(fails)])
@@ -227,6 +229,59 @@ func _waypoint() -> void:
 	w.tick()
 	_check(still and not w.on, "it goes within 20 m")
 	fr.call("set_map_guide", PackedVector2Array())
+
+
+## Fix round S3: a card over the open map gets the clicks (the fail card, then a panel that draws no curtain).
+func _card() -> void:
+	var mid: Vector2 = map.call("content_rect").get_center()
+	var step: int = int(map.get("zoom_step"))
+	var card := StoryFail.new()
+	fr.add_child(card)
+	card.show_fail("Test", "test")
+	await frames(4)
+	_check(map.visible and bool(map.call("covered")), "the fail card covers the open map")
+	var hit: Array = [0]
+	card.leave_pressed.connect(func() -> void: hit[0] += 1)
+	var at: Vector2 = card.leave_button.get_global_rect().get_center()
+	await _click_win(MOUSE_BUTTON_RIGHT, at)
+	await _click_win(MOUSE_BUTTON_WHEEL_DOWN, at)
+	_check(int(map.get("zoom_step")) == step and (map.get("waypoint") == null or not (map.get("waypoint") as Waypoint).on), "the map takes none of its clicks")
+	await _click_win(MOUSE_BUTTON_LEFT, at)
+	_check(int(hit[0]) == 1 and not card.visible, "the card's button works")
+	card.free()
+	await _click_win(MOUSE_BUTTON_WHEEL_DOWN, _win(mid))
+	_check(int(map.get("zoom_step")) == step - 1, "the card gone, the map has the mouse again")
+	map.call("set_zoom", step)
+	var cl := CanvasLayer.new()
+	cl.layer = 120
+	var b := Button.new()
+	b.position = _win(mid) - Vector2(60.0, 20.0)
+	b.size = Vector2(120.0, 40.0)
+	b.pressed.connect(func() -> void: hit[0] += 1)
+	cl.add_child(b)
+	fr.add_child(cl)
+	await frames(3)
+	await _click_win(MOUSE_BUTTON_LEFT, _win(mid))
+	_check(int(hit[0]) == 2, "a card without a curtain gets its click too")
+	cl.free()
+	await frames(2)
+
+
+## A click at a window pixel, the pointer moved there first.
+func _click_win(b: MouseButton, at: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = at
+	m.global_position = at
+	root.push_input(m, true)
+	await frames(1)
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = b
+		e.pressed = down
+		e.position = at
+		e.global_position = at
+		root.push_input(e, true)
+	await frames(2)
 
 
 func _mouse() -> void:

@@ -2428,6 +2428,7 @@ class RoamMap extends Control:
 	const NAME_STEP: int = 1             # shop and POI names from here
 	const STOP_STEP: int = 2             # ... and the bus stops
 	const WAYPOINT_PX: float = 18.0      # a right click this near the waypoint takes it away
+	const CARD_LAYER: int = 20           # the cards' and panels' layers begin here (the HUD's are below)
 	const POI_COLOR := Color(0.72, 0.78, 0.86)
 	const POI_SIZE: int = 12
 	const KEYS_HINT: String = "cuộn chuột: phóng to, thu nhỏ  ·  kéo chuột trái: di chuyển  ·  chuột phải: đặt hoặc bỏ điểm đến"
@@ -2688,10 +2689,23 @@ class RoamMap extends Control:
 			waypoint.changed.connect(refresh_dynamic)
 		waypoint.set_goal(to_map(at))
 
+	## A card lies over the map: its curtain moved this layer away (HudSlots.curtain), or the pointer is on a control of a
+	## card's layer. The mouse is the card's then.
+	func covered() -> bool:
+		var own: CanvasLayer = get_canvas_layer_node()
+		if own != null and own.offset != Vector2.ZERO:
+			return true
+		var over: Control = get_viewport().gui_get_hovered_control()
+		var top: CanvasLayer = over.get_canvas_layer_node() if over != null else null
+		return top != null and top != own and top.layer >= CARD_LAYER
+
 	## The mouse while the map is open. It is taken here, before the game sees it: a click must not fire a weapon or catch
 	## the mouse again.
 	func _input(event: InputEvent) -> void:
 		if not is_visible_in_tree():
+			return
+		if event is InputEventMouse and covered():
+			dragging = false
 			return
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
@@ -2727,7 +2741,7 @@ class RoamMap extends Control:
 			_took_mouse = true
 		elif not open and _took_mouse:
 			_took_mouse = false
-			if is_inside_tree() and not get_tree().paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			if is_inside_tree() and not get_tree().paused and not covered() and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	func to_screen(p: Vector2) -> Vector2:
