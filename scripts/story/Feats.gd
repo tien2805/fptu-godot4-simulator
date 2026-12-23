@@ -109,7 +109,7 @@ const TABLE: Dictionary = {
 		["Đọc vị hàng fake", "Phản đòn 5 lần", [["counters", "min", 5]]],
 		["Đứt tay chút xíu", "Mất tối đa 40 máu", [["dmg", "max", 40]]]],
 	"d6_shop": [
-		["Nhân viên của tháng", "Combo 12 ly", [["best_combo", "min", 12]]],
+		["Nhân viên của tháng", "Combo 8 ly", [["best_combo", "min", 8]]],
 		["Không lộn ly nào", "Không pha sai, không trễ", [["wrong", "eq", 0], ["late", "eq", 0]]],
 		["Tay nhanh hơn não", "Xong trong 75 giây", [["time", "max", 75]]]],
 	"d6_backroom": [
