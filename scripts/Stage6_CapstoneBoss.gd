@@ -6,12 +6,17 @@
 #     chọn + [Enter] -> mash [SPACE] gọi điện tới khi bắt máy mới mở skill "git merge".
 #   - Boss còn 40% HP -> pha Git Merge Conflict: 3 lần chọn [←]/[→] đúng khối code trong 8s.
 #   - Cuối cùng gõ "git push origin main" để nộp đồ án. 2 thành viên gục hoặc hết giờ 23:59 = thua.
-# Wave 9 (spec 8.6 interim): the level (StageShell.level(): 1 outside a class) scales the spawn gap (x1.0 / 0.93 /
-#   0.86 / 0.8 / 0.74) and raises the rank thresholds 8 % per level (2 600 / 1 900 / 1 200 at level 1); Dễ spawns 25 %
-#   slower and words fall 25 % slower (Difficulty.pick, as MissionHack does), the 23:59 clock runs 25 % slower
-#   (time_k: 112.5 s instead of 90, the waves and the on-screen clock follow it) and the boss has 25 % less HP
-#   (boss_max_hp). Typing "git push origin main" always submits (wins).
-#   Tuned with the 45 wpm / 5 % typo bot of tests/test_stage6_capstone.gd. The result goes through StageShell.finish.
+# The five levels (Wave 11, spec 8.6; the rules add up; free play is level 1). Every level also spawns faster (LEVEL_GAP):
+#   1 the stage above   2 at 30 s and 60 s of the clock the fight stops for 2 s and three upgrade cards come up, picked
+#   with [1] [2] [3] (TypingCore.CARDS)   3 in wave 3, 30 % of the words are symbol tokens (null->ptr) for double damage
+#   4 four Git conflicts and a decoy (both sides identical: [↓] skips it), the sleeping teammate must be phoned twice
+#   5 "Bảo vệ đồ án": boss HP 2 000, the council asks two memory questions (a word shown 2 s, then typed from memory),
+#   the push is two commands (FINAL_COMMANDS).
+# Dễ (Difficulty.pick): words spawn and fall 25 % slower, the 23:59 clock runs 25 % slower (time_k; the waves and the
+#   on-screen clock follow it), the boss has 25 % less HP (boss_max_hp), the cards and the memory word stay longer.
+# Linh's perk (StageShell.free_misses()): the first word that lands does no damage. Rank thresholds rise 8 % per level.
+# The result goes through StageShell.finish; shell_retry() starts the fight again in place. Tuned with the 45 wpm / 5 %
+#   typo bot of tests/support/stage6_bot.gd (tests/sim_stage6_capstone.gd).
 class_name Stage6_CapstoneBoss
 extends Node3D
 
@@ -30,31 +35,59 @@ extends Node3D
 @onready var resolve_btn: Button = $HUD/CenterModals/GitConflictModal/Margin/VBox/ResolveButton
 
 @onready var modal_overlay: ColorRect = $HUD/ModalOverlay
-@onready var modal_title: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/TitleLabel
-@onready var modal_sub: Label = $HUD/ModalOverlay/Center/Card/Margin/VBox/SubLabel
-@onready var extra_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/ExtraButton
-@onready var menu_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/MenuButton
-@onready var retry_btn: Button = $HUD/ModalOverlay/Center/Card/Margin/VBox/RetryButton
 
 @onready var boss_core: MeshInstance3D = $Arena/DeadlineBoss/BossCore
 @onready var boss_root: Node3D = $Arena/DeadlineBoss
 @onready var laptop_screen: MeshInstance3D = $Arena/LaptopScreen
 @onready var hud: CanvasLayer = $HUD
 
-enum State { INTRO, BATTLE, GIT, FINAL_PUSH, WIN, LOSE }
+enum State { INTRO, BATTLE, GIT, FINAL_PUSH, WIN, LOSE, MEMORY }
 
-const BATTLE_TIME: float = 90.0
-const BOSS_MAX_HP: float = 1600.0 # ~27 từ gõ đúng với combo trung bình -> boss gục ở giây ~60-70
+const BOSS_MAX_HP: float = 1850.0     # level 1: about 30 words typed right at an average combo
+## Boss HP per level (level 5 "Bảo vệ đồ án" 2 000) and how much of the fall time is left.
+const LEVEL_HP: Array[float] = [BOSS_MAX_HP, 1950.0, 2000.0, 2000.0, 2000.0]
+const LEVEL_FALL: Array[float] = [1.0, 0.86, 0.85, 0.85, 0.88]
+## The clock seconds left until 23:59 when the fight starts.
+const LEVEL_TIME: Array[float] = [79.0, 76.0, 75.0, 73.0, 82.0]
 const LANE_COUNT: int = 4
 const WORDS_W1: Array[String] = ["404", "500", "null", "lag", "typo", "bug", "NaN", "undefined"]
 const WORDS_W2: Array[String] = ["NPE", "CORS", "leak", "OOM", "regex", "merge", "crash", "timeout", "403"]
 const WORDS_W3: Array[String] = ["deadlock", "segfault", "overflow", "conflict", "rollback", "hotfix", "race", "panic"]
-const FINAL_COMMAND: String = "git push origin main"
+const FINAL_COMMANDS: Array[String] = ["git push origin main", "git tag v1.0"]
 const LEVEL_GAP: Array[float] = [1.0, 0.93, 0.86, 0.8, 0.74]
 const LEVEL_RANK_STEP: float = 0.08
 const EASY_GAP_K: float = 1.25
 const EASY_FALL_K: float = 1.25
 const EASY_TIME_K: float = 1.25
+## Level 2: the cards. Clock seconds they come at; the fight stands still for CARD_PAUSE_S, then they stay up for
+## CARD_HOLD_S more while it goes on (not picked: the first one).
+const CARD_AT: Array[float] = [30.0, 60.0]
+const CARD_PAUSE_S: float = 2.0
+const EASY_CARD_PAUSE_S: float = 4.0
+const CARD_HOLD_S: float = 6.0
+## Level 3: the share of symbol tokens in wave 3.
+const TOKEN_P: float = 0.3
+const GIT_S: float = 8.0
+const GIT_LOCK_S: float = 0.5            # a conflict takes no key this long: the letters of a word still being typed
+const GIT_SHARE: float = 0.36            # of the boss's HP, shared by the real conflicts
+const PHONE_PRESSES: int = 14
+## Level 5: the council's questions. Clock seconds they come at, how long the word shows, how long the answer may take.
+const MEM_AT: Array[float] = [20.0, 46.0]
+const MEM_SHOW_S: float = 2.0
+const EASY_MEM_SHOW_S: float = 3.5
+const MEM_ANSWER_S: float = 9.0
+const MEM_SHARE: float = 0.08
+const MEM_HURT: float = 20.0
+const MEM_PTS: int = 150
+const ENTER_MUTE_S: float = 0.6          # after an answer: an [Enter] meant for the question must not fire a skill
+const QUESTIONS: Array[Dictionary] = [
+	{"ask": "Cổng database của nhóm em là gì?", "word": "localhost:3306"},
+	{"ask": "Đọc lại tên nhánh nộp bài.", "word": "main-v2-final"},
+	{"ask": "API nộp bài nằm ở đường dẫn nào?", "word": "api/v1/nop-bai"},
+	{"ask": "Nhóm em chạy bản Node nào?", "word": "node-18.2"},
+	{"ask": "Địa chỉ máy chủ demo?", "word": "10.0.4.02"},
+	{"ask": "Sprint cuối của nhóm tên gì?", "word": "sprint-14b"},
+]
 
 const CONFLICT_POOL: Array = [
 	{"hint": "Bản nào gọi đúng hàm submitCapstone() với ĐỦ 2 tham số?", "head": "submitCapstone(team);", "theirs": "submitCapstone(team, deadline);", "correct": KEY_RIGHT},
@@ -65,12 +98,19 @@ const CONFLICT_POOL: Array = [
 	{"hint": "Vòng lặp nào KHÔNG chạy vô hạn?", "head": "for (i = 0; i < n; i++)", "theirs": "for (i = 0; i < n; i--)", "correct": KEY_LEFT},
 	{"hint": "Bản nào trả về đúng kiểu boolean?", "head": "return isValid;", "theirs": "return \"true\";", "correct": KEY_LEFT}
 ]
+## Level 4: a block that only looks like a conflict (both sides are the same): leave it alone with [↓].
+const DECOY_POOL: Array = [
+	{"hint": "Bản nào tính trung bình đúng hơn?", "head": "return total / count;", "theirs": "return total / count;", "correct": KEY_DOWN},
+	{"hint": "Bản nào đóng kết nối đúng chỗ?", "head": "finally { db.close(); }", "theirs": "finally { db.close(); }", "correct": KEY_DOWN},
+	{"hint": "Bản nào so sánh chuỗi an toàn hơn?", "head": "\"admin\".equals(role)", "theirs": "\"admin\".equals(role)", "correct": KEY_DOWN},
+]
+const T_HINT: String = "Gõ chữ trên viên đạn để bắn · [Backspace] xóa · [Tab] đổi người · [Enter] skill"
 
 var state: int = State.INTRO
 var intro_timer: float = 2.0
-var time_left: float = BATTLE_TIME
-## The shift's real length (BATTLE_TIME x time_k()); _elapsed() is in clock seconds (0 to BATTLE_TIME).
-var battle_len: float = BATTLE_TIME
+var time_left: float = LEVEL_TIME[0]
+## The shift's real length (battle_time() x time_k()); _elapsed() is in clock seconds (0 to battle_time()).
+var battle_len: float = LEVEL_TIME[0]
 var boss_hp: float = BOSS_MAX_HP
 ## This shift's boss HP (boss_max_hp(): Dễ spawns fewer words, so the boss has that much less HP).
 var boss_max: float = BOSS_MAX_HP
@@ -94,18 +134,52 @@ var conflicts: Array = []
 var conflict_idx: int = 0
 var conflict_timer: float = 0.0
 var conflicts_right: int = 0
+var git_lock: float = 0.0
 var final_bullet: Dictionary = {}
 var hits_taken: int = 0
+var rng := RandomNumberGenerator.new()
+var free_left: int = 0
+# level 2: the cards
+var cards: Array[String] = []            # the ones taken
+var hand: Array[String] = []             # the three on offer
+var cards_dealt: int = 0
+var card_pause: float = 0.0
+var card_hold: float = 0.0
+var pair_lanes: Array[int] = []
+# level 4 and 5
+var phone_got: int = 0                   # calls the sleeper has answered
+var final_idx: int = 0
+var mem_queue: Array[Dictionary] = []    # the questions still to ask
+var mem: Dictionary = {}                 # the one being asked
+var mem_t: float = 0.0
+var mem_shown: bool = false
+var mem_typed: String = ""
+var mem_right: int = 0
+var mem_asked: int = 0
+var enter_mute: float = 0.0
+var _token_told: bool = false
+var _held: Array[int] = []               # the digits down now (TypingCore.digit_key)
+var _after_mem: Callable = Callable()
+var _fireworks: Array[Node] = []
 
 # UI tạo bằng code
 var arena: Control
 var lane_rects: Array[ColorRect] = []
 var member_cards: Array[Dictionary] = []
+var typing_panel: PanelContainer
 var typing_label: Label
 var hint_label: Label
 var phone_panel: PanelContainer
 var phone_label: Label
 var phone_bar: ProgressBar
+var card_panel: PanelContainer
+var card_labels: Array[Label] = []
+var mem_panel: PanelContainer
+var mem_ask: Label
+var mem_word: Label
+var mem_bar: ProgressBar
+var git_skip_lbl: Label
+var council: Node3D
 var git_head_lbl: Label
 var git_theirs_lbl: Label
 var git_bar: ProgressBar
@@ -119,10 +193,57 @@ static func gap_k() -> float:
 	return LEVEL_GAP[StageShell.level() - 1] * float(Difficulty.pick(1.0, EASY_GAP_K))
 
 
-## Boss HP of the shift: BOSS_MAX_HP, divided by Dễ's spawn factor (the damage comes only from the words; with 25 %
-## fewer words a Dễ shift at level 1 could not reach the Git phase before 23:59, tuning bot, fix round S10).
+## Boss HP of the shift, divided by Dễ's spawn factor (the damage comes only from the words; with 25 % fewer words a Dễ
+## shift at level 1 could not reach the Git phase before 23:59, tuning bot, w9 fix round S10).
 static func boss_max_hp() -> float:
-	return BOSS_MAX_HP / float(Difficulty.pick(1.0, EASY_GAP_K))
+	return LEVEL_HP[StageShell.level() - 1] / float(Difficulty.pick(1.0, EASY_GAP_K))
+
+
+static func battle_time() -> float:
+	return LEVEL_TIME[StageShell.level() - 1]
+
+
+## The clock at the start, in seconds of the hour: every level ends at 23:59.
+static func clock_start() -> int:
+	return 59 * 60 - int(battle_time())
+
+
+static func has_cards() -> bool:
+	return StageShell.level() >= 2
+
+
+static func has_tokens() -> bool:
+	return StageShell.level() >= 3
+
+
+## Real conflicts of the Git phase; from level 4 a decoy block comes on top.
+static func conflict_count() -> int:
+	return 4 if StageShell.level() >= 4 else 3
+
+
+static func has_decoy() -> bool:
+	return StageShell.level() >= 4
+
+
+## Answered calls it takes to wake the sleeper.
+static func phone_calls() -> int:
+	return 2 if StageShell.level() >= 4 else 1
+
+
+static func question_count() -> int:
+	return 2 if StageShell.level() >= 5 else 0
+
+
+static func final_commands() -> Array[String]:
+	return FINAL_COMMANDS.slice(0, 2 if StageShell.level() >= 5 else 1)
+
+
+static func card_pause_s() -> float:
+	return float(Difficulty.pick(CARD_PAUSE_S, EASY_CARD_PAUSE_S))
+
+
+static func mem_show_s() -> float:
+	return float(Difficulty.pick(MEM_SHOW_S, EASY_MEM_SHOW_S))
 
 
 ## Clock factor (Dễ: the shift lasts 25 % longer, in real seconds; the clock on screen still ends at 23:59). Tuning
@@ -133,7 +254,7 @@ static func time_k() -> float:
 
 ## Fall time factor (Dễ: words fall slower).
 static func fall_k() -> float:
-	return float(Difficulty.pick(1.0, EASY_FALL_K))
+	return LEVEL_FALL[StageShell.level() - 1] * float(Difficulty.pick(1.0, EASY_FALL_K))
 
 
 ## S / A / B thresholds of the level: 2 600 / 1 900 / 1 200 at level 1, +8 % a level.
@@ -146,11 +267,7 @@ func _ready() -> void:
 	modal_overlay.visible = false
 	git_panel.visible = false
 	resolve_btn.visible = false
-	boss_max = boss_max_hp()
-	boss_hp = boss_max
-	battle_len = BATTLE_TIME * time_k()
-	time_left = battle_len
-
+	rng.randomize()
 	_apply_laptop_texture()
 	_init_members()
 	_build_team_meshes()
@@ -159,18 +276,104 @@ func _ready() -> void:
 	_build_member_cards()
 	_build_typing_ui()
 	_build_git_ui()
-
-	extra_btn.pressed.connect(_on_extra_pressed)
-	menu_btn.pressed.connect(_on_menu_pressed)
-	retry_btn.pressed.connect(_on_retry_pressed)
-	for b: Button in [extra_btn, menu_btn, retry_btn]:
-		b.focus_mode = Control.FOCUS_NONE
-
-	StageManager.typing_mode = true
+	_build_card_ui()
+	_build_memory_ui()
+	_build_council()
 	GameFX.upgrade_scene_visuals(self, "night")
 	GameFX.music_play("stage6_capstone", 0.3)
-	_log("23:57:30 – QUÁI VẬT DEADLINE XUẤT HIỆN! GÕ TÊN LỖI ĐỂ BẮN HẠ. [TAB] ĐỔI NGƯỜI · [ENTER] SKILL")
+	start_session()
+
+
+## A fight from the start, in place: the lab, the team and the panels stay built.
+func start_session() -> void:
+	StageManager.typing_mode = true
+	state = State.INTRO
+	intro_timer = 2.0
+	boss_max = boss_max_hp()
+	boss_hp = boss_max
+	battle_len = battle_time() * time_k()
+	time_left = battle_len
+	free_left = StageShell.free_misses()
+	score = 0
+	combo = 0
+	max_combo = 0
+	words_destroyed = 0
+	typos = 0
+	hits_taken = 0
+	active_idx = 0
+	spawn_timer = 1.2
+	freeze_timer = 0.0
+	typed = ""
+	locked = {}
+	for b: Dictionary in bullets:
+		_free_node(b.get("node"))
+	bullets.clear()
+	_free_node(final_bullet.get("node"))
+	final_bullet = {}
+	final_idx = 0
+	phone_active = false
+	phone_got = 0
+	phone_cd = 0.0
+	conflicts.clear()
+	conflict_idx = 0
+	conflicts_right = 0
+	cards.clear()
+	hand.clear()
+	cards_dealt = 0
+	card_pause = 0.0
+	card_hold = 0.0
+	pair_lanes.clear()
+	mem = {}
+	mem_typed = ""
+	mem_right = 0
+	mem_asked = 0
+	enter_mute = 0.0
+	_token_told = false
+	var pool: Array = QUESTIONS.duplicate()
+	_shuffle(pool)
+	mem_queue.assign(pool.slice(0, question_count()))
+	for p: Control in [git_panel, phone_panel, card_panel, mem_panel]:
+		p.visible = false
+	typing_panel.visible = true
+	for n: Node in _fireworks:
+		_free_node(n)
+	_fireworks.clear()
+	boss_root.scale = Vector3.ONE
+	boss_root.position.x = 0.0
+	_init_members()
+	for i: int in team_meshes.size():
+		var asleep: bool = not members[i]["awake"]
+		team_meshes[i].rotation_degrees = Vector3(0.0, 0.0, 80.0 if asleep else 0.0)
+		team_meshes[i].position.y = 0.3 if asleep else 0.0
+		CharacterBuilder.play(team_people[i], "lie" if asleep else "type")
+	sleep_label.text = "zZz (seen lúc 22:03)"
+	council.visible = StageShell.level() >= 5
+	clock_label.modulate = Color.WHITE
+	hint_label.text = T_HINT
+	log_lines.clear()
+	_log("BẢO VỆ ĐỒ ÁN! Hội đồng đã tới đông đủ. Gõ tên lỗi để bắn hạ, nhớ kỹ những gì họ hỏi." if StageShell.level() >= 5
+		else "ĐỒNG HỒ ĐIỂM 23:57! QUÁI VẬT DEADLINE XUẤT HIỆN! GÕ TÊN LỖI ĐỂ BẮN HẠ. [TAB] ĐỔI NGƯỜI · [ENTER] SKILL")
+	_refresh_typing_label()
+	_refresh_cards()
 	_update_boss_ui()
+
+
+## StageShell's retry ([R] / THỬ LẠI): the fight again in place, no reload of the lab.
+func shell_retry() -> void:
+	start_session()
+
+
+func _free_node(n: Variant) -> void:
+	if is_instance_valid(n):
+		(n as Node).queue_free()
+
+
+func _shuffle(a: Array) -> void:
+	for i: int in range(a.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var v: Variant = a[i]
+		a[i] = a[j]
+		a[j] = v
 
 func _exit_tree() -> void:
 	StageManager.typing_mode = false
@@ -321,6 +524,8 @@ func _layout_arena() -> void:
 		var m: Dictionary = members[i]
 		if i == active_idx:
 			r.color = Color(0.95, 0.44, 0.13, 0.16)
+		elif i in pair_lanes:
+			r.color = Color(0.25, 0.9, 0.75, 0.16)
 		elif m["down"]:
 			r.color = Color(0.3, 0.05, 0.05, 0.3)
 		elif m["shield"] > 0:
@@ -383,6 +588,7 @@ func _refresh_cards() -> void:
 func _build_typing_ui() -> void:
 	var panel: PanelContainer = GameFX.anchored_panel(hud, Control.PRESET_CENTER_BOTTOM, Vector2(760, 0), 24, Color("#F1C40F"))
 	# đặt ngay trên LogPanel: dời lên bằng margin bottom lớn hơn
+	typing_panel = panel
 	var holder: MarginContainer = panel.get_parent()
 	holder.add_theme_constant_override("margin_bottom", 236)
 	var vb := VBoxContainer.new()
@@ -390,7 +596,7 @@ func _build_typing_ui() -> void:
 	panel.add_child(vb)
 	typing_label = GameFX.make_label("ĐANG GÕ: _", 24, Color("#F1C40F"))
 	vb.add_child(typing_label)
-	hint_label = GameFX.make_label("Gõ chữ trên viên đạn để bắn · [Backspace] xóa · [Tab] đổi người · [Enter] skill", 12, Color("#BDC3C7"))
+	hint_label = GameFX.make_label(T_HINT, 12, Color("#BDC3C7"))
 	vb.add_child(hint_label)
 
 	phone_panel = GameFX.anchored_panel(hud, Control.PRESET_CENTER, Vector2(520, 0), 24, Color("#9B59B6"))
@@ -399,7 +605,7 @@ func _build_typing_ui() -> void:
 	pv.add_theme_constant_override("separation", 6)
 	phone_panel.add_child(pv)
 	pv.add_child(GameFX.make_label("ĐANG GỌI BẠN SEEN KHÔNG REP...", 22, Color("#9B59B6")))
-	phone_label = GameFX.make_label("MASH [SPACE] 0 / 14 – còn 4.0s", 18, Color.WHITE)
+	phone_label = GameFX.make_label("", 18, Color.WHITE)
 	pv.add_child(phone_label)
 	phone_bar = GameFX.make_bar(0.0, Color("#9B59B6"), 18)
 	pv.add_child(phone_bar)
@@ -424,8 +630,64 @@ func _build_git_ui() -> void:
 			git_head_lbl = code
 		else:
 			git_theirs_lbl = code
+	git_skip_lbl = GameFX.make_label("[↓] Hai bên giống hệt nhau: mồi nhử, bỏ qua", 14, GameFX.FPT_YELLOW)
+	git_vbox.add_child(git_skip_lbl)
 	git_bar = GameFX.make_bar(100.0, Color("#E74C3C"), 12)
 	git_vbox.add_child(git_bar)
+
+
+## Level 2: the three cards, side by side in the middle while the fight stands still.
+func _build_card_ui() -> void:
+	card_panel = GameFX.anchored_panel(hud, Control.PRESET_CENTER, Vector2(860, 0), 24, GameFX.FPT_YELLOW)
+	card_panel.visible = false
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	card_panel.add_child(vb)
+	vb.add_child(GameFX.make_label("CHỌN MỘT NÂNG CẤP: [1] [2] [3]", 20, GameFX.FPT_YELLOW))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	vb.add_child(hb)
+	for i: int in 3:
+		var pc := PanelContainer.new()
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc.custom_minimum_size = Vector2(260, 110)
+		pc.add_theme_stylebox_override("panel", GameFX.make_panel_style(GameFX.ui_accent(), Color(0.05, 0.07, 0.14, 0.98), 8))
+		hb.add_child(pc)
+		var l := GameFX.make_label("", 18, Color.WHITE)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pc.add_child(l)
+		card_labels.append(l)
+
+
+## Level 5: the council's question.
+func _build_memory_ui() -> void:
+	mem_panel = GameFX.anchored_panel(hud, Control.PRESET_CENTER, Vector2(720, 0), 24, Color("#B98CFF"))
+	mem_panel.visible = false
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	mem_panel.add_child(vb)
+	mem_ask = GameFX.make_label("", 18, Color("#D9C2FF"))
+	vb.add_child(mem_ask)
+	mem_word = GameFX.make_label("", 36, GameFX.FPT_YELLOW)
+	vb.add_child(mem_word)
+	mem_bar = GameFX.make_bar(100.0, Color("#B98CFF"), 12)
+	mem_bar.show_percentage = false
+	vb.add_child(mem_bar)
+
+
+## Level 5: three lecturers stand on both sides of the boss, watching.
+func _build_council() -> void:
+	council = Node3D.new()
+	council.name = "Council"
+	$Arena.add_child(council)
+	var k: int = 0
+	for at: Vector3 in [Vector3(-2.7, 0.0, -1.3), Vector3(-3.7, 0.0, -0.7), Vector3(3.0, 0.0, -1.1)]:
+		var p: Node3D = CharacterBuilder.build({"preset": "lecturer", "seed": 1995 + k * 41, "glasses": k != 1, "female": k == 1, "name": "Council%d" % k, "clip": "idle"})
+		p.position = at
+		p.rotation.y = PI + atan2(at.x, 5.0 - at.z)
+		council.add_child(p)
+		k += 1
 
 func _log(text: String) -> void:
 	log_lines.append(text)
@@ -436,7 +698,7 @@ func _log(text: String) -> void:
 func _update_boss_ui() -> void:
 	boss_hp_bar.value = boss_hp / boss_max * 100.0
 	GameFX.music_tension(0.3 + 0.7 * (1.0 - boss_hp / boss_max))
-	boss_name_lbl.text = "QUÁI VẬT DEADLINE 23:59 · HP %d/%d · COMBO x%d (%d) · ĐIỂM %d" % [int(boss_hp), int(boss_max), _mult(), combo, score]
+	boss_name_lbl.text = "%s · HP %d/%d · COMBO x%d (%d) · ĐIỂM %d" % ["HỘI ĐỒNG BẢO VỆ ĐỒ ÁN" if StageShell.level() >= 5 else "QUÁI VẬT DEADLINE 23:59", int(boss_hp), int(boss_max), _mult(), combo, score]
 
 func _mult() -> int:
 	return TypingCore.mult(combo)   # shared rules with the story mode (StoryHack, Phase C)
@@ -445,24 +707,43 @@ func _mult() -> int:
 # INPUT
 # ===========================================================================
 func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	var pick: int = TypingCore.digit_key(event, _held)
 	if state == State.WIN or state == State.LOSE or state == State.INTRO:
 		return
-	if not (event is InputEventKey and event.is_pressed()):
+	if not event.is_pressed():
+		if pick >= 0 and not hand.is_empty() and _digit_picks(pick):
+			_pick_card(pick)                   # an input tool swallowed the press
 		return
 	var key: int = event.physical_keycode
 	if state == State.GIT:
-		if not event.is_echo() and (key == KEY_LEFT or key == KEY_RIGHT or key == KEY_A or key == KEY_D):
+		if event.is_echo() or git_lock > 0.0:
+			pass
+		elif has_decoy() and key == KEY_DOWN:  # the arrow only: [S] is a letter
+			_resolve_conflict(KEY_DOWN)
+		elif (key == KEY_LEFT or key == KEY_RIGHT or key == KEY_A or key == KEY_D):
 			_resolve_conflict(KEY_LEFT if (key == KEY_LEFT or key == KEY_A) else KEY_RIGHT)
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_echo() and key != KEY_BACKSPACE:
 		return
+	if state == State.MEMORY:
+		_memory_key(key, event.unicode)
+		get_viewport().set_input_as_handled()
+		return
+	if pick >= 0 and not hand.is_empty() and _digit_picks(pick):
+		_pick_card(pick)                       # a half typed word stays
+		return
+	if card_pause > 0.0:
+		return                             # the fight stands still: a word half typed waits, nothing counts as a typo
 	match key:
 		KEY_TAB:
 			_cycle_member()
 			get_viewport().set_input_as_handled()
 		KEY_ENTER, KEY_KP_ENTER:
-			_use_skill()
+			if enter_mute <= 0.0:
+				_use_skill()
 		KEY_BACKSPACE:
 			if typed.length() > 0:
 				typed = typed.substr(0, typed.length() - 1)
@@ -470,7 +751,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_SPACE:
 			if phone_active:
 				_phone_press()
-			elif state == State.FINAL_PUSH:
+			elif state == State.FINAL_PUSH or _wants_space():
 				_type_char(" ")
 		KEY_ESCAPE:
 			typed = ""
@@ -481,6 +762,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				var ch: String = String.chr(uni).to_lower()
 				_type_char(ch)
 	_refresh_typing_label()
+
+## With the cards open: a digit takes a card, unless the fight goes on and the digit is the next letter of a word ("x=1").
+func _digit_picks(i: int) -> bool:
+	return card_pause > 0.0 or typed.is_empty() or _find_bullet_with_prefix(typed + str(i + 1)).is_empty()
+
+
+## The locked word goes on with a space ("git rebase -i").
+func _wants_space() -> bool:
+	return not typed.is_empty() and _bullet_alive(locked) and str(locked["word"]).substr(typed.length()).begins_with(" ")
+
 
 func _type_char(ch: String) -> void:
 	var candidate: String = typed + ch
@@ -539,11 +830,12 @@ func _refresh_typing_label() -> void:
 # VÒNG LẶP
 # ===========================================================================
 func _process(delta: float) -> void:
-	if boss_core and state != State.WIN:
+	if state != State.WIN:
 		var pulse: float = 1.0 + sin(Time.get_ticks_msec() * 0.006) * 0.08
 		boss_core.scale = Vector3(pulse, pulse, pulse)
 	if arena:
 		_layout_arena()
+	enter_mute = maxf(0.0, enter_mute - delta)
 	match state:
 		State.INTRO:
 			intro_timer -= delta
@@ -551,28 +843,36 @@ func _process(delta: float) -> void:
 				state = State.BATTLE
 				GameFX.play_sfx("alarm", -2.0)
 		State.BATTLE, State.FINAL_PUSH:
-			_process_battle(delta)
+			if card_pause > 0.0:
+				_card_pause(delta)
+			else:
+				_process_battle(delta)
+		State.MEMORY:
+			_process_memory(delta)
 		State.GIT:
 			time_left -= delta
 			conflict_timer -= delta
-			git_bar.value = conflict_timer / 8.0 * 100.0
+			git_lock -= delta
+			git_bar.value = conflict_timer / GIT_S * 100.0
 			if conflict_timer <= 0.0:
 				_resolve_conflict(-1)
 			if time_left <= 0.0:
 				_lose("DEADLINE 23:59 ĐÃ QUA KHI ĐANG RESOLVE CONFLICT! Cổng nộp đã đóng.")
 	_update_clock()
 
-## Clock seconds since 23:57:30 (Dễ's longer shift shows the same 90 clock seconds).
+## Clock seconds since the fight started (Dễ's longer shift shows the same clock seconds).
 func _elapsed() -> float:
 	return (battle_len - time_left) / time_k()
 
 func _update_clock() -> void:
 	var elapsed: float = _elapsed()
-	var total_sec: int = 57 * 60 + 30 + int(elapsed)
+	var total_sec: int = clock_start() + int(elapsed)
 	clock_label.text = "23:%02d:%02d · còn %ds" % [total_sec / 60, total_sec % 60, int(ceil(maxf(0.0, time_left)))]
 	if time_left < 15.0:
 		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
 		clock_label.modulate = Color(1.0, 0.3 + pulse * 0.3, 0.3)
+	else:
+		clock_label.modulate = Color.WHITE
 
 func _wave() -> int:
 	var elapsed: float = _elapsed()
@@ -588,14 +888,30 @@ func _process_battle(delta: float) -> void:
 		_lose("DEADLINE 23:59 ĐÃ QUA! Portal đóng cổng nộp, nhóm nhìn nhau khóc... (boss còn %d HP)" % int(boss_hp))
 		return
 
+	if not hand.is_empty():
+		card_hold -= delta
+		if card_hold <= 0.0:
+			_pick_card(0)
+	if state == State.BATTLE and not phone_active:
+		if has_cards() and cards_dealt < CARD_AT.size() and _elapsed() >= CARD_AT[cards_dealt]:
+			_deal_cards()
+			return
+		if not mem_queue.is_empty() and hand.is_empty() and _elapsed() >= MEM_AT[mem_asked]:
+			_ask_memory(func() -> void: state = State.BATTLE)
+			return
+
+	if has_tokens() and not _token_told and _wave() >= 3:
+		_token_told = true
+		_log("Chữ viền xanh có ký hiệu (i:=0, null->ptr) là lỗi nặng: gõ trúng thì sát thương x2!")
+
 	# Cooldown & điện thoại
 	for m: Dictionary in members:
 		m["cd_left"] = maxf(0.0, float(m["cd_left"]) - delta)
 	phone_cd = maxf(0.0, phone_cd - delta)
 	if phone_active:
 		phone_timer -= delta
-		phone_label.text = "MASH [SPACE] %d / 14 – còn %.1fs" % [phone_presses, maxf(0.0, phone_timer)]
-		phone_bar.value = phone_presses / 14.0 * 100.0
+		phone_label.text = "BẤM LIÊN TỤC [SPACE] %d / %d · còn %.1fs" % [phone_presses, PHONE_PRESSES, maxf(0.0, phone_timer)]
+		phone_bar.value = float(phone_presses) / float(PHONE_PRESSES) * 100.0
 		if phone_timer <= 0.0:
 			_phone_end(false)
 	if freeze_timer > 0.0:
@@ -606,23 +922,31 @@ func _process_battle(delta: float) -> void:
 		spawn_timer -= delta
 		if spawn_timer <= 0.0:
 			var w: int = _wave()
-			spawn_timer = [1.7, 1.2, 0.85][w - 1] * gap_k() * randf_range(0.85, 1.15)
+			spawn_timer = [1.7, 1.2, 0.85][w - 1] * gap_k() * rng.randf_range(0.85, 1.15)
 			_spawn_bullet(w)
 
 	# Di chuyển đạn
 	var fall_speed: float = [1.0 / 6.5, 1.0 / 5.0, 1.0 / 3.8][_wave() - 1] / fall_k()
 	var h: float = arena.size.y
 	var lane_w: float = arena.size.x / float(LANE_COUNT)
-	for b: Dictionary in bullets:
+	for b: Dictionary in bullets.duplicate():
 		if b.get("dead", false):
 			continue
 		if freeze_timer <= 0.0:
-			b["y"] = float(b["y"]) + fall_speed * delta
+			b["y"] = float(b["y"]) + fall_speed * TypingCore.fall_k(cards, int(b["lane"]), active_idx) * delta
+		if TypingCore.self_pops(cards, str(b["word"]), float(b["y"])):
+			_unlock(b)
+			_destroy_bullet(b, false)
+			if state != State.BATTLE and state != State.FINAL_PUSH:
+				return                       # that was the boss's last word: the Git phase
+			continue
 		var node: Control = b["node"]
 		if is_instance_valid(node):
 			node.position = Vector2(float(b["lane"]) * lane_w + lane_w * 0.5 - node.size.x * 0.5, float(b["y"]) * (h - 40.0))
 		if float(b["y"]) >= 1.0:
 			_bullet_hits_bottom(b)
+			if state == State.LOSE:
+				return
 	bullets = bullets.filter(func(b: Dictionary) -> bool: return not b.get("dead", false))
 
 	if state == State.FINAL_PUSH and not final_bullet.is_empty():
@@ -634,9 +958,11 @@ func _process_battle(delta: float) -> void:
 
 func _spawn_bullet(w: int) -> void:
 	var pool: Array[String] = WORDS_W1 if w == 1 else (WORDS_W2 if w == 2 else WORDS_W3)
-	if w == 3 and randf() < 0.3:
+	if w == 3 and rng.randf() < 0.3:
 		pool = WORDS_W2
-	var word: String = pool[randi() % pool.size()]
+	if w == 3 and has_tokens() and rng.randf() < TOKEN_P:
+		pool = TypingCore.TOKENS
+	var word: String = pool[rng.randi() % pool.size()]
 	# Tránh 2 đạn cùng tiền tố đầu đang sống (khó phân biệt khi gõ)
 	for attempt: int in range(4):
 		var clash: bool = false
@@ -645,8 +971,13 @@ func _spawn_bullet(w: int) -> void:
 				clash = true
 		if not clash:
 			break
-		word = pool[randi() % pool.size()]
-	var lane: int = randi() % LANE_COUNT
+		word = pool[rng.randi() % pool.size()]
+	var lane: int = rng.randi() % LANE_COUNT
+	if lane in pair_lanes:                 # Pair programming: the word of the other lane, unless it has its twin already
+		for b: Dictionary in bullets:
+			if not b.get("dead", false) and int(b["lane"]) in pair_lanes and int(b["lane"]) != lane and TypingCore.twins(bullets, b, pair_lanes, _bullet_alive).is_empty():
+				word = str(b["word"])
+				break
 	var b: Dictionary = {"word": word, "lane": lane, "y": 0.0, "dead": false}
 	b["node"] = _make_bullet_node(b)
 	bullets.append(b)
@@ -660,6 +991,9 @@ func _make_bullet_node(b: Dictionary) -> Control:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.55, 0.08, 0.1, 0.95)
 	sb.border_color = Color("#FF6B6B")
+	if TypingCore.is_token(str(b["word"])):    # double damage
+		sb.bg_color = Color(0.06, 0.28, 0.4, 0.95)
+		sb.border_color = Color("#3FF2FF")
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
 	sb.content_margin_left = 12.0
@@ -695,9 +1029,10 @@ func _refresh_bullet_label(b: Dictionary) -> void:
 func _destroy_bullet(b: Dictionary, by_typing: bool) -> void:
 	if b.get("dead", false):
 		return
+	var pair: Array[Dictionary] = TypingCore.twins(bullets, b, pair_lanes, _bullet_alive) if by_typing else ([] as Array[Dictionary])
 	b["dead"] = true
 	var word: String = str(b["word"])
-	var dmg: int = TypingCore.damage(word, by_typing, _mult())
+	var dmg: int = TypingCore.damage(word, by_typing, _mult()) * (TypingCore.shape_k(word) if by_typing else 1)
 	if by_typing:
 		combo += 1
 		max_combo = maxi(max_combo, combo)
@@ -707,7 +1042,8 @@ func _destroy_bullet(b: Dictionary, by_typing: bool) -> void:
 	if bool(b.get("final", false)):
 		# "git push origin main" submits the project: the push wins whatever HP is left (it used to need enough combo
 		# damage, and FINAL_PUSH spawns no more bullets, so a low combo hung the fight until 23:59; fix round S10)
-		boss_hp = 0.0
+		final_idx += 1
+		boss_hp = 0.0 if final_idx >= final_commands().size() else maxf(1.0, boss_max * 0.02)
 	GameFX.play_sfx("explode", -8.0, randf_range(0.9, 1.3))
 	var node: Control = b["node"]
 	if is_instance_valid(node):
@@ -722,17 +1058,26 @@ func _destroy_bullet(b: Dictionary, by_typing: bool) -> void:
 		if combo > 0 and combo % 6 == 0:
 			GameFX.popup("COMBO %d! x%d SÁT THƯƠNG" % [combo, _mult()], Color("#F39C12"), 30, 0.8)
 	_update_boss_ui()
+	for t: Dictionary in pair:
+		_destroy_bullet(t, false)
 	_check_boss_phase()
+	if bool(b.get("final", false)) and state == State.FINAL_PUSH:
+		_next_final.call_deferred()
+
+
+## Frees the typing lock when `b` goes without being typed.
+func _unlock(b: Dictionary) -> void:
+	if is_same(locked, b):
+		locked = {}
+		typed = ""
+		_refresh_typing_label()
 
 func _bullet_hits_bottom(b: Dictionary) -> void:
 	b["dead"] = true
 	var node: Control = b["node"]
 	if is_instance_valid(node):
 		node.queue_free()
-	if locked == b:
-		locked = {}
-		typed = ""
-		_refresh_typing_label()
+	_unlock(b)
 	var lane: int = int(b["lane"])
 	var m: Dictionary = members[lane]
 	var target: Dictionary = m
@@ -742,6 +1087,10 @@ func _bullet_hits_bottom(b: Dictionary) -> void:
 		target["shield"] = int(target["shield"]) - 1
 		GameFX.play_sfx("pop", -4.0, 0.7)
 		_log("CSS Shield chặn '%s'! (còn %d)" % [str(b["word"]), int(target["shield"])])
+		return
+	if free_left > 0:
+		free_left -= 1
+		_log("'%s' rơi trúng %s, nhưng vở ghi của Linh có sẵn cách sửa: lỗi đầu tiên không tính." % [str(b["word"]), target["name"]])
 		return
 	var dmg: float = [18.0, 22.0, 26.0][_wave() - 1]
 	target["hp"] = maxf(0.0, float(target["hp"]) - dmg)
@@ -848,12 +1197,18 @@ func _phone_start() -> void:
 	phone_timer = 4.0
 	phone_panel.visible = true
 	GameFX.play_sfx("ring", -2.0)
-	_log("Gọi bạn seen không rep... (mash [SPACE] 14 lần trong 4s)")
+	_log("Gọi bạn seen không rep... (bấm liên tục [SPACE] %d lần trong 4s)" % PHONE_PRESSES)
+
+## The Git phase and the council's question end a running call: no answer, no wait.
+func _phone_drop() -> void:
+	phone_active = false
+	phone_panel.visible = false
+
 
 func _phone_press() -> void:
 	phone_presses += 1
 	GameFX.play_sfx("tick", -8.0, 1.0 + phone_presses * 0.03)
-	if phone_presses >= 14:
+	if phone_presses >= PHONE_PRESSES:
 		_phone_end(true)
 
 func _phone_end(success: bool) -> void:
@@ -861,6 +1216,14 @@ func _phone_end(success: bool) -> void:
 	phone_panel.visible = false
 	var m: Dictionary = members[3]
 	if success:
+		phone_got += 1
+	if success and phone_got < phone_calls():
+		phone_cd = 4.0
+		GameFX.play_sfx("miss", -4.0)
+		GameFX.popup("\"Ừ... 5 phút nữa...\" rồi ngủ tiếp!", Color("#9B59B6"), 28, 1.6)
+		_log("SEEN KO REP bắt máy rồi... ngủ tiếp. Gọi lại lần nữa sau 4s!")
+		sleep_label.text = "zZz (5 phút nữa...)"
+	elif success:
 		m["awake"] = true
 		m["hp"] = 100.0
 		GameFX.play_sfx("success")
@@ -891,6 +1254,7 @@ func _check_boss_phase() -> void:
 
 func _start_git_phase() -> void:
 	state = State.GIT
+	_phone_drop()
 	typed = ""
 	locked = {}
 	_refresh_typing_label()
@@ -899,21 +1263,26 @@ func _start_git_phase() -> void:
 		if is_instance_valid(b["node"]):
 			b["node"].queue_free()
 	bullets.clear()
+	_drop_hand()
 	var pool: Array = CONFLICT_POOL.duplicate()
-	pool.shuffle()
-	conflicts = pool.slice(0, 3)
+	_shuffle(pool)
+	conflicts = pool.slice(0, conflict_count())
+	if has_decoy():
+		conflicts.insert(rng.randi_range(1, conflicts.size() - 1), DECOY_POOL[rng.randi() % DECOY_POOL.size()])
 	conflict_idx = 0
 	GameFX.play_sfx("alarm")
 	GameFX.flash(Color("#E74C3C"), 0.35, 0.4)
 	GameFX.popup("CẢ NHÓM PUSH CÙNG LÚC 23:58 → GIT MERGE CONFLICT!", Color("#E74C3C"), 30, 2.0)
-	_log("Boss yếu rồi nhưng branch main xung đột! Chọn đúng khối code [←]/[→] trong 8s.")
+	_log("Boss yếu rồi nhưng branch main xung đột! Chọn đúng khối code [←] / [→] trong 8s%s." % (", mồi nhử thì [↓]" if has_decoy() else ""))
 	git_panel.visible = true
+	git_skip_lbl.visible = has_decoy()
 	_show_conflict()
 
 func _show_conflict() -> void:
 	var c: Dictionary = conflicts[conflict_idx]
-	conflict_timer = 8.0
-	git_title.text = "GIT MERGE CONFLICT %d/3 TRÊN MAIN!" % (conflict_idx + 1)
+	conflict_timer = GIT_S
+	git_lock = GIT_LOCK_S
+	git_title.text = "GIT MERGE CONFLICT %d/%d TRÊN MAIN!" % [conflict_idx + 1, conflicts.size()]
 	git_desc.text = str(c["hint"])
 	git_head_lbl.text = str(c["head"])
 	git_theirs_lbl.text = str(c["theirs"])
@@ -921,9 +1290,14 @@ func _show_conflict() -> void:
 
 func _resolve_conflict(choice: int) -> void:
 	var c: Dictionary = conflicts[conflict_idx]
-	if choice == int(c["correct"]):
+	if choice == int(c["correct"]) and choice == KEY_DOWN:
 		conflicts_right += 1
-		var dmg: float = boss_max * 0.12
+		score += 100
+		GameFX.play_sfx("success", -2.0)
+		GameFX.popup("TINH MẮT! Hai bên y hệt, có conflict đâu", Color("#2ECC71"), 28, 1.0)
+	elif choice == int(c["correct"]):
+		conflicts_right += 1
+		var dmg: float = boss_max * GIT_SHARE / float(conflict_count())
 		boss_hp = maxf(1.0, boss_hp - dmg)
 		score += int(dmg)
 		GameFX.play_sfx("success", -2.0)
@@ -941,35 +1315,203 @@ func _resolve_conflict(choice: int) -> void:
 	_refresh_cards()
 	conflict_idx += 1
 	if conflict_idx >= conflicts.size():
-		_start_final_push()
+		git_panel.visible = false
+		_ask_rest()
 	else:
 		_show_conflict()
 
+
+## Questions the clock did not reach before the Git phase are asked before the push.
+func _ask_rest() -> void:
+	if mem_queue.is_empty():
+		_start_final_push()
+	else:
+		_ask_memory(_ask_rest)
+
+
 func _start_final_push() -> void:
 	state = State.FINAL_PUSH
-	git_panel.visible = false
 	spawn_timer = 1.0
+	_next_final()
+
+
+func _next_final() -> void:
+	if state != State.FINAL_PUSH or final_idx >= final_commands().size():
+		return
+	var cmd: String = final_commands()[final_idx]
+	var many: bool = final_commands().size() > 1
 	GameFX.play_sfx("whoosh")
-	GameFX.popup("MAIN SẠCH RỒI! GÕ LỆNH: git push origin main", Color("#F1C40F"), 30, 2.5)
-	_log("GÕ NGUYÊN CÂU LỆNH 'git push origin main' (có dấu cách) để nộp đồ án! Đạn vẫn rơi, cẩn thận!")
-	hint_label.text = "Gõ 'git push origin main' (có dấu cách) · vẫn có thể bắn đạn lỗi khác"
-	final_bullet = {"word": FINAL_COMMAND, "lane": 0, "y": 0.35, "dead": false}
+	GameFX.popup("%s GÕ LỆNH: %s" % ["MAIN SẠCH RỒI!" if final_idx == 0 else "ĐẨY LÊN RỒI! GẮN TAG NỮA:", cmd], Color("#F1C40F"), 30, 2.5)
+	_log("GÕ NGUYÊN CÂU LỆNH '%s' (có dấu cách) để nộp đồ án!%s" % [cmd, " (%d/%d)" % [final_idx + 1, final_commands().size()] if many else ""])
+	hint_label.text = "Gõ '%s' (có dấu cách)" % cmd
+	final_bullet = {"word": cmd, "lane": 0, "y": 0.35, "dead": false}
 	var pc: Control = _make_bullet_node(final_bullet)
 	var sb: StyleBoxFlat = pc.get_theme_stylebox("panel").duplicate()
 	sb.bg_color = Color(0.05, 0.3, 0.12, 0.96)
 	sb.border_color = Color("#2ECC71")
 	pc.add_theme_stylebox_override("panel", sb)
 	final_bullet["node"] = pc
-	# Ghi đè huỷ: gõ xong câu lệnh = thắng
+	# Gõ xong câu lệnh cuối = thắng
 	final_bullet["final"] = true
+
+
+# ===========================================================================
+# LEVEL 2: THE CARDS
+# ===========================================================================
+func _deal_cards() -> void:
+	if not hand.is_empty():
+		_pick_card(0)
+	cards_dealt += 1
+	hand = TypingCore.deal_cards(3, cards, rng)
+	card_pause = card_pause_s()
+	card_hold = CARD_HOLD_S
+	for i: int in card_labels.size():
+		var on: bool = i < hand.size()
+		(card_labels[i].get_parent() as Control).visible = on
+		if on:
+			var c: Dictionary = TypingCore.CARDS[hand[i]]
+			card_labels[i].text = "[%d] %s\n%s" % [i + 1, String(c["name"]), String(c["desc"])]
+	_show_front(card_panel, true)
+	GameFX.play_sfx("whoosh", -2.0)
+
+
+func _card_pause(delta: float) -> void:
+	card_pause -= delta
+	if card_pause > 0.0:
+		return
+	_show_front(card_panel, false)
+	if not hand.is_empty():
+		var bits: PackedStringArray = []
+		for i: int in hand.size():
+			bits.append("[%d] %s" % [i + 1, String(TypingCore.CARDS[hand[i]]["name"])])
+		hint_label.text = "CHỌN NHANH: " + " · ".join(bits)
+		hint_label.add_theme_color_override("font_color", GameFX.FPT_YELLOW)
+
+
+## The cards and the council's question take the place of the typing panel.
+func _show_front(panel: Control, on: bool) -> void:
+	panel.visible = on
+	typing_panel.visible = not on
+
+
+func _drop_hand() -> void:
+	hand.clear()
+	card_pause = 0.0
+	_show_front(card_panel, false)
+	hint_label.text = T_HINT
+	hint_label.add_theme_color_override("font_color", Color("#BDC3C7"))
+
+
+func _pick_card(i: int) -> void:
+	if i < 0 or i >= hand.size():
+		return
+	var id: String = hand[i]
+	cards.append(id)
+	_drop_hand()
+	match id:
+		"extension":
+			battle_len += TypingCore.EXTENSION_S * time_k()
+			time_left += TypingCore.EXTENSION_S * time_k()
+		"pair":
+			pair_lanes.assign([active_idx, active_idx + 1 if active_idx < LANE_COUNT - 1 else active_idx - 1])
+	var c: Dictionary = TypingCore.CARDS[id]
+	GameFX.play_sfx("success", -4.0)
+	GameFX.popup("%s: %s" % [String(c["name"]).to_upper(), String(c["desc"])], GameFX.FPT_YELLOW, 28, 1.3)
+	_log("Nâng cấp '%s': %s." % [String(c["name"]), String(c["desc"])])
+
+
+# ===========================================================================
+# LEVEL 5: THE COUNCIL'S QUESTIONS
+# ===========================================================================
+## A word shown for mem_show_s(), then typed from memory; `after` runs when it is answered. The clock keeps running.
+func _ask_memory(after: Callable) -> void:
+	mem = mem_queue.pop_front()
+	mem_asked += 1
+	_after_mem = after
+	state = State.MEMORY
+	_phone_drop()
+	mem_t = mem_show_s()
+	mem_shown = true
+	mem_typed = ""
+	mem_ask.text = "HỘI ĐỒNG: \"%s\"\nNhớ kỹ đáp án, chữ sắp biến mất." % String(mem["ask"])
+	mem_word.text = String(mem["word"])
+	_show_front(mem_panel, true)
+	GameFX.play_sfx("beep", -2.0)
+
+
+func _process_memory(delta: float) -> void:
+	time_left -= delta
+	mem_t -= delta
+	mem_bar.value = mem_t / (mem_show_s() if mem_shown else MEM_ANSWER_S) * 100.0
+	if time_left <= 0.0:
+		_lose("DEADLINE 23:59 ĐÃ QUA KHI ĐANG TRẢ LỜI HỘI ĐỒNG! Cổng nộp đã đóng.")
+		return
+	if mem_t > 0.0:
+		return
+	if mem_shown:
+		mem_shown = false
+		mem_t = MEM_ANSWER_S
+		mem_ask.text = "HỘI ĐỒNG: \"%s\"\nGõ lại đáp án, gõ đúng là tự nộp." % String(mem["ask"])
+		_show_mem_typed()
+	else:
+		_answer(false)
+
+
+func _show_mem_typed() -> void:
+	mem_word.text = mem_typed + "_"
+
+
+func _memory_key(key: int, uni: int) -> void:
+	if mem_shown:
+		return
+	if key == KEY_BACKSPACE:
+		mem_typed = mem_typed.left(-1)
+	elif key == KEY_ENTER or key == KEY_KP_ENTER:
+		_answer(mem_typed == String(mem["word"]))
+		return
+	elif uni > 32 and uni < 127 and mem_typed.length() < 24:
+		mem_typed += String.chr(uni).to_lower()
+		GameFX.play_sfx("typing", -6.0, randf_range(0.9, 1.1))
+		if mem_typed == String(mem["word"]):
+			_answer(true)
+			return
+	else:
+		return
+	_show_mem_typed()
+
+
+func _answer(right: bool) -> void:
+	enter_mute = ENTER_MUTE_S
+	_show_front(mem_panel, false)
+	if right:
+		mem_right += 1
+		score += MEM_PTS
+		boss_hp = maxf(1.0, boss_hp - boss_max * MEM_SHARE)
+		GameFX.play_sfx("success")
+		GameFX.popup("HỘI ĐỒNG GẬT GÙ! +%d điểm" % MEM_PTS, Color("#2ECC71"), 28, 1.1)
+		_shake_boss()
+	else:
+		for m: Dictionary in members:
+			if not m["down"]:
+				m["hp"] = maxf(1.0, float(m["hp"]) - MEM_HURT)
+		combo = 0
+		GameFX.play_sfx("miss")
+		GameFX.shake(0.4)
+		GameFX.popup("SAI RỒI! Đáp án là %s. Cả team -%d HP" % [String(mem["word"]), int(MEM_HURT)], Color("#E74C3C"), 26, 1.4)
+	mem = {}
+	_update_boss_ui()
+	_refresh_cards()
+	var after: Callable = _after_mem
+	_after_mem = Callable()
+	after.call()
+	_check_boss_phase()
 
 func _win() -> void:
 	if state == State.WIN:
 		return
 	state = State.WIN
 	StageManager.typing_mode = false
-	git_panel.visible = false
-	phone_panel.visible = false
+	_hide_panels()
 	GameFX.flash(Color.WHITE, 0.8, 0.6)
 	GameFX.play_sfx("res://assets/audio/victory_fanfare.wav", 3.0)
 	GameFX.slow_motion(0.35, 1.0)
@@ -998,50 +1540,84 @@ func _win() -> void:
 		fw.mesh = sm
 		fw.position = Vector3(-4.0 + i * 2.0, 2.0 + randf() * 0.7, -3.0)
 		$Arena.add_child(fw)
+		_fireworks.append(fw)
 		fw.emitting = true
 	var tw := create_tween()
 	tw.tween_property(boss_root, "scale", Vector3(0.01, 0.01, 0.01), 1.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(_show_win_modal)
 
+
+func time_bonus_now() -> int:
+	return int(maxf(0.0, time_left) / time_k() * 15.0)
+
+
 func _show_win_modal() -> void:
-	var time_bonus: int = int(maxf(0.0, time_left) / time_k() * 15.0)
+	if state != State.WIN:
+		return
+	var time_bonus: int = time_bonus_now()
 	score += time_bonus
 	var th: Vector3 = rank_thresholds()
 	var rank: String = GameFX.rank_for(float(score), th.x, th.y, th.z)
-	var done_sec: int = 57 * 60 + 30 + int(_elapsed())
+	var done_sec: int = clock_start() + int(_elapsed())
 	var next_need: String = ""
 	var i: int = StageShell.LETTERS.find(rank)
 	if i > 0:
 		next_need = "%d điểm" % int([th.x, th.x, th.y, th.z][i])
 	StageShell.finish(StageManager.StageID.STAGE_6_CAPSTONE, {"won": true, "rank": rank, "score": score, "host": self,
 		"title": "Đồ án Capstone · cấp %d" % StageShell.level(),
-		"detail": "words=%d maxcombo=%d typos=%d hits=%d conflicts=%d/3" % [words_destroyed, max_combo, typos, hits_taken, conflicts_right],
+		"detail": "words=%d maxcombo=%d typos=%d hits=%d conflicts=%d/%d memory=%d/%d cards=%s" % [words_destroyed, max_combo, typos, hits_taken, conflicts_right, conflicts.size(), mem_right, question_count(), ",".join(cards)],
 		"lines": [["Nộp lúc", "23:%02d:%02d" % [done_sec / 60, done_sec % 60], ""],
 			["Điểm", "%d (thưởng thời gian +%d)" % [score, time_bonus], next_need],
 			["Đạn lỗi bắn hạ", "%d · combo cao nhất %d" % [words_destroyed, max_combo], ""],
 			["Gõ sai", "%d lần · trúng %d đạn" % [typos, hits_taken], ""],
-			["Git conflict đúng", "%d/3" % conflicts_right, ""],
+			["Git conflict đúng", "%d/%d%s" % [conflicts_right, conflicts.size(), " · trả lời hội đồng %d/%d" % [mem_right, question_count()] if question_count() > 0 else ""], ""],
 			["Bạn seen không rep", "đã tỉnh và merge" if members[3]["awake"] else "ngủ tới sáng", ""]],
 		"next": func() -> void: StageManager.change_stage(StageManager.StageID.STAGE_EXTRA_EOS)})
+
+func _hide_panels() -> void:
+	_drop_hand()
+	for p: Control in [git_panel, phone_panel, mem_panel]:
+		p.visible = false
+	typing_panel.visible = true
+
 
 func _lose(reason: String) -> void:
 	if state == State.LOSE or state == State.WIN:
 		return
 	state = State.LOSE
 	StageManager.typing_mode = false
-	git_panel.visible = false
-	phone_panel.visible = false
+	_hide_panels()
 	GameFX.play_sfx("res://assets/audio/absent_gameover.wav", 2.0)
 	StageShell.finish(StageManager.StageID.STAGE_6_CAPSTONE, {"won": false, "score": score, "host": self,
 		"title": "Đồ án Capstone · cấp %d" % StageShell.level(), "detail": reason, "tip": reason,
 		"lines": [["Boss còn", "%d%% HP" % int(boss_hp / boss_max * 100.0), ""],
 			["Đạn lỗi bắn hạ", "%d · combo cao nhất %d" % [words_destroyed, max_combo], ""]]})
 
-func _on_extra_pressed() -> void:
-	StageManager.change_stage(StageManager.StageID.STAGE_EXTRA_EOS)
+## Tools (tools/shots): the fight again at level n, from a fixed seed; `at_s` jumps the clock (30: the cards, 20: a question).
+func restart_at(n: int, at_s: float = 0.0, sd: int = 5) -> void:
+	StageShell.force_level = n
+	rng.seed = sd
+	start_session()
+	intro_timer = 0.0
+	time_left -= at_s * time_k()
 
-func _on_menu_pressed() -> void:
-	StageManager.open_stage_select()
 
-func _on_retry_pressed() -> void:
-	get_tree().reload_current_scene()
+## Tools (tools/shots): "tokens" wave 3 with symbol tokens in the air, "card" the level 5 result card.
+func shot_pose(what: String) -> void:
+	if what == "tokens":
+		restart_at(3, 62.0)
+		state = State.BATTLE
+		cards_dealt = CARD_AT.size()
+		for i: int in 4:
+			var b: Dictionary = {"word": ["null->ptr", "git rebase -i", "deadlock", "i:=0"][i], "lane": i, "y": 0.05 + 0.1 * i, "dead": false}
+			b["node"] = _make_bullet_node(b)
+			bullets.append(b)
+		return
+	restart_at(5, 60.0)
+	score = 2650
+	max_combo = 24
+	conflicts.assign(CONFLICT_POOL.slice(0, 4))
+	conflicts_right = 4
+	mem_right = 2
+	state = State.WIN
+	_show_win_modal()
