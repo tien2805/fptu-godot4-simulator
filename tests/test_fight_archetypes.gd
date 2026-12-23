@@ -252,6 +252,7 @@ func _grab() -> void:
 	combat.block_override = null
 	await _frames(2)
 	_check(combat.mash_left == 8 and combat.holds == 1 and not b.has_token, "8 presses to go, his turn to attack given to the others")
+	combat.fight_active = true   # the HUD shows in a fight only; from here the "no prompt left" check below means something
 	for i: int in 3:   # the HUD writes its texts in _process
 		await process_frame
 	_check(combat.hud.mash_text == CombatData.T_GRAB_MASH % 8, "the prompt says what to press (%s)" % combat.hud.mash_text)
