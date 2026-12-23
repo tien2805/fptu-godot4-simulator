@@ -229,7 +229,7 @@ func _take() -> void:
 	last_path = ""
 	if may_save():
 		saving = true
-		var hidden: Array[CanvasLayer] = _hide_hud()
+		var hidden: Dictionary = _hide_hud()
 		_flash.color.a = 0.0
 		_finder.visible = false
 		_card_text.text = "%s\n%s" % [String(spot["name"]), String(spot["caption"])]
@@ -241,9 +241,9 @@ func _take() -> void:
 		if not is_inside_tree():
 			return
 		var img: Image = get_viewport().get_texture().get_image()
-		for l: CanvasLayer in hidden:
+		for l: Variant in hidden:
 			if is_instance_valid(l):
-				l.visible = true
+				(l as CanvasLayer).offset = hidden[l]
 		_card.visible = false
 		_finder.visible = true
 		_flash.color.a = 0.55
@@ -254,14 +254,15 @@ func _take() -> void:
 	shot.emit(id)
 
 
-## The visible CanvasLayers of the roam but this one, hidden (the caller shows them again).
-func _hide_hud() -> Array[CanvasLayer]:
-	var out: Array[CanvasLayer] = []
+## The CanvasLayers of the roam but this one, moved out of the picture (some of them set their own `visible` every frame):
+## layer -> its offset, which the caller gives back.
+func _hide_hud() -> Dictionary:
+	var out: Dictionary = {}
 	for n: Node in roam.find_children("*", "CanvasLayer", true, false):
 		var l: CanvasLayer = n as CanvasLayer
-		if l != _layer and l.visible:
-			l.visible = false
-			out.append(l)
+		if l != _layer:
+			out[l] = l.offset
+			l.offset = Vector2(100000.0, 0.0)
 	return out
 
 
