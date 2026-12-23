@@ -1299,6 +1299,9 @@ func cycle_time_of_day() -> void:
 func toggle_map() -> void:
 	if map_overlay == null:
 		return
+	if not map_overlay.visible:
+		var at: Vector3 = roam_position()
+		map_overlay.centre_on(Vector2(at.x, at.z))   # Wave 11: it opens centred on the player
 	map_overlay.visible = not map_overlay.visible
 	if hint_holder:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
@@ -2389,6 +2392,12 @@ func _unhandled_input(event: InputEvent) -> void:
 #         Godot vẽ lại các Control nhưng không xoá canvas item con này, nên mở lại không gửi lại gì.
 #   ĐỘNG  (Control "Dynamic", vẽ qua tín hiệu draw): chấm người chơi + hướng, xe đang đỗ + khoảng cách; FreeRoam gọi
 #         refresh_dynamic() theo nhịp HUD (HUD_REFRESH).
+# Wave 11 (spec 11.2): ZOOMS steps (the whole map, x2.5, x6). The mesh is submitted once and lives on its own canvas item
+# (_mesh_ci): the wheel and a left-button drag only set that item's transform; the pins, the route and the names keep
+# their pixel size, so they are a second small list (_map_ci) sent again when the view changes (view_draws). Shop and
+# POI names show from the second step, bus stops at the third. The map opens on OPEN_STEP centred on the player, shows
+# the mouse while it is open and takes its buttons (_input). A right click sets the waypoint (Waypoint), a right click on
+# it takes it away. The OSM / Microsoft colour legend is gone; the two attribution lines stay (the licences ask for them).
 # static_draws / dynamic_draws và static_draw_usec / dynamic_draw_usec: số lần vẽ + thời gian lần vẽ gần nhất của từng
 # lớp (tests/test_free_roam.gd đo).
 # ===========================================================================
@@ -2413,6 +2422,14 @@ class RoamMap extends Control:
 	const TOP_RESERVE: float = 84.0      # tiêu đề + 2 dòng chú giải
 	const BOTTOM_RESERVE: float = 46.0   # 2 dòng ghi công
 	const LEGEND_SIZE: int = 13
+	const ZOOMS: Array[float] = [1.0, 2.5, 6.0]
+	const OPEN_STEP: int = 1
+	const NAME_STEP: int = 1             # shop and POI names from here
+	const STOP_STEP: int = 2             # ... and the bus stops
+	const WAYPOINT_PX: float = 18.0      # a right click this near the waypoint takes it away
+	const POI_COLOR := Color(0.72, 0.78, 0.86)
+	const POI_SIZE: int = 12
+	const KEYS_HINT: String = "cuộn chuột: phóng to, thu nhỏ  ·  kéo chuột trái: di chuyển  ·  chuột phải: đặt hoặc bỏ điểm đến"
 	const SIDE_LEGEND: String = "việc phụ: Đua, Giao, Võ, Dẹp và hạng tốt nhất"
 	const ATTR_OSM: String = "Bản đồ © OpenStreetMap contributors (ODbL 1.0)"
 	const ATTR_MSFT: String = "Nhà ống © Microsoft Global ML Building Footprints (CDLA-Permissive-2.0)"
@@ -2452,6 +2469,20 @@ class RoamMap extends Control:
 	var msft_buildings: int = 0
 	var triangles: int = 0
 	var setup_usec: int = 0              # dựng mesh tĩnh (một lần, lúc nạp cảnh)
+	## Wave 11: the view (zoom_step, the map point in the middle), the names on the map and the waypoint.
+	var zoom_step: int = OPEN_STEP
+	var view_c := Vector2.ZERO
+	var view_draws: int = 0
+	var pois: Array = []                 # [Vector2, display name, is a bus stop]
+	var shop_names: Dictionary = {}      # ShopData.PLACES names: their pin labels wait for NAME_STEP
+	var names_shown: Array[String] = []  # the POI names of the last view
+	var waypoint: Waypoint = null
+	var dragging: bool = false
+	var _view_queued: bool = false
+	var _took_mouse: bool = false
+	var _mesh_ci := RID()
+	var _dyn_clip: Control
+	var _dyn_ci := RID()
 	var _mesh: ArrayMesh
 	var _ci := RID()
 	var _map_ci := RID()
@@ -2513,6 +2544,13 @@ class RoamMap extends Control:
 			labels.append([Vector2(float(be6[0]), float(be6[1])), "BE6 · Vinhomes Grand Park", Vector2(0.0, -16.0)])
 		# gốc toạ độ mapdata = trọng tâm campus FPT; nhãn đặt cao hơn cụm 5 hotspot campus
 		labels.append([Vector2.ZERO, "ĐH FPT", Vector2(0.0, -34.0)])
+		for poi: Dictionary in md.pois():
+			var pn: String = str(poi.get("display", ""))
+			if pn != "":
+				pois.append([Vector2(float(poi.get("x", 0.0)), float(poi.get("z", 0.0))), pn, str(poi.get("kind", "")) == "bus_stop"])
+		for pl: Dictionary in ShopData.PLACES:
+			shop_names[String(pl["name"])] = true
+		view_c = bounds.get_center()
 		triangles = verts.size() / 3
 		if triangles > 0:
 			var arrays: Array = []
@@ -2522,14 +2560,20 @@ class RoamMap extends Control:
 			_mesh = ArrayMesh.new()
 			_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		static_layer = _make_layer("Static")
-		_map_clip = Control.new()
-		_map_clip.name = "MapClip"
-		_map_clip.clip_contents = true
-		_map_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		static_layer.add_child(_map_clip)
+		_map_clip = _make_clip("MapClip", static_layer)
 		dynamic_layer = _make_layer("Dynamic")
+		_dyn_clip = _make_clip("DynamicClip", dynamic_layer)
+		set_process_input(false)
 		dynamic_layer.draw.connect(_draw_dynamic)
 		setup_usec = Time.get_ticks_usec() - t0
+
+	func _make_clip(clip_name: String, parent: Control) -> Control:
+		var c := Control.new()
+		c.name = clip_name
+		c.clip_contents = true
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(c)
+		return c
 
 	func _make_layer(layer_name: String) -> Control:
 		var c := Control.new()
@@ -2570,13 +2614,120 @@ class RoamMap extends Control:
 	func content_rect() -> Rect2:
 		return Rect2(PAD, TOP_RESERVE, maxf(1.0, size.x - PAD * 2.0), maxf(1.0, size.y - TOP_RESERVE - BOTTOM_RESERVE))
 
-	## Bản đồ -> màn hình: khung bounds vừa khít content_rect().
-	func map_xform() -> Transform2D:
+	## Pixels per metre at a zoom step: step 0 fits bounds into content_rect().
+	func scale_at(step: int) -> float:
 		var area: Rect2 = content_rect()
 		var s: float = 1.0
 		if bounds.size.x > 0.0 and bounds.size.y > 0.0:
 			s = minf(area.size.x / bounds.size.x, area.size.y / bounds.size.y)
-		return Transform2D(0.0, Vector2(s, s), 0.0, area.get_center() - bounds.get_center() * s)
+		return s * ZOOMS[step]
+
+	## Bản đồ -> màn hình: bậc 0 = khung bounds vừa khít content_rect(); bậc sau: view_c ở giữa khung.
+	func map_xform() -> Transform2D:
+		var s: float = scale_at(zoom_step)
+		var c: Vector2 = bounds.get_center() if zoom_step == 0 else view_c
+		return Transform2D(0.0, Vector2(s, s), 0.0, content_rect().get_center() - c * s)
+
+	func to_map(p: Vector2) -> Vector2:
+		return map_xform().affine_inverse() * p
+
+	## Puts the map point p in the middle (kept inside the map's bounds).
+	func centre_on(p: Vector2) -> void:
+		var q := Vector2(clampf(p.x, bounds.position.x, bounds.end.x), clampf(p.y, bounds.position.y, bounds.end.y))
+		if not q.is_equal_approx(view_c):
+			view_c = q
+			_queue_view()
+
+	## Another zoom step; the map point under `at` (this control's pixels) stays there.
+	func set_zoom(step: int, at: Vector2 = Vector2(-1.0, -1.0)) -> void:
+		var to: int = clampi(step, 0, ZOOMS.size() - 1)
+		if to == zoom_step:
+			return
+		var mid: Vector2 = content_rect().get_center()
+		var held: Vector2 = to_map(at) if at.x >= 0.0 else view_c
+		zoom_step = to
+		_queue_view()
+		centre_on(held - ((at - mid) if at.x >= 0.0 else Vector2.ZERO) / scale_at(to))
+
+	func _queue_view() -> void:
+		_guide_size = Vector2(-1.0, -1.0)
+		if not _view_queued:
+			_view_queued = true
+			_apply_view.call_deferred()
+
+	## The view changed: the mesh's transform, the pins and the names, the moving layer.
+	func _apply_view() -> void:
+		_view_queued = false
+		if not _map_ci.is_valid() or _static_dirty or not is_visible_in_tree():
+			_view_stale = true                   # drawn with the next open (_ensure_static)
+			return
+		_view_stale = false
+		_submit_view()
+		refresh_dynamic()
+
+	var _view_stale: bool = false
+
+	## The roam this map belongs to (the node above it that takes a map guide), null in a bare test.
+	func roam() -> Node3D:
+		var n: Node = get_parent()
+		while n != null and not n.has_method("set_map_guide"):
+			n = n.get_parent()
+		return n as Node3D
+
+	## A right click at `at` (this control's pixels): on the waypoint it goes, anywhere else it comes here.
+	func click_waypoint(at: Vector2) -> void:
+		if is_instance_valid(waypoint) and waypoint.on and to_screen(waypoint.goal).distance_to(at) <= WAYPOINT_PX:
+			waypoint.clear()
+			return
+		if not is_instance_valid(waypoint):
+			var r: Node3D = roam()
+			if r == null:
+				return
+			waypoint = Waypoint.attach(r)
+			waypoint.changed.connect(refresh_dynamic)
+		waypoint.set_goal(to_map(at))
+
+	## The mouse while the map is open. It is taken here, before the game sees it: a click must not fire a weapon or catch
+	## the mouse again.
+	func _input(event: InputEvent) -> void:
+		if not is_visible_in_tree():
+			return
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		if mb == null and mm == null:
+			return
+		var at: Vector2 = get_global_transform_with_canvas().affine_inverse() * (event as InputEventMouse).position
+		if mm != null:
+			if dragging and zoom_step > 0:
+				centre_on(view_c - mm.relative / (scale_at(zoom_step) * maxf(get_global_transform_with_canvas().get_scale().x, 0.01)))
+			return
+		get_viewport().set_input_as_handled()
+		var on_map: bool = content_rect().has_point(at)
+		match mb.button_index:
+			MOUSE_BUTTON_LEFT:
+				dragging = mb.pressed and on_map
+			MOUSE_BUTTON_RIGHT:
+				if mb.pressed and on_map:
+					click_waypoint(at)
+			MOUSE_BUTTON_WHEEL_UP:
+				if mb.pressed and on_map:
+					set_zoom(zoom_step + 1, at)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if mb.pressed and on_map:
+					set_zoom(zoom_step - 1, at)
+
+	## Shown: the mouse is free for the map; hidden: it goes back to the game (unless a menu paused it).
+	func _sync_mouse() -> void:
+		var open: bool = is_inside_tree() and is_visible_in_tree()
+		set_process_input(open)
+		dragging = false
+		if open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			_took_mouse = true
+		elif not open and _took_mouse:
+			_took_mouse = false
+			if is_inside_tree() and not get_tree().paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	func to_screen(p: Vector2) -> Vector2:
 		return map_xform() * p
@@ -2610,9 +2761,14 @@ class RoamMap extends Control:
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED or what == NOTIFICATION_VISIBILITY_CHANGED:
 			_ensure_static()
+			if what == NOTIFICATION_VISIBILITY_CHANGED and dynamic_layer != null:
+				_sync_mouse()
 		elif what == NOTIFICATION_PREDELETE and _ci.is_valid():
-			RenderingServer.free_rid(_map_ci)
-			RenderingServer.free_rid(_ci)
+			for r: RID in [_dyn_ci, _mesh_ci, _map_ci, _ci]:
+				if r.is_valid():
+					RenderingServer.free_rid(r)
+			_dyn_ci = RID()
+			_mesh_ci = RID()
 			_map_ci = RID()
 			_ci = RID()
 
@@ -2621,6 +2777,8 @@ class RoamMap extends Control:
 			return
 		if _static_dirty or not size.is_equal_approx(_static_size):
 			_submit_static()
+		elif _view_stale:
+			_apply_view()
 
 	## Gửi toàn bộ lệnh vẽ lớp tĩnh (xoá lệnh cũ trước) vào hai canvas item tự quản: _ci (con của "Static") = nền,
 	## khung, chú giải, ghi công; _map_ci (con của "Static/MapClip", cắt theo content_rect) = mesh, tuyến, nhãn, cổng,
@@ -2631,24 +2789,43 @@ class RoamMap extends Control:
 			_ci = RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(_ci, static_layer.get_canvas_item())
 			RenderingServer.canvas_item_set_draw_index(_ci, -1)   # nền vẽ trước MapClip (chỉ số cảnh 0)
+			_mesh_ci = RenderingServer.canvas_item_create()
+			RenderingServer.canvas_item_set_parent(_mesh_ci, _map_clip.get_canvas_item())
+			RenderingServer.canvas_item_set_draw_index(_mesh_ci, 0)
+			if _mesh:
+				RenderingServer.canvas_item_add_mesh(_mesh_ci, _mesh.get_rid())
 			_map_ci = RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(_map_ci, _map_clip.get_canvas_item())
+			RenderingServer.canvas_item_set_draw_index(_map_ci, 1)
+			_dyn_ci = RenderingServer.canvas_item_create()
+			RenderingServer.canvas_item_set_parent(_dyn_ci, _dyn_clip.get_canvas_item())
 		RenderingServer.canvas_item_clear(_ci)
-		RenderingServer.canvas_item_clear(_map_ci)
 		# khung cắt = Control "MapClip" (clip_contents) đặt đúng content_rect; _map_ci vẽ theo toạ độ của RoamMap
 		var area: Rect2 = content_rect()
 		_map_clip.position = area.position
 		_map_clip.size = area.size
+		_dyn_clip.position = area.position
+		_dyn_clip.size = area.size
 		RenderingServer.canvas_item_set_transform(_map_ci, Transform2D(0.0, -area.position))
+		RenderingServer.canvas_item_set_transform(_dyn_ci, Transform2D(0.0, -area.position))
 		_static_dirty = false
+		_view_stale = false
 		_static_size = size
-		var ci: RID = _ci
+		_guide_size = Vector2(-1.0, -1.0)
+		RenderingServer.canvas_item_add_rect(_ci, Rect2(Vector2.ZERO, size), BG)
+		_submit_view()
+		_submit_frame()
+		static_draws += 1
+		static_draw_usec = Time.get_ticks_usec() - t0
+
+	## The part of the static layer that follows the view: the mesh's transform; the route, the names, the pins again.
+	func _submit_view() -> void:
 		var mci: RID = _map_ci
 		var font: Font = ThemeDB.fallback_font
 		var xf: Transform2D = map_xform()
-		RenderingServer.canvas_item_add_rect(ci, Rect2(Vector2.ZERO, size), BG)
-		if _mesh:
-			RenderingServer.canvas_item_add_mesh(mci, _mesh.get_rid(), xf)
+		view_draws += 1
+		RenderingServer.canvas_item_set_transform(_mesh_ci, Transform2D(0.0, -content_rect().position) * xf)
+		RenderingServer.canvas_item_clear(mci)
 		if route.size() >= 2:
 			var pts := PackedVector2Array()
 			for p: Vector2 in route:
@@ -2678,7 +2855,9 @@ class RoamMap extends Control:
 					col = col.darkened(0.55)
 				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), INK)
 				RenderingServer.canvas_item_add_rect(mci, Rect2(hp - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), col)
-				if h.size() >= 3 and String(h[2]) != "":
+				if zoom_step < NAME_STEP and h.size() >= 3 and shop_names.has(String(h[2])):
+					pin_labels_skipped += 1      # a shop: its name from the second zoom step
+				elif h.size() >= 3 and String(h[2]) != "":
 					var at: Vector2 = _pin_label_at(font, hp, String(h[2]), pin_rects)
 					if at.x < INF:
 						_outlined_text(mci, font, at, String(h[2]), PIN_LABEL_SIZE, DIM if dim else TEXT, false)
@@ -2687,16 +2866,48 @@ class RoamMap extends Control:
 				continue
 			RenderingServer.canvas_item_add_circle(mci, hp, 7.0, INK)
 			RenderingServer.canvas_item_add_circle(mci, hp, 5.0, h[1])
+		_submit_names(mci, font, xf, pin_rects)
+
+	## The names of the map's own places (the invented names of the data, never the real shops') where there is room.
+	func _submit_names(mci: RID, font: Font, xf: Transform2D, pins: Array[Rect2]) -> void:
+		names_shown.clear()
+		if zoom_step < NAME_STEP:
+			return
+		var side_n: int = pin_label_rects.size()
+		var area: Rect2 = content_rect()
+		for lb: Array in labels:                 # BE6 and FPT keep their room
+			var w: Vector2 = font.get_string_size(String(lb[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+			pin_label_rects.append(Rect2(xf * (lb[0] as Vector2) + (lb[2] as Vector2) - Vector2(w.x * 0.5, w.y), w))
+		for poi: Array in pois:
+			var hp: Vector2 = xf * (poi[0] as Vector2)
+			if (bool(poi[2]) and zoom_step < STOP_STEP) or not area.has_point(hp):
+				continue
+			var at: Vector2 = _pin_label_at(font, hp, String(poi[1]), pins)
+			if at.x == INF:
+				continue
+			RenderingServer.canvas_item_add_circle(mci, hp, 3.5, INK)
+			RenderingServer.canvas_item_add_circle(mci, hp, 2.5, POI_COLOR)
+			_outlined_text(mci, font, at, String(poi[1]), POI_SIZE, POI_COLOR, false)
+			names_shown.append(String(poi[1]))
+		pin_label_rects.resize(side_n)           # (the side pins' own list again: tests, shots)
+
+	## The frame, the title, the keys, the legend and the attribution.
+	func _submit_frame() -> void:
+		var ci: RID = _ci
+		var font: Font = ThemeDB.fallback_font
 		RenderingServer.canvas_item_add_polyline(ci, PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y), Vector2.ZERO]), PackedColorArray([FRAME]), 2.0)
 		# tiêu đề + chú giải (hai dòng) + ghi công (hai dòng)
-		font.draw_string(ci, Vector2(PAD, 28.0), "BẢN ĐỒ  ·  [M] đóng", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, TEXT)
+		var title: String = "BẢN ĐỒ  ·  [M] đóng"
+		font.draw_string(ci, Vector2(PAD, 28.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, TEXT)
+		font.draw_string(ci, Vector2(PAD + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 24.0, 27.0), KEYS_HINT,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		var x: float = PAD
 		var y1: float = 52.0
-		x = _legend(ci, font, x, y1, "split", REGION_COLORS["vinhomes"], "Vinhomes Grand Park")
-		x = _legend(ci, font, x, y1, "split", REGION_COLORS["corridor"], "dọc tuyến đường")
-		x = _legend(ci, font, x, y1, "split", REGION_COLORS["campus"], "khu campus FPTU")
+		x = _legend(ci, font, x, y1, "rect", REGION_COLORS["vinhomes"], "Vinhomes Grand Park")
+		x = _legend(ci, font, x, y1, "rect", REGION_COLORS["corridor"], "dọc tuyến đường")
+		x = _legend(ci, font, x, y1, "rect", REGION_COLORS["campus"], "khu campus FPTU")
 		x = _legend(ci, font, x, y1, "square", Color("#3FF2FF"), SIDE_LEGEND)
-		font.draw_string(ci, Vector2(x, y1), "(nửa đậm: nhà OpenStreetMap · nửa nhạt: nhà Microsoft)", HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
+		_legend(ci, font, x, y1, "dot", Waypoint.COLOR, "điểm đến của bạn")
 		x = PAD
 		var y2: float = 72.0
 		x = _legend(ci, font, x, y2, "rect", WATER, "nước")
@@ -2710,16 +2921,11 @@ class RoamMap extends Control:
 		_legend(ci, font, x, y2, "diamond", BIKE, "xe máy đang đỗ")
 		font.draw_string(ci, Vector2(PAD, size.y - 30.0), ATTR_OSM, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
 		font.draw_string(ci, Vector2(PAD, size.y - 12.0), ATTR_MSFT, HORIZONTAL_ALIGNMENT_LEFT, -1, LEGEND_SIZE, DIM)
-		static_draws += 1
-		static_draw_usec = Time.get_ticks_usec() - t0
 
 	## Một mục chú giải tại đường chân chữ y: ô mẫu 14 x 10 px + nhãn; trả về x cho mục kế tiếp.
 	func _legend(ci: RID, font: Font, x: float, y: float, kind: String, col: Color, text: String) -> float:
 		var c := Vector2(x + 7.0, y - 5.0)
 		match kind:
-			"split":
-				RenderingServer.canvas_item_add_rect(ci, Rect2(x, y - 10.0, 7.0, 10.0), col.darkened(OSM_DARKEN))
-				RenderingServer.canvas_item_add_rect(ci, Rect2(x + 7.0, y - 10.0, 7.0, 10.0), col)
 			"rect":
 				RenderingServer.canvas_item_add_rect(ci, Rect2(x, y - 10.0, 14.0, 10.0), col)
 			"line":
@@ -2769,10 +2975,16 @@ class RoamMap extends Control:
 		font.draw_string_outline(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
 		font.draw_string(ci, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
 
-	func _draw_guide(layer: Control, px: PackedVector2Array, col: Color) -> void:
-		layer.draw_polyline(px, CASING, 7.0, true)
-		layer.draw_polyline(px, col, 3.5, true)
-		layer.draw_arc(px[px.size() - 1], 11.0, 0.0, TAU, 24, col, 2.5, true)
+	func _draw_guide(ci: RID, px: PackedVector2Array, col: Color) -> void:
+		RenderingServer.canvas_item_add_polyline(ci, px, PackedColorArray([CASING]), 7.0, true)
+		RenderingServer.canvas_item_add_polyline(ci, px, PackedColorArray([col]), 3.5, true)
+		_ring(ci, px[px.size() - 1], 11.0, col, 2.5)
+
+	static func _ring(ci: RID, at: Vector2, r: float, col: Color, w: float) -> void:
+		var pts := PackedVector2Array()
+		for i: int in 25:
+			pts.append(at + Vector2.from_angle(TAU * float(i) / 24.0) * r)
+		RenderingServer.canvas_item_add_polyline(ci, pts, PackedColorArray([col]), w, true)
 
 	## Lớp động (tín hiệu draw của "Dynamic"): xe đang đỗ + chấm người chơi có vạch hướng.
 	func _draw_dynamic() -> void:
@@ -2780,30 +2992,38 @@ class RoamMap extends Control:
 		var layer: Control = dynamic_layer
 		var xf: Transform2D = map_xform()
 		var font: Font = ThemeDB.fallback_font
+		var ci: RID = _dyn_ci                    # what lies on the map is cut at content_rect() (_dyn_clip)
+		if not ci.is_valid():
+			return
+		RenderingServer.canvas_item_clear(ci)
 		if not guides.is_empty():
 			if not size.is_equal_approx(_guide_size):
 				_guide_size = size
 				_guides_px.clear()
 				for o: String in guides:
 					_guides_px[o] = xf * (guides[o] as PackedVector2Array)
-			for o: String in _guides_px:   # the side line first, the story line on top
+			for o: String in _guides_px:   # the side line and the waypoint's first, the story line on top
 				if o != "story":
-					_draw_guide(layer, _guides_px[o], GUIDE_SIDE)
+					_draw_guide(ci, _guides_px[o], Waypoint.COLOR if o == Waypoint.OWNER else GUIDE_SIDE)
 			if _guides_px.has("story"):
-				_draw_guide(layer, _guides_px["story"], GUIDE)
+				_draw_guide(ci, _guides_px["story"], GUIDE)
+		if is_instance_valid(waypoint) and waypoint.on:
+			var wp: Vector2 = xf * waypoint.goal
+			RenderingServer.canvas_item_add_circle(ci, wp, 7.5, INK)
+			RenderingServer.canvas_item_add_circle(ci, wp, 5.5, Waypoint.COLOR)
+			_ring(ci, wp, 11.0, Waypoint.COLOR, 2.5)
 		if bike_shown:
 			var bp: Vector2 = xf * bike_pos
 			var dia := PackedVector2Array([bp + Vector2(0.0, -8.0), bp + Vector2(8.0, 0.0), bp + Vector2(0.0, 8.0), bp + Vector2(-8.0, 0.0)])
-			layer.draw_colored_polygon(dia, BIKE)
-			layer.draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), INK, 1.5)
-			layer.draw_string_outline(font, bp + Vector2(11.0, 5.0), "XE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, INK)
-			layer.draw_string(font, bp + Vector2(11.0, 5.0), "XE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BIKE)
+			RenderingServer.canvas_item_add_polygon(ci, dia, PackedColorArray([BIKE]))
+			RenderingServer.canvas_item_add_polyline(ci, PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), PackedColorArray([INK]), 1.5)
+			_outlined_text(ci, font, bp + Vector2(11.0, 5.0), "XE", 13, BIKE, false)
 			layer.draw_string(font, Vector2(PAD, 28.0), "Xe máy đang đỗ cách %d m" % bike_dist, HORIZONTAL_ALIGNMENT_RIGHT, size.x - PAD * 2.0, 15, BIKE)
 		var pp: Vector2 = xf * player_pos
 		var dir: Vector2 = player_dir.normalized() if player_dir.length_squared() > 1e-6 else Vector2(0.0, -1.0)
-		layer.draw_line(pp, pp + dir * 20.0, INK, 6.0)
-		layer.draw_line(pp, pp + dir * 19.0, Color.WHITE, 3.0)
-		layer.draw_circle(pp, 8.5, INK)
-		layer.draw_circle(pp, 6.5, Color.WHITE)
+		RenderingServer.canvas_item_add_line(ci, pp, pp + dir * 20.0, INK, 6.0)
+		RenderingServer.canvas_item_add_line(ci, pp, pp + dir * 19.0, Color.WHITE, 3.0)
+		RenderingServer.canvas_item_add_circle(ci, pp, 8.5, INK)
+		RenderingServer.canvas_item_add_circle(ci, pp, 6.5, Color.WHITE)
 		dynamic_draws += 1
 		dynamic_draw_usec = Time.get_ticks_usec() - t0
