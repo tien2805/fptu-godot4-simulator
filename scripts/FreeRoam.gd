@@ -1303,7 +1303,8 @@ func toggle_map() -> void:
 		return
 	if not map_overlay.visible:
 		var at: Vector3 = roam_position()
-		map_overlay.centre_on(Vector2(at.x, at.z))   # Wave 11: it opens centred on the player
+		map_overlay.player_pos = Vector2(at.x, at.z)
+		map_overlay.centre_on(map_overlay.player_pos)   # Wave 11: it opens centred on the player
 	map_overlay.visible = not map_overlay.visible
 	if hint_holder:
 		hint_holder.visible = not map_overlay.visible   # bản đồ có tiêu đề + chú giải riêng
@@ -2430,6 +2431,7 @@ class RoamMap extends Control:
 	const NAME_STEP: int = 1             # shop and POI names from here
 	const STOP_STEP: int = 2             # ... and the bus stops
 	const WAYPOINT_PX: float = 18.0      # a right click this near the waypoint takes it away
+	const SAME_NAME_M: float = 250.0     # one name once within this distance
 	const CARD_LAYER: int = 20           # the cards' and panels' layers begin here (the HUD's are below)
 	const POI_COLOR := Color(0.72, 0.78, 0.86)
 	const POI_SIZE: int = 12
@@ -2896,13 +2898,21 @@ class RoamMap extends Control:
 		for lb: Array in labels:                 # BE6 and FPT keep their room
 			var w: Vector2 = font.get_string_size(String(lb[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 			pin_label_rects.append(Rect2(xf * (lb[0] as Vector2) + (lb[2] as Vector2) - Vector2(w.x * 0.5, w.y), w))
+		pin_label_rects.append(Rect2(xf * player_pos - Vector2(11.0, 11.0), Vector2(22.0, 22.0)))   # no name under him
+		var named: Dictionary = {}               # name -> the points it stands at already
 		for poi: Array in pois:
 			var hp: Vector2 = xf * (poi[0] as Vector2)
 			if (bool(poi[2]) and zoom_step < STOP_STEP) or not area.has_point(hp):
 				continue
+			var twin: bool = false
+			for q: Vector2 in named.get(String(poi[1]), []):
+				twin = twin or q.distance_to(poi[0]) < SAME_NAME_M
+			if twin:
+				continue                             # the stop across the road, the park's second entry
 			var at: Vector2 = _pin_label_at(font, hp, String(poi[1]), pins)
 			if at.x == INF:
 				continue
+			named[String(poi[1])] = (named.get(String(poi[1]), []) as Array) + [poi[0]]
 			RenderingServer.canvas_item_add_circle(mci, hp, 3.5, INK)
 			RenderingServer.canvas_item_add_circle(mci, hp, 2.5, POI_COLOR)
 			_outlined_text(mci, font, at, String(poi[1]), POI_SIZE, POI_COLOR, false)

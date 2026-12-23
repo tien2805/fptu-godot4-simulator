@@ -186,6 +186,17 @@ func _names() -> void:
 			await frames(2)
 			found = (map.get("names_shown") as Array).has(String(poi[1]))
 	_check(found, "bus stops are named at the third step")
+	# one place, one name (fix round M6): the light park's roundabout, where the stops and the park stand twice
+	var twice: int = 0
+	for z: int in [1, 2]:
+		map.call("set_zoom", z)
+		map.call("centre_on", Vector2(3700.0, 165.0))
+		await frames(2)
+		var seen: Dictionary = {}
+		for n: String in map.get("names_shown"):
+			twice += int(seen.has(n))
+			seen[n] = true
+	_check(twice == 0, "no name stands twice round the light park (%d)" % twice)
 	var shops: Array = []
 	for h: Array in map.get("hotspot_pts"):
 		if h.size() >= 3 and (map.get("shop_names") as Dictionary).has(String(h[2])):
