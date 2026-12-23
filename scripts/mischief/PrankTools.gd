@@ -95,6 +95,7 @@ var _pouch_to: Vector3 = Vector3.ZERO
 var _pouch_t: float = 0.0
 var _itching: Array = []          # [WeakRef officer, clock when done]
 var _prop: Node3D = null
+var _undo: Array = []             # [WeakRef node, Callable(node)]: what a toy left on somebody or in the street (_after)
 var _loop: AudioStreamPlayer3D = null
 var _ray: PhysicsRayQueryParameters3D = null
 var _said: String = ""
@@ -278,6 +279,13 @@ func clear() -> void:
 	for i: int in range(peels.size() - 1, -1, -1):
 		_remove_peel(i)
 	_stop_jet()
+	_hide_prop()                             # the duster runs no jet (review S2)
+	var left: Array = _undo
+	_undo = []
+	for e: Array in left:                    # the blown hats and stools, the laughing faces
+		var n: Object = (e[0] as WeakRef).get_ref()
+		if n != null:
+			(e[1] as Callable).call(n)
 	if is_instance_valid(_pouch):
 		_pouch.queue_free()
 	_pouch = null
@@ -339,6 +347,22 @@ func _wall_ray(a: Vector3, b: Vector3) -> Dictionary:
 	return {}
 
 
+## `undo` runs on n after `secs`, or at once in clear(): the book forgets its later_for list when a cut starts, and what a
+## toy did must not outlast that (review S2). `undo` must not capture self (the list would keep the tools alive).
+func _after(n: Object, secs: float, undo: Callable) -> void:
+	for i: int in range(_undo.size() - 1, -1, -1):
+		if (_undo[i][0] as WeakRef).get_ref() == null:
+			_undo.remove_at(i)
+	var e: Array = [weakref(n), undo]
+	_undo.append(e)
+	book.later_for(n, secs, func(x: Object) -> void:
+		for i: int in _undo.size():
+			if is_same(_undo[i], e):
+				_undo.remove_at(i)
+				undo.call(x)
+				return)
+
+
 func _heat(amount: float, cause: String) -> void:
 	var w: WantedDirector = book.wanted()
 	if w:
@@ -373,7 +397,7 @@ func _hold(n: Node3D, clip: String, secs: float, expr: String) -> void:
 		CharacterBuilder.play(ped.model, clip, secs)
 	var model: Node3D = n.get("model")
 	CharacterBuilder.set_expression(model, expr)
-	book.later_for(model, secs, func(m: Node3D) -> void: CharacterBuilder.set_expression(m, "open"))
+	_after(model, secs, func(m: Node3D) -> void: CharacterBuilder.set_expression(m, "open"))
 
 
 # --- the jets (water, wind)
@@ -509,7 +533,7 @@ func _blow_hat(n: Node3D, dir: Vector3) -> void:
 	var t: Transform3D = (head as Node3D).global_transform * fly.transform
 	_send_flying(fly, t, t.origin + dir * 4.5 + Vector3(0.0, n.global_position.y - t.origin.y - 0.1, 0.0), 1.3)
 	_shout(n, T_BLOW, 1.8)
-	book.later_for(head, HAT_BACK_S, CharacterBuilder.hat_on)
+	_after(head, HAT_BACK_S, CharacterBuilder.hat_on)
 
 
 ## The street's plastic stools within the cone: a stool of the same kind goes tumbling (one place once per 20 s).
@@ -546,7 +570,7 @@ static func stool_prop(i: int) -> Node3D:
 ## Throws a loose prop from its place in an arc to `to`, turning, then leaves it there for a few seconds.
 func _send_flying(prop: Node3D, from: Transform3D, to: Vector3, h: float) -> void:
 	book.add_child(prop)
-	book.later_for(prop, 7.0, func(p: Node) -> void: p.queue_free())
+	_after(prop, 7.0, func(p: Node) -> void: p.queue_free())
 	prop.global_transform = from
 	var tw: Tween = prop.create_tween()
 	var a: Vector3 = from.origin

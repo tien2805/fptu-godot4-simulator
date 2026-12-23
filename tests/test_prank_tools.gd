@@ -62,7 +62,7 @@ func _run() -> void:
 	_duster()
 	await _itch()
 	await _blower()
-	_stops()
+	await _stops()
 	_finish()
 
 
@@ -339,6 +339,44 @@ func _stops() -> void:
 	tools.clear()
 	_check(is_equal_approx(a.walk_speed, v0) and not tools.active(), "clear() dries everybody")
 	_clear()
+	await _cut()
+
+
+## Review S2: a cut (clear_scene drops the book's timers, then scene_cut clears the tools) right after a toy.
+func _cut() -> void:
+	print("-- a cut right after a toy")
+	book.scene_cut.connect(tools.clear)
+	var wd: WeaponDirector = MW.director(roam, tpc, [])
+	roam.set("weapons", wd)
+	_go(1.05)
+	var a: Pedestrian = _ped(p0 + fwd * 1.2, 51)
+	_check(tools.use("toy.duster") and wd.held_hide.has("toy") and (tpc.model as Node3D).get_node_or_null(^"ToyProp") != null, "the duster is in his hand, the weapon hidden")
+	var face: StandardMaterial3D = (CharacterBuilder.get_pivot(a.model, "face_mesh") as MeshInstance3D).material_override
+	var laughing: Vector3 = face.uv1_offset
+	book.clear_scene()
+	await process_frame
+	await process_frame
+	_check((tpc.model as Node3D).get_node_or_null(^"ToyProp") == null and not wd.held_hide.has("toy"), "cut: the duster is gone, the weapon back")
+	_check(face.uv1_offset != laughing, "... and the laughing face too")
+	_clear()
+	var o: Officer = _officer(p0 + fwd * 4.0)
+	var hat: Node3D = ((o.model.get_meta("rig") as Dictionary)["head"] as Node3D).get_node(^"HatFit") as Node3D
+	var w: Pedestrian = _ped(p0 + fwd * 3.4 - side * 0.9, 33, "shipper")
+	var props: MeshInstance3D = ((w.model.get_meta("rig") as Dictionary)["head"] as Node3D).get_node(^"Props") as MeshInstance3D
+	var full: Mesh = props.mesh
+	await physics_frame
+	tools.use("toy.blower")
+	_go(0.2)
+	tools._send_flying(PrankTools.stool_prop(0), Transform3D(Basis(), p0 + fwd), p0 + fwd * 4.0, 1.0)
+	_check(not hat.visible and props.mesh != full and book.find_child("BlownStool", true, false) != null, "two hats and a stool in the air")
+	book.clear_scene()
+	await process_frame
+	await process_frame
+	_check(hat.visible and props.mesh == full, "cut: both have their hats")
+	_check(book.find_children("Blown*", "", true, false).is_empty() and tools._undo.is_empty(), "nothing lies in the street")
+	_clear()
+	roam.set("weapons", null)
+	wd.free()
 
 
 func _finish() -> void:
