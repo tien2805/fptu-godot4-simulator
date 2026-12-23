@@ -814,6 +814,13 @@ static func build_module_wing(parent: Node3D, p_start: Vector3, p_end: Vector3, 
 				if f_link >= 2:
 					_box(wing, Vector3(0.0, (FLOOR_H + float(f_link) * FLOOR_H) * 0.5, zl), Vector3(link_d, float(f_link - 1) * FLOOR_H, LINK_W), m["white"])
 				for cx: float in [-(link_d * 0.5 - 0.5), link_d * 0.5 - 0.5]:
+					if bool(_opt("walk_colliders", false)) and cx * inner_sign > 0.0:
+						# W11 look3: in the open world the courtyard column stood in the class ring, before cô Tư's sign:
+						# two slim ones under the edges of the link instead
+						for side: float in [-1.0, 1.0]:
+							_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl + side * 1.32), 0.16, 0.18, FLOOR_H, m["white"])
+							_col_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl + side * 1.32), 0.2, FLOOR_H)
+						continue
 					_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl), 0.3, 0.32, FLOOR_H, m["white"])
 					_col_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl), 0.34, FLOOR_H)
 				_box(wing, Vector3(0.0, FLOOR_H - 0.3, zl), Vector3(link_d, 0.6, LINK_W), m["white"])
@@ -1491,7 +1498,7 @@ static func _build_canteen_hall(root: Node3D, m: Dictionary) -> Node3D:
 	guard.name = "SneezeGuard"
 	guard.visibility_range_end = 40.0
 	var sign: Label3D = _label(hall, Vector3(0.0, y0 + 2.3, -8.12), "CĂN TIN CÔ TƯ", 72, Color("#FFF8E6"))
-	sign.pixel_size = 0.0085
+	sign.pixel_size = 0.0068
 	sign.visibility_range_end = 60.0
 	for lx: float in [-8.5, 8.5]:
 		var ol := OmniLight3D.new()

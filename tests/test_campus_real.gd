@@ -66,8 +66,13 @@ func _check_canteen_hall() -> void:
 	for spot: Vector3 in [Vector3(0.0, 0.0, -6.2), Vector3(0.0, 0.0, 2.0), Vector3.ZERO, Vector3(-6.0, 0.0, 0.0), Vector3(6.6, 0.0, -4.7), Vector3(-6.6, 0.0, -4.7)]:
 		var hit: String = ""
 		for cs: CollisionShape3D in root.find_children("*", "CollisionShape3D", true, false):
-			var box: BoxShape3D = cs.shape as BoxShape3D
-			if box == null:
+			var size: Vector3 = Vector3.ZERO
+			if cs.shape is BoxShape3D:
+				size = (cs.shape as BoxShape3D).size
+			elif cs.shape is CylinderShape3D:
+				var cyl := cs.shape as CylinderShape3D
+				size = Vector3(cyl.radius * 2.0, cyl.height, cyl.radius * 2.0)
+			else:
 				continue
 			var xf: Transform3D = cs.transform
 			var up: Node = cs.get_parent()
@@ -75,9 +80,9 @@ func _check_canteen_hall() -> void:
 				xf = (up as Node3D).transform * xf
 				up = up.get_parent()
 			var l: Vector3 = xf.affine_inverse() * (cc + spot + Vector3(0.0, 1.0, 0.0))
-			if absf(l.x) < box.size.x * 0.5 + 0.3 and absf(l.z) < box.size.z * 0.5 + 0.3 and absf(l.y) < box.size.y * 0.5:
-				hit = "%s %s" % [xf.origin - cc, box.size]
-		_check(hit == "", "the hall is free at %s (box %s)" % [spot, hit])
+			if absf(l.x) < size.x * 0.5 + 0.3 and absf(l.z) < size.z * 0.5 + 0.3 and absf(l.y) < size.y * 0.5:
+				hit = "%s %s" % [xf.origin - cc, size]
+		_check(hit == "", "the hall is free at %s (shape %s)" % [spot, hit])
 	root.free()
 	# without walk_colliders (Màn 1, Màn 5's own hall) nothing is added
 	var plain: Node3D = FPTUCampusBuilder.build_authentic_campus(holder, Vector3.ZERO, 0.0, {"colliders": true, "grass": false})
