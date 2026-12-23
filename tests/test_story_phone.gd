@@ -52,6 +52,40 @@ func _process(_d: float) -> bool:
 	return true
 
 
+## Wave 11 story2: the class group: 3-5 plain lines a day, some after the choices, never unread, kept out of the save.
+func _class_chat() -> void:
+	var bad: Array[String] = []
+	var seen: Dictionary = {}
+	for day: int in range(0, 8):
+		for ph: String in ["cover", "report"]:
+			for br: String in ["take", "refuse"]:
+				var ls: Array = ClassChat.of_day(day, {"phuc": ph, "bribe": br} if day > 1 else {})
+				if ls.size() < 3 or ls.size() > 5:
+					bad.append("day %d: %d lines" % [day, ls.size()])
+				for r: Array in ls:
+					seen[r[1]] = day
+					if String(r[1]).length() > 64 or not ClassChat.NAME_COLORS.has(r[0]):
+						bad.append(String(r[1]))
+					for i: int in String(r[1]).length():
+						if String(r[1]).unicode_at(i) >= 0x2000:
+							bad.append("symbol: " + String(r[1]))
+	_check(bad.is_empty(), "the class group: 3-5 short plain lines a day (%s)" % str(bad))
+	_check(seen.size() >= 34, "no line twice (%d)" % seen.size())
+	_check(str(ClassChat.of_day(2, {"phuc": "report"})) != str(ClassChat.of_day(2, {"phuc": "cover"}))
+		and str(ClassChat.of_day(7, {"bribe": "take"})) != str(ClassChat.of_day(7, {"bribe": "refuse"})), "it reacts to the choices")
+	var n: int = (sd.get("texts") as Array).size()
+	var unread: int = int(sd.call("unread_count"))
+	phone.open()
+	phone.set_tab(0)
+	phone.select_thread(ClassChat.NAME)
+	var t: String = _texts(phone)
+	_check(t.contains("Lớp trưởng") and t.contains("8h thi EOS nha mọi người") and t.contains("đình chỉ 7 ngày"), "Day 1 shows Day 0 and Day 1 with who wrote")
+	_check(not t.contains("máy tính bỏ túi"), "and nothing of Day 2 yet")
+	_check(phone.find_child("DayHeader0", true, false) != null and phone.find_child("DayHeader1", true, false) != null, "with the day headers")
+	_check((sd.get("texts") as Array).size() == n and int(sd.call("unread_count")) == unread, "nothing saved, nothing unread")
+	phone.close()
+
+
 func _run() -> void:
 	sd.call("new_story", {"female": true, "name": "Thảo Vy"})
 	sd.call("complete_step", "d0_cold")          # the cold open
@@ -59,7 +93,7 @@ func _run() -> void:
 	sd.call("add_text", "Số lạ", "…")
 	sd.call("add_text", "Mr.T", "{name} ơi, em lên phòng 311 nhé.")
 	_check(int(sd.call("unread_count")) == 3, "three unread texts")
-	_check(phone.thread_names() == PackedStringArray(["Mr.T", "Phúc", "Số lạ"]), "threads in SENDERS order: %s" % str(phone.thread_names()))
+	_check(phone.thread_names() == PackedStringArray(["Mr.T", "Phúc", "Số lạ", ClassChat.NAME]), "threads in SENDERS order, the class group last: %s" % str(phone.thread_names()))
 	_check(not phone.is_open() and not phone.visible and target.controls_enabled, "closed at start, controls on")
 	phone.open()
 	_check(phone.is_open() and phone.visible and not target.controls_enabled, "open blocks player input")
@@ -91,6 +125,9 @@ func _run() -> void:
 	phone.set_tab(0)
 	phone.select_thread("Phúc")
 	_check(phone.find_child("DayHeader0", true, false) != null and phone.find_child("DayHeader1", true, false) != null, "the thread shows day headers (Ngày 0, Ngày 1)")
+	phone.close()
+	_class_chat()
+	phone.open()
 	phone.set_tab(2)
 	var esc := InputEventKey.new()
 	esc.physical_keycode = KEY_ESCAPE
