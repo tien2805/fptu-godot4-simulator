@@ -18,7 +18,9 @@
 #      the skeleton signature is memoized per body model file and equals a fresh count;
 #   G. (Wave 10 fight2, batch 3) Sword_Regular_A / _B / _C, Sword_Regular_Combo and Sword_Block are baked on both bodies;
 #      the staff's three slashes and the katana's three slashes play them with their impact on the move's hit time, the
-#      katana's guard plays Sword_Block; a body without the library plays today's chop.
+#      katana's guard plays Sword_Block; a body without the library plays today's chop;
+#   H. (Wave 11 move, batch 4) ClimbUp_1m_RM and Slide_Start / Slide / Slide_Exit are baked on both bodies and play for the
+#      player's "mantle" and "slide_start" / "slide_loop" / "slide_exit".
 # Run:  bash tools/gdtest.sh tests/test_anim_library.gd
 extends SceneTree
 
@@ -220,6 +222,18 @@ func _initialize() -> void:
 			"the %s plays %s with its impact on the hit time (%s, speed %.2f)" % [row[0], row[2], apb.current_animation, apb.speed_scale])
 	CombatData.play_clip(man, "blade_block", 0.6)
 	_check(AnimLibrary.player_of(man).current_animation == "lib/sword_block", "the katana's guard plays Sword_Block")
+	# batch 4 (Wave 11 move): the climb and the slide of the player on foot
+	var batch4: Dictionary = {"climb_up": "ClimbUp_1m_RM", "slide_start": "Slide_Start", "slide_loop": "Slide", "slide_exit": "Slide_Exit"}
+	for id4: String in batch4.keys():
+		_check(AnimLibrary.CLIPS.has(id4) and String(AnimLibrary.CLIPS[id4]["a"]) == String(batch4[id4])
+			and AnimLibrary.player_of(man).has_animation("lib/" + id4) and AnimLibrary.player_of(woman).has_animation("lib/" + id4),
+			"batch 4: %s (%s) is baked on both bodies" % [id4, batch4[id4]])
+	for row4: Array in [["mantle", "lib/climb_up"], ["slide_start", "lib/slide_start"], ["slide_loop", "lib/slide_loop"], ["slide_exit", "lib/slide_exit"]]:
+		for b4: Node3D in [man, woman]:
+			CharacterBuilder.play(b4, String(row4[0]))
+			_check(AnimLibrary.player_of(b4).current_animation == String(row4[1]), "%s plays %s (%s)" % [row4[0], row4[1],
+				AnimLibrary.player_of(b4).current_animation])
+	_check(AnimLibrary.player_of(man).get_animation("lib/slide_loop").loop_mode != Animation.LOOP_NONE, "the slide's middle loops")
 
 
 func _process(_d: float) -> bool:

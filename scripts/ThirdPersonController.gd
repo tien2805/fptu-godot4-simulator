@@ -35,6 +35,15 @@
 # physics frames, then PRONE (lying, sliding to a stop) for round(prone_secs * ticks) frames, then GROUND. The camera springs
 # and the aim ease run on real time while diving. dive_filter is asked first on each jump press (true = consumed by the dive
 # or a refused dive: no jump, no dodge). is_diving(), is_prone(), cancel_dive() (back on the feet at once; teleport too).
+# Wave 11 stream move (spec 16.8), free roam only: free_moves() asks the roam this body is a child of (none = off; off in
+# a mission, an activity, a substory, a cinematic, a fight, while held, in Phòng 0611, with the map or the phone open).
+#   MANTLE  a jump press while moving into a still obstacle 0.5-2.0 m high with 0.6 m of floor on top: MANTLE_S up and over,
+#           swept with move_and_collide (blocked = a fall from where he is, never inside anything);
+#   SLIDE   [Ctrl] at a sprint: SLIDE_S at the speed he had, the capsule SLIDE_H high (passes under 1.1 m, a sprint hit for
+#           the pedestrians). He stands up only where the full capsule fits; under a low roof he crawls on.
+#   FLY     fling(vel): off the bike in a bail (RideFeel): a ballistic arc with one forward flip through the physics, then
+#           the harmless SPLAT.
+# The free-roam sprint lasts ROAM_STAMINA_S (restart above ROAM_RESUME); everywhere else STAMINA_MAX_S / STAMINA_RESUME.
 class_name ThirdPersonController
 extends CharacterBody3D
 
@@ -61,6 +70,22 @@ const STAMINA_DRAIN: float = 1.0
 const STAMINA_REGEN: float = 0.8
 const STAMINA_REGEN_DELAY: float = 1.0
 const STAMINA_RESUME: float = 0.25
+const ROAM_STAMINA_S: float = 10.0
+const ROAM_RESUME: float = 0.15
+const GATE_EVERY_S: float = 0.25
+const MANTLE_S: float = 0.45
+const MANTLE_MIN_H: float = 0.5
+const MANTLE_MAX_H: float = 2.0
+const MANTLE_FLOOR_M: float = 0.6        # flat floor wanted on top, from the edge in
+const MANTLE_REACH: float = 0.65
+const MANTLE_UP_SHARE: float = 0.55      # of MANTLE_S: straight up first, then forward
+const MANTLE_WATER_M: float = 5.5        # + the ledge's height: nearer to water a hop would clear the bank wall
+const SLIDE_S: float = 0.7
+const SLIDE_H: float = 0.9
+const SLIDE_MIN_SPEED: float = 6.0
+const SLIDE_CD: float = 0.35
+const CRAWL_SPEED: float = 1.7
+const BODY_H: float = 1.7
 const SKID_MIN_SPEED: float = 6.0
 const SKID_TIME: float = 0.25
 const JUMP_APEX: float = 0.9
@@ -115,7 +140,7 @@ var yaw: float = 0.0           # yaw camera (rad), 0 = nhìn về -Z
 var pitch: float = DEFAULT_PITCH
 var horizontal_speed: float = 0.0
 var is_sprinting: bool = false
-## Trạng thái di chuyển: GROUND | JUMP | AIR | LAND_SOFT | LAND_ROLL | SPLAT.
+## Trạng thái di chuyển: GROUND | JUMP | AIR | LAND_SOFT | LAND_ROLL | SPLAT | DIVE | PRONE | MANTLE | SLIDE | FLY.
 var move_state: String = "GROUND"
 ## Thể lực nước rút 0..1 (1 = STAMINA_MAX_S giây).
 var stamina: float = 1.0
@@ -153,6 +178,25 @@ var _dive_total: int = 1
 var _dive_left: int = 0
 var _prone_total: int = 0
 var _prone_left: int = 0
+## Wave 11: a bool forces free_moves() (tests); a bot's slide press (cleared once read).
+var free_moves_override: Variant = null
+var slide_override: bool = false
+var mantles: int = 0
+var slides: int = 0
+var _mantle_from: Vector3 = Vector3.ZERO
+var _mantle_to: Vector3 = Vector3.ZERO
+var _mantle_dir: Vector3 = Vector3.ZERO
+var _fly_v: Vector3 = Vector3.ZERO
+var _fly_total: float = 1.0
+const FLY_MAX_S: float = 4.0
+var _slide_dir: Vector3 = Vector3.ZERO
+var _slide_speed: float = 0.0
+var _slide_cd: float = 0.0
+var _slide_clip: String = ""
+var _low: bool = false                   # the capsule is SLIDE_H high (until the full one fits again)
+var _gate_t: float = 0.0
+var _roam_sprint: bool = false           # _open_roam(), read every GATE_EVERY_S
+var _stand_q: PhysicsShapeQueryParameters3D = null
 var _roll_time: float = ROLL_TIME
 var _exhausted: bool = false
 var _stamina_wait: float = 0.0
@@ -197,7 +241,7 @@ func _build() -> void:
 	_shape.name = "Capsule"
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.4
-	cap.height = 1.7
+	cap.height = BODY_H
 	_shape.shape = cap
 	_shape.position = Vector3(0.0, 0.85, 0.0)
 	add_child(_shape)
@@ -306,6 +350,9 @@ func teleport(pos: Vector3, yaw_rad: float) -> void:
 	_dive_left = 0
 	_prone_left = 0
 	_untilt()
+	slide_override = false
+	_set_low(false)
+	_gate_t = 0.0
 	set_facing(yaw_rad)
 	if model:
 		CharacterBuilder.stop_clip(model)
@@ -342,13 +389,24 @@ func _physics_process(delta: float) -> void:
 	var want_sprint: bool = sprint_override or (controls_enabled and _pressed("sprint"))
 	var want_walk: bool = walk_override or (controls_enabled and _pressed("walk"))
 	if jump_override or (controls_enabled and InputMap.has_action("jump") and Input.is_action_just_pressed("jump")):
-		if move_state == "DIVE" or move_state == "PRONE":
-			pass                             # no jump out of a dive
+		if move_state == "DIVE" or move_state == "PRONE" or move_state == "MANTLE" or move_state == "FLY":
+			pass                             # no jump out of a dive, a climb or a flight
 		elif dive_filter.is_valid() and bool(dive_filter.call()):
 			pass                             # the press started (or was refused as) a bullet-time dive
 		elif not (jump_filter.is_valid() and bool(jump_filter.call())):
-			_jump_buffer_t = JUMP_BUFFER
+			if not _try_mantle():
+				_jump_buffer_t = JUMP_BUFFER
 	jump_override = false
+	_slide_cd = maxf(0.0, _slide_cd - delta)
+	if slide_override or (controls_enabled and InputMap.has_action("walk") and Input.is_action_just_pressed("walk")):
+		_try_slide()
+	slide_override = false
+	_gate_t -= delta
+	if _gate_t <= 0.0:
+		_gate_t = GATE_EVERY_S
+		_roam_sprint = _open_roam()
+	if _low and move_state != "SLIDE" and _can_stand():
+		_set_low(false)
 	if controls_enabled:
 		if Input.is_physical_key_pressed(ORBIT_LEFT_KEY):
 			yaw += ORBIT_SPEED * delta
@@ -367,7 +425,14 @@ func _physics_process(delta: float) -> void:
 	slow_t = maxf(0.0, slow_t - delta)
 	match move_state:
 		"GROUND":
-			_ground(delta, move, want_sprint, want_walk)
+			if _low:                             # down under a low roof (a knock-down ended there): crawl out
+				move_state = "SLIDE"
+				_slide_speed = 0.0
+				_slide_clip = "slide_loop"
+				_play(_slide_clip)
+				_slide(delta, move)
+			else:
+				_ground(delta, move, want_sprint, want_walk)
 		"JUMP", "AIR":
 			_air(delta, move)
 		"LAND_SOFT":
@@ -382,6 +447,12 @@ func _physics_process(delta: float) -> void:
 			_dive(delta)
 		"PRONE":
 			_prone(delta)
+		"MANTLE":
+			_mantle()
+		"SLIDE":
+			_slide(delta, move)
+		"FLY":
+			_fly(delta)
 	horizontal_speed = Vector2(velocity.x, velocity.z).length()
 	if (move_state == "GROUND" or move_state == "LAND_SOFT") and horizontal_speed > 0.3 and is_on_floor():
 		var sc: String = "walk" if horizontal_speed < (WALK_SPEED + JOG_SPEED) * 0.5 else ("jog" if horizontal_speed < (JOG_SPEED + SPRINT_SPEED) * 0.5 else "sprint")
@@ -449,9 +520,16 @@ func _play(clip: String, duration: float = -1.0) -> void:
 		CharacterBuilder.play(model, clip, duration)
 
 
-## Thể lực: tụt 1/s khi đang nước rút nhanh hơn 5 m/s; hồi 0.8/s sau 1 s không nước rút; cạn thì chỉ chạy lại khi > 25 %.
+## Seconds of sprint in a full bar: longer in free roam (Wave 11), 6 s in every mission, activity and stage.
+func stamina_max_s() -> float:
+	return ROAM_STAMINA_S if _roam_sprint else STAMINA_MAX_S
+
+
+## Thể lực: tụt 1/s khi đang nước rút nhanh hơn 5 m/s; hồi 0.8/s sau 1 s không nước rút; cạn thì chỉ chạy lại khi > 25 %
+## (ngoài thế giới mở: thanh 10 s, chạy lại khi > 15 %).
 func _update_stamina(delta: float, sprinting_now: bool) -> void:
-	var s: float = stamina * STAMINA_MAX_S
+	var full: float = stamina_max_s()
+	var s: float = stamina * full
 	if sprinting_now and horizontal_speed > 5.0:
 		s = maxf(0.0, s - STAMINA_DRAIN / Perks.mul("sprint_time") * delta)   # w9-allies: Lớp học 3, Trà sữa
 		_stamina_wait = STAMINA_REGEN_DELAY
@@ -460,10 +538,10 @@ func _update_stamina(delta: float, sprinting_now: bool) -> void:
 	else:
 		_stamina_wait = maxf(0.0, _stamina_wait - delta)
 		if _stamina_wait <= 0.0:
-			s = minf(STAMINA_MAX_S, s + STAMINA_REGEN * Perks.mul("stamina_regen") * delta)   # w9-allies: Nước mía
-	if _exhausted and s > STAMINA_RESUME * STAMINA_MAX_S:
+			s = minf(full, s + STAMINA_REGEN * Perks.mul("stamina_regen") * delta)   # w9-allies: Nước mía
+	if _exhausted and s > (ROAM_RESUME if _roam_sprint else STAMINA_RESUME) * full:
 		_exhausted = false
-	stamina = s / STAMINA_MAX_S
+	stamina = s / full
 
 
 func _ground(delta: float, move: Vector3, want_sprint: bool, want_walk: bool) -> void:
@@ -710,7 +788,7 @@ func _untilt() -> void:
 		return
 	model.rotation.x = 0.0
 	model.rotation.z = 0.0
-	model.position.y = 0.0
+	model.position = Vector3.ZERO
 
 
 ## Ngã sóng soài: khoá điều khiển SPLAT_TIME, rồi đứng dậy (getup) GETUP_TIME.
@@ -751,6 +829,322 @@ func _shake(amp: float) -> void:
 		cam_rig.add_trauma(amp * CameraRules.LOCAL_SHAKE_K)
 
 
+# ---------------------------------------------------------------------------
+# WAVE 11: MANTLE, SLIDE (free roam only)
+# ---------------------------------------------------------------------------
+## The open world with nothing scripted running: this body's parent is a roam (it has story_mission_active) and no mission,
+## side activity, substory, mission HUD or cinematic runs.
+func _open_roam() -> bool:
+	if free_moves_override is bool:
+		return bool(free_moves_override)
+	var r: Node = get_parent()
+	if r == null or not r.has_method("story_mission_active") or bool(r.call("story_mission_active")):
+		return false
+	if HudSlots.quiet() or _set_in(r, "cine_player"):
+		return false
+	var sa: Variant = r.get("side_activities")
+	if is_instance_valid(sa) and _set_in(sa, "current"):
+		return false
+	var ev: Node = r.get_node_or_null(^"RoamEvents")
+	return ev == null or not ("cur" in ev) or int(ev.get("cur")) < 0
+
+
+## true when o has the property and it holds something alive.
+static func _set_in(o: Object, prop: String) -> bool:
+	var v: Variant = o.get(prop)
+	return is_instance_valid(v) if v is Object else v != null
+
+
+## The climb and the slide are allowed now (see the header).
+func free_moves() -> bool:
+	if free_moves_override is bool:
+		return bool(free_moves_override)
+	if not _open_roam():
+		return false
+	var r: Node = get_parent()
+	if bool(r.get_meta(&"mayhem_off", false)):
+		return false
+	var c: Variant = r.get("combat")
+	if is_instance_valid(c) and (c.get("fight_active") == true or _set_in(c, "held_by")):
+		return false
+	var w: Variant = r.get("wanted")
+	if is_instance_valid(w) and str(w.get("state")) != "free":
+		return false
+	var m: Variant = r.get("map_overlay")
+	if is_instance_valid(m) and (m as Control).visible:
+		return false
+	return not (r.has_method("phone_open") and bool(r.call("phone_open")))
+
+
+## A jump press while moving into something to climb: true = the climb has begun (no jump).
+func _try_mantle() -> bool:
+	if (move_state != "GROUND" and move_state != "LAND_SOFT") or not is_on_floor() or aiming or move_lock or _low:
+		return false
+	if input_dir.length_squared() < 0.04 or not free_moves():
+		return false
+	var dir := Vector3(-sin(yaw) * -input_dir.y + cos(yaw) * input_dir.x, 0.0, -cos(yaw) * -input_dir.y - sin(yaw) * input_dir.x)
+	var led: Dictionary = find_ledge(dir.normalized())
+	if led.is_empty():
+		return false
+	move_state = "MANTLE"
+	_state_t = 0.0
+	_mantle_from = global_position
+	_mantle_to = led["to"]
+	_mantle_dir = led["into"]
+	_jump_buffer_t = 0.0
+	_air_clip = ""
+	_skid_t = 0.0
+	is_sprinting = false
+	velocity = Vector3.ZERO
+	mantles += 1
+	if model:
+		model.rotation.y = atan2(-_mantle_dir.x, -_mantle_dir.z)
+	_play("mantle", MANTLE_S)
+	return true
+
+
+## The ledge in front along dir (flat, unit): {"to" the feet's spot on top, "into" the way onto it, "h"}, {} = none. Only a
+## still StaticBody3D with MANTLE_FLOOR_M of level floor, the whole way up and over swept free with the body's own capsule.
+func find_ledge(dir: Vector3) -> Dictionary:
+	if not is_inside_tree() or dir.length_squared() < 0.5:
+		return {}
+	var feet: Vector3 = global_position
+	var lift := Vector3(0.0, STEP_HEIGHT + 0.05, 0.0)
+	if test_move(global_transform, lift):
+		return {}
+	var col := KinematicCollision3D.new()
+	if not test_move(global_transform.translated(lift), dir * MANTLE_REACH, col) or not _climbable(col.get_collider()):
+		return {}
+	var into := Vector3(-col.get_normal().x, 0.0, -col.get_normal().z)
+	if into.length() < 0.2:
+		return {}
+	into = into.normalized()
+	if into.dot(dir) < 0.5:
+		return {}
+	var edge: Vector3 = col.get_position()
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var top: float = -INF
+	for d: float in [0.06, MANTLE_FLOOR_M * 0.5, MANTLE_FLOOR_M]:
+		var p: Vector3 = edge + into * d
+		var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, feet.y + MANTLE_MAX_H + 0.1, p.z), Vector3(p.x, feet.y + MANTLE_MIN_H - 0.05, p.z))
+		q.exclude = [get_rid()]
+		q.collision_mask = collision_mask
+		var hit: Dictionary = space.intersect_ray(q)
+		if hit.is_empty() or (hit["normal"] as Vector3).y < 0.9 or not _climbable(hit["collider"]):
+			return {}
+		var y: float = (hit["position"] as Vector3).y
+		if top > -INF and absf(y - top) > 0.12:
+			return {}
+		top = maxf(top, y)
+	var h: float = top - feet.y
+	if h < MANTLE_MIN_H - 0.02 or h > MANTLE_MAX_H + 0.02:
+		return {}
+	var to := Vector3(edge.x, top + 0.03, edge.z) + into * 0.42
+	var up := Vector3(0.0, to.y + 0.04 - feet.y, 0.0)
+	if test_move(global_transform, up):
+		return {}
+	if test_move(global_transform.translated(up), Vector3(to.x - feet.x, 0.0, to.z - feet.z)):
+		return {}
+	if _water_near(to):
+		return {}
+	return {"to": to, "into": into, "h": h}
+
+
+## Still, solid and meant to be there: no pedestrian, no vehicle (AnimatableBody3D), no invisible bank wall.
+func _climbable(o: Object) -> bool:
+	if not (o is StaticBody3D) or o is AnimatableBody3D or (o as Node).is_in_group("traffic_obstacle"):
+		return false
+	var r: Node = get_parent()
+	return r == null or (o != r.get("bank_walls") and o != r.get("water_floor"))
+
+
+## Water so near that a hop from `at` could pass over the invisible 1.6 m bank wall.
+func _water_near(at: Vector3) -> bool:
+	var r: Node = get_parent()
+	var md: Variant = r.get("md") if r != null else null
+	if not (md is MapData):
+		return false
+	var p := Vector2(at.x, at.z)
+	var reach: float = MANTLE_WATER_M + maxf(0.0, at.y)
+	for poly: PackedVector2Array in MapBuilder._water_polygons(md):
+		if Geometry2D.is_point_in_polygon(p, poly):
+			return true
+		for i: int in poly.size():
+			if Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()]).distance_to(p) < reach:
+				return true
+	return false
+
+
+func _mantle() -> void:
+	is_sprinting = false
+	velocity = Vector3.ZERO
+	if not free_moves():
+		_enter_air(false)                    # a mission or a cinematic began: he drops from where he is (free ground)
+		return
+	var k: float = clampf(_state_t / MANTLE_S, 0.0, 1.0)
+	var at: Vector3 = _mantle_from
+	at.y = lerpf(_mantle_from.y, _mantle_to.y + 0.04, smoothstep(0.0, 1.0, minf(k / MANTLE_UP_SHARE, 1.0)))
+	var f: float = smoothstep(0.0, 1.0, maxf(0.0, (k - MANTLE_UP_SHARE) / (1.0 - MANTLE_UP_SHARE)))
+	at.x = lerpf(_mantle_from.x, _mantle_to.x, f)
+	at.z = lerpf(_mantle_from.z, _mantle_to.z, f)
+	move_and_collide(at - global_position)
+	if k < 1.0:
+		return
+	if global_position.distance_to(at) > 0.2:   # something stepped in the way
+		_enter_air(false)
+		return
+	move_state = "GROUND"
+	_state_t = 0.0
+	_last_floor_y = global_position.y
+	_coyote_t = COYOTE
+	velocity = _mantle_dir * WALK_SPEED
+	move_and_slide()
+
+
+## [Ctrl] at a sprint.
+func _try_slide() -> void:
+	if move_state != "GROUND" or not is_sprinting or horizontal_speed < SLIDE_MIN_SPEED or not is_on_floor() or _slide_cd > 0.0:
+		return
+	if slow_t > 0.0 or not free_moves():
+		return
+	move_state = "SLIDE"
+	_state_t = 0.0
+	_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
+	_slide_speed = horizontal_speed
+	_skid_t = 0.0
+	slides += 1
+	_set_low(true)
+	_slide_clip = "slide_start"
+	_play(_slide_clip, 0.25)
+	if cam_rig:
+		cam_rig.dip("LAND_ROLL")
+
+
+func _slide(delta: float, move: Vector3) -> void:
+	var sliding: bool = _state_t <= SLIDE_S and _slide_speed > 0.0
+	is_sprinting = sliding
+	_update_stamina(delta, sliding)
+	if sliding:
+		velocity.x = _slide_dir.x * _slide_speed
+		velocity.z = _slide_dir.z * _slide_speed
+	else:
+		if _can_stand():
+			_end_slide()
+			return
+		velocity.x = move_toward(velocity.x, move.x * CRAWL_SPEED, DECEL * delta)   # a low roof: crawl on
+		velocity.z = move_toward(velocity.z, move.z * CRAWL_SPEED, DECEL * delta)
+	velocity.y = minf(velocity.y, 0.0) if is_on_floor() else velocity.y - GRAVITY * delta
+	if _slide_clip == "slide_start" and _state_t >= 0.25:
+		_slide_clip = "slide_loop"
+		_play(_slide_clip)
+	var way: Vector3 = _slide_dir if sliding else move
+	if is_on_floor() and way.length_squared() > 0.01:
+		_try_step_up(way, delta)
+	move_and_slide()
+	if sliding:
+		if Vector2(velocity.x, velocity.z).length() < _slide_speed * 0.4 or not free_moves():
+			_slide_speed = 0.0               # into a wall, or the open world is over: up at the next tick
+		elif _jump_buffer_t > 0.0 and _can_stand():
+			_end_slide()
+			return
+	else:
+		_turn(delta, move, TURN_RATE_JOG)
+	if not is_on_floor() and _coyote_t <= 0.0:
+		_slide_cd = SLIDE_CD
+		_enter_air(false)
+
+
+func _end_slide() -> void:
+	_set_low(false)
+	_slide_cd = SLIDE_CD
+	move_state = "GROUND"
+	_state_t = 0.0
+	_play("slide_exit", 0.25)
+
+
+func is_low() -> bool:
+	return _low
+
+
+func _set_low(on: bool) -> void:
+	if on == _low or _shape == null:
+		return
+	_low = on
+	var cap: CapsuleShape3D = _shape.shape
+	cap.height = SLIDE_H if on else BODY_H
+	_shape.position.y = cap.height * 0.5
+
+
+## Wave 11: thrown at `vel` (m/s): FLY until the floor, then SPLAT. Never hurts.
+func fling(vel: Vector3) -> void:
+	_set_low(false)
+	_dive_left = 0
+	_prone_left = 0
+	_untilt()
+	aiming = false
+	is_sprinting = false
+	_jump_buffer_t = 0.0
+	move_state = "FLY"
+	_state_t = 0.0
+	_fly_v = vel
+	_fly_total = maxf(0.35, (vel.y + sqrt(vel.y * vel.y + 2.0 * GRAVITY * 0.7)) / GRAVITY)   # up, and down to the floor 0.7 m lower
+	_peak_y = global_position.y
+	velocity = vel
+	floor_snap_length = 0.0
+	if model and Vector2(vel.x, vel.z).length() > 0.1:
+		model.rotation.y = atan2(-vel.x, -vel.z)
+	_play("fall_flail")
+	_shake(0.6)
+
+
+func _fly(delta: float) -> void:
+	velocity.x = _fly_v.x                    # over a low obstacle he goes on
+	velocity.z = _fly_v.z
+	velocity.y -= GRAVITY * delta
+	move_and_slide()
+	_peak_y = maxf(_peak_y, global_position.y)
+	if model:                                # one forward flip about the body's middle
+		var mid := Vector3(0.0, BODY_H * 0.5, 0.0)
+		model.rotation.x = -TAU * smoothstep(0.0, 1.0, minf(1.0, _state_t / _fly_total))
+		model.position = mid - model.basis * mid
+	if (is_on_floor() and _state_t > 0.1) or _state_t > FLY_MAX_S:
+		_untilt()
+		var drop: float = _peak_y - global_position.y
+		floor_snap_length = FLOOR_SNAP
+		_last_floor_y = global_position.y
+		move_state = "SPLAT"
+		_state_t = 0.0
+		_splat_phase = 0
+		_splat_fall = true
+		velocity = _fly_v * 0.35
+		velocity.y = 0.0
+		_play("knockdown")
+		_shake(0.5)
+		if cam_rig:
+			cam_rig.dip("SPLAT")
+		landings.append(move_state)
+		landed.emit(move_state, drop)
+
+
+## The full capsule fits where the body is (people do not count: they move out of the way).
+func _can_stand() -> bool:
+	if not _low:
+		return true
+	if _stand_q == null:
+		_stand_q = PhysicsShapeQueryParameters3D.new()
+		var c := CapsuleShape3D.new()
+		c.radius = 0.37
+		c.height = BODY_H - 0.06
+		_stand_q.shape = c
+		_stand_q.exclude = [get_rid()]
+	_stand_q.collision_mask = collision_mask
+	_stand_q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0.0, BODY_H * 0.5 + 0.03, 0.0))
+	for h: Dictionary in get_world_3d().direct_space_state.intersect_shape(_stand_q, 4):
+		if not (h["collider"] is CharacterBody3D):
+			return false
+	return true
+
+
 ## Bước lên bậc thấp (bó vỉa 0,15 m, bậc thang 0,17 m, tối đa STEP_HEIGHT): nếu đường đi bị chặn ở độ cao bàn chân
 ## nhưng thông ở độ cao bậc, và sau khi tiến có sàn ngay dưới, thì nâng thân lên đúng chiều cao bậc.
 func _try_step_up(move: Vector3, delta: float) -> void:
@@ -781,7 +1175,7 @@ func _try_step_up(move: Vector3, delta: float) -> void:
 ## Phase W: comic knock-down (a rocket blast nearby, an officer's tackle): SPLAT – down SPLAT_TIME, getup GETUP_TIME –
 ## shoved `power` m/s along `away`; never hurts. Ignored while already down.
 func knock_down(away: Vector3, power: float = 3.0) -> void:
-	if move_state == "SPLAT":
+	if move_state == "SPLAT" or move_state == "FLY":
 		return
 	if move_state == "DIVE" or move_state == "PRONE":   # a heavy hit mid-dive: the dive ends, the body upright again
 		_dive_left = 0
