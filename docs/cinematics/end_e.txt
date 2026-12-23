@@ -17,16 +17,16 @@ SHOT S8     19.000  static    wide past the gate: Phúc snatches the belt and jo
 # Subtitles (real start - end, speaker: line)
 SUB    2.500 -  4.800  Chú Bảy: Thẻ sinh viên đây con. Chú giữ lại nhé.
 SUB    5.000 -  7.200  Bạn: Bảy ngày... mà bằng chứng không đủ.
-SUB    9.400 - 11.200  Bạn: Còn... cái nịt.
-SUB   12.500 - 14.700  Phúc: Ít ra mày còn cái nịt! Tao mất cả cái nịt!
+SUB    9.400 - 11.200  Bạn: Còn... đúng cái này.
+SUB   12.500 - 14.700  Phúc: Ít ra mày còn cái đó! Tao mất cả cái đó!
 SUB   14.800 - 15.600  Chú Bảy: Ồn ào!
-SUB   19.100 - 20.550  Phúc: Cái nịt này tao xin nha!
-SUB   20.600 - 21.400  Bạn: ...Cái nịt!
+SUB   19.100 - 20.550  Phúc: Cái này tao xin nha!
+SUB   20.600 - 21.400  Bạn: Còn cái nịt!
 #
 # Cards (real start - end, kind: what)
 CARD   15.600 - 19.000  screen: credits
 CARD   21.400 - 27.000  screen: credits
 #
 # Pacing (Q5): joke beats and the day-end cliffhanger (real time)
-JOKE   19.100  after the credits: Phúc steals the last belt
-JOKE    9.400  expelled with only a belt left: 'Còn cái nịt'
+JOKE   19.100  after the credits: Phúc steals the last belt: 'Còn cái nịt!' is the last line (W11 story2)
+JOKE    9.400  expelled with only a belt left; nobody says its name yet

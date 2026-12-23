@@ -18,7 +18,7 @@ SUB    2.800 -  4.900  Thị Lọ: Một vali. Coi như mày chưa thấy gì.
 SUB    5.100 -  7.000  Bạn: Sao vali nhỏ nước tong tong vậy?
 SUB    7.200 -  8.400  Thị Lọ: Tiền mới rửa mà.
 SUB    8.600 - 10.400  Thị Lọ: Cầm đi, rồi quên cái sổ cái.
-SUB   10.500 - 12.200  Thị Lọ: Không thì... còn cái nịt.
+SUB   10.500 - 12.200  Thị Lọ: Không thì... trắng tay nha.
 #
 # Pacing (Q5): joke beats and the day-end cliffhanger (real time)
 JOKE    7.200  the bribe is dripping canal water: freshly laundered money
