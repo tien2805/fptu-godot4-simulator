@@ -891,17 +891,7 @@ func play_sfx(name_or_path: String, volume_db: float = 0.0, pitch: float = 1.0) 
 	p.play()
 
 func _make_wav(samples: PackedFloat32Array, mix_rate: int = 22050) -> AudioStreamWAV:
-	var data := PackedByteArray()
-	data.resize(samples.size() * 2)
-	for i: int in range(samples.size()):
-		var v: int = int(clampf(samples[i], -1.0, 1.0) * 32000.0)
-		data.encode_s16(i * 2, v)
-	var s := AudioStreamWAV.new()
-	s.format = AudioStreamWAV.FORMAT_16_BITS
-	s.mix_rate = mix_rate
-	s.stereo = false
-	s.data = data
-	return s
+	return CineAudio._to_wav(samples, mix_rate)   # Wave 11 (spec 15.9): one writer, with its soft clip
 
 func _synth(name: String) -> AudioStreamWAV:
 	var sr: int = 22050
@@ -910,11 +900,14 @@ func _synth(name: String) -> AudioStreamWAV:
 	rng.seed = 1234
 	match name:
 		"tick":
-			_tone(out, sr, 1400.0, 0.04, 0.5, 30.0)
+			_tone(out, sr, 1400.0, 0.04, 0.46, 30.0)
+			_tone(out, sr, 2800.0, 0.04, 0.16, 45.0, true)   # Wave 11 (spec 15.9): a second harmonic and a 2 ms click
+			_noise(out, sr, rng, 0.002, 0.5, 300.0, true)
 		"beep":
 			_tone(out, sr, 1000.0, 0.09, 0.5, 18.0)
 		"pop":
-			_sweep(out, sr, 500.0, 950.0, 0.09, 0.6)
+			_sweep(out, sr, 500.0, 950.0, 0.09, 0.52, 0.28)
+			_noise(out, sr, rng, 0.002, 0.45, 300.0, true)
 		"hit":
 			_noise(out, sr, rng, 0.08, 0.7, 40.0)
 			_tone(out, sr, 180.0, 0.10, 0.5, 20.0, true)
@@ -931,7 +924,7 @@ func _synth(name: String) -> AudioStreamWAV:
 				ph1 += TAU * (200.0 * exp(-t * 18.0) + 140.0) / float(sr)   # thân trống 340 -> 140 Hz (nghe rõ trên loa laptop)
 				ph2 += TAU * 80.0 / float(sr)                                 # lớp trầm
 				var click: float = rng.randf_range(-1.0, 1.0) * exp(-t * 400.0)   # tiếng dùi chạm mặt trống, t = 0
-				out[i] = clampf(sin(ph1) * 0.7 * exp(-t * 22.0) + sin(ph2) * 0.35 * exp(-t * 14.0) + click * 0.45, -1.0, 1.0)
+				out[i] = sin(ph1) * 0.7 * exp(-t * 22.0) + sin(ph2) * 0.35 * exp(-t * 14.0) + click * 0.45
 		"miss":
 			_tone(out, sr, 190.0, 0.18, 0.5, 10.0)
 			_tone(out, sr, 150.0, 0.18, 0.5, 10.0, true)
@@ -950,7 +943,7 @@ func _synth(name: String) -> AudioStreamWAV:
 			_tone(out, sr, 1560.0, 0.06, 0.4, 20.0)
 			_tone(out, sr, 2080.0, 0.12, 0.4, 14.0)
 		"whoosh":
-			_noise(out, sr, rng, 0.26, 0.5, 6.0)
+			out = CineAudio._whoosh(0.26, 420.0, 1700.0, 650.0, 0.8, 0.32, 1234, 0.35)
 		"shutter":
 			_noise(out, sr, rng, 0.025, 0.6, 80.0)
 			_silence(out, sr, 0.03)
@@ -982,24 +975,26 @@ func _synth(name: String) -> AudioStreamWAV:
 		return null
 	return _make_wav(out, sr)
 
+## mix: over what `out` already holds, from its start (Wave 11: it used to line up the ENDS, so the knock of "thud" came
+## 0.11 s after its tone). Every tone and noise lets go over 4 ms: a cue cut before it died away clicked.
 func _tone(out: PackedFloat32Array, sr: int, freq: float, dur: float, amp: float, decay: float, mix: bool = false) -> void:
 	var n: int = int(dur * sr)
 	var start: int = out.size()
 	if mix:
-		start = maxi(0, out.size() - n)
+		start = 0
 	else:
 		out.resize(out.size() + n)
 	for i: int in range(n):
 		var t: float = float(i) / float(sr)
-		var env: float = exp(-t * decay) * minf(1.0, t * 400.0)
+		var env: float = exp(-t * decay) * minf(1.0, t * 400.0) * minf(1.0, (dur - t) * 250.0)
 		var v: float = sin(TAU * freq * t) * amp * env
 		var idx: int = start + i
 		if idx < out.size():
-			out[idx] = clampf(out[idx] + v, -1.0, 1.0) if mix else v
+			out[idx] = out[idx] + v if mix else v
 		else:
 			out.append(v)
 
-func _sweep(out: PackedFloat32Array, sr: int, f0: float, f1: float, dur: float, amp: float) -> void:
+func _sweep(out: PackedFloat32Array, sr: int, f0: float, f1: float, dur: float, amp: float, second: float = 0.0) -> void:
 	var n: int = int(dur * sr)
 	var phase: float = 0.0
 	for i: int in range(n):
@@ -1007,25 +1002,25 @@ func _sweep(out: PackedFloat32Array, sr: int, f0: float, f1: float, dur: float, 
 		var f: float = lerpf(f0, f1, t)
 		phase += TAU * f / float(sr)
 		var env: float = sin(PI * t)
-		out.append(sin(phase) * amp * env)
+		out.append((sin(phase) + second * sin(phase * 2.0)) * amp * env)
 
 func _noise(out: PackedFloat32Array, sr: int, rng: RandomNumberGenerator, dur: float, amp: float, decay: float, mix: bool = false) -> void:
 	var n: int = int(dur * sr)
 	var start: int = out.size()
 	if mix:
-		start = maxi(0, out.size() - n)
+		start = 0
 	else:
 		out.resize(out.size() + n)
 	var last: float = 0.0
 	for i: int in range(n):
 		var t: float = float(i) / float(sr)
-		var env: float = exp(-t * decay)
+		var env: float = exp(-t * decay) * minf(1.0, (dur - t) * 250.0)
 		# Lọc thông thấp đơn giản cho tiếng gió / va chạm mềm hơn
 		last = lerpf(last, rng.randf_range(-1.0, 1.0), 0.35)
 		var v: float = last * amp * env
 		var idx: int = start + i
 		if idx < out.size():
-			out[idx] = clampf(out[idx] + v, -1.0, 1.0) if mix else v
+			out[idx] = out[idx] + v if mix else v
 		else:
 			out.append(v)
 

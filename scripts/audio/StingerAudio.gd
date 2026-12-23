@@ -68,7 +68,7 @@ static func stream(cue: String) -> AudioStream:
 	if f != "":
 		st = CineAudio._load_file(f)
 	if st == null:
-		st = CineAudio._to_wav(synth_samples(cue))
+		st = CineAudio._to_wav(synth_samples(cue), cue_rate(cue))
 	_cache[cue] = st
 	return st
 
@@ -106,8 +106,13 @@ static func build_all() -> Dictionary:
 	var out: Dictionary = {}
 	for c: String in CUES:
 		if WeaponAudio.owner_file(c) == "":
-			out[c] = CineAudio._to_wav(synth_samples(c))
+			out[c] = CineAudio._to_wav(synth_samples(c), cue_rate(c))
 	return out
+
+
+## Wave 11 (spec 15.9): the rate a cue is synthesized at (the whistle needs its top octave).
+static func cue_rate(cue: String) -> int:
+	return CineAudio.SR_HI if cue == "whistle" else SR
 
 
 static func synth_samples(cue: String) -> PackedFloat32Array:
@@ -118,10 +123,9 @@ static func synth_samples(cue: String) -> PackedFloat32Array:
 			return _two(1319.0, 880.0, 0.09)
 		"whistle":   # pea whistle "tuýt tuýt": 2.9 kHz with the pea's 35 Hz wobble, 8 % breath noise, two 0.18 s blasts
 			var out := PackedFloat32Array()
-			out.resize(int(0.5 * SR))
-			var blast: PackedFloat32Array = _pea(0.18, 11)
-			CineAudio._paste(out, blast, 0.0, 1.0)
-			CineAudio._paste(out, _pea(0.18, 12), 0.26, 1.0)
+			out.resize(int(0.5 * cue_rate(cue)))
+			CineAudio._paste(out, _pea(0.18, 11), 0.0, 1.0, cue_rate(cue))
+			CineAudio._paste(out, _pea(0.18, 12), 0.26, 1.0, cue_rate(cue))
 			return out
 		"choice_confirm":   # a heavy confirm: a low drop, a chord hit and a short noise slam
 			return _norm(CineAudio._mix([CineAudio._tone(0.55, 70.0, 38.0, 0.9, 6.0), CineAudio._tone(0.4, 220.0, 218.0, 0.3, 8.0),
@@ -130,9 +134,9 @@ static func synth_samples(cue: String) -> PackedFloat32Array:
 		"wheel_tick":   # a short click (the wheel plays it a step higher per segment)
 			return _norm(CineAudio._mix([CineAudio._tone(0.025, 1800.0, 1700.0, 0.6, 180.0), CineAudio._noise(0.008, 0.25, 400.0, 42, 0.2)]), 0.7)
 		"wheel_open":   # a soft rising whoosh
-			return _norm(CineAudio._mix([CineAudio._tone(0.16, 380.0, 900.0, 0.25, 10.0), CineAudio._noise(0.16, 0.35, 14.0, 43, 0.75)]), 0.5)
+			return _norm(CineAudio._mix([CineAudio._tone(0.16, 380.0, 900.0, 0.25, 10.0), CineAudio._whoosh(0.16, 500.0, 1100.0, 2000.0, 1.0, 0.1, 43, 0.45)]), 0.42)
 		"wheel_close":   # the same, falling
-			return _norm(CineAudio._mix([CineAudio._tone(0.14, 900.0, 380.0, 0.25, 14.0), CineAudio._noise(0.14, 0.35, 18.0, 44, 0.75)]), 0.5)
+			return _norm(CineAudio._mix([CineAudio._tone(0.14, 900.0, 380.0, 0.25, 14.0), CineAudio._whoosh(0.14, 2000.0, 1000.0, 500.0, 1.0, 0.1, 44, 0.4)]), 0.42)
 		"phone_open":
 			return _two(1046.0, 1568.0, 0.05)
 		"phone_close":
@@ -165,20 +169,22 @@ static func _two(f0: float, f1: float, each: float) -> PackedFloat32Array:
 	return _norm(out, 0.6)
 
 
-## One whistle blast: the pea modulates the pitch and the level at 35 Hz, with a little breath.
+## One whistle blast (at SR_HI): the pea modulates the pitch and the level at 35 Hz, with its first overtones and a little
+## breath.
 static func _pea(dur: float, sd: int) -> PackedFloat32Array:
-	var n: int = int(dur * SR)
+	var sr: int = CineAudio.SR_HI
+	var n: int = int(dur * sr)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sd
 	var ph: float = 0.0
 	for i: int in n:
-		var t: float = float(i) / SR
+		var t: float = float(i) / sr
 		var wob: float = sin(TAU * 35.0 * t)
-		ph += TAU * (2900.0 + 140.0 * wob) / SR
+		ph += TAU * (2900.0 + 140.0 * wob) / sr
 		var env: float = minf(1.0, t / 0.012) * minf(1.0, (dur - t) / 0.02)
-		out[i] = (sin(ph) * (0.8 + 0.2 * wob) * 0.92 + rng.randf_range(-1.0, 1.0) * 0.08) * env * 0.7
+		out[i] = ((sin(ph) + 0.16 * sin(2.0 * ph) + 0.07 * sin(3.0 * ph)) * (0.8 + 0.2 * wob) * 0.86 + rng.randf_range(-1.0, 1.0) * 0.08) * env * 0.7
 	return out
 
 
