@@ -12,7 +12,13 @@
 #   - stats: best_chain (Progress.max_stat on every near miss) and km_ridden (the bike's ground distance, 1 Hz).
 # The popup, the counter, the boost and the pay stay out while a mission or a side activity holds the HUD
 # (HudSlots.quiet(): the chase and the duel show their own popup), during a cinematic and while the bike is parked.
-# Updates on its own 4 Hz timer and on the bike's signal; nothing per frame. No GameFX identifier (class_name scripts
+# Wave 11 stream move (spec 16.8): this node answers the bike's two questions (PlayerBike.wheelie_fn, bail_fn).
+#   - wheelie_ok(): in free roam and in a side race (never in a mission, a fight on the road, a substory, a cinematic);
+#   - the bail: free roam only (bail_ok()). The rider gets off (FreeRoam.dismount_bike) at the seat and the real on-foot body
+#     flies (ThirdPersonController.fling: walls stop it, it lands in the harmless SPLAT), low where water is near, so he
+#     never passes over the bank wall. [F], or BAIL_BACK_S after the landing, puts him back on the bike where it stopped.
+#     A mission, a cinematic, a trip or a bust meanwhile ends it: the bike stands up again, parked.
+# Updates on its own 4 Hz timer and on the bike's signal; nothing per frame, except _physics_process during a bail. No GameFX identifier (class_name scripts
 # compile before the autoloads in --script tests): the popup goes through /root/GameFX.
 class_name RideFeel
 extends Node
@@ -32,6 +38,15 @@ const COL_POP := Color("#00D2D3")
 const COL_HOT := Color("#FF9F43")
 const COL_GOLD := Color("#FFD32A")
 const T_CHAIN_HINT: String = "lách sát xe trong 6 s để giữ chuỗi"
+const BAIL_BACK_S: float = 2.0
+const BAIL_MAX_S: float = 7.0
+const BAIL_FLY_K: float = 0.45           # the rider keeps this much of the speed
+const BAIL_FLY_MIN: float = 5.0
+const BAIL_FLY_MAX: float = 10.0
+const BAIL_UP: float = 8.5             # over a parked car
+const BAIL_UP_LOW: float = 3.6           # near water: the feet stay under 1.4 m
+const BAIL_WATER_M: float = 16.0
+const T_BAIL: String = "Văng khỏi xe · [F] lên xe ngay"
 const STAT_WIN_START: String = "ride_pay_window_start"
 const STAT_WIN_CV: String = "ride_pay_window_cv"
 
@@ -55,6 +70,12 @@ var layer: CanvasLayer
 var panel: PanelContainer
 var chain_label: Label
 var chain_bar: ProgressBar
+var bails: int = 0
+## The bail that runs: "" none, "fly" in the air, "down" after the landing.
+var bail_state: String = ""
+var _bail_t: float = 0.0
+var _down_t: float = 0.0
+var _bail_from: Vector3 = Vector3.ZERO
 var _timer: Timer
 var _km_t: float = 0.0
 var _last_pos: Vector3 = Vector3.ZERO
@@ -92,6 +113,11 @@ func _ready() -> void:
 	_build_counter()
 	if bike and not bike.near_miss.is_connected(_on_near_miss):
 		bike.near_miss.connect(_on_near_miss)
+	if bike:
+		bike.wheelie_fn = wheelie_ok
+		bike.bail_fn = _on_bail
+	set_physics_process(false)
+	set_process_unhandled_input(false)
 	_timer = Timer.new()
 	_timer.name = "Tick"
 	_timer.wait_time = TICK_S
@@ -103,6 +129,9 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if bike and is_instance_valid(bike) and bike.near_miss.is_connected(_on_near_miss):
 		bike.near_miss.disconnect(_on_near_miss)
+	if bike and is_instance_valid(bike) and bike.bail_fn == Callable(self, "_on_bail"):
+		bike.wheelie_fn = Callable()
+		bike.bail_fn = Callable()
 
 
 ## The bike is being ridden in the open world (mounted, processing, its chase camera on).
@@ -121,6 +150,154 @@ func feedback_on() -> bool:
 	if roam.get("cine_player") != null:
 		return false
 	return not HudSlots.quiet()
+
+
+## Riding with nothing scripted running; the side activity that runs, if any, is left to the caller.
+func _open_ride() -> bool:
+	if not riding() or roam.get("cine_player") != null:
+		return false
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return false
+	var ev: Node = roam.get_node_or_null(^"RoamEvents")
+	return ev == null or not ("cur" in ev) or int(ev.get("cur")) < 0
+
+
+func _activity() -> Node:
+	var sa: Variant = roam.get("side_activities")
+	var cur: Variant = (sa as Object).get("current") if is_instance_valid(sa) else null
+	return cur as Node if is_instance_valid(cur) else null
+
+
+func wheelie_ok() -> bool:
+	if not _open_ride():
+		return false
+	var a: Node = _activity()
+	return a is SideRace or (a == null and not HudSlots.quiet())
+
+
+func bail_ok() -> bool:
+	if not _open_ride() or _activity() != null or HudSlots.quiet() or bail_state != "":
+		return false
+	if str(roam.get("dismount_refusal")) not in ["", "<null>"]:
+		return false
+	var w: Variant = roam.get("wanted")
+	return not is_instance_valid(w) or str(w.get("state")) == "free"
+
+
+## PlayerBike.bail_fn: a head-on hit. true = the rider is in the air and the bike slides.
+func _on_bail(dir: Vector3, speed: float, normal: Vector3) -> bool:
+	if not bail_ok():
+		return false
+	var p: ThirdPersonController = roam.get("player") as ThirdPersonController
+	if p == null:
+		return false
+	var seat: Variant = _seat_spot(p, dir)
+	if seat == null or not bool(roam.call("dismount_bike", seat)):
+		return false
+	bails += 1
+	bail_state = "fly"
+	_bail_t = 0.0
+	_down_t = 0.0
+	_bail_from = bike.global_position
+	p.add_collision_exception_with(bike)
+	bike.process_mode = Node.PROCESS_MODE_INHERIT
+	bike.start_bail_slide(dir, speed, normal)
+	p.fling(dir * clampf(speed * BAIL_FLY_K, BAIL_FLY_MIN, BAIL_FLY_MAX) + Vector3.UP * (BAIL_UP_LOW if _water_ahead(dir) else BAIL_UP))
+	if roam.has_method("flash_hint"):
+		roam.call("flash_hint", T_BAIL)
+	set_physics_process(true)
+	set_process_unhandled_input(true)
+	return true
+
+
+## Where the rider leaves the seat: the first spot over (or a little behind) the bike his capsule fits in, null = none.
+func _seat_spot(p: ThirdPersonController, dir: Vector3) -> Variant:
+	var c := CapsuleShape3D.new()
+	c.radius = 0.4
+	c.height = ThirdPersonController.BODY_H
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = c
+	q.exclude = [bike.get_rid(), p.get_rid()]
+	for off: Vector2 in [Vector2(0.0, 0.7), Vector2(0.4, 0.7), Vector2(0.8, 0.7), Vector2(0.4, 0.4), Vector2(1.2, 0.4)]:
+		var at: Vector3 = bike.global_position - dir * off.x + Vector3.UP * off.y
+		q.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * (c.height * 0.5))
+		if bike.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			return at
+	return null
+
+
+func _water_ahead(dir: Vector3) -> bool:
+	var md: Variant = roam.get("md")
+	if not (md is MapData):
+		return false
+	var a := Vector2(bike.global_position.x, bike.global_position.z)
+	var b: Vector2 = a + Vector2(dir.x, dir.z) * BAIL_WATER_M
+	for poly: PackedVector2Array in MapBuilder._water_polygons(md):
+		if Geometry2D.is_point_in_polygon(b, poly):
+			return true
+		for i: int in poly.size():
+			var c: Vector2 = poly[i]
+			var d: Vector2 = poly[(i + 1) % poly.size()]
+			if Geometry2D.segment_intersects_segment(a, b, c, d) != null or Geometry2D.get_closest_point_to_segment(b, c, d).distance_to(b) < 6.0 \
+					or Geometry2D.get_closest_point_to_segment(a, c, d).distance_to(a) < 6.0:
+				return true
+	return false
+
+
+func _physics_process(delta: float) -> void:
+	_bail_t += delta
+	var p: ThirdPersonController = roam.get("player") as ThirdPersonController if is_instance_valid(roam) else null
+	if p == null or not is_instance_valid(bike):
+		bail_state = ""
+		set_physics_process(false)
+		return
+	if bool(roam.get("mounted")) or not (p.move_state == "FLY" or p.move_state == "SPLAT") or not _bail_goes_on():
+		_end_bail(p)                             # someone else moved him: a trip, a mission, a scene
+		return
+	if bail_state == "fly" and p.move_state == "SPLAT":
+		bail_state = "down"
+	if bail_state == "down":
+		_down_t += delta
+	if _down_t >= BAIL_BACK_S or _bail_t >= BAIL_MAX_S:
+		remount()
+
+
+func _bail_goes_on() -> bool:
+	if roam.get("cine_player") != null or HudSlots.quiet() or _activity() != null:
+		return false
+	if roam.has_method("story_mission_active") and bool(roam.call("story_mission_active")):
+		return false
+	var w: Variant = roam.get("wanted")
+	return not is_instance_valid(w) or str(w.get("state")) == "free"
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var k: InputEventKey = event as InputEventKey
+	if bail_state != "" and k and k.pressed and not k.echo and k.physical_keycode == KEY_F and _bail_goes_on():
+		get_viewport().set_input_as_handled()
+		remount()
+
+
+## Back on the bike, where it lies.
+func remount() -> void:
+	var p: ThirdPersonController = roam.get("player") as ThirdPersonController
+	if bail_state == "" or p == null:
+		return
+	if bike.global_position.y < _bail_from.y - 3.0:
+		bike.global_position = _bail_from        # it fell off something
+	_end_bail(p)
+	p.teleport(bike.global_position + Vector3.UP * 0.5, bike.rotation.y)   # within reach: mount_bike hides him at once
+	roam.call("mount_bike")
+
+
+func _end_bail(p: ThirdPersonController) -> void:
+	bail_state = ""
+	set_physics_process(false)
+	set_process_unhandled_input(false)
+	p.remove_collision_exception_with(bike)
+	bike.end_bail()
+	if not bool(roam.get("mounted")):
+		bike.process_mode = Node.PROCESS_MODE_DISABLED   # parked, as after every dismount
 
 
 ## One step of the 4 Hz timer (tests call it with their own dt).

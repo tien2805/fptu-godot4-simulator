@@ -162,6 +162,38 @@ var is_offroad: bool = false
 var respawn_invulnerable_timer: float = 0.0
 var camera_shake_trauma: float = 0.0
 
+# Wave 11 stream move (spec 16.8): the wheelie and the bail. Both are asked for through a Callable that RideFeel sets in the
+# open world (none = off: every stage, chase and duel keeps [SPACE] = drift and today's crash).
+#   wheelie_fn() -> bool        asked on a [SPACE] press. [SPACE] with no steering for WHEELIE_HOLD_S above WHEELIE_MIN_MS lifts
+#                               the front wheel while it is held: steering x WHEELIE_STEER, +WHEELIE_CHARGE nitro charge a second.
+#                               A steer inside its first WHEELIE_DRIFT_S was a drift being started: it becomes one.
+#   bail_fn(dir, speed, normal) -> bool   asked on a head-on hit above BAIL_MS, or any crash of a wheelie; true = the rider
+#                               flew off (RideFeel owns him), this bike slides on its side (start_bail_slide .. end_bail).
+const WHEELIE_MIN_MS: float = 5.0
+const WHEELIE_HOLD_S: float = 0.15
+const WHEELIE_DRIFT_S: float = 0.35
+const WHEELIE_STEER: float = 0.4
+const WHEELIE_CHARGE: float = 10.0
+const WHEELIE_DEG: float = 30.0
+const REAR_AXLE_Z: float = 0.62
+const BAIL_MS: float = 70.0 / 3.6
+const BAIL_HEAD: float = 0.7             # how head-on (the hit's normal against the way it went)
+const WHEELIE_HEAD: float = 0.35
+const BAIL_SLIDE_KEEP: float = 0.3
+const BAIL_SLIDE_DECEL: float = 9.0
+const BAIL_LAY: float = 1.35
+var wheelie_fn: Callable
+var bail_fn: Callable
+var wheelie: bool = false
+var wheelie_w: float = 0.0               # 0..1, how far the wheel is up
+var wheelie_total: float = 0.0           # seconds ridden on the back wheel (tests, sims)
+var bailing: bool = false                # lying on its side after a bail
+var _wheelie_armed: bool = false
+var _wheelie_hold: float = 0.0
+var _wheelie_t: float = 0.0
+var _bail_v: Vector3 = Vector3.ZERO
+var _bail_spin: float = 0.0
+
 # Drift
 var is_drifting: bool = false
 var drift_time: float = 0.0
@@ -825,6 +857,7 @@ func reset_on_road(pos: Vector3, fwd: Vector3) -> void:
 	current_speed_ms = 0.0
 	steer_input = 0.0
 	tilt_angle = 0.0
+	_end_wheelie()
 	RearSkidOffset = 0.0
 	slide_yaw = 0.0
 	slipstream_charge = 0.0
@@ -1375,7 +1408,12 @@ func _duck_music(on: bool) -> void:
 # ---------------------------------------------------------------------------
 func _physics_process(delta: float) -> void:
 	_tick_extras(delta)
+	if bailing:
+		_bail_slide(delta)
+		return
 	if is_controls_locked:
+		_end_wheelie()
+		_wheelie_pose(delta)
 		braking = false
 		_end_nitro()
 		_set_ducking(false)
@@ -1476,7 +1514,8 @@ func _physics_process(delta: float) -> void:
 	steer_input = lerpf(steer_input, raw_steer, delta * 9.0)
 
 	var speed_factor: float = clampf(absf(current_speed_ms) / max_speed_ms, 0.0, 1.2)
-	var can_drift: bool = drift_held and absf(current_speed_ms) > drift_min_speed_ms and absf(steer_input) > 0.15 and is_on_floor()
+	_tick_wheelie(delta, drift_held, raw_steer)
+	var can_drift: bool = drift_held and not wheelie and absf(current_speed_ms) > drift_min_speed_ms and absf(steer_input) > 0.15 and is_on_floor()
 	_set_drifting(can_drift)
 	if is_drifting:
 		drift_time += delta
@@ -1484,6 +1523,8 @@ func _physics_process(delta: float) -> void:
 			drift_charge = minf(100.0, drift_charge + DRIFT_CHARGE_RATE * drift_charge_mult * grip_mult * charge_buff * delta)
 
 	var steer_mult: float = (drift_steer_mult if is_drifting else 1.0) * rain_factor * (DUCK_STEER if ducking else 1.0)
+	if wheelie:
+		steer_mult *= WHEELIE_STEER
 	if is_drifting and rain_factor < 1.0:
 		steer_mult *= 1.25 # Mưa trơn: drift văng mạnh hơn
 	var yaw_step: float = 0.0
@@ -1522,6 +1563,7 @@ func _physics_process(delta: float) -> void:
 
 	var suspension_bob: float = sin(Time.get_ticks_msec() * 0.025) * 0.025 * speed_factor
 	visual_pivot.position.y = lerpf(visual_pivot.position.y, suspension_bob, delta * 12.0)
+	_wheelie_pose(delta)
 
 	var wheel_rot: float = (current_speed_ms / 0.32) * delta
 	front_wheel.rotate_x(-wheel_rot)
@@ -1533,9 +1575,12 @@ func _physics_process(delta: float) -> void:
 		forward_dir = forward_dir.rotated(Vector3.UP, slide_yaw)
 	velocity.x = forward_dir.x * current_speed_ms
 	velocity.z = forward_dir.z * current_speed_ms
+	var hit_speed: float = current_speed_ms
 	move_and_slide()
 	apply_floor_snap()
 
+	if hit_speed > (WHEELIE_MIN_MS if wheelie else BAIL_MS) and _bail_check(forward_dir, hit_speed):
+		return
 	for i: int in range(get_slide_collision_count()):
 		var collision: KinematicCollision3D = get_slide_collision(i)
 		var collider: Object = collision.get_collider()
@@ -1548,6 +1593,115 @@ func _physics_process(delta: float) -> void:
 	_update_chase_camera(delta, speed_factor)
 
 	emit_signal("speed_changed", absf(current_speed_ms) * 3.6, slipstream_charge, slip_on or drift_boost_timer > 0.0)
+
+## The wheelie's state for this tick (see the header block above wheelie_fn).
+func _tick_wheelie(delta: float, held: bool, raw_steer: float) -> void:
+	if not held:
+		_wheelie_armed = false
+	elif Input.is_action_just_pressed("drift"):
+		_wheelie_armed = wheelie_fn.is_valid() and bool(wheelie_fn.call())
+		_wheelie_hold = 0.0
+	if not wheelie and not _wheelie_armed:
+		return
+	var ok: bool = held and _wheelie_armed and current_speed_ms > WHEELIE_MIN_MS and is_on_floor() and not is_drifting and not braking and not ducking
+	if wheelie:
+		_wheelie_t += delta
+		if not ok or (_wheelie_t < WHEELIE_DRIFT_S and absf(raw_steer) > 0.5):
+			_end_wheelie()
+			return
+		wheelie_total += delta
+		if nitro_enabled:
+			drift_charge = minf(100.0, drift_charge + WHEELIE_CHARGE * charge_buff * delta)
+		return
+	if is_drifting or absf(raw_steer) > 0.5:
+		_wheelie_armed = false                   # this press is a drift
+		return
+	_wheelie_hold = _wheelie_hold + delta if ok and absf(raw_steer) < 0.1 and absf(steer_input) < 0.15 else 0.0
+	if _wheelie_hold >= WHEELIE_HOLD_S:
+		wheelie = true
+		_wheelie_t = 0.0
+
+
+func _end_wheelie() -> void:
+	wheelie = false
+	_wheelie_armed = false
+	_wheelie_hold = 0.0
+
+
+## The body tipped up about the rear axle.
+func _wheelie_pose(delta: float) -> void:
+	if wheelie_w == 0.0 and not wheelie:
+		return
+	wheelie_w = move_toward(wheelie_w, 1.0 if wheelie else 0.0, delta * (4.0 if wheelie else 5.0))
+	var a: float = deg_to_rad(WHEELIE_DEG + 2.5 * sin(_wheelie_t * 7.0)) * smoothstep(0.0, 1.0, wheelie_w)
+	visual_pivot.rotation.x = a
+	visual_pivot.position.y = sin(a) * REAR_AXLE_Z
+	visual_pivot.position.z = (1.0 - cos(a)) * REAR_AXLE_Z
+
+
+## A head-on hit this tick that throws the rider (bail_fn said yes)? Pedestrians never do.
+func _bail_check(fwd: Vector3, speed: float) -> bool:
+	for i: int in range(get_slide_collision_count()):
+		var c: KinematicCollision3D = get_slide_collision(i)
+		var o: Object = c.get_collider()
+		if not (o is StaticBody3D or (o is Node and (o as Node).is_in_group("traffic_obstacle"))):
+			continue
+		var n: Vector3 = c.get_normal()
+		if absf(n.y) > 0.5 or -n.dot(fwd) < (WHEELIE_HEAD if wheelie else BAIL_HEAD):
+			continue
+		if bail_fn.is_valid() and bool(bail_fn.call(fwd, speed, n)):
+			return true
+		_end_wheelie()
+		return false
+	return false
+
+
+## The rider is off: the bike falls on its side and slides back from what it hit (normal n) to a stop.
+func start_bail_slide(fwd: Vector3, speed: float, n: Vector3) -> void:
+	_end_wheelie()
+	_end_nitro()
+	_set_drifting(false)
+	_set_ducking(false)
+	bailing = true
+	slide_yaw = 0.0
+	current_speed_ms = 0.0
+	near_miss_chain = 0
+	near_miss_chain_timer = 0.0
+	var flat := Vector3(n.x, 0.0, n.z).normalized()
+	_bail_v = fwd.bounce(flat) * speed * BAIL_SLIDE_KEEP if flat.length_squared() > 0.5 else Vector3.ZERO
+	_bail_spin = 3.5
+	if bump_player:
+		bump_player.play()
+	if skid_player:
+		skid_player.play()
+
+
+func _bail_slide(delta: float) -> void:
+	if chase_cam and chase_cam.current:          # someone is riding it again (mount_bike from anywhere)
+		end_bail()
+		return
+	wheelie_w = 0.0
+	_bail_v = _bail_v.move_toward(Vector3.ZERO, BAIL_SLIDE_DECEL * delta)
+	_bail_spin = move_toward(_bail_spin, 0.0, 4.0 * delta)
+	rotate_y(_bail_spin * delta)
+	velocity = Vector3(_bail_v.x, velocity.y - gravity * delta if not is_on_floor() else 0.0, _bail_v.z)
+	move_and_slide()
+	_bail_v = Vector3(velocity.x, 0.0, velocity.z)
+	visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.0, minf(1.0, delta * 12.0))
+	visual_pivot.rotation.z = lerpf(visual_pivot.rotation.z, BAIL_LAY, minf(1.0, delta * 9.0))
+	visual_pivot.position = visual_pivot.position.lerp(Vector3(0.0, 0.2, 0.0), minf(1.0, delta * 9.0))
+
+
+## Upright again where it lies.
+func end_bail() -> void:
+	bailing = false
+	_bail_v = Vector3.ZERO
+	velocity = Vector3.ZERO
+	wheelie_w = 0.0
+	tilt_angle = 0.0
+	visual_pivot.position = Vector3.ZERO
+	visual_pivot.rotation = Vector3.ZERO
+
 
 func _set_drifting(active: bool) -> void:
 	if active == is_drifting:
