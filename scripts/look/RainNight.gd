@@ -311,7 +311,8 @@ func streak_points() -> Array:
 		var k: int = 0
 		for f: Dictionary in st._fronts:
 			k += 1
-			var mid: Vector2 = ((f["a"] as Vector2) + (f["c"] as Vector2)) * 0.5 + (f["n"] as Vector2) * 1.2
+			# from the kerb (free = facade to kerb): the pavement top lies over STREAK_Y and would hide a nearer start
+			var mid: Vector2 = ((f["a"] as Vector2) + (f["c"] as Vector2)) * 0.5 + (f["n"] as Vector2) * (float(f["free"]) + StreetLayer.KERB_W + 0.3)
 			out.append([Vector3(mid.x, 0.0, mid.y), SIGN_COLORS[(k * 7) % SIGN_COLORS.size()] * 0.8])
 	return out
 
