@@ -52,8 +52,8 @@ const T_SKIP: String = "[E] / [Enter] tiếp tục"
 const T_GO_ON: String = "TIẾP TỤC"
 const T_AGAIN: String = "CHƠI LẠI"
 const T_BACK: String = "QUAY VỀ TIẾN ĐỘ"
-const T_ASK_AGAIN: String = "Chơi lại từ đầu màn này? Kết quả vừa rồi không đi tiếp vào cốt truyện."
-const T_ASK_BACK: String = "Về lại tiến độ trước khi tua? Đoạn vừa chơi lại sẽ bỏ."
+const T_ASK_AGAIN: String = "Chơi lại màn này từ đầu? Hạng và thưởng vừa rồi vẫn giữ."
+const T_ASK_BACK: String = "Về lại tiến độ trước khi tua? Đoạn vừa chơi lại coi như bỏ."
 const T_ONCE_MORE: String = "BẤM LẦN NỮA"
 ## A second press sooner than this is a double tap, not an answer.
 const ASK_GAP_S: float = 0.5

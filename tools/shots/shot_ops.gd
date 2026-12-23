@@ -1089,6 +1089,8 @@ func op_feats_card(_s: Dictionary, beat: String, stats: Dictionary, rewound: boo
 	extras.append(c)
 	for i: int in range(120):
 		c.step(DT)
+	if rewound:
+		c.press("V")            # the question under the buttons (review S1)
 	await t.frames(2)
 	return true
 
