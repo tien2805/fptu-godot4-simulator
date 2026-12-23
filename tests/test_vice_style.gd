@@ -187,6 +187,14 @@ func _process(_d: float) -> bool:
 		return true
 	if not _check(float(ViceStyle.LOOKS["night"]["thr"]) >= 1.1, "đêm: ngưỡng glow >= 1.1 (màn hình phát sáng không cháy trắng)"):
 		return true
+	# W11 look3: the canal's ShaderMaterial goes matte with the rest and gets its gloss back in classic
+	var water: ShaderMaterial = MapBuilder.materials()["water"]
+	ViceStyle._stylize(water)
+	if not _check(float(water.get_shader_parameter(&"gloss")) == 0.0, "nước kênh lì trong vice"):
+		return true
+	ViceStyle._unstylize(water)
+	if not _check(float(water.get_shader_parameter(&"gloss")) == 1.0 and not water.has_meta("vice_done"), "nước kênh bóng lại ở cổ điển"):
+		return true
 	if not _check(is_equal_approx(float(ViceStyle.LOOKS["dawn"]["azim"]), 85.0), "bình minh: mặt trời phía đông (azim 85)"):
 		return true
 

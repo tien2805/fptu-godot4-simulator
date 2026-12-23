@@ -5,6 +5,9 @@
 #                                                     thân sau tiện, yên da, baga, đèn, biển số, ống xả, ghi-đông, gương…)
 #                                                     opts.baked = true → gộp thành 1 MeshInstance3D (xe NPC, menu)
 #                                                     opts.traffic_lamps = true → đèn pha / hậu dùng chung traffic_lamp()
+#                                                     opts.underbone = true → dáng xe số (W11 look3)
+#   add_moto_load(scooter_mi, load, rng)              W11 look3: hàng chở gộp vào mesh xe đã bake (MOTO_LOADS)
+#   build_taxi / build_van / build_ba_gac(parent)     W11 look3: ba dáng ô tô của giao thông, 1 mesh mỗi xe (+ chữ)
 #   traffic_lamp(kind), set_traffic_lamps(on)        đèn xe giao thông dùng chung, bật ban đêm (OB-D6); build_car / build_bus luôn dùng
 #   build_scooter_parts(root, front, rear, handlebar) lắp chi tiết vào các pivot có sẵn (PlayerBike.tscn)
 #   build_bus(parent, is_fbus)                        xe buýt F-Bus / VèoBus (thân bo, dải kính + trụ, cửa, gương, đèn, 6 bánh)
@@ -198,6 +201,101 @@ static func bake_into(parent: Node3D, root: Node3D, name: String, pos: Vector3, 
 	return mi
 
 # ===========================================================================
+# VERTEX-COLOUR KIT (W11 look3): many small coloured boxes / cylinders in ONE surface = one draw call
+# ===========================================================================
+## Collects tinted primitives into one mesh: var k := PropBuilder.Tinted.new(); k.box(...); k.commit() -> ArrayMesh with
+## the shared vertex-colour material (tinted_material()). Rotations are Euler angles in radians.
+class Tinted:
+	extends RefCounted
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var idx := PackedInt32Array()
+	var base := Transform3D.IDENTITY        # applied to everything added after it is set
+
+	func add(mesh: PrimitiveMesh, xf: Transform3D, col: Color) -> void:
+		var arr: Array = mesh.get_mesh_arrays()
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var first: int = v.size()
+		var full: Transform3D = base * xf
+		var nb: Basis = full.basis.inverse().transposed()
+		for i: int in range(vs.size()):
+			v.append(full * vs[i])
+			n.append((nb * ns[i]).normalized())
+			c.append(col)
+		for i: int in arr[Mesh.ARRAY_INDEX] as PackedInt32Array:
+			idx.append(first + i)
+
+	func box(pos: Vector3, size: Vector3, col: Color, rot: Vector3 = Vector3.ZERO) -> void:
+		var m := BoxMesh.new()
+		m.size = size
+		add(m, Transform3D(Basis.from_euler(rot), pos), col)
+
+	func cyl(pos: Vector3, r_top: float, r_bot: float, h: float, col: Color, rot: Vector3 = Vector3.ZERO, sides: int = 10) -> void:
+		var m := CylinderMesh.new()
+		m.top_radius = r_top
+		m.bottom_radius = r_bot
+		m.height = h
+		m.radial_segments = sides
+		m.rings = 0
+		add(m, Transform3D(Basis.from_euler(rot), pos), col)
+
+	func ball(pos: Vector3, r: float, col: Color, scale: Vector3 = Vector3.ONE) -> void:
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0
+		m.radial_segments = 10
+		m.rings = 5
+		add(m, Transform3D(Basis.from_scale(scale), pos), col)
+
+	## A bar between two points.
+	func bar(a: Vector3, b: Vector3, r: float, col: Color, sides: int = 6) -> void:
+		var d: Vector3 = b - a
+		if d.length() < 0.001:
+			return
+		var up: Vector3 = d.normalized()
+		var ref: Vector3 = Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+		var x: Vector3 = up.cross(ref).normalized()
+		var m := CylinderMesh.new()
+		m.top_radius = r
+		m.bottom_radius = r
+		m.height = d.length()
+		m.radial_segments = sides
+		m.rings = 0
+		add(m, Transform3D(Basis(x, up, x.cross(up).normalized()), (a + b) * 0.5), col)
+
+	func empty() -> bool:
+		return v.is_empty()
+
+	## Adds the collected parts to `into` (a new mesh by default) as one surface.
+	func commit(into: ArrayMesh = null) -> ArrayMesh:
+		var out: ArrayMesh = into if into != null else ArrayMesh.new()
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = n
+		arr[Mesh.ARRAY_COLOR] = c
+		arr[Mesh.ARRAY_INDEX] = idx
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(out.get_surface_count() - 1, PropBuilder.tinted_material())
+		return out
+
+
+## The one material of every Tinted mesh (cached with the other prop materials, so an art-style change renews it).
+static func tinted_material() -> StandardMaterial3D:
+	var k: String = "tinted_props"
+	if CharacterBuilder._mat_cache.has(k):
+		return CharacterBuilder._mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.8
+	CharacterBuilder._style_mat(m, 0.01)
+	CharacterBuilder._mat_cache[k] = m
+	return m
+
+# ===========================================================================
 # BÁNH XE
 # ===========================================================================
 static func build_wheel(parent: Node3D, pos: Vector3, radius: float = 0.3, width: float = 0.1, spokes: int = 5, rim_color: Color = Color("#C9CED3"), basis: Basis = Basis.IDENTITY) -> Node3D:
@@ -238,7 +336,10 @@ static func build_scooter(parent: Node3D, pos: Vector3, yaw: float, paint_color:
 	root.add_child(front)
 	root.add_child(rear)
 	root.add_child(bar)
-	build_scooter_parts(root, front, rear, bar, paint_color, opts)
+	if bool(opts.get("underbone", false)):
+		build_underbone_parts(root, front, rear, bar, paint_color, opts)
+	else:
+		build_scooter_parts(root, front, rear, bar, paint_color, opts)
 	if bool(opts.get("baked", false)):
 		var mi: MeshInstance3D = bake_into(parent, root, root.name, pos, yaw)
 		return {"root": mi}
@@ -343,6 +444,181 @@ static func _scooter_body_mesh() -> ArrayMesh:
 	var m: ArrayMesh = CharacterBuilder._lathe(prof, 20)
 	CharacterBuilder._mesh_cache[key] = m
 	return m
+
+## W11 look3 (spec 14.8): the underbone "xe số" outline on the scooter's pivots: thin wheels, a bare spine and engine, narrow
+## leg shields, a long flat seat at the same height (the baked rider fits both), the wire basket in front.
+static func build_underbone_parts(root: Node3D, front: Node3D, rear: Node3D, bar: Node3D, paint_color: Color, opts: Dictionary = {}) -> void:
+	var pm: Material = paint(paint_color)
+	var dark: Material = black_plastic()
+	var chr: Material = chrome()
+	var stl: Material = steel()
+	var lamps: bool = bool(opts.get("traffic_lamps", false))
+	build_wheel(front, Vector3.ZERO, 0.3, 0.06, 8, Color("#C9CED3"), front.basis.inverse())
+	build_wheel(rear, Vector3.ZERO, 0.3, 0.07, 8, Color("#C9CED3"), rear.basis.inverse())
+	for sx: float in [-1.0, 1.0]:
+		_tube(root, Vector3(sx * 0.07, 0.3, -0.62), Vector3(sx * 0.055, 0.84, -0.47), 0.022, chr)
+		_tube(root, Vector3(sx * 0.09, 0.3, 0.62), Vector3(sx * 0.11, 0.72, 0.52), 0.024, dark)                 # rear shocks
+		_tube(root, Vector3(sx * 0.06, 0.34, 0.12), Vector3(sx * 0.06, 0.3, 0.62), 0.02, dark)                   # swing arm
+		var leg: MeshInstance3D = CharacterBuilder._box(root, Vector3(sx * 0.16, 0.58, -0.32), Vector3(0.18, 0.5, 0.025), pm)
+		leg.rotation = Vector3(-0.3, sx * 0.55, 0.0)
+		CharacterBuilder._box(root, Vector3(sx * 0.115, 0.62, 0.36), Vector3(0.03, 0.2, 0.42), pm)              # side covers
+		CharacterBuilder._box(root, Vector3(sx * 0.2, 0.3, 0.06), Vector3(0.12, 0.03, 0.07), rubber())          # pegs
+	for a_deg: float in [-26.0, 0.0, 26.0]:
+		var a: float = deg_to_rad(a_deg)
+		var fender: MeshInstance3D = CharacterBuilder._box(root, Vector3(0.0, 0.3 + cos(a) * 0.335, -0.62 - sin(a) * 0.335), Vector3(0.1, 0.014, 0.16), pm)
+		fender.rotation.x = -a
+	# spine: head tube down to the engine, up to the seat
+	_tube(root, Vector3(0.0, 0.88, -0.46), Vector3(0.0, 0.56, 0.02), 0.06, pm)
+	_tube(root, Vector3(0.0, 0.56, 0.02), Vector3(0.0, 0.72, 0.4), 0.055, pm)
+	CharacterBuilder._cyl(root, Vector3(0.0, 0.38, -0.1), 0.075, 0.075, 0.3, stl, Vector3(PI * 0.5 - 0.2, 0.0, 0.0))   # the lying cylinder
+	CharacterBuilder._box(root, Vector3(0.0, 0.35, 0.12), Vector3(0.22, 0.2, 0.26), stl)
+	CharacterBuilder._cyl(root, Vector3(0.0, 0.35, 0.14), 0.1, 0.1, 0.26, dark, Vector3(0.0, 0.0, PI * 0.5))
+	# seat, tail, rack, lamp, plate
+	CharacterBuilder._capsule(root, Vector3(0.0, 0.87, 0.24), 0.14, 0.84, leather(), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.0, 0.46, 1.0))
+	CharacterBuilder._box(root, Vector3(0.0, 0.79, 0.26), Vector3(0.24, 0.07, 0.72), pm)
+	var tail: MeshInstance3D = CharacterBuilder._box(root, Vector3(0.0, 0.77, 0.74), Vector3(0.18, 0.1, 0.3), pm)
+	tail.rotation.x = -0.25
+	for sx: float in [-1.0, 1.0]:
+		CharacterBuilder._box(root, Vector3(sx * 0.12, 0.92, 0.82), Vector3(0.02, 0.02, 0.3), chr)
+	CharacterBuilder._box(root, Vector3(0.0, 0.92, 0.82), Vector3(0.24, 0.015, 0.22), chr)
+	CharacterBuilder._box(root, Vector3(0.0, 0.76, 0.9), Vector3(0.16, 0.08, 0.05), traffic_lamp("moto_tail") if lamps else lens(Color("#E53935"), 1.2))
+	var plate_mat: StandardMaterial3D = _textured("plate_59", Color.WHITE, "prop_plate_59.png", "", 0.5, 0.0, 1.0)
+	plate_mat.uv1_triplanar = false
+	var plate: MeshInstance3D = CharacterBuilder._mi(root, _quad_mesh(Vector2(0.19, 0.14)), plate_mat, Vector3(0.0, 0.6, 0.955), Vector3.ZERO, Vector3.ONE)
+	plate.rotation.y = PI
+	CharacterBuilder._box(root, Vector3(0.0, 0.6, 0.945), Vector3(0.2, 0.15, 0.012), dark)
+	# exhaust, stand
+	_tube(root, Vector3(0.08, 0.3, -0.05), Vector3(0.17, 0.24, 0.2), 0.02, chr)
+	CharacterBuilder._cyl(root, Vector3(0.18, 0.28, 0.5), 0.045, 0.035, 0.6, chr, Vector3(PI * 0.5 - 0.1, 0.0, 0.0))
+	_tube(root, Vector3(-0.12, 0.28, 0.16), Vector3(-0.22, 0.03, 0.12), 0.012, chr)
+	# handlebar: the square headlamp, dial, grips, round mirrors; the basket under it
+	CharacterBuilder._box(bar, Vector3(0.0, 0.02, -0.08), Vector3(0.24, 0.17, 0.16), pm)
+	CharacterBuilder._box(bar, Vector3(0.0, 0.02, -0.165), Vector3(0.18, 0.12, 0.012), traffic_lamp("moto_head") if lamps else lens(Color("#FFF4C8"), 1.8))
+	CharacterBuilder._box(bar, Vector3(0.0, 0.11, -0.05), Vector3(0.18, 0.02, 0.09), dark)
+	CharacterBuilder._cyl(bar, Vector3(0.0, 0.06, 0.02), 0.014, 0.014, 0.66, chr, Vector3(0.0, 0.0, PI * 0.5))
+	for sx: float in [-1.0, 1.0]:
+		CharacterBuilder._cyl(bar, Vector3(sx * 0.29, 0.06, 0.02), 0.023, 0.023, 0.13, rubber(), Vector3(0.0, 0.0, PI * 0.5))
+		_tube(bar, Vector3(sx * 0.19, 0.07, 0.02), Vector3(sx * 0.27, 0.27, 0.04), 0.007, chr)
+		CharacterBuilder._cyl(bar, Vector3(sx * 0.27, 0.3, 0.04), 0.055, 0.055, 0.015, chr, Vector3(PI * 0.5, 0.0, 0.0))
+	for by: float in [-0.2, -0.1, 0.0]:
+		for sx: float in [-1.0, 1.0]:
+			CharacterBuilder._box(bar, Vector3(sx * 0.14, by, -0.3), Vector3(0.008, 0.008, 0.2), dark)
+		for bz: float in [-0.4, -0.2]:
+			CharacterBuilder._box(bar, Vector3(0.0, by, bz), Vector3(0.28, 0.008, 0.008), dark)
+	for bx: float in [-0.14, -0.07, 0.0, 0.07, 0.14]:
+		CharacterBuilder._box(bar, Vector3(bx, -0.1, -0.4), Vector3(0.006, 0.2, 0.006), dark)
+		CharacterBuilder._box(bar, Vector3(bx, -0.2, -0.3), Vector3(0.006, 0.006, 0.2), dark)
+
+
+# ===========================================================================
+# W11 look3 (spec 14.8): WHAT A SCOOTER CARRIES. Each load is one vertex-colour surface added to the baked scooter mesh
+# (the glass pane: two), so a loaded bike costs one more draw call; no node, no collider. The people of "pillion" and
+# "family" are RoamTraffic's (CrowdImpostors bakes); the family's basket dog is here.
+# ===========================================================================
+const MOTO_LOADS: Array[String] = ["box", "crates", "jugs", "tree", "glass", "pillion", "family"]
+
+static func add_moto_load(scooter: MeshInstance3D, load: String, rng: RandomNumberGenerator) -> void:
+	var mesh: ArrayMesh = scooter.mesh as ArrayMesh
+	if mesh == null:
+		return
+	var k := Tinted.new()
+	match load:
+		"box":
+			var c: Color = [Color("#1FA67A"), Color("#F0842C"), Color("#E9C23B")][rng.randi() % 3]
+			k.box(Vector3(0.0, 1.18, 0.78), Vector3(0.5, 0.46, 0.46), c)
+			k.box(Vector3(0.0, 1.42, 0.78), Vector3(0.53, 0.05, 0.49), c.darkened(0.25))
+			k.box(Vector3(0.0, 1.2, 1.015), Vector3(0.32, 0.2, 0.01), Color("#F7F5EC"))
+			k.box(Vector3(0.0, 1.2, 1.022), Vector3(0.2, 0.05, 0.01), c.darkened(0.4))
+			for sx: float in [-1.0, 1.0]:
+				k.box(Vector3(sx * 0.255, 1.18, 0.78), Vector3(0.01, 0.06, 0.44), Color("#F7F5EC"))
+		"crates":
+			var cs: Array[Color] = [Color("#D23B30"), Color("#2A6FBB"), Color("#E8B92E"), Color("#3C9A4B"), Color("#D23B30")]
+			var at := Vector3(0.0, 0.95, 0.72)
+			for i: int in range(5):
+				var yaw: float = rng.randf_range(-0.09, 0.09)
+				var c: Color = cs[i]
+				at += Vector3(rng.randf_range(-0.03, 0.03), 0.0, rng.randf_range(-0.015, 0.02))
+				k.box(at + Vector3(0.0, 0.11, 0.0), Vector3(0.46, 0.2, 0.36), c, Vector3(0.0, yaw, 0.0))
+				k.box(at + Vector3(0.0, 0.215, 0.0), Vector3(0.5, 0.03, 0.4), c.darkened(0.2), Vector3(0.0, yaw, 0.0))
+				k.box(at + Vector3(0.0, 0.12, 0.0), Vector3(0.47, 0.05, 0.2), c.darkened(0.45), Vector3(0.0, yaw, 0.0))
+				at.y += 0.235
+			for ix: int in range(4):
+				for iz: int in range(3):
+					k.cyl(at + Vector3(-0.165 + 0.11 * float(ix), 0.03, -0.11 + 0.11 * float(iz)), 0.014, 0.036, 0.13, Color("#5A3A1E"), Vector3.ZERO, 6)
+			k.bar(Vector3(-0.26, 0.93, 0.72), at + Vector3(0.0, 0.02, 0.0), 0.012, Color("#1E2024"), 5)
+			k.bar(Vector3(0.26, 0.93, 0.72), at + Vector3(0.0, 0.02, 0.0), 0.012, Color("#1E2024"), 5)
+		"jugs":
+			var spots: Array[Vector3] = [Vector3(-0.34, 0.6, 0.36), Vector3(0.34, 0.6, 0.36), Vector3(-0.34, 0.6, 0.7), Vector3(0.34, 0.6, 0.7), Vector3(-0.15, 1.14, 0.76), Vector3(0.15, 1.14, 0.76)]
+			for p: Vector3 in spots:
+				k.cyl(p, 0.14, 0.14, 0.32, Color("#7FC4EC"), Vector3.ZERO, 12)
+				k.cyl(p + Vector3(0.0, 0.2, 0.0), 0.04, 0.14, 0.09, Color("#A5D8F4"), Vector3.ZERO, 12)
+				k.cyl(p + Vector3(0.0, 0.27, 0.0), 0.035, 0.035, 0.06, Color("#1D5FA8"), Vector3.ZERO, 8)
+				k.cyl(p + Vector3(0.0, 0.0, 0.0), 0.143, 0.143, 0.1, Color("#F4F8FA"), Vector3.ZERO, 12)
+			k.box(Vector3(0.0, 0.42, 0.53), Vector3(0.86, 0.03, 0.62), Color("#3B3F45"))
+		"tree":
+			k.cyl(Vector3(0.0, 1.06, 0.76), 0.2, 0.14, 0.28, Color("#B5532F"), Vector3.ZERO, 12)
+			k.cyl(Vector3(0.0, 1.2, 0.76), 0.22, 0.22, 0.04, Color("#9C4526"), Vector3.ZERO, 12)
+			k.bar(Vector3(0.0, 1.2, 0.76), Vector3(0.03, 1.6, 0.78), 0.025, Color("#6B4A2B"))
+			for e: Array in [[Vector3(0.0, 1.72, 0.78), 0.34], [Vector3(-0.17, 1.62, 0.72), 0.24], [Vector3(0.19, 1.66, 0.84), 0.25], [Vector3(0.03, 2.02, 0.79), 0.25], [Vector3(0.0, 2.26, 0.8), 0.15]]:
+				k.ball(e[0], float(e[1]), Color("#2F8F3E") if float(e[1]) > 0.245 else Color("#43A84C"))
+			for i: int in range(16):
+				var a: float = float(i) * 2.4
+				var h: float = 1.5 + float(i) * 0.042
+				var rr: float = 0.34 if h < 1.85 else 0.24
+				k.ball(Vector3(cos(a) * rr, h, 0.78 + sin(a) * rr), 0.045, Color("#FF9A1F"))
+			k.box(Vector3(0.0, 1.06, 0.98), Vector3(0.2, 0.16, 0.01), Color("#C4161C"))
+		"glass":
+			var gz: float = 0.66
+			for sx: float in [-1.0, 1.0]:
+				k.box(Vector3(sx * 0.6, 1.5, gz), Vector3(0.05, 1.14, 0.06), Color("#A9793F"))
+			for y: float in [0.95, 2.05]:
+				k.box(Vector3(0.0, y, gz), Vector3(1.25, 0.05, 0.06), Color("#A9793F"))
+			for r: float in [-0.74, 0.74]:
+				k.box(Vector3(0.0, 1.5, gz + 0.012), Vector3(0.05, 1.42, 0.006), Color("#F1E6B8"), Vector3(0.0, 0.0, r))   # the tape cross
+			k.box(Vector3(0.0, 1.0, gz + 0.05), Vector3(0.26, 0.14, 0.01), Color("#D8322A"))
+		"family":
+			_basket_dog(k, Vector3(0.0, 0.94, 0.9))
+	if not k.empty():
+		k.commit(mesh)
+	if load == "glass":
+		var pane := Tinted.new()
+		pane.box(Vector3(0.0, 1.5, 0.66), Vector3(1.16, 1.06, 0.012), Color.WHITE)
+		pane.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _pane_material())
+
+
+## A small brown dog sitting in a wire-coloured basket, ears up, tongue out, looking back at the traffic (+Z).
+static func _basket_dog(k: Tinted, at: Vector3) -> void:
+	var fur := Color("#C58A4A")
+	var pale := Color("#F0DDBE")
+	for sx: float in [-1.0, 1.0]:
+		k.box(at + Vector3(sx * 0.17, 0.09, 0.0), Vector3(0.015, 0.18, 0.3), Color("#8C6A43"))
+	for sz: float in [-1.0, 1.0]:
+		k.box(at + Vector3(0.0, 0.09, sz * 0.15), Vector3(0.35, 0.18, 0.015), Color("#8C6A43"))
+	k.box(at + Vector3(0.0, 0.01, 0.0), Vector3(0.34, 0.02, 0.3), Color("#6E5233"))
+	k.ball(at + Vector3(0.0, 0.18, -0.02), 0.12, fur, Vector3(1.0, 1.25, 1.0))
+	k.ball(at + Vector3(0.0, 0.2, 0.06), 0.075, pale)
+	k.ball(at + Vector3(0.0, 0.37, 0.03), 0.095, fur)
+	k.ball(at + Vector3(0.0, 0.345, 0.12), 0.05, pale, Vector3(0.9, 0.8, 1.3))
+	k.ball(at + Vector3(0.0, 0.36, 0.185), 0.018, Color("#1B1714"))
+	k.box(at + Vector3(0.0, 0.305, 0.16), Vector3(0.035, 0.012, 0.07), Color("#E8637A"), Vector3(0.35, 0.0, 0.0))
+	for sx: float in [-1.0, 1.0]:
+		k.cyl(at + Vector3(sx * 0.06, 0.47, 0.01), 0.004, 0.035, 0.09, fur.darkened(0.25), Vector3(0.0, 0.0, -sx * 0.25), 6)
+		k.ball(at + Vector3(sx * 0.038, 0.4, 0.11), 0.014, Color("#1B1714"))
+
+
+static func _pane_material() -> StandardMaterial3D:
+	var k: String = "glass_pane"
+	if CharacterBuilder._mat_cache.has(k):
+		return CharacterBuilder._mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.72, 0.9, 0.95, 0.3)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.metallic = 0.3
+	m.roughness = 0.05
+	CharacterBuilder._mat_cache[k] = m
+	return m
+
 
 static func _quad_mesh(size: Vector2) -> QuadMesh:
 	var key: String = "quad_%.3f_%.3f" % [size.x, size.y]
@@ -451,6 +727,158 @@ static func build_car(parent: Node3D, paint_color: Color, baked: bool = true) ->
 	return root
 
 # ===========================================================================
+# W11 look3 (spec 14.8): THREE LOUD VEHICLES on the car's collision box (front -Z). One baked mesh each; the words come
+# from the caller (StreetNames): one Label3D a side, drawn to SIGN_SEE_M.
+# ===========================================================================
+const SIGN_SEE_M: float = 45.0
+const VAN_TOP: float = 2.08
+const TAXI_PAINT := Color("#F6C21C")
+
+## The city taxi: the hatchback in yellow, a chequered belt, the lit roof lamp.
+static func build_taxi(parent: Node3D, words: String = "") -> Node3D:
+	var k := Tinted.new()
+	for sx: float in [-1.0, 1.0]:
+		for i: int in range(18):
+			for j: int in range(2):
+				k.box(Vector3(sx * 0.855, 0.76 + 0.09 * float(j), -1.53 + 0.18 * float(i)), Vector3(0.012, 0.09, 0.18), Color("#17181B") if (i + j) % 2 == 0 else Color("#FFFFFF"))
+	k.box(Vector3(0.0, 1.62, 0.2), Vector3(0.9, 0.06, 0.3), Color("#17181B"))
+	var mi: MeshInstance3D = build_car(parent, TAXI_PAINT, true) as MeshInstance3D
+	var mesh: ArrayMesh = mi.mesh as ArrayMesh
+	k.commit(mesh)
+	var lamp := Tinted.new()
+	lamp.box(Vector3(0.0, 1.77, 0.2), Vector3(0.84, 0.24, 0.22), Color.WHITE)
+	lamp.commit(mesh)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, traffic_lamp("head"))   # lit at night with the headlamps
+	for sz: float in [-1.0, 1.0]:
+		_vehicle_word(mi, Vector3(0.0, 1.77, 0.2 + sz * 0.118), 0.0 if sz > 0.0 else PI, "TAXI", 0.0042, Color("#17181B"))
+	if words != "":
+		for sx: float in [-1.0, 1.0]:
+			_vehicle_word(mi, Vector3(sx * 0.862, 0.58, 0.0), sx * PI * 0.5, words, 0.0026, Color("#17181B"))
+	return mi
+
+
+## The 16-seat van: a tall box with a sloped nose, a window band, a stripe, the roof rack with the passengers' luggage.
+## loud_speaker leaves the roof free (RoamTraffic puts the ward's horns there).
+static func build_van(parent: Node3D, paint_color: Color, stripe: Color, words: String = "", loud_speaker: bool = false) -> Node3D:
+	var root := Node3D.new()
+	root.name = "CarModel"
+	var pm: Material = paint(paint_color)
+	var dark: Material = black_plastic()
+	var glass: Material = glass_dark()
+	CharacterBuilder._box(root, Vector3(0.0, 0.78, 0.1), Vector3(1.76, 0.9, 4.0), pm)
+	CharacterBuilder._box(root, Vector3(0.0, 1.55, 0.35), Vector3(1.66, 0.66, 3.46), glass)
+	CharacterBuilder._box(root, Vector3(0.0, 1.97, 0.35), Vector3(1.7, 0.2, 3.5), pm)
+	var screen: MeshInstance3D = CharacterBuilder._box(root, Vector3(0.0, 1.52, -1.52), Vector3(1.56, 0.84, 0.05), glass)
+	screen.rotation.x = -0.48
+	var nose: MeshInstance3D = CharacterBuilder._box(root, Vector3(0.0, 1.16, -1.72), Vector3(1.66, 0.12, 0.5), pm)
+	nose.rotation.x = -0.35
+	for sx: float in [-1.0, 1.0]:
+		var pillar: MeshInstance3D = CharacterBuilder._box(root, Vector3(sx * 0.81, 1.54, -1.53), Vector3(0.07, 0.9, 0.09), pm)
+		pillar.rotation.x = -0.48
+		for z: float in [-0.75, 0.3, 1.25, 2.03]:
+			CharacterBuilder._box(root, Vector3(sx * 0.82, 1.55, z), Vector3(0.05, 0.7, 0.1), pm)
+		CharacterBuilder._box(root, Vector3(sx * 0.885, 0.98, 0.1), Vector3(0.012, 0.14, 3.9), CharacterBuilder._mat("van_stripe_" + stripe.to_html(false), stripe, 0.6))
+		CharacterBuilder._box(root, Vector3(sx * 0.885, 0.4, 0.1), Vector3(0.03, 0.14, 2.6), dark)
+		CharacterBuilder._box(root, Vector3(sx * 0.64, 0.86, -1.92), Vector3(0.36, 0.2, 0.05), traffic_lamp("head"))
+		CharacterBuilder._box(root, Vector3(sx * 0.8, 1.05, 2.11), Vector3(0.12, 0.5, 0.04), traffic_lamp("tail"))
+		CharacterBuilder._box(root, Vector3(sx * 1.0, 1.36, -1.35), Vector3(0.12, 0.26, 0.1), dark)
+	CharacterBuilder._box(root, Vector3(0.0, 0.42, -1.94), Vector3(1.78, 0.24, 0.1), dark)
+	CharacterBuilder._box(root, Vector3(0.0, 0.42, 2.12), Vector3(1.78, 0.24, 0.1), dark)
+	for z: float in [-1.2, 1.35]:
+		for sx: float in [-1.0, 1.0]:
+			build_wheel(root, Vector3(sx * 0.8, 0.34, z), 0.34, 0.2, 5, Color("#B0B6BC"))
+	var mi: MeshInstance3D = bake_into(parent, root, "CarModel", Vector3.ZERO)
+	if not loud_speaker:
+		var k := Tinted.new()
+		for sx: float in [-1.0, 1.0]:
+			k.box(Vector3(sx * 0.7, VAN_TOP + 0.09, 0.5), Vector3(0.03, 0.03, 2.6), Color("#4A4F55"))
+		for z: float in [-0.7, 0.1, 0.9, 1.7]:
+			k.box(Vector3(0.0, VAN_TOP + 0.05, z), Vector3(1.42, 0.03, 0.04), Color("#4A4F55"))
+		k.box(Vector3(-0.32, VAN_TOP + 0.24, 0.1), Vector3(0.62, 0.34, 0.8), Color("#8E3B2F"))
+		k.box(Vector3(0.36, VAN_TOP + 0.2, -0.1), Vector3(0.55, 0.26, 0.5), Color("#C9A36B"), Vector3(0.0, 0.25, 0.0))
+		k.box(Vector3(0.3, VAN_TOP + 0.28, 0.85), Vector3(0.6, 0.42, 0.7), Color("#2F6FB3"), Vector3(0.0, -0.15, 0.0))
+		k.box(Vector3(0.3, VAN_TOP + 0.28, 0.85), Vector3(0.62, 0.05, 0.72), Color("#F2F0E8"), Vector3(0.0, -0.15, 0.0))
+		k.cyl(Vector3(-0.35, VAN_TOP + 0.22, 1.2), 0.16, 0.16, 1.0, Color("#D9C08A"), Vector3(0.0, 0.0, PI * 0.5), 10)   # the rolled mat
+		k.commit(mi.mesh as ArrayMesh)
+	if words != "":
+		for sx: float in [-1.0, 1.0]:
+			_vehicle_word(mi, Vector3(sx * 0.9, 0.72, 0.3), sx * PI * 0.5, words, 0.0034, stripe.darkened(0.2))
+	return mi
+
+
+## The three-wheeled "ba gác": half a motorbike in front of a welded tray that carries somebody's whole flat. The driver
+## is the caller's (a baked rider at BA_GAC_SEAT).
+const BA_GAC_SEAT := Vector3(0.0, 0.32, -0.62)
+
+static func build_ba_gac(parent: Node3D) -> Node3D:
+	var root := Node3D.new()
+	root.name = "CarModel"
+	var pm: Material = paint(Color("#2C7A4B"))
+	var dark: Material = black_plastic()
+	var stl: Material = steel()
+	var chr: Material = chrome()
+	build_wheel(root, Vector3(0.0, 0.3, -1.45), 0.3, 0.1, 5, Color("#C9CED3"))
+	for sx: float in [-1.0, 1.0]:
+		build_wheel(root, Vector3(sx * 0.68, 0.32, 1.0), 0.32, 0.14, 5, Color("#C9CED3"))
+		_tube(root, Vector3(sx * 0.08, 0.3, -1.45), Vector3(sx * 0.06, 0.95, -1.24), 0.025, chr)
+		_tube(root, Vector3(sx * 0.12, 0.45, -0.95), Vector3(sx * 0.4, 0.5, -0.05), 0.03, dark)
+		_tube(root, Vector3(sx * 0.12, 0.96, -1.2), Vector3(sx * 0.36, 1.05, -1.08), 0.016, chr)
+		CharacterBuilder._cyl(root, Vector3(sx * 0.36, 1.05, -1.06), 0.024, 0.024, 0.13, rubber(), Vector3(0.0, 0.4 * sx, PI * 0.5))
+		CharacterBuilder._box(root, Vector3(sx * 0.74, 0.72, 0.85), Vector3(0.04, 0.34, 1.9), pm)
+		CharacterBuilder._box(root, Vector3(sx * 0.66, 0.6, 1.82), Vector3(0.14, 0.1, 0.04), traffic_lamp("moto_tail"))
+	CharacterBuilder._box(root, Vector3(0.0, 0.66, -1.42), Vector3(0.14, 0.02, 0.5), pm)
+	CharacterBuilder._cyl(root, Vector3(0.0, 0.94, -1.4), 0.1, 0.12, 0.14, pm, Vector3(PI * 0.5, 0.0, 0.0))
+	CharacterBuilder._cyl(root, Vector3(0.0, 0.94, -1.475), 0.09, 0.09, 0.012, traffic_lamp("moto_head"), Vector3(PI * 0.5, 0.0, 0.0))
+	_tube(root, Vector3(0.0, 0.85, -1.22), Vector3(0.0, 0.5, -0.8), 0.05, pm)
+	CharacterBuilder._box(root, Vector3(0.0, 0.42, -0.72), Vector3(0.24, 0.24, 0.34), stl)
+	CharacterBuilder._capsule(root, Vector3(0.0, 0.87, -0.5), 0.15, 0.5, leather(), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.0, 0.42, 1.0))
+	_tube(root, Vector3(0.0, 0.55, -0.5), Vector3(0.0, 0.8, -0.48), 0.05, dark)
+	CharacterBuilder._box(root, Vector3(0.0, 0.54, 0.85), Vector3(1.5, 0.05, 1.96), stl)
+	CharacterBuilder._box(root, Vector3(0.0, 0.72, -0.1), Vector3(1.5, 0.34, 0.04), pm)
+	CharacterBuilder._box(root, Vector3(0.0, 0.32, 1.0), Vector3(1.3, 0.05, 0.05), dark)
+	var mi: MeshInstance3D = bake_into(parent, root, "CarModel", Vector3.ZERO)
+	var k := Tinted.new()
+	k.box(Vector3(-0.36, 1.3, 0.35), Vector3(0.62, 1.46, 0.6), Color("#EDEFEF"))                                  # the fridge
+	k.box(Vector3(-0.36, 1.52, 0.045), Vector3(0.6, 0.02, 0.02), Color("#9AA3A8"))
+	k.box(Vector3(-0.12, 1.3, 0.035), Vector3(0.03, 0.3, 0.03), Color("#9AA3A8"))
+	k.box(Vector3(0.0, 0.8, 1.3), Vector3(1.36, 0.4, 0.8), Color("#C2413B"))                                    # the sofa
+	k.box(Vector3(0.0, 1.16, 1.62), Vector3(1.36, 0.5, 0.2), Color("#A83630"))
+	for sx: float in [-1.0, 1.0]:
+		k.box(Vector3(sx * 0.6, 1.08, 1.28), Vector3(0.18, 0.28, 0.76), Color("#A83630"))
+	k.box(Vector3(0.42, 1.12, 0.35), Vector3(0.5, 0.06, 0.7), Color("#A9793F"), Vector3(0.0, 0.0, 0.15))       # a table, legs up
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			k.box(Vector3(0.38 + sx * 0.2, 1.42, 0.35 + sz * 0.3), Vector3(0.04, 0.56, 0.04), Color("#8C6232"), Vector3(0.0, 0.0, 0.15))
+	k.box(Vector3(0.0, 1.46, 1.2), Vector3(1.3, 0.16, 0.9), Color("#E9DFF2"), Vector3(0.06, 0.1, 0.0))          # the mattress
+	for i: int in range(4):
+		k.box(Vector3(-0.45 + 0.3 * float(i), 1.545, 1.2), Vector3(0.08, 0.01, 0.88), Color("#8FA7E0"), Vector3(0.06, 0.1, 0.0))
+	k.cyl(Vector3(0.3, 1.68, 1.3), 0.13, 0.1, 0.22, Color("#B5532F"), Vector3.ZERO, 10)                          # and its plant
+	k.ball(Vector3(0.3, 1.95, 1.3), 0.2, Color("#3E9A48"))
+	k.cyl(Vector3(-0.36, 2.16, 0.35), 0.2, 0.04, 0.24, Color("#F0C24A"), Vector3.ZERO, 10)                       # the lampshade
+	k.bar(Vector3(-0.74, 0.9, 0.7), Vector3(0.74, 1.56, 0.9), 0.012, Color("#1E2024"), 5)
+	k.bar(Vector3(0.74, 0.9, 0.7), Vector3(-0.74, 1.56, 0.9), 0.012, Color("#1E2024"), 5)
+	k.commit(mi.mesh as ArrayMesh)
+	return mi
+
+
+static func _vehicle_word(parent: Node3D, pos: Vector3, yaw: float, text: String, px: float, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.pixel_size = px
+	l.modulate = col
+	l.outline_size = 0
+	l.double_sided = false
+	l.shaded = true
+	l.position = pos
+	l.rotation.y = yaw
+	l.visibility_range_end = SIGN_SEE_M
+	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(l)
+	return l
+
+
+# ===========================================================================
 # NỘM GỖ VOVINAM (mặt nộm hướng -X: về phía võ sinh)
 # ===========================================================================
 static func build_training_dummy(parent: Node3D, main_mat: Material) -> Node3D:
@@ -545,8 +973,8 @@ const PALM_H_MIN: float = 8.5
 const PALM_H_MAX: float = 13.0
 const PALM_LEAN_MAX: float = 0.12        # độ nghiêng thân (m ngang / m cao), như look-dev
 const PALM_CURVE: float = 0.45           # độ cong nướng sẵn trong mesh thân: ngọn lệch 0,45 m (cong dần theo t²)
-const PALM_BANDS: int = 5
-const PALM_SIDES: int = 10
+const PALM_BANDS: int = 9        # W11 look3: 5 thick bands -> 9 thin rings on a slimmer trunk
+const PALM_SIDES: int = 6         # 10 -> 6 with the rings: about the same triangles
 const PALM_FRONDS: int = 12
 const PALM_COLLIDER_R: float = 0.28
 const PALM_SINK: float = 0.1             # gốc thân lún 10 cm: mặt đất các cảnh nằm ở y -0,05..0
@@ -602,8 +1030,8 @@ static func _palm_trunk_mesh(mats: Dictionary) -> ArrayMesh:
 		var t0: float = float(i) / float(PALM_BANDS)
 		var t1: float = float(i + 1) / float(PALM_BANDS)
 		# bán kính như look-dev: chân khoanh loe rộng hơn ngọn khoanh dưới -> gờ khoanh
-		var rb: float = lerpf(0.26, 0.18, t0)
-		var rt: float = lerpf(0.22, 0.16, t0 + 0.2)
+		var rb: float = lerpf(0.19, 0.12, t0)
+		var rt: float = lerpf(0.165, 0.105, t0 + 0.1)
 		var st: SurfaceTool = sts[i % 2]
 		var c0 := Vector3(PALM_CURVE * t0 * t0, t0, 0.0)
 		var c1 := Vector3(PALM_CURVE * t1 * t1, t1, 0.0)
@@ -721,12 +1149,13 @@ static func palm_field_xforms(points: PackedVector3Array, opts: Dictionary = {})
 ## `parent` (y = mặt đất). Meta: palm_count, palm_points (= points), palm_heights (chiều cao thân từng cây).
 ## opts: seed (1), heights (PackedFloat32Array theo điểm, mặc định ngẫu nhiên 8,5..13 m), cast_shadow (true: thân lẫn tán
 ## đổ bóng), colliders (false: chỉ để nhìn; true = một StaticBody3D "PalmColliders" với một CylinderShape3D r 0,28 m cao
-## bằng thân mỗi cây). Không có điểm -> null.
+## bằng thân mỗi cây), xforms (kết quả palm_field_xforms có sẵn: {"trunk", "crown", "heights"}, MapBuilder dựng dáng từng
+## cây theo toạ độ của nó). Không có điểm -> null.
 static func build_palm_field(parent: Node3D, points: PackedVector3Array, opts: Dictionary = {}) -> Node3D:
 	if points.is_empty():
 		return null
 	var pm: Dictionary = palm_meshes()
-	var xfs: Dictionary = palm_field_xforms(points, opts)
+	var xfs: Dictionary = opts["xforms"] if opts.has("xforms") else palm_field_xforms(points, opts)
 	var heights: PackedFloat32Array = xfs["heights"]
 	var n: int = points.size()
 	var mm_t := MultiMesh.new()

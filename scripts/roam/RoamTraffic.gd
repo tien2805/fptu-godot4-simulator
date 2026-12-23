@@ -69,6 +69,17 @@ const VIEW_R: float = 160.0
 const SPEED_BY_CLASS: Dictionary = {"motorway": 13.0, "primary": 11.0, "secondary": 10.0, "tertiary": 9.0}
 const SPEED_DEFAULT: float = 6.5
 const BUS_CLASSES: Array[String] = ["motorway", "primary", "secondary", "tertiary"]
+# W11 look3 (spec 14.8): what the scooters carry, by their order of building: 7 of 20 (35 %) loaded, two in five an
+# underbone. The cars go round CAR_LOOKS every time one comes back into the traffic. Looks only: the kinds, their counts,
+# their boxes and the traffic's own random sequence (_rng) do not change.
+const MOTO_LOAD_CYCLE: Array[String] = ["box", "", "", "pillion", "", "", "crates", "", "", "jugs", "", "", "tree", "", "glass", "", "", "family", "", ""]
+const UNDERBONE_CYCLE: Array[bool] = [false, true, false, false, true]
+const CAR_LOOKS: Array[String] = ["taxi", "hatch", "bagac", "van", "hatch"]
+const VAN_PAINT := Color("#F3F1EA")
+const VAN_STRIPE := Color("#2E9E5B")
+const PILLION_LOOK: int = 3                 # SeatedPeople.LOOKS: the student on her phone
+const FAMILY_LOOKS: Vector2i = Vector2i(2, 5)   # ... the mother eating behind, the child (a small one) in front
+const PILLION_AT := Vector3(0.0, 0.6, 0.62)
 const CAR_PAINTS: Array[Color] = [Color("#F4A6C0"), Color("#7FD8D2"), Color("#FFF1B5"), Color("#AFCBFF"), Color("#F2F4F5"), Color("#3A3F44"), Color("#E57373")]
 const HELMETS: Array[Color] = [Color("#E74C3C"), Color("#F1C40F"), Color("#FFFFFF"), Color("#0984E3"), Color("#2C3E50")]
 const HALT_RECYCLE_S: float = 8.0      # Phase W: a halted / wrecked vehicle out of view this long is recycled
@@ -107,6 +118,9 @@ const LAMP_POOL_FADE: float = 5.0
 const LAMP_POOL_COLOR := Color(1.0, 0.93, 0.76, 0.32)
 const LAMP_POOL: Dictionary = {Kind.CAR: [Vector2(3.0, 6.5), -5.3], Kind.BUS: [Vector2(3.4, 7.0), -7.3]}   # [size, centre z]
 static var _pool_mat: StandardMaterial3D = null
+static var _car_looks: Dictionary = {}      # W11 look3: "look|paint|style" -> PackedScene
+var _motos: int = 0
+var _car_look: int = 0
 static var _pool_meshes: Dictionary = {}
 
 signal police_arrived(idx: int, at: Vector3)
@@ -158,6 +172,9 @@ class Vehicle:
 	var no_prog_t: float = 0.0
 	var siren_r: Node3D = null           # cached siren lamps (police)
 	var siren_b: Node3D = null
+	var look: String = ""                # W11 look3: the scooter's load ("" none) / the car's look (CAR_LOOKS)
+	var paint: Color = Color.WHITE
+	var used: bool = false
 	var pool: MeshInstance3D = null      # OB-D6 light pool (CAR / BUS), null for scooters
 
 
@@ -261,13 +278,21 @@ func _make_vehicle(kind: int) -> Vehicle:
 	match kind:
 		Kind.MOTO:
 			var paint: Color = FPTUCampusBuilder.BIKE_PAINTS[_rng.randi() % FPTUCampusBuilder.BIKE_PAINTS.size()]
-			PropBuilder.build_scooter(b, Vector3.ZERO, 0.0, paint, {"baked": true, "name": "Scooter", "traffic_lamps": true})
+			c.look = MOTO_LOAD_CYCLE[_motos % MOTO_LOAD_CYCLE.size()]
+			var under: bool = UNDERBONE_CYCLE[_motos % UNDERBONE_CYCLE.size()]
+			_motos += 1
+			var sc: MeshInstance3D = PropBuilder.build_scooter(b, Vector3.ZERO, 0.0, paint, {"baked": true, "name": "Scooter", "traffic_lamps": true, "underbone": under})["root"]
 			var ro: Dictionary = {"seed": _rng.randi(), "helmet_color": HELMETS[_rng.randi() % HELMETS.size()]}
-			if _rng.randf() < 0.3:
+			if _rng.randf() < 0.3 and c.look == "":
 				ro["backpack"] = true
-			CharacterBuilder.build_baked_rider(b, Vector3(0.0, 0.32, 0.12), ro)
+			var rider: MeshInstance3D = CharacterBuilder.build_baked_rider(b, Vector3(0.0, 0.32, 0.12), ro)
+			if c.look != "":
+				var lr := RandomNumberGenerator.new()
+				lr.seed = 1100 + _motos
+				PropBuilder.add_moto_load(sc, c.look, lr)
+				_add_passengers(rider, c.look)
 		Kind.CAR:
-			PropBuilder.build_car(b, CAR_PAINTS[_rng.randi() % CAR_PAINTS.size()], true)
+			c.paint = CAR_PAINTS[_rng.randi() % CAR_PAINTS.size()]
 		Kind.BUS:
 			PropBuilder.build_bus(b, _rng.randf() < 0.5, true)
 		Kind.POLICE:
@@ -282,15 +307,85 @@ func _make_vehicle(kind: int) -> Vehicle:
 			CharacterBuilder.build_baked_rider(b, Vector3(0.0, 0.32, 0.12), {"preset": "dan_phong", "seed": _rng.randi()})   # street's preset
 		Kind.LOA_VAN:
 			c.pursuer = true
-			PropBuilder.build_car(b, LOA_VAN_PAINT, true)
+			PropBuilder.build_van(b, LOA_VAN_PAINT, Color("#C4161C"), "", true)
 			_add_loudspeaker(b)
 	if LAMP_POOL.has(kind):
 		c.pool = _add_lamp_pool(b, kind)
 	add_child(b)
 	c.body = b
+	if kind == Kind.CAR:
+		_dress_car(c)
+		for look: String in CAR_LOOKS:
+			_car_scene(look, c.paint)        # every look behind the load: no bake while the player rides
 	BlobShadow.under(b, Vector2(size.x, size.z))  # W10 street
 	_park(c)
 	return c
+
+
+## W11 look3: the people behind (and in front of) the rider, hung under his node, so they leave with him when he flees.
+## The seated crowd looks (two or three surfaces each, baked once by CrowdImpostors.bake_variant).
+func _add_passengers(rider: MeshInstance3D, load: String) -> void:
+	var seats: Array = []
+	match load:
+		"pillion":
+			seats = [[PILLION_LOOK, PILLION_AT, 1.0]]
+		"family":
+			seats = [[FAMILY_LOOKS.x, PILLION_AT + Vector3(0.0, 0.0, -0.04), 1.0], [FAMILY_LOOKS.y, Vector3(0.0, 0.62, -0.3), 0.55]]
+	for e: Array in seats:
+		var lk: Array = SeatedPeople.prepare(int(e[0]))
+		var mi := MeshInstance3D.new()
+		mi.name = "Passenger%d" % rider.get_child_count()
+		mi.mesh = lk[0]
+		mi.transform = rider.transform.affine_inverse() * Transform3D(Basis.from_scale(Vector3.ONE * float(e[2])), e[1]) * (lk[1] as Transform3D)
+		mi.visibility_range_end = SeatedPeople.VIS_M
+		rider.add_child(mi)
+
+
+## W11 look3: gives a parked car the next look of CAR_LOOKS. The meshes are baked once per look (the hatchback once per
+## paint) and shared, so a car coming back into the traffic costs a few nodes.
+func _dress_car(c: Vehicle) -> void:
+	var look: String = CAR_LOOKS[_car_look % CAR_LOOKS.size()]
+	_car_look += 1
+	if look == c.look and c.body.get_node_or_null("CarLook") != null:
+		return
+	c.look = look
+	var old: Node = c.body.get_node_or_null("CarLook")
+	if old:
+		c.body.remove_child(old)
+		old.free()
+	var inst: Node3D = _car_scene(look, c.paint).instantiate() as Node3D
+	inst.name = "CarLook"
+	c.body.add_child(inst)
+
+
+## The baked car of one look (static cache, built once per look, paint and art style).
+static func _car_scene(look: String, paint: Color) -> PackedScene:
+	var key: String = "%s|%s|%s|%s" % [look, paint.to_html(false) if look == "hatch" else "", str(CharacterBuilder.ps2), str(CharacterBuilder.toon)]
+	if _car_looks.has(key):
+		return _car_looks[key]
+	var made := Node3D.new()
+	match look:
+		"taxi":
+			PropBuilder.build_taxi(made, StreetNames.DRINKS[2])
+		"van":
+			PropBuilder.build_van(made, VAN_PAINT, VAN_STRIPE, "%s · %s" % [StreetNames.BUS, StreetNames.BUS_SLOGAN])
+		"bagac":
+			PropBuilder.build_ba_gac(made)
+			CharacterBuilder.build_baked_rider(made, PropBuilder.BA_GAC_SEAT, {"seed": 4117, "preset": "cong_nhan", "name": "Driver"})
+		_:
+			PropBuilder.build_car(made, paint, true)
+	_own_children(made, made)
+	var ps := PackedScene.new()
+	ps.pack(made)
+	made.free()
+	_car_looks[key] = ps
+	return ps
+
+
+static func _own_children(n: Node, top: Node) -> void:
+	for ch: Node in n.get_children():
+		ch.owner = top
+		_own_children(ch, top)
 
 
 ## Cất xe: ẩn, tắt xử lý (thân bị gỡ khỏi không gian vật lý), đặt xa dưới đất.
@@ -323,6 +418,9 @@ func _park(c: Vehicle) -> void:
 
 
 func _activate(c: Vehicle, l: int, s: float) -> void:
+	if c.kind == Kind.CAR and c.used:
+		_dress_car(c)                       # W11 look3: another car than the one that left
+	c.used = true
 	c.lane = l
 	c.s = s
 	c.conn = PackedVector2Array()
@@ -1072,7 +1170,7 @@ func _add_loudspeaker(b: Node3D) -> void:
 		_post_mesh = BoxMesh.new()
 		_post_mesh.size = Vector3(0.08, 0.32, 0.08)
 		_post_mesh.material = m
-	var top: float = (KIND_SIZE[Kind.LOA_VAN] as Vector3).y
+	var top: float = PropBuilder.VAN_TOP
 	var post := MeshInstance3D.new()
 	post.name = "LoaPost"
 	post.mesh = _post_mesh
