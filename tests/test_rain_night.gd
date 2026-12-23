@@ -6,7 +6,8 @@
 #      road; off: every value is back as it was (also after the node leaves the tree, and on the way to classic).
 #   C: gone on the first frame of a cinematic and during a story mission; back after.
 #   D: the story: only day 2 and day 6 beats with tod "night".
-#   E: LookFade: never headless; its layer goes under the HUD.
+#   E: LookFade: never headless; its layer goes under the HUD; gone on the first frame of a cinematic, when the tree
+#      pauses and when a story mission starts (laid by hand here, so it is tested headless too).
 # Run:  godot --headless --path . --script tests/test_rain_night.gd
 extends SceneTree
 
@@ -190,6 +191,29 @@ func _e() -> void:
 	_check(LookFade.cross(roam) == null and roam.get_node_or_null("LookFade") == null, "no cross-fade headless")
 	var f: LookFade = LookFade.lay(roam, PlaceholderTexture2D.new())
 	_check(f.layer < 0 and f.picture.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the old frame lies under the HUD")
+	f._process(0.02)
+	_check(_shown(f), "it stays while nothing happens")
+	var p := CinePlayer.new()
+	roam.add_child(p)
+	_check(not _shown(f), "gone on the first frame of a cinematic")
+	roam.remove_child(p)
+	p.free()
+	f = LookFade.lay(roam, PlaceholderTexture2D.new())
+	paused = true
+	_check(not _shown(f), "gone when the tree pauses")
+	paused = false
+	f = LookFade.lay(roam, PlaceholderTexture2D.new())
+	roam.mission = true
+	f._process(0.02)
+	_check(not _shown(f) and not LookFade.allowed(roam), "gone when a story mission starts")
+	roam.mission = false
+	f = LookFade.lay(roam, PlaceholderTexture2D.new())
+	var g: LookFade = LookFade.lay(roam, PlaceholderTexture2D.new())
+	_check(not _shown(f) and _shown(g), "a second change replaces the first picture")
+
+
+static func _shown(f: LookFade) -> bool:
+	return f.visible and not f.is_queued_for_deletion()
 
 
 func _leave() -> void:
