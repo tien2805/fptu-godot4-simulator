@@ -38,7 +38,7 @@ const KINDS: Dictionary = {
 	"speed_lines": {"budget": 2, "amount": 24, "life": 0.25, "dur": 0.6},
 	"nitro_flame": {"budget": 2, "amount": 24, "life": 0.18, "dur": 0.4},
 	"confetti": {"budget": 2, "amount": 40, "life": 1.6, "dur": 0.0},
-	"water": {"budget": 6, "amount": 12, "life": 0.5, "dur": 0.0},
+	"water": {"budget": 6, "amount": 16, "life": 0.5, "dur": 0.0},
 	"leaves": {"budget": 5, "amount": 8, "life": 0.75, "dur": 0.0},
 	"itch": {"budget": 1, "amount": 20, "life": 1.5, "dur": 0.0},
 	"feathers": {"budget": 1, "amount": 10, "life": 1.1, "dur": 0.0},
@@ -397,7 +397,7 @@ func _build(kind: String) -> CPUParticles3D:
 			p.color_initial_ramp = _steps("confetti", [Color("#FF4FA3"), Color("#FFE14D"), Color("#3FF2FF"), Color("#7CFF6B"), Color("#B58CFF")])
 			p.color_ramp = _ramp("confetti_fade", [Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
 		"water":
-			p.mesh = _quad("jet", Vector2(0.11, 0.11))
+			p.mesh = _quad("jet", Vector2(0.24, 0.24))
 			p.material_override = _mat("mix_dot", true, false)
 			p.explosiveness = 0.5
 			p.spread = 3.0
@@ -408,7 +408,7 @@ func _build(kind: String) -> CPUParticles3D:
 			p.scale_amount_min = 0.7
 			p.scale_amount_max = 1.3
 			p.scale_amount_curve = _curve("grow", 0.45, 1.0)
-			p.color_ramp = _ramp("water", [Color(0.82, 0.95, 1.0, 0.95), Color(0.5, 0.78, 1.0, 0.85), Color(0.6, 0.85, 1.0, 0.0)])
+			p.color_ramp = _ramp("water", [Color(0.75, 0.93, 1.0, 1.0), Color(0.3, 0.66, 1.0, 1.0), Color(0.45, 0.75, 1.0, 0.0)])
 		"leaves":
 			p.mesh = _quad("leaf", Vector2(0.12, 0.08))
 			p.material_override = _mat("confetti", false, false)

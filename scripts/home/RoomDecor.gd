@@ -45,7 +45,7 @@ const KNOWN: Dictionary = {
 	"toy.da_cau": ["da_cau", Vector3(-0.8, 1.23, 2.09), Color("#E74C3C"), "quả đá cầu của chú giữ ghế"],
 	# Chợ mạng Chốt Đơn (DecorShop.ITEMS)
 	"decor.poster_coc": ["poster_coc", Vector3(-2.98, 1.3, -0.62), Color("#6B2FA0"), "poster Cóc Vàng"],
-	"decor.poster_hoc_that": ["poster_hoc", Vector3(-2.3, 1.3, 2.23), Color("#F4F1EA"), "poster \"Học thật, đậu thật\" bị gạch chéo"],
+	"decor.poster_hoc_that": ["poster_hoc", Vector3(-2.56, 1.3, 2.23), Color("#F4F1EA"), "poster \"Học thật, đậu thật\" bị gạch chéo"],
 	"decor.lich_gieng": ["calendar", Vector3(1.33, 1.35, 2.23), Color("#C0392B"), "lịch tháng Giêng"],
 	"decor.dong_ho_sai": ["wrong_clock", Vector3(1.95, 1.6, -2.23), Color("#2E6FA8"), "đồng hồ chạy sai giờ"],
 	"decor.den_nhay": ["fairy", Vector3(0.0, 2.38, -2.2), Color("#2E7D4F"), "dây đèn nháy"],

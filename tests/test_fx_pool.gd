@@ -12,7 +12,7 @@
 # Run: godot --headless --path . --script tests/test_fx_pool.gd
 extends SceneTree
 
-const MAX_PARTICLES: int = 1000   # Wave 8 mischief: +80 for the two confetti emitters (spec 9.4: 2 x 40), was 800; w11-shops2: +142 for the toys
+const MAX_PARTICLES: int = 1030   # Wave 8 mischief: +80 for the two confetti emitters (spec 9.4: 2 x 40), was 800; w11-shops2: +166 for the toys
 
 var done: bool = false
 var frame: int = 0

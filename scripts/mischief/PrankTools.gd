@@ -97,6 +97,9 @@ var _itching: Array = []          # [WeakRef officer, clock when done]
 var _prop: Node3D = null
 var _loop: AudioStreamPlayer3D = null
 var _ray: PhysicsRayQueryParameters3D = null
+var _said: String = ""
+var _said_t: float = 0.0
+var _said_at: Vector3 = Vector3.ZERO
 static var _streams: Dictionary = {}
 
 
@@ -343,7 +346,13 @@ func _heat(amount: float, cause: String) -> void:
 
 
 ## Speaks over a person: an officer has his own bubble, a pedestrian the book's.
+## Two people side by side do not say the same thing at once (their bubbles would lie over each other).
 func _shout(n: Node3D, text: String, secs: float) -> void:
+	if text == _said and book.clock - _said_t < 1.2 and _said_at.distance_to(n.global_position) < 1.2:
+		return
+	_said = text
+	_said_t = book.clock
+	_said_at = n.global_position
 	if n is Officer:
 		(n as Officer).say(text, secs)
 	else:
