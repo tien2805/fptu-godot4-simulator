@@ -2,8 +2,9 @@
 # Headless test of Màn 6 "Đồ án Capstone" (Wave 11 stream stages2, spec 8.6): TypingCore's cards, tokens and twins, the
 # five levels' numbers and Dễ's, the cards (the fight stands still, [1] [2] [3], each card's effect, the first one when
 # none is picked), the tokens (typable, a space inside, double damage), the decoy block, the two phone calls, the
-# council's questions, the two push commands, a pass and a fail report through StageShell and the retry in place. Then the
-# clean typist (tests/support/stage6_bot.gd) wins every level on Thường.
+# council's questions, the two push commands, what a mistake costs, a pass and a fail report through StageShell and the
+# retry in place. Then the clean typist (tests/support/stage6_bot.gd) wins every level on Thường, and the sloppy one plays
+# three fights on Thường and on Dễ.
 # Run:  bash tools/gdtest.sh tests/test_stage6_capstone.gd
 extends SceneTree
 
@@ -77,7 +78,9 @@ func _run() -> void:
 	_call_dropped()
 	_council()
 	_ends()
+	_mistakes()
 	await _bot_runs()
+	await _sloppy_runs()
 	StageShell.force_level = 0
 	Difficulty.set_easy(false)
 	Progress.reset_for_test()
@@ -344,6 +347,53 @@ func _ends() -> void:
 	_check(int(st.get("hits_taken")) == 0, "Linh's free miss: the first word that lands does nothing")
 	st.call("_bullet_hits_bottom", _word("bug", 1))
 	_check(int(st.get("hits_taken")) == 1, "the second one hurts")
+
+
+## What a mistake costs: a typo the combo, a wrong conflict HP, two people down the fight.
+func _mistakes() -> void:
+	_fight(1)
+	_word("deadlock")
+	st.set("combo", 10)
+	_type("dq")
+	_check(int(st.get("combo")) == 0 and int(st.get("typos")) == 1 and st.get("typed") == "", "a typo clears the combo and the word")
+	st.call("_start_git_phase")
+	_unlock()
+	var team: Array = st.get("members")
+	var hp: float = team[0]["hp"]
+	var boss: float = st.get("boss_hp")
+	_tap(KEY_LEFT if int((st.get("conflicts") as Array)[0]["correct"]) == KEY_RIGHT else KEY_RIGHT)
+	_check(is_equal_approx(float(team[0]["hp"]), hp - 25.0) and is_equal_approx(float(st.get("boss_hp")), boss) and int(st.get("conflicts_right")) == 0, "a wrong conflict costs the team 25 HP and the boss nothing")
+	_fight(1)
+	team = st.get("members")
+	for lane: int in 2:
+		_check(int(st.get("state")) == St.BATTLE, "the fight goes on with %d down" % lane)
+		team[lane]["hp"] = 1.0
+		st.call("_bullet_hits_bottom", _word("bug", lane))
+	_check(int(st.get("state")) == St.LOSE and String(StageShell.last.get("result", "")) == "fail", "two people down lose the fight")
+
+
+## The sloppy bot of tests/sim_stage6_capstone.gd, three short looks a difficulty: every fight ends, Dễ is no harder.
+func _sloppy_runs() -> void:
+	var lost: Array[int] = [0, 0]
+	for easy: int in 2:
+		Difficulty.set_easy(easy == 1)
+		for lv: int in [1, 3, 5]:
+			st.call("restart_at", lv, 0.0, 700 + lv)
+			var bot: RefCounted = Bot.new(st, 80 + lv)
+			var steps: int = 0
+			while int(st.get("state")) != St.WIN and int(st.get("state")) != St.LOSE and steps < 60 * 200:
+				bot.call("step", DT)
+				st.call("_process", DT)
+				steps += 1
+				if steps % 120 == 0:
+					await process_frame
+			Engine.time_scale = 1.0
+			var won: bool = int(st.get("state")) == St.WIN
+			lost[easy] += 0 if won else 1
+			_check(won or int(st.get("state")) == St.LOSE, "level %d: the sloppy fight ends" % lv)
+			print("  SLOPPY %s level %d: %s, %d typos, %d hits, time left %.1f" % ["Dễ" if easy == 1 else "Thường", lv, "won" if won else "lost", int(st.get("typos")), int(st.get("hits_taken")), float(st.get("time_left"))])
+	Difficulty.set_easy(false)
+	_check(lost[1] <= lost[0] and lost[1] <= 1, "Dễ is no harder than Thường (lost %d and %d of 3)" % [lost[1], lost[0]])
 
 
 func _bot_runs() -> void:

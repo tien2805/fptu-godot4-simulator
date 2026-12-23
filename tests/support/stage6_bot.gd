@@ -147,8 +147,10 @@ func _fight(state: int) -> void:
 		return
 	var typed: String = st.get("typed")
 	var target: Dictionary = {}
-	if state == 3 and not (st.get("final_bullet") as Dictionary).is_empty():
+	if state == 3:
 		target = st.get("final_bullet")
+		if target.is_empty() or bool(target.get("dead", false)):
+			return                             # the next command is not on screen yet
 	var locked: Dictionary = st.get("locked")
 	if target.is_empty() and not locked.is_empty() and not bool(locked.get("dead", false)):
 		target = locked

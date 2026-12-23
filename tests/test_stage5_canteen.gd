@@ -4,7 +4,8 @@
 # of three tickets, the walkers' tell (stand, look, floor arrow, then go), the noted trays, the stack of two, Mr.T's
 # ticket, the level 5 shop puzzle (exactly two baskets), the lunch in the bag (a class only, a full bag refuses), the
 # key path (WASD, [Shift], [Space] through Input), a pass and a fail report through StageShell and the retry in place.
-# Then the clean bot (tests/support/stage5_bot.gd) wins every level on Thường, and every goal is reachable on its grid.
+# Then the clean bot (tests/support/stage5_bot.gd) wins every level on Thường, and every goal is reachable on its grid; the
+# sloppy one plays three shifts on Thường and on Dễ.
 # Run:  bash tools/gdtest.sh tests/test_stage5_canteen.gd
 extends SceneTree
 
@@ -59,8 +60,10 @@ func _run() -> void:
 	_hold()
 	_shop()
 	_digit_keys()
+	_counter_keys()
 	await _keys()
 	await _bot_runs()
+	await _sloppy_runs()
 	StageShell.force_level = 0
 	Difficulty.set_easy(false)
 	sm.set("story_context", {})
@@ -337,6 +340,36 @@ func _digit_keys() -> void:
 		_check(is_same(st.get("picked"), board[int(c[2])]), "key %d (%s) leaves ticket %d chosen" % [c[0], "down" if c[1] else "up", int(c[2]) + 1])
 
 
+## [E] and [1] [2] [3] as key events: a ticket picked, its noted tray taken at the counter.
+func _counter_keys() -> void:
+	_level(3, 12)
+	(st.get("player") as Node3D).position = S.get_script_constant_map()["COUNTER_FRONT"]
+	var board: Array = st.get("board")
+	var i: int = 0
+	for k: int in board.size():
+		if String(board[k]["note"]) != "":
+			i = k
+	_tap(KEY_1 + i)
+	_tap(KEY_E)
+	var choice: Dictionary = st.get("choice")
+	if not _check(not choice.is_empty() and is_same(choice["t"], board[i]), "[%d] [E]: the three trays of ticket %d" % [i + 1, i + 1]):
+		return
+	_tap(KEY_1 + int(choice["right"]))
+	var carry: Array = st.get("carry")
+	_check(carry.size() == 1 and is_same(carry[0]["t"], board[i]) and bool(carry[0]["ok"]), "the digit takes the right tray")
+	(st.get("player") as Node3D).position = st.call("table_pos", int(board[i]["no"]))
+	_tap(KEY_E)
+	_check(int(st.get("orders_done")) == 1 and carry.is_empty(), "[E] at the table delivers it")
+
+
+func _tap(code: int) -> void:
+	for down: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.pressed = down
+		st.call("_unhandled_input", ev)
+
+
 func _press(code: int, down: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.physical_keycode = code
@@ -364,6 +397,31 @@ func _keys() -> void:
 		_press(code, false)
 	_check(full > 2.5 and is_equal_approx(slow, full * 0.5) and stand < 0.05, "keys: walk %.1f, [Shift] %.1f, [Space] %.1f m/s" % [full, slow, stand])
 	await physics_frame
+
+
+## The sloppy bot of tests/sim_stage5_canteen.gd, three short looks a difficulty: every shift ends, Dễ is no harder.
+func _sloppy_runs() -> void:
+	var bot: RefCounted = Bot.new(st, 1)
+	bot.call("build_grid")
+	var lost: Array[int] = [0, 0]
+	for easy: int in 2:
+		Difficulty.set_easy(easy == 1)
+		for lv: int in [1, 3, 5]:
+			_level(lv, 400 + lv)
+			bot.call("restart", 90 + lv)
+			var t: float = 0.0
+			while not bool(st.get("is_stage_ended")) and t < 260.0:
+				for k: int in 8:
+					if not bool(st.get("is_stage_ended")):
+						bot.call("step", DT)
+						st.call("_process", DT)
+						t += DT
+				await physics_frame
+			lost[easy] += 0 if bool(st.get("has_won")) else 1
+			_check(bool(st.get("is_stage_ended")), "level %d: the sloppy shift ends" % lv)
+			print("  SLOPPY %s level %d: %s, %d spills, %d bumps, %d tickets lost" % ["Dễ" if easy == 1 else "Thường", lv, "won" if bool(st.get("has_won")) else "lost", int(st.get("spills")), int(st.get("bumps")), int(st.get("lost"))])
+	Difficulty.set_easy(false)
+	_check(lost[1] <= lost[0] and lost[1] <= 1, "Dễ is no harder than Thường (lost %d and %d of 3)" % [lost[1], lost[0]])
 
 
 func _bot_runs() -> void:
