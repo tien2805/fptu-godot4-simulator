@@ -40,14 +40,14 @@ const SPOTS: Array = [
 		"at": Vector2(3897.1, -449.2), "target": Vector3(3910.6, 12.0, -409.1), "half": 16.0, "fov": 58.0, "near": true},
 	{"id": "vinmall", "name": "VinMall", "caption": "Đi mall cho mát, ví cũng mát theo",
 		"at": Vector2(3550.0, -121.0), "target": Vector3(3555.5, 7.0, -152.2), "half": 10.0, "fov": 52.0},
-	{"id": "hoa_giay", "name": "Kênh Hoa Giấy", "caption": "Hoa thì có, giấy tờ thì mất",
-		"at": Vector2(3871.0, -685.9), "target": Vector3(3850.0, 3.0, -722.0), "half": 12.0, "fov": 52.0},
+	{"id": "hoa_giay", "name": "Kênh Hoa Giấy", "caption": "Kênh thì có, hoa giấy chỉ có trên bảng tên đường",
+		"at": Vector2(3891.6, -698.0), "target": Vector3(3850.0, 2.5, -713.0), "half": 12.0, "fov": 58.0},
 	{"id": "anh_sang", "name": "Vòng xoay Công viên Ánh Sáng", "caption": "Đi vòng vòng tìm ánh sáng cuộc đời",
 		"at": Vector2(3721.0, 160.0), "target": Vector3(3753.0, 3.0, 97.0), "half": 14.0, "fov": 46.0},
 	{"id": "rach_ham", "name": "Cầu Rạch Hầm", "caption": "Qua cầu rút ván, qua môn rút kinh nghiệm",
-		"at": Vector2(2096.0, 185.0), "target": Vector3(2123.5, 2.5, 153.5), "half": 8.0, "fov": 46.0},
+		"at": Vector2(2099.3, 167.5), "target": Vector3(2122.0, 3.0, 156.0), "half": 9.0, "fov": 48.0},
 	{"id": "d1", "name": "Vòng xoay D1", "caption": "Xoay ba vòng vẫn chưa ra trường",
-		"at": Vector2(75.9, 237.9), "target": Vector3(81.5, 2.0, 214.9), "half": 8.0, "fov": 54.0},
+		"at": Vector2(105.5, 214.9), "target": Vector3(68.5, 4.5, 178.0), "half": 8.0, "fov": 46.0},
 	{"id": "fptu", "name": "Cổng trường FPTU", "caption": "Cổng vào thì rộng, cổng ra thì hẹp",
 		"at": Vector2(2.6, 122.1), "target": Vector3(16.1, 4.0, 99.5), "half": 8.0, "fov": 50.0, "near": true},
 	{"id": "ho_sen", "name": "Hồ sen", "caption": "Sen còn nở được, GPA thì chưa",
@@ -55,7 +55,7 @@ const SPOTS: Array = [
 	{"id": "coc_vang", "name": "Tượng Cóc Vàng", "caption": "Sờ Cóc Vàng lấy vía qua môn",
 		"at": Vector2(-25.4, 2.2), "target": Vector3(-20.4, 2.2, 12.8), "half": 2.0, "fov": 40.0, "near": true},
 	{"id": "hutech", "name": "Cổng HUTECH", "caption": "Sang hàng xóm xem cỏ có xanh hơn không",
-		"at": Vector2(-84.7, 37.4), "target": Vector3(-108.4, 5.0, 42.6), "half": 8.0, "fov": 50.0},
+		"at": Vector2(-91.0, 28.0), "target": Vector3(-108.4, 4.5, 42.6), "half": 8.0, "fov": 58.0},
 ]
 const SHADER: String = """
 shader_type spatial;
