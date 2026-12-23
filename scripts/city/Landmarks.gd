@@ -73,6 +73,7 @@ const AGAVE: Color = Color("#6F9A8C")
 const TEAL: Color = Color("#2FB7B0")
 
 static var _mats: Dictionary = {}
+const META_K: StringName = &"sign_k"
 static var _shaders: Dictionary = {}
 static var _tex: Dictionary = {}
 
@@ -84,7 +85,6 @@ var _blds: Array = []        # [PackedVector2Array (open ring), Rect2, id]
 var _roads: Array = []       # [PackedVector2Array, half carriageway, apron, lanes, id]
 var _keep: PackedVector2Array = PackedVector2Array()       # baked cinematic stage points
 var _anchors: PackedVector2Array = PackedVector2Array()    # story anchors and bus stops
-var _energy: float = 1.6
 var _bgrid: Dictionary = {}  # Vector2i cell -> Array of _blds indices
 var _rgrid: Dictionary = {}  # Vector2i cell -> Array of [a, b, edge] road segments
 const GRID_M: float = 32.0
@@ -124,7 +124,8 @@ static func build(m: MapData, extra_anchors: PackedVector2Array = PackedVector2A
 	var n := Landmarks.new()
 	n.name = "Landmarks"
 	n.md = m
-	n._energy = ViceStyle.sign_energy
+	LookSwitch.follow("landmarks", func() -> void: Landmarks.sync_sign_energy())
+	sync_sign_energy()
 	n._index()
 	n._anchors.append_array(extra_anchors)
 	n._build_gate()
@@ -490,11 +491,11 @@ func _commit(parent: Node3D, kits: Dictionary, range_m: float, shadows: bool = t
 	var atlas: Kit = kits.get("atlas")
 	if atlas != null and not atlas.empty():
 		_mesh_node(parent, "Atlas", atlas.mesh(_mat_atlas()), range_m, false)
-		var ge: MeshInstance3D = _mesh_node(parent, "GlowAtlas", atlas.mesh(_mat_glow_atlas(_energy * glow_k)), range_m, false)
+		var ge: MeshInstance3D = _mesh_node(parent, "GlowAtlas", atlas.mesh(_mat_glow_atlas(glow_k)), range_m, false)
 		_night(ge)
 	var glow: Kit = kits.get("glow")
 	if glow != null and not glow.empty():
-		_night(_mesh_node(parent, "Glow", glow.mesh(_mat_glow(_energy * glow_k)), range_m, false))
+		_night(_mesh_node(parent, "Glow", glow.mesh(_mat_glow(glow_k)), range_m, false))
 	var water: Kit = kits.get("water")
 	if water != null and not water.empty():
 		_mesh_node(parent, "Water", water.mesh(_mat_water()), range_m, false)
@@ -524,7 +525,7 @@ func _text(parent: Node3D, node_name: String, s: String, h: float, col: Color, x
 	day.material_override = _mat_text(col)
 	var nt: MeshInstance3D = _mesh_node(parent, node_name + "Glow", tm, range_m, false)
 	nt.transform = xf.translated_local(Vector3(0.0, 0.0, 0.02))
-	nt.material_override = _mat_glow_tint(col, _energy * glow_k)
+	nt.material_override = _mat_glow_tint(col, glow_k)
 	_night(nt)
 	return tm
 
@@ -618,27 +619,39 @@ static func _shader(key: String, code: String) -> Shader:
 	return _shaders[key]
 
 
-static func _mat_glow(energy: float) -> ShaderMaterial:
-	return _mat_glow_tint(Color.WHITE, energy)
+## The glow materials (`k` = their share of ViceStyle.sign_energy, META_K) at the night set's sign energy: at build and on
+## every [F10] pick (LookSwitch.follow).
+static func sync_sign_energy() -> void:
+	for m: Variant in _mats.values():
+		if m is ShaderMaterial and (m as ShaderMaterial).has_meta(META_K):
+			(m as ShaderMaterial).set_shader_parameter("energy", ViceStyle.sign_energy * float((m as ShaderMaterial).get_meta(META_K)))
 
 
-static func _mat_glow_tint(col: Color, energy: float) -> ShaderMaterial:
-	var key: String = "glow_%s_%.2f" % [col.to_html(), energy]
+static func _glow_new(shader: Shader, k: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_meta(META_K, k)
+	m.set_shader_parameter("energy", ViceStyle.sign_energy * k)
+	return m
+
+
+static func _mat_glow(k: float) -> ShaderMaterial:
+	return _mat_glow_tint(Color.WHITE, k)
+
+
+static func _mat_glow_tint(col: Color, k: float) -> ShaderMaterial:
+	var key: String = "glow_%s_%.2f" % [col.to_html(), k]
 	if not _mats.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = _shader("glow", GLOW_CODE)
-		m.set_shader_parameter("energy", energy)
+		var m: ShaderMaterial = _glow_new(_shader("glow", GLOW_CODE), k)
 		m.set_shader_parameter("tint", col)
 		_mats[key] = m
 	return _mats[key]
 
 
-static func _mat_glow_atlas(energy: float) -> ShaderMaterial:
-	var key: String = "glow_atlas_%.2f" % energy
+static func _mat_glow_atlas(k: float) -> ShaderMaterial:
+	var key: String = "glow_atlas_%.2f" % k
 	if not _mats.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = _shader("glow_atlas", GLOW_ATLAS_CODE)
-		m.set_shader_parameter("energy", energy)
+		var m: ShaderMaterial = _glow_new(_shader("glow_atlas", GLOW_ATLAS_CODE), k)
 		m.set_shader_parameter("emission_map", _texture(TEX_ATLAS_E))
 		_mats[key] = m
 	return _mats[key]
@@ -2006,14 +2019,10 @@ func _lumiere_spot() -> Array:
 	return [base, yaw]
 
 
-static func _mat_rainbow(energy: float) -> ShaderMaterial:
-	var key: String = "rainbow_%.2f" % energy
-	if not _mats.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = _shader("rainbow", RAINBOW_CODE)
-		m.set_shader_parameter("energy", energy)
-		_mats[key] = m
-	return _mats[key]
+static func _mat_rainbow() -> ShaderMaterial:
+	if not _mats.has("rainbow"):
+		_mats["rainbow"] = _glow_new(_shader("rainbow", RAINBOW_CODE), 1.0)
+	return _mats["rainbow"]
 
 
 func _build_rainbow() -> void:
@@ -2107,7 +2116,7 @@ func _fall_wall(node_name: String, q: Vector2, yaw: float) -> void:
 			Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
 	_col_box(f, Vector3(0, h * 0.5, 0), Vector3(w, h, dz))
 	_commit(f, {"body": body, "water": wet}, VIS_MID)
-	_night(_mesh_node(f, "Rainbow", rain.mesh(_mat_rainbow(_energy)), VIS_MID, false))     # the seven-colour strips: night only
+	_night(_mesh_node(f, "Rainbow", rain.mesh(_mat_rainbow()), VIS_MID, false))     # the seven-colour strips: night only
 
 
 ## The 20 x 20 m plaza (two-tone 2 m tiles) nearest the first waterfall on clear park ground, eight gym machines on it.

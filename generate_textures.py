@@ -43,18 +43,32 @@ def make_asphalt():
     im.save(os.path.join(OUT_DIR, "asphalt_road.png"))
     print("Created asphalt_road.png")
 
-# 2. Sidewalk Interlocking Pavers (512x512)
+# 2. Sidewalk pavers (512x512 = 4 x 4 m of pavement: 0.5 x 0.25 m stones; the same grid as sidewalk_tiles_n.png). A few
+# stones are darker, warmer or replaced, so the repeat does not read as a grid. Seeded: the same picture every time.
 def make_sidewalk():
+    rng = random.Random(411)
     im = Image.new("RGB", (512, 512), (195, 175, 140)) # Warm yellow-beige paving stones
     draw = ImageDraw.Draw(im)
     tile_w, tile_h = 64, 32
     for y in range(0, 512, tile_h):
-        offset = (tile_w // 2) if (y // tile_h) % 2 == 1 else 0
-        for x in range(-offset, 512, tile_w):
-            c_noise = random.randint(-12, 12)
-            base_col = (195 + c_noise, 175 + c_noise, 140 + c_noise)
-            draw.rectangle([x + 2, y + 2, x + tile_w - 2, y + tile_h - 2], fill=base_col)
-            draw.rectangle([x, y, x + tile_w, y + tile_h], outline=(140, 125, 100), width=2)
+        row = (y // tile_h) % 2
+        cols = [(195 + n + w, 175 + n, 140 + n - w) for n, w in
+                [(rng.randint(-9, 8) - (9 if rng.random() < 0.08 else 0), rng.randint(-2, 3)) for _ in range(8)]]
+        for i in range(-1, 9):
+            x = i * tile_w + (tile_w // 2 if row else 0)
+            draw.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=(148, 133, 108))
+            draw.rectangle([x + 1, y + 1, x + tile_w - 2, y + tile_h - 2], fill=cols[i % 8])   # the same stone on both edges
+    # worn patches and grit (kept off the edges, so the picture still tiles)
+    worn = Image.new("L", (512, 512), 0)
+    wd = ImageDraw.Draw(worn)
+    for _ in range(7):
+        cx, cy, r = rng.randint(110, 400), rng.randint(110, 400), rng.randint(24, 60)
+        wd.ellipse([cx - r, cy - r * 0.7, cx + r, cy + r * 0.7], fill=rng.randint(26, 52))
+    im = Image.composite(Image.new("RGB", im.size, (120, 108, 90)), im, worn.filter(ImageFilter.GaussianBlur(16)))
+    px = im.load()
+    for _ in range(9000):
+        x, y, d = rng.randint(0, 511), rng.randint(0, 511), rng.randint(-14, 10)
+        px[x, y] = tuple(max(0, min(255, c + d)) for c in px[x, y])
     im.save(os.path.join(OUT_DIR, "sidewalk_tiles.png"))
     print("Created sidewalk_tiles.png")
 

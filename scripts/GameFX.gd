@@ -494,14 +494,14 @@ func _apply_window_mode() -> void:
 static func quality_plan(q: int) -> Dictionary:
 	match clampi(q, 0, 2):
 		0:
-			return {"msaa": Viewport.MSAA_DISABLED, "sun_atlas": 2048, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+			return {"msaa": Viewport.MSAA_DISABLED, "aa": Viewport.SCREEN_SPACE_AA_FXAA, "sun_atlas": 2048, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
 				"lamp_atlas": 2048, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
 				"aniso": Viewport.ANISOTROPY_2X, "debanding": false, "lod": 2.0}
 		1:
-			return {"msaa": Viewport.MSAA_2X, "sun_atlas": 4096, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+			return {"msaa": Viewport.MSAA_2X, "aa": Viewport.SCREEN_SPACE_AA_SMAA, "sun_atlas": 4096, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 				"lamp_atlas": 4096, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 				"aniso": Viewport.ANISOTROPY_4X, "debanding": true, "lod": 1.0}
-	return {"msaa": Viewport.MSAA_2X, "sun_atlas": 8192, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+	return {"msaa": Viewport.MSAA_2X, "aa": Viewport.SCREEN_SPACE_AA_SMAA, "sun_atlas": 8192, "sun_soft": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
 		"lamp_atlas": 8192, "lamp_soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 		"aniso": Viewport.ANISOTROPY_8X, "debanding": true, "lod": 1.0}
 
@@ -515,7 +515,7 @@ func _apply_global_quality() -> void:
 		return
 	var p: Dictionary = quality_plan(visual_quality)
 	vp.msaa_3d = p["msaa"]
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vp.screen_space_aa = p["aa"]                     # W11 look3: FXAA at THẤP, SMAA (sharper) above
 	vp.use_debanding = bool(p["debanding"])
 	vp.anisotropic_filtering_level = p["aniso"]
 	vp.mesh_lod_threshold = float(p["lod"])

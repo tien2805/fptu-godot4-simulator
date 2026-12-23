@@ -110,6 +110,7 @@ const ROOF_LIGHT_ENERGY: float = 3.0
 
 const GROUND_Y: float = -0.03
 const ROAD_Y: float = 0.05
+const PAVER_M: float = 4.0                          # metres per repeat of sidewalk_tiles.png (W11: 1.6 showed as a grid)
 const OVERLAY_LIFT: float = 0.01
 const FOOTWAY_Y: float = 0.12
 const FOOTWAY_DIP_Y: float = 0.03
@@ -596,10 +597,10 @@ static func materials() -> Dictionary:
 	for k: String in ["ground", "park", "forest"]:
 		var gm: StandardMaterial3D = m[k]
 		gm.set_meta("ground_classic", [gm.albedo_texture, gm.albedo_color, gm.uv1_scale, gm.normal_enabled])
-	var other: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#B9B2A4"), true, 1.0 / 2.0, 0.9, "sidewalk_tiles_n.png", 0.4)
+	var other: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#B9B2A4"), true, 1.0 / PAVER_M, 0.9, "sidewalk_tiles_n.png", 0.4)
 	other.albedo_color = Color(0.80, 0.78, 0.74)
 	m["other"] = other
-	var campus_area: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#B4B2AC"), true, 1.0 / 2.0, 0.9, "sidewalk_tiles_n.png", 0.4)
+	var campus_area: StandardMaterial3D = _tex_mat("sidewalk_tiles.png", Color("#B4B2AC"), true, 1.0 / PAVER_M, 0.9, "sidewalk_tiles_n.png", 0.4)
 	campus_area.albedo_color = Color(0.88, 0.87, 0.80)
 	m["campus_area"] = campus_area
 	m["sand"] = _plain(Color("#D9C79A"), 0.95)
@@ -609,13 +610,13 @@ static func materials() -> Dictionary:
 	var pool: StandardMaterial3D = _plain(Color(0.42, 0.80, 0.90), 0.12)
 	pool.metallic = 0.25
 	m["pool"] = pool
-	var water: StandardMaterial3D = _tex_mat("city_canal_water.png", Color(0.1, 0.55, 0.6), false, 1.0, 0.15)
-	water.metallic = 0.3
-	water.albedo_color = Color(0.9, 0.97, 1.0)
+	var water := ShaderMaterial.new()                  # W11 look3: it drifts (canal_water.gdshader)
+	water.shader = load("res://assets/shaders/canal_water.gdshader") as Shader
+	water.set_shader_parameter("water", FPTUCampusBuilder.load_texture("city_canal_water.png"))
 	m["water"] = water
 	m["bank"] = _plain(Color(0.46, 0.42, 0.36), 0.95)
 	m["kerb"] = _plain(Color(0.78, 0.77, 0.73), 0.9)
-	m["sidewalk"] = _tex_mat("sidewalk_tiles.png", Color("#C3AF8C"), true, 1.0 / 1.6, 0.9, "sidewalk_tiles_n.png", 0.5)
+	m["sidewalk"] = _tex_mat("sidewalk_tiles.png", Color("#C3AF8C"), true, 1.0 / PAVER_M, 0.9, "sidewalk_tiles_n.png", 0.5)
 	m["roof"] = _tex_mat("city_roof_flat.png", Color("#B9AEA8"), false, 1.0, 0.92)
 	m["parapet"] = _plain(Color(0.90, 0.88, 0.84), 0.85)
 	var overlay: StandardMaterial3D = _tex_mat("city_road_overlay.png", Color(1, 1, 1, 0), false, 1.0, 0.85)
@@ -1748,11 +1749,8 @@ static func palm_xform(p: Vector3) -> Dictionary:
 	return {"trunk": (x["trunk"] as Array)[0], "crown": (x["crown"] as Array)[0], "height": (x["heights"] as PackedFloat32Array)[0]}
 
 
-## PropBuilder.build_palm_field's node layout (PalmField: Trunks + Crowns, optional PalmColliders, the same metas and
-## cine_xforms), with every palm shaped by its own palm_xform() instead of one sequence over the field.
+## PropBuilder.build_palm_field with every palm shaped by its own palm_xform() instead of one sequence over the field.
 static func _palm_field(parent: Node3D, points: PackedVector3Array, colliders: bool) -> Node3D:
-	var pm: Dictionary = PropBuilder.palm_meshes()
-	var n: int = points.size()
 	var trunks: Array = []
 	var crowns: Array = []
 	var heights := PackedFloat32Array()
@@ -1761,41 +1759,7 @@ static func _palm_field(parent: Node3D, points: PackedVector3Array, colliders: b
 		trunks.append(x["trunk"])
 		crowns.append(x["crown"])
 		heights.append(float(x["height"]))
-	var field := Node3D.new()
-	field.name = "PalmField"
-	var body: StaticBody3D = null
-	if colliders:
-		body = StaticBody3D.new()
-		body.name = "PalmColliders"
-		for i: int in range(n):
-			var shape := CylinderShape3D.new()
-			shape.radius = PropBuilder.PALM_COLLIDER_R
-			shape.height = heights[i]
-			var cs := CollisionShape3D.new()
-			cs.shape = shape
-			cs.position = points[i] + Vector3(0.0, heights[i] * 0.5, 0.0)
-			body.add_child(cs)
-	for pair: Array in [["Trunks", pm["trunk"], trunks], ["Crowns", pm["crown"], crowns]]:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = pair[1]
-		mm.instance_count = n
-		var xfs: Array = pair[2]
-		for i: int in range(n):
-			mm.set_instance_transform(i, xfs[i])
-		mm.set_meta("cine_xforms", xfs.duplicate())   # FreeRoam's cinematic clutter check (headless too)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = pair[0]
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		field.add_child(mmi)
-	if body:
-		field.add_child(body)
-	field.set_meta("palm_count", n)
-	field.set_meta("palm_points", points)
-	field.set_meta("palm_heights", heights)
-	parent.add_child(field)
-	return field
+	return PropBuilder.build_palm_field(parent, points, {"colliders": colliders, "xforms": {"trunk": trunks, "crown": crowns, "heights": heights}})
 
 
 ## Palm bases (y = 0) of a region by the rules of the header "PALMS"; opts as build_region (palm_spacing, palm_keepout).
