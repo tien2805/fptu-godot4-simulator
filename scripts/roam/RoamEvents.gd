@@ -322,6 +322,24 @@ func _setup() -> void:
 	feed_iid = Interact.add(self, func() -> Variant: return lu_node.global_position if _feed_open() else null, FEED_R,
 			func() -> String: return T_FEED, feed, {"priority": 2})
 	_build_hud()
+	if not roam.child_entered_tree.is_connected(_on_roam_child):
+		roam.child_entered_tree.connect(_on_roam_child)
+
+
+## Wave 11 (world2 M2): a cut pauses the tree, so tick() never sees roam.cine_player; the CinePlayer entering the roam
+## hides the people (and Lu, the bubbles, the hook) at once, inside play_cinematic. The next tick after it shows them.
+func _on_roam_child(n: Node) -> void:
+	if not (n is CinePlayer):
+		return
+	_hidden = true
+	_tick_t = 0.0
+	near_i = -1
+	_hide_hook()
+	for i: int in people.size():
+		if built[i] and i != cur and people[i] != null and is_instance_valid(people[i]):
+			people[i].visible = false
+	if lu_node != null and is_instance_valid(lu_node):
+		lu_node.visible = false
 
 
 ## Where story i's person stands before the floor is known.
@@ -928,8 +946,11 @@ func flyer_hit() -> bool:
 	CharacterBuilder.play(mover, "flinch", 0.5)
 	var wd: Variant = roam.get("weapons")
 	if wd is WeaponDirector and is_instance_valid(wd) and (wd as WeaponDirector).fx:
-		(wd as WeaponDirector).fx.burst("confetti" if hits >= 3 else "dust", mover.global_position + Vector3(0.0, 1.3, 0.0), Vector3.UP, 0.6)
+		(wd as WeaponDirector).fx.burst("dust", mover.global_position + Vector3(0.0, 1.3, 0.0), Vector3.UP, 0.6)
 	if hits >= 3:
+		var pool: FxPool = FxPool.find(get_tree())   # Wave 11: confetti is the pool's (CineFX has no such burst)
+		if pool:
+			pool.spawn("confetti", mover.global_position + Vector3(0.0, 1.3, 0.0), Vector3.UP, 1.0)
 		_win()
 	return true
 
