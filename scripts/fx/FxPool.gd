@@ -349,7 +349,7 @@ func _build(kind: String) -> CPUParticles3D:
 			p.color_ramp = _ramp("rain", [Color(0.75, 0.88, 1.0, 0.55), Color(0.75, 0.88, 1.0, 0.35)])
 		"speed_lines":
 			p.mesh = _quad("streak_speed", Vector2(0.03, 1.4))
-			p.material_override = _mat("add_streak", false, true)
+			p.material_override = _streak_mat()
 			p.explosiveness = 0.0
 			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
 			p.emission_ring_axis = Vector3.UP
@@ -530,6 +530,33 @@ static func _box(key: String, size: Vector3) -> BoxMesh:
 
 ## dot: soft round texture (else a flat streak); add: additive blend. Billboards: dots face the camera, streaks turn
 ## around their own Y (aligned to the velocity by particle_flag_align_y). "debris" = shaded boxes.
+## The speed lines' additive material: each quad keeps its long side on its flight direction and only rolls around it to
+## face the camera. (BILLBOARD_FIXED_Y stands every quad upright, which showed the lines as thick white bars in the sky.)
+static func _streak_mat() -> ShaderMaterial:
+	if _res.has("mat_add_streak"):
+		return _res["mat_add_streak"]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+void vertex() {
+	vec3 at = MODEL_MATRIX[3].xyz;
+	vec3 side = cross(MODEL_MATRIX[1].xyz, INV_VIEW_MATRIX[3].xyz - at);
+	side = length(side) > 0.0001 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
+	vec3 face = normalize(cross(side, MODEL_MATRIX[1].xyz));
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(side * length(MODEL_MATRIX[0].xyz), 0.0), vec4(MODEL_MATRIX[1].xyz, 0.0), vec4(face, 0.0), vec4(at, 1.0));
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ALPHA = COLOR.a;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_meta("vice_done", true)
+	_res["mat_add_streak"] = m
+	return m
+
+
 static func _mat(key: String, dot: bool, add: bool) -> StandardMaterial3D:
 	var k: String = "mat_" + key
 	if _res.has(k):
