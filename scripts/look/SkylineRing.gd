@@ -8,7 +8,7 @@ extends MeshInstance3D
 
 const SHADER: String = "res://assets/shaders/skyline_ring.gdshader"
 const RADIUS_M: float = 2500.0
-const HEIGHT_M: float = 230.0               # the texture's full height; the towers reach about half of it
+const HEIGHT_M: float = 340.0               # the texture's full height; the towers reach about half of it
 const SINK_M: float = 25.0
 const SEGMENTS: int = 48
 ## How far each row leans from the fog colour toward the look's top colour, the opacity, the lit windows.

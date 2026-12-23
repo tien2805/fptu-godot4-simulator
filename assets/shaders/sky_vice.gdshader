@@ -71,8 +71,8 @@ void sky() {
 				vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), disc_dir));
 				vec3 up = cross(disc_dir, right);
 				vec2 q = vec2(dot(EYEDIR, right), dot(EYEDIR, up)) / disc_size;
-				float spots = smoothstep(0.36, 0.2, distance(q, vec2(-0.35, 0.3))) + smoothstep(0.26, 0.12, distance(q, vec2(0.2, 0.42)))
-					+ smoothstep(0.3, 0.16, distance(q, vec2(0.12, -0.1))) + smoothstep(0.2, 0.08, distance(q, vec2(-0.3, -0.42)));
+				float spots = (1.0 - smoothstep(0.2, 0.36, distance(q, vec2(-0.35, 0.3)))) + (1.0 - smoothstep(0.12, 0.26, distance(q, vec2(0.2, 0.42))))
+					+ (1.0 - smoothstep(0.16, 0.3, distance(q, vec2(0.12, -0.1)))) + (1.0 - smoothstep(0.08, 0.2, distance(q, vec2(-0.3, -0.42))));
 				disc *= 1.0 - 0.22 * min(spots, 1.0) - 0.12 * dot(q, q);
 			}
 			col = mix(col, disc * disc_energy, inside * clear);

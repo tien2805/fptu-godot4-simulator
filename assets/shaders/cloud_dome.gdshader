@@ -25,10 +25,10 @@ void vertex() {
 void fragment() {
 	vec3 d = normalize(dir);
 	float el = asin(clamp(d.y, -1.0, 1.0)) / (PI * 0.5);
-	vec2 uv = vec2(atan(d.x, d.z) / TAU * 2.0 + TIME * speed, 1.0 - clamp(el / 0.42, 0.0, 1.0));
-	vec4 t = textureGrad(clouds, uv, vec2(dFdx(d.x) + dFdx(d.z), 0.0) * 0.3, vec2(0.0, dFdy(el) * 2.4));   // no seam at the atan jump
+	vec2 uv = vec2(atan(d.x, d.z) / TAU * 3.0 + TIME * speed, 1.0 - clamp(el / 0.52, 0.0, 1.0));
+	vec4 t = textureGrad(clouds, uv, vec2(dFdx(d.x) + dFdx(d.z), 0.0) * 0.45, vec2(0.0, dFdy(el) * 1.92));   // no seam at the atan jump
 	float thr = 1.0 - cover;
-	float a = smoothstep(thr, thr + 0.16, t.r) * smoothstep(0.0, 0.035, el) * smoothstep(0.42, 0.34, el);
+	float a = smoothstep(thr, thr + 0.16, t.r) * smoothstep(0.0, 0.035, el) * (1.0 - smoothstep(0.44, 0.52, el));
 	vec2 hi = d.xz / (max(d.y, 0.0) + 0.22);
 	float st = textureLod(clouds, hi * vec2(0.16, 0.42) + vec2(TIME * speed * 0.6, 0.0), 0.0).b * streaks * smoothstep(0.1, 0.35, el);
 	vec3 col = mix(under_col, lit_col, t.g);

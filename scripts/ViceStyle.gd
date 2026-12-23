@@ -121,9 +121,9 @@ const LOOKS: Dictionary = {
 ## edge; elev = its own height when the light's is out of every picture), the halo, the moon and the stars.
 const SKY_SHADER: String = "res://assets/shaders/sky_vice.gdshader"
 const SKY: Dictionary = {
-	"dawn": {"band": Color("#ffd98a"), "band_amount": 0.85, "band_far": 0.45, "band_width": 8.0, "disc": 3.2, "col": Color("#fff3c4"), "low": Color("#ffb35c"), "disc_energy": 1.35, "halo": 0.5, "halo_tight": 42.0},
+	"dawn": {"band": Color("#ffd98a"), "band_amount": 0.85, "band_far": 0.45, "band_width": 8.0, "disc": 3.2, "col": Color("#fff3c4"), "low": Color("#ffb35c"), "disc_energy": 1.35, "halo": 0.3, "halo_tight": 60.0},
 	"day": {"band": Color("#fff6de"), "band_amount": 0.7, "band_far": 0.8, "band_width": 11.0, "disc": 1.3, "col": Color("#fffdf2"), "low": Color("#fffdf2"), "disc_energy": 1.6, "halo": 0.35, "halo_tight": 90.0},
-	"sunset": {"band": Color("#ffb347"), "band_amount": 0.95, "band_far": 0.4, "band_width": 7.0, "disc": 4.6, "col": Color("#ffe08a"), "low": Color("#ff5a4e"), "disc_energy": 1.3, "halo": 0.55, "halo_tight": 34.0},
+	"sunset": {"band": Color("#ffb347"), "band_amount": 0.95, "band_far": 0.4, "band_width": 7.0, "disc": 4.6, "col": Color("#ffd873"), "low": Color("#ff4f4a"), "disc_energy": 1.15, "halo": 0.2, "halo_tight": 60.0},
 	"night": {"band": Color("#a03a8c"), "band_amount": 0.55, "band_far": 0.75, "band_width": 9.0, "disc": 2.4, "col": Color("#eef1ff"), "low": Color("#dfe4ff"), "disc_energy": 1.7, "halo": 0.16, "halo_tight": 70.0, "moon": true, "elev": 27.0, "stars": 1.5},
 	"indoor": {"band": Color("#fff6de"), "band_amount": 0.6, "band_far": 0.8, "band_width": 11.0, "disc": 0.0, "col": Color.WHITE, "low": Color.WHITE, "disc_energy": 1.0, "halo": 0.0, "halo_tight": 90.0},
 }

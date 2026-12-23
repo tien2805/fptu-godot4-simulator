@@ -73,7 +73,7 @@ func _a() -> void:
 		_check((float(_p(m, "stars")) > 0.0) == (look == "night") and bool(_p(m, "moon")) == (look == "night"), "%s: stars and moon at night only" % look)
 		var deg: float = rad_to_deg(float(_p(m, "disc_size")))
 		if look in ["dawn", "sunset"]:
-			_check(deg > 2.5 and float(_p(m, "halo")) >= 0.4, "%s: a large sun with a halo (%.1f deg)" % [look, deg])
+			_check(deg > 2.5 and float(_p(m, "halo")) >= 0.2, "%s: a large sun with a halo (%.1f deg)" % [look, deg])
 		var sun := DirectionalLight3D.new()
 		sun.rotation_degrees = Vector3(-float(p["elev"]), float(p["azim"]), 0.0)
 		if look != "night":
