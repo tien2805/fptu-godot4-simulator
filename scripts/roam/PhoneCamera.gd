@@ -7,9 +7,11 @@
 #                 phone), so are the weapons and the wheels (the left button takes the picture: the roam meta "mayhem_off",
 #                 as in the room; the hand prop is put away); the viewfinder shows the steadiness bar and what is missing.
 #   shoot()       "clear" (centred, steady, zoomed: the picture is taken and shot(id) is emitted), "blur" or "off".
+#   While it is up the roam's HUD layers are out of the way (_hide_hud) and the markers of the game (beams, rings, chevrons,
+#   the floating names) are not drawn by this camera (_hide_marks), so the finder shows what the picture will.
 #   lower()       everything as before. It lowers by itself when a cinematic, a mission or a bust begins, or when the
 #                 player was moved or knocked down.
-# The picture: PHOTO_SIZE, the HUD hidden for one frame and the caption strip drawn under it, saved as <album_dir><id>.jpg
+# The picture: PHOTO_SIZE, the finder hidden for one frame and the caption strip drawn under it, saved as <album_dir><id>.jpg
 # (tests set album_dir to a temp folder). Nothing is written headless or by a run that must not touch the owner's files
 # (SaveFile.user_files_ok, unless album_dir was moved out of user://).
 # _process runs only while the phone is up.
@@ -34,6 +36,16 @@ const T_STEADY: String = "Giữ yên máy..."
 const T_READY: String = "Rõ nét! [E] chụp"
 const T_BLUR: String = "Ảnh mờ! Giữ yên máy rồi hãy chụp."
 const T_OFF: String = "Chưa vào khung. Canh %s vào giữa."
+
+const PLATE := Color(0.06, 0.03, 0.12, 0.8)
+## The roam's layers below this are the HUD; panels, cards and fades begin here.
+const CARD_LAYER: int = 20
+## A HUD layer out of the way: its scale, which nothing else uses (`visible` is set every frame by some, `offset` is the
+## cards' curtain's).
+const GONE := Vector2(0.0001, 0.0001)
+## The visual layer of the game's markers, which this camera does not draw (every other camera does).
+const MARK_LAYER: int = 1 << 18
+const MARK_NAMES: Array[String] = ["StoryMarker_", "SideSpot_"]
 
 static var album_dir: String = ALBUM_DIR
 
@@ -60,6 +72,8 @@ var _msg_t: float = 0.0
 var _combat: Node = null
 var _combat_was: bool = true
 var _weapons: Node = null
+var _hud_was: Dictionary = {}            # CanvasLayer -> its scale
+var force_save: bool = false             # tests: the picture's path headless too (it finds no image)
 
 
 func setup(r: Node3D) -> void:
@@ -127,6 +141,8 @@ func raise(s: Dictionary) -> bool:
 	_weapons = roam.get("weapons") as Node
 	if _weapons != null:
 		_weapons.call("set_held_hidden", "photo", true)
+	_hide_hud(CARD_LAYER)
+	_hide_marks()
 	_last_aim = aim_dir()
 	_place_cam(0.0)
 	cam.make_current()
@@ -140,6 +156,13 @@ func lower() -> void:
 	if not up:
 		return
 	up = false
+	saving = false
+	_card.visible = false
+	_finder.visible = true
+	for l: Variant in _hud_was:
+		if is_instance_valid(l):
+			(l as CanvasLayer).scale = _hud_was[l]
+	_hud_was.clear()
 	set_process(false)
 	set_process_unhandled_input(false)
 	if _layer:
@@ -239,23 +262,19 @@ func shoot() -> String:
 func _take() -> void:
 	var id: String = String(spot["id"])
 	last_path = ""
-	if may_save():
+	if may_save() or force_save:
 		saving = true
-		var hidden: Dictionary = _hide_hud()
+		_hide_hud(1000)                          # the cards too
+		_hide_marks()                            # (one may have been set up meanwhile)
 		_flash.color.a = 0.0
 		_finder.visible = false
 		_card_text.text = "%s\n%s" % [String(spot["name"]), String(spot["caption"])]
 		_card.visible = true
-		await RenderingServer.frame_post_draw
-		if not is_inside_tree():
-			return
-		await RenderingServer.frame_post_draw    # (the first one may end the frame that still had the HUD)
-		if not is_inside_tree():
-			return
+		for i: int in 2:                         # (the first one may end the frame that still had the finder)
+			await RenderingServer.frame_post_draw
+			if not is_inside_tree() or not saving:
+				return                           # the phone went down meanwhile: no picture, nothing counts
 		var img: Image = get_viewport().get_texture().get_image()
-		for l: Variant in hidden:
-			if is_instance_valid(l):
-				(l as CanvasLayer).offset = hidden[l]
 		_card.visible = false
 		_finder.visible = true
 		_flash.color.a = 0.55
@@ -266,16 +285,35 @@ func _take() -> void:
 	shot.emit(id)
 
 
-## The CanvasLayers of the roam but this one, moved out of the picture (some of them set their own `visible` every frame):
-## layer -> its offset, which the caller gives back.
-func _hide_hud() -> Dictionary:
-	var out: Dictionary = {}
+## The CanvasLayers of the roam under `below`, but this one, shrunk to nothing until lower().
+func _hide_hud(below: int) -> void:
 	for n: Node in roam.find_children("*", "CanvasLayer", true, false):
 		var l: CanvasLayer = n as CanvasLayer
-		if l != _layer:
-			out[l] = l.offset
-			l.offset = Vector2(100000.0, 0.0)
-	return out
+		if l != _layer and l.layer < below and not _hud_was.has(l):
+			_hud_was[l] = l.scale
+			l.scale = GONE
+
+
+## The game's own marks in the world, put on MARK_LAYER: the stage hotspots, the story's and the side activities' beams
+## and rings, the route chevrons, the floating names.
+func _hide_marks() -> void:
+	var tops: Array[Node] = []
+	for n: Node in roam.get_children():
+		for m: String in MARK_NAMES:
+			if String(n.name).begins_with(m):
+				tops.append(n)
+	var hs: Variant = roam.get("hotspots")
+	if hs is Array:
+		for h: Variant in hs:
+			if is_instance_valid(h):
+				tops.append(h)
+	tops.append_array(roam.find_children("*", "RouteGuide", true, false))
+	tops.append_array(get_tree().get_nodes_in_group(MapBuilder.LABEL_GROUP))
+	for t: Node in tops:
+		if t is VisualInstance3D:
+			(t as VisualInstance3D).layers = MARK_LAYER
+		for v: Node in t.find_children("*", "VisualInstance3D", true, false):
+			(v as VisualInstance3D).layers = MARK_LAYER
 
 
 static func save_image(img: Image, id: String) -> String:
@@ -324,6 +362,7 @@ func _build() -> void:
 	cam = Camera3D.new()
 	cam.name = "PhoneCam"
 	cam.near = 0.1
+	cam.cull_mask &= ~MARK_LAYER
 	cam.far = player.camera.far if player.camera != null else 4000.0
 	add_child(cam)
 	_layer = CanvasLayer.new()
@@ -355,22 +394,28 @@ func _build() -> void:
 			r.offset_top = -len_px.y if c.y > 0.5 else 0.0
 			r.offset_bottom = 0.0 if c.y > 0.5 else len_px.y
 			_finder.add_child(r)
-	_text("[  +  ]", 30, Vector2(0.5, 0.5), -22.0, COL)
+	_text("[  +  ]", 30, Vector2(0.5, 0.5), -22.0, COL, false)
 	_bar = ProgressBar.new()
 	_bar.show_percentage = false
 	_bar.max_value = 1.0
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_bar.offset_left = -80.0
-	_bar.offset_right = 80.0
-	_bar.offset_top = 34.0
-	_bar.offset_bottom = 44.0
+	_bar.offset_left = -130.0
+	_bar.offset_right = 130.0
+	_bar.offset_top = 36.0
+	_bar.offset_bottom = 52.0
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = OK_COL
 	_bar.add_theme_stylebox_override("fill", fill)
+	var back := StyleBoxFlat.new()
+	back.bg_color = PLATE
+	back.border_color = COL
+	back.set_border_width_all(2)
+	back.set_expand_margin_all(2.0)
+	_bar.add_theme_stylebox_override("background", back)
 	_finder.add_child(_bar)
-	_line = _text("", 20, Vector2(0.5, 0.5), 58.0, COL)
-	_text(T_KEYS, 15, Vector2(0.5, 0.8), -34.0, COL)
+	_line = _text("", 24, Vector2(0.5, 0.5), 66.0, COL)
+	_text(T_KEYS, 18, Vector2(0.5, 0.8), 12.0, COL)
 	_card = PanelContainer.new()
 	_card.visible = false
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -388,7 +433,7 @@ func _build() -> void:
 	_layer.add_child(_card)
 
 
-func _text(t: String, size: int, anchor: Vector2, top: float, col: Color) -> Label:
+func _text(t: String, size: int, anchor: Vector2, top: float, col: Color, plate: bool = true) -> Label:
 	var l := Label.new()
 	l.text = t
 	l.add_theme_font_size_override("font_size", size)
@@ -401,10 +446,18 @@ func _text(t: String, size: int, anchor: Vector2, top: float, col: Color) -> Lab
 	l.anchor_right = anchor.x
 	l.anchor_top = anchor.y
 	l.anchor_bottom = anchor.y
-	l.offset_left = -340.0
-	l.offset_right = 340.0
 	l.offset_top = top
-	l.offset_bottom = top + float(size) * 1.5
+	l.offset_bottom = top
+	l.grow_horizontal = Control.GROW_DIRECTION_BOTH   # as wide as its text, about the middle
+	if plate:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = PLATE
+		sb.set_corner_radius_all(6)
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 14.0
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+		l.add_theme_stylebox_override("normal", sb)
 	_finder.add_child(l)
 	return l
 

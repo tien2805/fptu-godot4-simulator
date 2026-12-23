@@ -63,6 +63,7 @@ func _run() -> void:
 		_places()
 		await _camera()
 		await _armed()
+		await _clean()
 		await _stops()
 		_album()
 		await _page()
@@ -233,6 +234,49 @@ func _armed() -> void:
 	w.equip(WeaponData.Slot.UNARMED)
 
 
+func _hud_shown() -> int:
+	var n: int = 0
+	for l: Node in fr.find_children("*", "CanvasLayer", true, false):
+		n += int(l.name != "Viewfinder" and (l as CanvasLayer).layer < PhoneCamera.CARD_LAYER and (l as CanvasLayer).scale == Vector2.ONE)
+	return n
+
+
+## Fix round M4, M5, M7: what the finder leaves out, and a phone that goes down before the picture is taken.
+func _clean() -> void:
+	await _at(5)
+	var n0: int = _hud_shown()
+	var mark: Node3D = null
+	for n: Node in fr.get_children():
+		if String(n.name).begins_with("SideSpot_"):
+			mark = n
+	if mark == null:                         # none stands near here now: a stand-in
+		mark = Node3D.new()
+		mark.name = "SideSpot_test"
+		mark.add_child(MeshInstance3D.new())
+		fr.add_child(mark)
+	ps.start(5)
+	await frames(2)
+	var beam: VisualInstance3D = mark.find_children("*", "VisualInstance3D", true, false)[0]
+	_check(n0 > 5 and _hud_shown() == 0, "the camera up: the roam's %d HUD layers are out of the way" % n0)
+	_check((beam.layers & cam.cam.cull_mask) == 0 and (beam.layers & p.camera.cull_mask) != 0, "it does not see the markers' beams, the walking camera does")
+	cam.lower()
+	_check(_hud_shown() == n0, "down: every layer is back")
+	if mark.name == "SideSpot_test":
+		mark.free()
+	cam.force_save = true
+	for cut: bool in [true, false]:
+		ps.start(5)
+		_aim(5)
+		await create_timer(MissionStakeout.steady_s() + 0.9).timeout
+		_check(cam.shoot() == "clear" and cam.saving, "the picture is on its way")
+		if cut:
+			cam.lower()
+		await frames(8)
+		_check(Progress.done("photo", String(PhotoSpots.SPOTS[5]["id"])) == not cut and not cam.up and not cam.saving and _hud_shown() == n0,
+			"the phone down before the frame: no picture, nothing counts" if cut else "left up: it counts")
+	cam.force_save = false
+
+
 func _stops() -> void:
 	await _at(2)
 	ps.start(2)
@@ -289,6 +333,6 @@ func _page() -> void:
 	for n: Node in box.get_children():
 		if n is Label:
 			text += (n as Label).text + "\n"
-	_check(has and text.contains(String(PhotoSpots.SPOTS[1]["name"])) and text.contains("9 điểm"), "the profile page counts them and lists the taken ones")
+	_check(has and text.contains(String(PhotoSpots.SPOTS[1]["name"])) and text.contains("8 điểm"), "the profile page counts them and lists the taken ones")
 	await frames(2)                          # (GameFX themes the new labels deferred)
 	box.free()
