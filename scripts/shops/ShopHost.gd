@@ -173,9 +173,8 @@ func _setup() -> void:
 		nodes[id] = n
 		var front: Vector3 = s["front"]
 		var garage: bool = String(p["kind"]) == "garage"
-		# the booth is for a wanted player too ("Thay đồ cắt đuôi"): its entry is not refused while he is chased
 		interact_ids.append(Interact.add(self, func() -> Vector3: return front, USE_M,
-			_use_label.bind(p), open_place.bind(id), {"priority": 1, "mounted": garage, "rim": n, "always": String(p["kind"]) == "booth"}))
+			_use_label.bind(p), open_place.bind(id), {"priority": 1, "mounted": garage, "rim": n}))
 	bus = BusStops.new()
 	add_child(bus)
 	bus.setup(roam)
@@ -721,10 +720,11 @@ func _use_label(p: Dictionary) -> String:
 	return T_FOOD_USE % String(p["name"])
 
 
-## Why a place's panel closes (or does not open): wanted, a mission, a cinematic, walked away.
+## Why a place's panel closes (or does not open): wanted, a mission, a cinematic, walked away. The booth serves a chased
+## player too ("Thay đồ cắt đuôi"), but nobody once he is caught (review S3: the stamp, the cutscene, the punishment).
 func _closes(place_id: String) -> String:
 	var w: String = ShopUI.wanted_refusal(roam)
-	if w != "" and String(ShopData.place(place_id).get("kind", "")) != "booth":
+	if w != "" and (String(ShopData.place(place_id).get("kind", "")) != "booth" or String((roam.get("wanted") as Object).get("state")) != "free"):
 		return w
 	if HudSlots.quiet() or roam.get("cine_player") != null:
 		return T_MISSION

@@ -430,10 +430,42 @@ func _world() -> void:
 		_check(String(Interact.best(sp["front"], false, fr).get("label", "")) == String(w11[1]), "[E] %s" % w11[1])
 		_check(host.open_place(w11[0]) and ui.rows.size() == int(w11[2]), "its panel lists %d rows (%d)" % [w11[2], ui.rows.size()])
 		ui.close()
+	await _booth(host, ui, pl, spots["fitting_booth"]["front"])
 	# the garage panel
 	pl.global_position = (gg["front"] as Vector3) + Vector3(0.0, 0.1, 0.0)
 	_check(host.open_place("garage_corridor") and ui.rows.size() > 9, "the garage panel lists the lines and the looks")
 	ui.close()
+
+
+## Review S3: the booth serves a chased player, and nobody in a mission, on the map or once he is caught.
+func _booth(host: ShopHost, ui: ShopUI, pl: ThirdPersonController, at: Vector3) -> void:
+	pl.global_position = at + Vector3(0.0, 0.1, 0.0)
+	var label: Callable = func() -> String: return String(Interact.best(at, false, fr).get("label", ""))
+	var was: Variant = fr.get("wanted")
+	var wd := WantedDirector.new()               # a stand-in outside the tree
+	fr.set("wanted", wd)
+	wd.stars = 2
+	_check(label.call() == ShopHost.T_BOOTH_USE and host.open_place("fitting_booth") and ui.rows.size() == 1, "chased: the booth opens, with the change only")
+	wd.state = "stamp"
+	var t: int = Time.get_ticks_msec() + 1000
+	while ui.is_open() and Time.get_ticks_msec() < t:
+		await process_frame
+	_check(not ui.is_open() and pl.controls_enabled, "caught with the panel open: it closes during the stamp")
+	for st: String in ["stamp", "cutscene", "service"]:
+		wd.state = st
+		_check(label.call() == "" and not host.open_place("fitting_booth"), "%s: no booth" % st)
+	fr.set("wanted", was)
+	wd.free()
+	var holder := Node.new()
+	fr.add_child(holder)
+	HudSlots.hold(holder)
+	_check(label.call() == "", "a mission hold: no [E] at the booth")
+	HudSlots.drop(holder)
+	holder.free()
+	fr.call("toggle_map")
+	_check((fr.get("map_overlay") as CanvasItem).visible and label.call() == "", "the map open: no [E] at the booth")
+	fr.call("toggle_map")
+	_check(label.call() == ShopHost.T_BOOTH_USE, "and back")
 
 
 func _finish() -> void:
