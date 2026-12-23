@@ -52,6 +52,12 @@ func _word(w: String, lane: int = 0, y: float = 0.1) -> Dictionary:
 	return b
 
 
+## Past the 0.5 s in which a new conflict takes no key.
+func _unlock() -> void:
+	for i: int in 32:
+		st.call("_process", DT)
+
+
 func _run() -> void:
 	Progress.reset_for_test()
 	Progress.path = TmpUser.file("s6_profile.cfg")
@@ -222,7 +228,14 @@ func _phone_and_git() -> void:
 	var cs: Array = st.get("conflicts")
 	_check(cs.size() == 5 and cs.filter(func(c: Dictionary) -> bool: return int(c["correct"]) == KEY_DOWN).size() == 1, "four conflicts and a decoy")
 	var hp: float = st.get("boss_hp")
+	for ch: int in [KEY_A, KEY_D, KEY_S, KEY_LEFT]:
+		_tap(ch)
+	_check(int(st.get("conflict_idx")) == 0, "a conflict that just opened takes no key")
+	_unlock()
+	_tap(KEY_S)
+	_check(int(st.get("conflict_idx")) == 0, "[S] is a letter, it never skips")
 	for c: Dictionary in cs:
+		_unlock()
 		if int(c["correct"]) == KEY_DOWN:
 			_check(c["head"] == c["theirs"], "both sides of the decoy are the same")
 			hp = st.get("boss_hp")
@@ -277,6 +290,7 @@ func _council() -> void:
 	_check(float(leader["cd_left"]) > 0.0, "[Enter] 0.6 s later is the skill again")
 	st.call("_start_git_phase")
 	for c: Dictionary in st.get("conflicts"):
+		_unlock()
 		_tap(int(c["correct"]))
 	_check(int(st.get("state")) == St.MEMORY, "the question not reached is asked before the push")
 	for i: int in 125:

@@ -68,6 +68,7 @@ const CARD_HOLD_S: float = 6.0
 ## Level 3: the share of symbol tokens in wave 3.
 const TOKEN_P: float = 0.3
 const GIT_S: float = 8.0
+const GIT_LOCK_S: float = 0.5            # a conflict takes no key this long: the letters of a word still being typed
 const GIT_SHARE: float = 0.36            # of the boss's HP, shared by the real conflicts
 const PHONE_PRESSES: int = 14
 ## Level 5: the council's questions. Clock seconds they come at, how long the word shows, how long the answer may take.
@@ -133,6 +134,7 @@ var conflicts: Array = []
 var conflict_idx: int = 0
 var conflict_timer: float = 0.0
 var conflicts_right: int = 0
+var git_lock: float = 0.0
 var final_bullet: Dictionary = {}
 var hits_taken: int = 0
 var rng := RandomNumberGenerator.new()
@@ -708,9 +710,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key: int = event.physical_keycode
 	if state == State.GIT:
-		if not event.is_echo() and has_decoy() and (key == KEY_DOWN or key == KEY_S):
+		if event.is_echo() or git_lock > 0.0:
+			pass
+		elif has_decoy() and key == KEY_DOWN:  # the arrow only: [S] is a letter
 			_resolve_conflict(KEY_DOWN)
-		elif not event.is_echo() and (key == KEY_LEFT or key == KEY_RIGHT or key == KEY_A or key == KEY_D):
+		elif (key == KEY_LEFT or key == KEY_RIGHT or key == KEY_A or key == KEY_D):
 			_resolve_conflict(KEY_LEFT if (key == KEY_LEFT or key == KEY_A) else KEY_RIGHT)
 		get_viewport().set_input_as_handled()
 		return
@@ -844,6 +848,7 @@ func _process(delta: float) -> void:
 		State.GIT:
 			time_left -= delta
 			conflict_timer -= delta
+			git_lock -= delta
 			git_bar.value = conflict_timer / GIT_S * 100.0
 			if conflict_timer <= 0.0:
 				_resolve_conflict(-1)
@@ -1268,6 +1273,7 @@ func _start_git_phase() -> void:
 func _show_conflict() -> void:
 	var c: Dictionary = conflicts[conflict_idx]
 	conflict_timer = GIT_S
+	git_lock = GIT_LOCK_S
 	git_title.text = "GIT MERGE CONFLICT %d/%d TRÊN MAIN!" % [conflict_idx + 1, conflicts.size()]
 	git_desc.text = str(c["hint"])
 	git_head_lbl.text = str(c["head"])
