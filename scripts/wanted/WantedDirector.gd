@@ -4,7 +4,7 @@
 #   - 1 / 2 / 3 stars at 4 / 12 / 25 heat; stars only rise with heat (plan P4);
 #   - every crime tells the officers where the player is (the search restarts there);
 #   - the officers ("observers": Officer nodes from Task 8) look for the player: eyes 1.6 m, chest 1.3 m, within SIGHT_R,
-#     RAYS_PER_TICK rays per physics frame round-robin;
+#     every officer once per SIGHT_EVERY_S, one at a time round-robin (Wave 11: at most RAYS_PER_TICK a frame);
 #   - while none sees the player for 12 / 20 / 30 s (by stars) the level drops one star and the heat falls to that star's
 #     threshold; below one star the heat fades at IDLE_DECAY / s;
 #   - ViceHUD shows the stars (3 cells; classic style: the small row under the clock), the radar shows the search circle
@@ -60,6 +60,7 @@ const OFFICER_KO_HEAT: float = 5.0
 const IDLE_DECAY: float = 0.2
 const SIGHT_R: float = 45.0
 const RAYS_PER_TICK: int = 3
+const SIGHT_EVERY_S: float = 0.25        # Wave 11 (perf margin): each officer looks for him at 4 Hz, staggered
 const EYE_Y: float = 1.6
 const CHEST_Y: float = 1.3
 const CIRCLE_AFTER_S: float = 0.5
@@ -178,6 +179,8 @@ var punishments: int = 0
 var punishment: String = ""              # "chore" or "note" while state is "service"
 var bust_at: Vector3 = Vector3.ZERO
 var _ray_i: int = 0
+var _ray_due: float = 0.0                # rays owed to the round robin (SIGHT_EVERY_S)
+var _box_d := PackedFloat32Array([INF, INF])   # _box_step's two nearest bikes, reused
 var _sees: Dictionary = {}               # observer instance id -> latest line-of-sight result
 ## Where the officers look for the player this tick (target_pos() once per tick).
 var target: Vector3 = Vector3.ZERO
@@ -362,7 +365,7 @@ func tick(delta: float) -> void:
 		if not _sees.is_empty():
 			_blind()
 	else:
-		_los_step()
+		_los_step(delta)
 		seen = seen or chase_sees            # w10-world2: the bike chasing him sees him
 	if seen:
 		seen_t = 0.0
@@ -376,29 +379,51 @@ func tick(delta: float) -> void:
 	_update_search()
 
 
-func _los_step() -> void:
+func _los_step(delta: float) -> void:
 	var n: int = observers.size()
 	if n == 0:
 		seen = false
 		return
+	_ray_due = minf(_ray_due + float(n) * delta / SIGHT_EVERY_S, float(RAYS_PER_TICK))
+	if _ray_due < 1.0 and _sees.size() >= n:
+		seen = _any_sees()
+		return
+	_refresh_ex()
+	var chest: Vector3 = target + Vector3(0.0, CHEST_Y, 0.0)
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if _sees.size() < n:                     # somebody new: his first look is now
+		for nw: Node3D in observers:
+			if not _sees.has(nw.get_instance_id()):
+				_look(nw, chest, space)
+	for k: int in mini(int(_ray_due), n):
+		_ray_i = (_ray_i + 1) % n
+		_look(observers[_ray_i], chest, space)
+	_ray_due -= floorf(_ray_due)
+	seen = _any_sees()
+
+
+## The shared query's exclusions, rebuilt only when somebody came or went (_ex_dirty).
+func _refresh_ex() -> void:
 	if _ex_dirty or _ex.is_empty():
 		_ex = _ray_exclusions()
 		_rq.exclude = _ex
 		_ex_dirty = false
-	var chest: Vector3 = target + Vector3(0.0, CHEST_Y, 0.0)
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	for k: int in mini(RAYS_PER_TICK, n):
-		_ray_i = (_ray_i + 1) % n
-		var o: Node3D = observers[_ray_i]
-		var v: bool = _sight(o, chest, space)
-		_sees[o.get_instance_id()] = v
-		if "sees_player" in o:
-			o.set("sees_player", v)
-	seen = false
-	for o2: Node3D in observers:
-		if bool(_sees.get(o2.get_instance_id(), false)):
-			seen = true
-			break
+
+
+func _look(o: Node3D, chest: Vector3, space: PhysicsDirectSpaceState3D) -> void:
+	var v: bool = _sight(o, chest, space)
+	_sees[o.get_instance_id()] = v
+	if o is Officer:
+		(o as Officer).sees_player = v
+	elif "sees_player" in o:
+		o.set("sees_player", v)
+
+
+func _any_sees() -> bool:
+	for id: int in _sees:
+		if _sees[id]:
+			return true
+	return false
 
 
 ## One line-of-sight ray of the round robin (the shared query, its exclusions already set).
@@ -774,7 +799,10 @@ func _box_step() -> void:
 		return
 	var t2 := Vector2(target.x, target.z)
 	var lvl: bool = RoamTraffic.level_ok(target.y)
-	var near: Array = []
+	var a: int = -1                          # the nearest and the second nearest (no arrays, no sort)
+	var b: int = -1
+	_box_d[0] = INF
+	_box_d[1] = INF
 	for v: Variant in traffic.vehicles:
 		var c: RoamTraffic.Vehicle = v
 		if not c.active or not c.pursuing:
@@ -782,10 +810,18 @@ func _box_step() -> void:
 		var d: float = c.pos.distance_to(t2)
 		chase_sees = chase_sees or (lvl and not c.wall and d <= SIGHT_R)
 		if c.kind == RoamTraffic.Kind.POLICE and stars >= 2:
-			near.append([d, c.idx])
-	near.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
-	for i: int in mini(2, near.size()):
-		box.append(int(near[i][1]))
+			if d < _box_d[0]:
+				_box_d[1] = _box_d[0]
+				b = a
+				_box_d[0] = d
+				a = c.idx
+			elif d < _box_d[1]:
+				_box_d[1] = d
+				b = c.idx
+	if a >= 0:
+		box.append(a)
+	if b >= 0:
+		box.append(b)
 
 
 ## At the slow tick: the van rides while there are 3 stars on the streets; its sight keeps last_seen on the player (the
@@ -803,7 +839,9 @@ func _van_step() -> void:
 		_van_say_tick()
 		return
 	var body: Node3D = traffic.vehicles[van_idx].body
-	van_sees = not (hidden or room_now()) and can_see(body)   # Wave 11 (world2 M8): not in a hide spot or his room
+	if not (hidden or room_now()) and is_inside_tree():   # Wave 11 (world2 M8): not in a hide spot or his room
+		_refresh_ex()
+		van_sees = _sight(body, target + Vector3(0.0, CHEST_Y, 0.0), get_world_3d().direct_space_state)
 	if van_sees and not seen:
 		last_seen = target
 	_van_t -= SLOW_S
@@ -1051,6 +1089,7 @@ func spawn_officer(role: String, at: Variant = null) -> Officer:
 
 
 func _on_officer_knocked(o: Officer) -> void:
+	_sees[o.get_instance_id()] = false       # he sees nothing now, not at his next look
 	add_heat(OFFICER_KO_HEAT, o.global_position, "officer")
 
 
