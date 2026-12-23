@@ -11,6 +11,7 @@ Tạo ra:
   fpt_university_board.png   - bảng tên cổng "TRƯỜNG ĐẠI HỌC FPT - TP. HỒ CHÍ MINH" nền cam chữ trắng
   vietnam_flag.png           - cờ đỏ sao vàng cho cột cờ sân trường
   parking_canopy_roof.png    - mái tôn sóng bãi xe máy
+  canteen_floor_tiles.png    - gạch lát căn tin (W11)
 Chạy:  python generate_campus_textures.py
 """
 import os, math, random
@@ -267,6 +268,35 @@ def make_asphalt_detail():
     save(im, "asphalt_road_hd.png")
 
 
+def make_canteen_floor():
+    """W11 look3: canteen floor, 4 x 4 ceramic tiles of 40 cm (one image = 1.6 m), cream and pale green checker with
+    small corner diamonds, thin grout and a little wear. Its own seed: the older textures do not change."""
+    rng = random.Random(1611)
+    w = 512
+    t = w // 4
+    im = Image.new("RGB", (w, w), (150, 142, 128))
+    d = ImageDraw.Draw(im)
+    for ty in range(4):
+        for tx in range(4):
+            base = (226, 217, 196) if (tx + ty) % 2 == 0 else (150, 176, 160)
+            s = rng.randint(-7, 7)
+            c = tuple(max(0, min(255, v + s)) for v in base)
+            d.rectangle([tx * t + 2, ty * t + 2, tx * t + t - 2, ty * t + t - 2], fill=c)
+            hi = tuple(min(255, v + 12) for v in c)
+            d.line([tx * t + 3, ty * t + 3, tx * t + t - 4, ty * t + 3], fill=hi, width=2)
+            for _ in range(5):   # scuffs
+                x = tx * t + rng.randint(10, t - 26)
+                y = ty * t + rng.randint(10, t - 14)
+                k = tuple(int(v * 0.95) for v in c)
+                d.ellipse([x, y, x + rng.randint(4, 16), y + rng.randint(2, 7)], fill=k)
+    r = 13
+    for ty in range(5):
+        for tx in range(5):
+            cx, cy = tx * t, ty * t
+            d.polygon([(cx - r, cy), (cx, cy - r), (cx + r, cy), (cx, cy + r)], fill=(176, 84, 58))
+    save(im, "canteen_floor_tiles.png")
+
+
 if __name__ == "__main__":
     make_asphalt_detail()
     make_grass_blades()
@@ -276,3 +306,4 @@ if __name__ == "__main__":
     make_normal_map("grass_lawn.png", "grass_lawn_n.png", strength=1.5, blur=1.0)
     make_normal_map("fptu_alpha_facade.png", "fptu_alpha_facade_n.png", strength=3.5, blur=1.2)
     make_normal_map("fptu_courtyard_paving.png", "fptu_courtyard_paving_n.png", strength=2.0, blur=0.8)
+    make_canteen_floor()

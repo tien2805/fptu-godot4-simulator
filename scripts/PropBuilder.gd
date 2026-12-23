@@ -198,6 +198,101 @@ static func bake_into(parent: Node3D, root: Node3D, name: String, pos: Vector3, 
 	return mi
 
 # ===========================================================================
+# VERTEX-COLOUR KIT (W11 look3): many small coloured boxes / cylinders in ONE surface = one draw call
+# ===========================================================================
+## Collects tinted primitives into one mesh: var k := PropBuilder.Tinted.new(); k.box(...); k.commit() -> ArrayMesh with
+## the shared vertex-colour material (tinted_material()). Rotations are Euler angles in radians.
+class Tinted:
+	extends RefCounted
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var idx := PackedInt32Array()
+	var base := Transform3D.IDENTITY        # applied to everything added after it is set
+
+	func add(mesh: PrimitiveMesh, xf: Transform3D, col: Color) -> void:
+		var arr: Array = mesh.get_mesh_arrays()
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var first: int = v.size()
+		var full: Transform3D = base * xf
+		var nb: Basis = full.basis.inverse().transposed()
+		for i: int in range(vs.size()):
+			v.append(full * vs[i])
+			n.append((nb * ns[i]).normalized())
+			c.append(col)
+		for i: int in arr[Mesh.ARRAY_INDEX] as PackedInt32Array:
+			idx.append(first + i)
+
+	func box(pos: Vector3, size: Vector3, col: Color, rot: Vector3 = Vector3.ZERO) -> void:
+		var m := BoxMesh.new()
+		m.size = size
+		add(m, Transform3D(Basis.from_euler(rot), pos), col)
+
+	func cyl(pos: Vector3, r_top: float, r_bot: float, h: float, col: Color, rot: Vector3 = Vector3.ZERO, sides: int = 10) -> void:
+		var m := CylinderMesh.new()
+		m.top_radius = r_top
+		m.bottom_radius = r_bot
+		m.height = h
+		m.radial_segments = sides
+		m.rings = 0
+		add(m, Transform3D(Basis.from_euler(rot), pos), col)
+
+	func ball(pos: Vector3, r: float, col: Color, scale: Vector3 = Vector3.ONE) -> void:
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0
+		m.radial_segments = 10
+		m.rings = 5
+		add(m, Transform3D(Basis.from_scale(scale), pos), col)
+
+	## A bar between two points.
+	func bar(a: Vector3, b: Vector3, r: float, col: Color, sides: int = 6) -> void:
+		var d: Vector3 = b - a
+		if d.length() < 0.001:
+			return
+		var up: Vector3 = d.normalized()
+		var ref: Vector3 = Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+		var x: Vector3 = up.cross(ref).normalized()
+		var m := CylinderMesh.new()
+		m.top_radius = r
+		m.bottom_radius = r
+		m.height = d.length()
+		m.radial_segments = sides
+		m.rings = 0
+		add(m, Transform3D(Basis(x, up, x.cross(up).normalized()), (a + b) * 0.5), col)
+
+	func empty() -> bool:
+		return v.is_empty()
+
+	## Adds the collected parts to `into` (a new mesh by default) as one surface.
+	func commit(into: ArrayMesh = null) -> ArrayMesh:
+		var out: ArrayMesh = into if into != null else ArrayMesh.new()
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = n
+		arr[Mesh.ARRAY_COLOR] = c
+		arr[Mesh.ARRAY_INDEX] = idx
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(out.get_surface_count() - 1, PropBuilder.tinted_material())
+		return out
+
+
+## The one material of every Tinted mesh (cached with the other prop materials, so an art-style change renews it).
+static func tinted_material() -> StandardMaterial3D:
+	var k: String = "tinted_props"
+	if CharacterBuilder._mat_cache.has(k):
+		return CharacterBuilder._mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.8
+	CharacterBuilder._style_mat(m, 0.01)
+	CharacterBuilder._mat_cache[k] = m
+	return m
+
+# ===========================================================================
 # BÁNH XE
 # ===========================================================================
 static func build_wheel(parent: Node3D, pos: Vector3, radius: float = 0.3, width: float = 0.1, spokes: int = 5, rim_color: Color = Color("#C9CED3"), basis: Basis = Basis.IDENTITY) -> Node3D:
@@ -545,8 +640,8 @@ const PALM_H_MIN: float = 8.5
 const PALM_H_MAX: float = 13.0
 const PALM_LEAN_MAX: float = 0.12        # độ nghiêng thân (m ngang / m cao), như look-dev
 const PALM_CURVE: float = 0.45           # độ cong nướng sẵn trong mesh thân: ngọn lệch 0,45 m (cong dần theo t²)
-const PALM_BANDS: int = 5
-const PALM_SIDES: int = 10
+const PALM_BANDS: int = 9        # W11 look3: 5 thick bands -> 9 thin rings on a slimmer trunk
+const PALM_SIDES: int = 6         # 10 -> 6 with the rings: about the same triangles
 const PALM_FRONDS: int = 12
 const PALM_COLLIDER_R: float = 0.28
 const PALM_SINK: float = 0.1             # gốc thân lún 10 cm: mặt đất các cảnh nằm ở y -0,05..0
@@ -602,8 +697,8 @@ static func _palm_trunk_mesh(mats: Dictionary) -> ArrayMesh:
 		var t0: float = float(i) / float(PALM_BANDS)
 		var t1: float = float(i + 1) / float(PALM_BANDS)
 		# bán kính như look-dev: chân khoanh loe rộng hơn ngọn khoanh dưới -> gờ khoanh
-		var rb: float = lerpf(0.26, 0.18, t0)
-		var rt: float = lerpf(0.22, 0.16, t0 + 0.2)
+		var rb: float = lerpf(0.19, 0.12, t0)
+		var rt: float = lerpf(0.165, 0.105, t0 + 0.1)
 		var st: SurfaceTool = sts[i % 2]
 		var c0 := Vector3(PALM_CURVE * t0 * t0, t0, 0.0)
 		var c1 := Vector3(PALM_CURVE * t1 * t1, t1, 0.0)

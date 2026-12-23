@@ -47,6 +47,44 @@ func _local_bounds(inv: Transform3D, poly: PackedVector2Array) -> Rect2:
 	return Rect2(lo, hi - lo)
 
 
+func _check_canteen_hall() -> void:
+	var holder := Node3D.new()
+	get_root().add_child(holder)
+	var root: Node3D = FPTUCampusBuilder.build_authentic_campus(holder, Vector3.ZERO, 0.0, {"colliders": true, "walk_colliders": true, "grass": false})
+	var hall: Node3D = root.get_node_or_null("CanteenHall") as Node3D
+	if not _check(hall != null, "the open world has a furnished canteen hall"):
+		root.free()
+		return
+	_check(hall.position.is_equal_approx(FPTUCampusBuilder.canteen_center()), "the hall sits on canteen_center()")
+	var surfaces: int = 0
+	for mi: MeshInstance3D in hall.find_children("*", "MeshInstance3D", true, false):
+		surfaces += mi.mesh.get_surface_count()
+	_check(surfaces <= 3, "hall furniture is merged: at most 3 surfaces (got %d)" % surfaces)
+	_check(hall.find_children("*", "OmniLight3D", true, false).size() <= 2, "at most two lights in the hall")
+	# every collider of the campus near the hall, against the spots people stand on (cô Tư, the player, the dog, the hotspot)
+	var cc: Vector3 = FPTUCampusBuilder.canteen_center()
+	for spot: Vector3 in [Vector3(0.0, 0.0, -6.2), Vector3(0.0, 0.0, 2.0), Vector3.ZERO, Vector3(-6.0, 0.0, 0.0), Vector3(6.6, 0.0, -4.7), Vector3(-6.6, 0.0, -4.7)]:
+		var hit: String = ""
+		for cs: CollisionShape3D in root.find_children("*", "CollisionShape3D", true, false):
+			var box: BoxShape3D = cs.shape as BoxShape3D
+			if box == null:
+				continue
+			var xf: Transform3D = cs.transform
+			var up: Node = cs.get_parent()
+			while up is Node3D and up != root:
+				xf = (up as Node3D).transform * xf
+				up = up.get_parent()
+			var l: Vector3 = xf.affine_inverse() * (cc + spot + Vector3(0.0, 1.0, 0.0))
+			if absf(l.x) < box.size.x * 0.5 + 0.3 and absf(l.z) < box.size.z * 0.5 + 0.3 and absf(l.y) < box.size.y * 0.5:
+				hit = "%s %s" % [xf.origin - cc, box.size]
+		_check(hit == "", "the hall is free at %s (box %s)" % [spot, hit])
+	root.free()
+	# without walk_colliders (Màn 1, Màn 5's own hall) nothing is added
+	var plain: Node3D = FPTUCampusBuilder.build_authentic_campus(holder, Vector3.ZERO, 0.0, {"colliders": true, "grass": false})
+	_check(plain.get_node_or_null("CanteenHall") == null, "only the open world gets the hall")
+	holder.free()
+
+
 func _initialize() -> void:
 	_run()
 	if _failed:
@@ -148,6 +186,9 @@ func _run() -> void:
 	# 6. Fallback without map data
 	var xf2: Transform3D = FPTUCampusBuilder.real_plot_transform_from(FPTUCampusBuilder.REAL_MAIN_GATE_XZ)
 	_check(xf2.origin.distance_to(xf.origin) < 0.5, "fallback constants reproduce the data-driven transform")
+
+	# 7. W11 look3: the open world's canteen hall, furnished, cheap, and free where the mischief and the hotspot stand
+	_check_canteen_hall()
 
 	if not _failed:
 		print("✅ SUCCESS: CAMPUS V8 ON THE REAL PLOT OK (corners < %.0f m, gate %.2f m, courtyard %.0fx%.0f m)" % [CORNER_TOL, dg, court.size.x, court.size.y])
