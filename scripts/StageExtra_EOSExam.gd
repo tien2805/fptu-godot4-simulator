@@ -164,13 +164,13 @@ var story_rec: CineReplayRecorder
 var story_finishing: bool = false
 var mr_t: Node3D
 ## Wave 2 (plan 2026-10-29-w2-early.md Task 3, master plan Q4b): the planted glasses glint, story only. At GLINT_AT s of
-## the exam the protagonist's bag by the front desk glints red: a slow push-in (GLINT_PUSH_S; the exam clock, the class
+## the exam the protagonist's bag on the floor beside Mr.T glints red: a slow push-in (GLINT_PUSH_S; the exam clock, the class
 ## and the keys frozen) with the dun-dun-duun sting, held GLINT_HOLD_S, then back to the camera that was on. Once.
 const GLINT_AT: float = 38.0
 const GLINT_PUSH_S: float = 2.2
 const GLINT_HOLD_S: float = 0.8
 const GLINT_FOV: float = 30.0
-const BAG_POS := Vector3(4.35, 0.0, 3.55)
+const BAG_POS := Vector3(5.3, 0.0, 1.6)      # on the free floor beside Mr.T, between the second and the third row
 var glint_state: String = ""            # "" | "push" | "done"
 var glint_t: float = 0.0
 var glint_cam: Camera3D
@@ -354,7 +354,7 @@ func _reset_story() -> void:
 	glint_t = 0.0
 
 
-## The protagonist's backpack on the floor by the front desk, the planted smart glasses peeking out, a hidden red glint.
+## The protagonist's backpack on the floor beside Mr.T, the planted smart glasses peeking out, a hidden red glint.
 func _build_bag() -> void:
 	bag = CineFX.build_prop("backpack")
 	bag.name = "HeroBag"
@@ -372,6 +372,14 @@ func _build_bag() -> void:
 	glint_star.mesh = qm
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(1.0, 0.15, 0.1)
+	var soft := GradientTexture2D.new()         # a round glow; the bare quad was a flat red square
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(0.5, 0.0)
+	soft.gradient = Gradient.new()
+	soft.gradient.set_color(0, Color.WHITE)
+	soft.gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	m.albedo_texture = soft
 	m.emission_enabled = true
 	m.emission = Color(1.0, 0.1, 0.05)
 	m.emission_energy_multiplier = 4.0
@@ -425,7 +433,8 @@ func _tick_glint(delta: float) -> void:
 	var look: Vector3 = _bag_top()
 	var away: Vector3 = glint_from.origin - look
 	away.y = 0.0
-	away = away.normalized() if away.length_squared() > 0.01 else Vector3(0.0, 0.0, -1.0)
+	away = away.normalized() if away.length_squared() > 0.01 else Vector3(-1.0, 0.0, 0.0)
+	away = Vector3(-1.0, 0.0, clampf(away.z, -0.3, 0.3)).normalized()   # from the open aisle, never past Mr.T or a student
 	var close: Vector3 = look + away * 1.25 + Vector3(0.0, 0.45, 0.0)
 	var pos: Vector3 = glint_from.origin.lerp(close, e)
 	var aim: Vector3 = (glint_from.origin - glint_from.basis.z * 4.0).lerp(look, minf(1.0, e * 2.5))   # the view swings onto the bag first
