@@ -198,6 +198,7 @@ var _shown_s: int = -1
 var _bracing: bool = false
 var _mop_t: float = 0.0                 # still mopping up a spill
 var _cam_ray: PhysicsRayQueryParameters3D
+var _held: Array[int] = []               # the digits down now (TypingCore.digit_key)
 var _warned: bool = false                # the red zone's beep was given
 ## A bot's keys instead of the keyboard: {"dir": Vector3, "careful": bool, "brace": bool} ({} = the keyboard).
 var bot: Dictionary = {}
@@ -957,21 +958,21 @@ func _refresh_mission() -> void:
 # INPUT
 # ===========================================================================
 func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	var digit: int = TypingCore.digit_key(event, _held)
 	if is_stage_ended:
 		return
-	if event is InputEventKey and event.is_pressed() and not event.is_echo():
+	if digit >= 0:
+		_number(digit)
+		return
+	if event.is_pressed() and not event.is_echo():
 		if phase == Phase.SHOP:
 			_shop_key(event.physical_keycode)
 			return
 		match event.physical_keycode:
 			KEY_E:
 				_interact()
-			KEY_1, KEY_KP_1:
-				_number(0)
-			KEY_2, KEY_KP_2:
-				_number(1)
-			KEY_3, KEY_KP_3:
-				_number(2)
 
 
 ## [1] [2] [3]: one of the three trays while they are on the counter, else the ticket on the board.

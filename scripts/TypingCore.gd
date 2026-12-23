@@ -96,6 +96,25 @@ static func twins(pool: Array, b: Dictionary, lanes: Array, alive: Callable) -> 
 	return out
 
 
+## Which of [1] [2] [3] a key event means (0 to 2; -1 = none of them, or nothing new). Read by the key's place on the
+## keyboard (top row or keypad), not by its letter. A Vietnamese input tool may swallow the press (VNI: [E] [1] = é) but
+## not the release, so a release without a press counts as the press. `held`: the digits down now, kept by the caller.
+static func digit_key(event: InputEventKey, held: Array[int]) -> int:
+	var i: int = [KEY_1, KEY_2, KEY_3].find(event.physical_keycode)
+	if i < 0:
+		i = [KEY_KP_1, KEY_KP_2, KEY_KP_3].find(event.physical_keycode)
+	if i < 0 or event.is_echo():
+		return -1
+	if event.is_pressed():
+		if not held.has(i):
+			held.append(i)
+		return i
+	if held.has(i):
+		held.erase(i)
+		return -1
+	return i
+
+
 static func is_token(word: String) -> bool:
 	return word in TOKENS
 

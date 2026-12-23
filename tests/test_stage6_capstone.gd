@@ -71,6 +71,7 @@ func _run() -> void:
 	_levels()
 	_cards()
 	_half_word()
+	_digit_keys()
 	_tokens()
 	_phone_and_git()
 	_call_dropped()
@@ -191,6 +192,26 @@ func _half_word() -> void:
 		_check((st.get("cards") as Array) == [id] and st.get("typed") == "dea" and int(st.get("typos")) == 0 and int(st.get("combo")) == 10, "\"dea\" typed, [2] %s takes the card, no typo" % where)
 		_type("dlock")
 		_check(bool(w["dead"]), "the half typed word is finished after the pick %s" % where)
+
+
+## [1] [2] [3] by the key's place: the letter does not matter, and a release without a press counts (an input tool
+## swallowed the press). A normal press and release count once.
+func _digit_keys() -> void:
+	var held: Array[int] = []
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_KP_2
+	ev.keycode = KEY_UNKNOWN
+	ev.unicode = 233
+	ev.pressed = true
+	_check(TypingCore.digit_key(ev, held) == 1, "the keypad's 2, whatever letter comes with it")
+	ev.pressed = false
+	_check(TypingCore.digit_key(ev, held) == -1 and TypingCore.digit_key(ev, held) == 1, "a release after its press is nothing, one without is the press")
+	_fight(2)
+	st.set("hand", ["review", "extension", "pair"] as Array[String])
+	st.get("_held").clear()
+	ev.physical_keycode = KEY_3
+	st.call("_unhandled_input", ev)
+	_check((st.get("cards") as Array) == ["pair"], "a swallowed [3] still takes the third card")
 
 
 func _tokens() -> void:

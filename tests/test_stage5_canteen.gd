@@ -56,6 +56,7 @@ func _run() -> void:
 	_notes_and_stack()
 	_tickets()
 	_shop()
+	_digit_keys()
 	await _keys()
 	await _bot_runs()
 	StageShell.force_level = 0
@@ -262,6 +263,18 @@ func _shop() -> void:
 	Progress.path = TmpUser.file("s5_free.cfg")
 	st.call("_pack_lunch")
 	_check(Buffs.bag_free() == 3, "free play puts nothing in the bag")
+
+
+## [1] [2] [3] as key events: a press, the keypad, a release whose press an input tool swallowed (VNI: [E] [1] = é).
+func _digit_keys() -> void:
+	_level(1, 8)
+	var board: Array = st.get("board")
+	for c: Array in [[KEY_2, true, 1], [KEY_2, false, 1], [KEY_KP_3, true, 2], [KEY_KP_3, false, 2], [KEY_1, false, 0]]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = c[0]
+		ev.pressed = c[1]
+		st.call("_unhandled_input", ev)
+		_check(is_same(st.get("picked"), board[int(c[2])]), "key %d (%s) leaves ticket %d chosen" % [c[0], "down" if c[1] else "up", int(c[2]) + 1])
 
 
 func _press(code: int, down: bool) -> void:

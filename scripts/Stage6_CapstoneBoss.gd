@@ -158,6 +158,7 @@ var mem_right: int = 0
 var mem_asked: int = 0
 var enter_mute: float = 0.0
 var _token_told: bool = false
+var _held: Array[int] = []               # the digits down now (TypingCore.digit_key)
 var _after_mem: Callable = Callable()
 var _fireworks: Array[Node] = []
 
@@ -706,9 +707,14 @@ func _mult() -> int:
 # INPUT
 # ===========================================================================
 func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	var pick: int = TypingCore.digit_key(event, _held)
 	if state == State.WIN or state == State.LOSE or state == State.INTRO:
 		return
-	if not (event is InputEventKey and event.is_pressed()):
+	if not event.is_pressed():
+		if pick >= 0 and not hand.is_empty() and _digit_picks(pick):
+			_pick_card(pick)                   # an input tool swallowed the press
 		return
 	var key: int = event.physical_keycode
 	if state == State.GIT:
@@ -726,13 +732,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_memory_key(key, event.unicode)
 		get_viewport().set_input_as_handled()
 		return
-	if not hand.is_empty():
-		var pick: int = [KEY_1, KEY_2, KEY_3].find(key)
-		if pick < 0:
-			pick = [KEY_KP_1, KEY_KP_2, KEY_KP_3].find(key)
-		if pick >= 0 and _digit_picks(pick):
-			_pick_card(pick)                   # a half typed word stays
-			return
+	if pick >= 0 and not hand.is_empty() and _digit_picks(pick):
+		_pick_card(pick)                       # a half typed word stays
+		return
 	if card_pause > 0.0:
 		return                             # the fight stands still: a word half typed waits, nothing counts as a typo
 	match key:
