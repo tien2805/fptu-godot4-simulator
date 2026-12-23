@@ -21,6 +21,10 @@ class StubRoam:
 	var night_roads: NightRoads = null
 	var tod_label: Label = Label.new()
 	var mission: bool = false
+	var hint: String = ""
+
+	func flash_hint(t: String) -> void:
+		hint = t
 
 	func story_mission_active() -> bool:
 		return mission
@@ -129,6 +133,7 @@ func _a_b() -> void:
 	_check(env.fog_depth_end <= 320.0, "fog to about 300 m")
 	_check(float(SkyDome.sky_of(roam).get_shader_parameter(&"overcast")) == 1.0, "a closed sky")
 	_check(roam.tod_label.text.begins_with("Đêm mưa"), "label: " + roam.tod_label.text)
+	_check(roam.hint.begins_with("Đêm mưa"), "the key strip says it too (the chip is hidden in Xavalo City)")
 	var nr: NightRoads = roam.night_roads
 	_check(rain.streaks.multimesh.instance_count >= nr.lamp_count() and nr.lamp_count() > 50, "%d streaks for %d lamps" % [rain.streaks.multimesh.instance_count, nr.lamp_count()])
 	var n: int = rain.puddles.multimesh.instance_count

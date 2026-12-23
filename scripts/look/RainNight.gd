@@ -84,6 +84,8 @@ static func cycle_step(r: Node) -> bool:
 	LookFade.cross(r)
 	n.wanted_free = true
 	n.refresh()
+	if n.active and r.has_method("flash_hint"):
+		r.call("flash_hint", LABEL)          # Xavalo City hides the clock chip (tod_label): the key strip says it
 	return true
 
 
