@@ -237,7 +237,7 @@ func _itch() -> void:
 	_check(a.state != Pedestrian.State.REACT, "nothing before it lands")
 	_go(0.4)
 	_check(a.state == Pedestrian.State.REACT and a.react_left >= 4.9 and CharacterBuilder.get_animator(a.model).get("clip") == "scratch", "it lands 8 m ahead: the pedestrian 1.5 m away scratches 5 s")
-	_check(far.state != Pedestrian.State.REACT, "not the one 4 m away")
+	_check(CharacterBuilder.get_animator(far.model).get("clip") != "scratch" and tools.itched == 2, "not the one 4 m away (he may tell him off for it: %s)" % far.react_kind)
 	_check(o.state == Officer.State.STUNNED and is_equal_approx(o.ko_left, 5.0) and not o.sees_player and not o.can_catch(), "the officer scratches and drops the chase")
 	o.sees_player = true
 	_go(0.2)
@@ -279,8 +279,9 @@ func _blower() -> void:
 	_check(tools.jet == "toy.blower", "no cooldown")
 	_go(0.3)
 	_check(is_equal_approx(wanted.heat, 1.0), "1 heat per 3 s of blowing at somebody (%.1f)" % wanted.heat)
-	_go(3.0)
+	_go(2.0)
 	_check(is_equal_approx(wanted.heat, 1.0), "then not before the next 3 s")
+	_go(1.0)
 	for i: int in 10:
 		await process_frame
 	_go(46.0)

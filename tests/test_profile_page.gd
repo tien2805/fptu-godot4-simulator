@@ -164,6 +164,9 @@ static func register_static() -> void:
 	for g: Array in [["dish", ShopHost.DISH_TOTAL], ["garage", ShopHost.GARAGE_TOTAL], ["stop", ShopHost.STOP_TOTAL]]:
 		for i: int in int(g[1]):
 			Progress.mark(String(g[0]), "t%02d" % i)
+	for g: Array in ShopHost.OWN_GROUPS:   # w11-shops2's groups (clothes, accessories, the room's things): everything bought
+		for own: String in ShopHost.own_ids(String(g[0])):
+			Progress.unlock(own, true)
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned

@@ -20,6 +20,9 @@
 #     runs, the start line "Đang có: ..." for Buffs.LINE_S.
 #   - VèoBus (BusStops, a child), the garage's looks on the free-roam bike (Garage.apply_looks), the completion groups
 #     "dish" (13), "garage" (9) and "stop" (33), their lists, and the bag section of the "Hồ sơ" page.
+#   - Wave 11 (stream shops2): "Shop Đồ Si Tuyển" and its fitting booth (Outfits; the booth's [E] stays while wanted, for
+#     "Thay đồ cắt đuôi"), "Sạp Đồ Chơi Ba Trợn" (PrankTools.shop_rows), the groups "outfit" (8), "hat" (6) and "room"
+#     (16, DecorShop), and keepout(): the discs StreetLayer leaves free for the three new fronts.
 # Every system here runs at 4 Hz or on a signal; nothing is allocated per frame. No autoload identifiers here.
 class_name ShopHost
 extends Node
@@ -38,10 +41,14 @@ const BLIP_M: float = 140.0
 const STOP_BLIP_M: float = 90.0
 const EAT_S: float = 1.5
 const AWAY_M: float = 7.0
+const KEEP: Dictionary = {"si_tuyen": Vector2(3030.9, -391.6), "fitting_booth": Vector2(3560.8, -234.5), "ba_tron": Vector2(1955.5, -79.5)}
+const KEEP_R: float = 4.5
 const DISH_TOTAL: int = 13
 const GARAGE_TOTAL: int = 9
 const STOP_TOTAL: int = 33
 const GROUP_ORDER: Array = [["dish", "Thực đơn", 70], ["garage", "Tiệm sửa xe", 71], ["stop", "Trạm VèoBus", 72]]
+## w11-shops2: what is owned of the clothes, the accessories and the room's things (counted by their unlocks).
+const OWN_GROUPS: Array = [["outfit", "Quần áo", 73], ["hat", "Phụ kiện", 74], ["room", "Đồ trang trí phòng", 75]]
 const T_FOOD_USE: String = "Ghé %s"
 const T_GARAGE_USE: String = "Vào %s"
 const T_BOOTH_USE: String = "Vào phòng thử đồ"
@@ -116,10 +123,35 @@ static func register_groups() -> void:
 	for g: Array in GROUP_ORDER:
 		var total: int = DISH_TOTAL if g[0] == "dish" else (GARAGE_TOTAL if g[0] == "garage" else STOP_TOTAL)
 		Progress.register_group(String(g[0]), String(g[1]), total, int(g[2]))
+	for o: Array in OWN_GROUPS:
+		var ids: Array[String] = own_ids(String(o[0]))
+		Progress.register_group(String(o[0]), String(o[1]), ids.size(), int(o[2]), ShopHost.count_own.bind(String(o[0])))
 	ProfilePage.set_detail("dish", ShopHost.dish_list)
 	ProfilePage.set_detail("garage", ShopHost.garage_list)
 	ProfilePage.add_section(40, Buffs.bag_section)
 	Garage.register_levels()
+
+
+## The ids for sale of an OWN_GROUPS group (the milestone's coat is a gift, not counted).
+static func own_ids(group: String) -> Array[String]:
+	return DecorShop.ids() if group == "room" else Outfits.sold(group)
+
+
+static func count_own(group: String) -> int:
+	var n: int = 0
+	for id: String in own_ids(group):
+		if Progress.has(id):
+			n += 1
+	return n
+
+
+## StreetLayer.KEEPOUT_SCRIPTS: [centre, radius] of the ground the three Wave 11 fronts and their customers stand on
+## (KEEP: where place_all puts them; tests/test_shops.gd holds the table to it).
+static func keepout(_m: MapData) -> Array:
+	var out: Array = []
+	for id: String in KEEP:
+		out.append([KEEP[id], KEEP_R])
+	return out
 
 
 func _setup() -> void:
@@ -746,6 +778,15 @@ func shot_stand(place_id: String) -> void:
 		return
 	var d: Vector3 = (s["pos"] as Vector3) - (s["front"] as Vector3)
 	(pl as Node3D).call("teleport", (s["front"] as Vector3) + Vector3(0.0, 0.1, 0.0), atan2(-d.x, -d.z))
+
+
+## Shots: dresses the hero (the shot tool's throwaway profile). "" = his own.
+func shot_wear(outfit: String, hat: String) -> void:
+	for id: String in [outfit, hat]:
+		if id != "":
+			Progress.unlock(id, true)
+	Outfits.wear(Outfits.SLOT, outfit, roam)
+	Outfits.wear(Outfits.HAT_SLOT, hat, roam)
 
 
 ## The rows of a food place.

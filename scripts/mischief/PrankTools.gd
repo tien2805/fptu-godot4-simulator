@@ -720,6 +720,26 @@ static func _toy_stream(id: String) -> AudioStreamWAV:
 	return w
 
 
+## Shots: owns the tool (the shot tool's throwaway profile), puts the two nearest walkers and a guard in front of him and
+## uses it.
+func shot(id: String, dist: float = 3.0) -> bool:
+	Progress.unlock(id, true)
+	var pl: Node3D = book.player()
+	var dir: Vector3 = EmoteEffects.facing(pl)
+	var side := Vector3(-dir.z, 0.0, dir.x)
+	var k: int = 0
+	for ped: Pedestrian in PrankReactions.near_peds(book, pl.global_position, 60.0, 2, false):
+		ped.global_position = pl.global_position + dir * (dist + 0.5 * float(k)) + side * (0.45 - 0.9 * float(k))
+		k += 1
+	var w: WantedDirector = book.wanted()
+	if w and w.officers().is_empty():
+		var off: Officer = w.spawn_officer("guard", pl.global_position + dir * (dist + 1.2))
+		if off:
+			k += 1
+	print("  toy %s: %d in front" % [id, k])
+	return use(id)
+
+
 # --- the stall
 ## The rows of "Sạp Đồ Chơi Ba Trợn" (ShopUI): the tools with a price.
 static func shop_rows() -> Array[Dictionary]:

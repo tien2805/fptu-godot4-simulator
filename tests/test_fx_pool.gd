@@ -40,7 +40,7 @@ func _on_frame() -> void:
 		if not part.call():
 			return
 	done = true
-	print("SUCCESS: FX pool: 11 kinds, budgets held, oldest reused, no allocation per spawn, continuous kinds stop on time")
+	print("SUCCESS: FX pool: 15 kinds, budgets held, oldest reused, no allocation per spawn, continuous kinds stop on time")
 	quit(0)
 
 

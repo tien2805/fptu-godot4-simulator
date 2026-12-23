@@ -337,6 +337,13 @@ func _world() -> void:
 	_check(road_ok, "every stall faces a road it can see (no wall between)")
 	print("  moved from the anchors: ", ", ".join(moved))
 	_check(floor_ok, "every customer spot is free floor")
+	for kid: String in ShopHost.KEEP:
+		var ks: Vector3 = spots[kid]["pos"]
+		var kf: Vector3 = spots[kid]["front"]
+		var kc: Vector2 = ShopHost.KEEP[kid]
+		_check(kc.distance_to(Vector2(ks.x, ks.z)) < 1.0 and kc.distance_to(Vector2(kf.x, kf.z)) < ShopHost.KEEP_R,
+			"keepout() covers %s and its customer (stands at %.1f, %.1f)" % [kid, ks.x, ks.z])
+	_check(ShopHost.keepout(null).size() == 3, "three discs for StreetLayer")
 	_check(cine_ok, "every place is 45 m or more from the baked cinematic points and outside BE6's keep-clear")
 	_check(gap_ok, "the places stand apart")
 	var signs_ok: bool = true
