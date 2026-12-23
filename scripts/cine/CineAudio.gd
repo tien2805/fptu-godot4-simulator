@@ -14,6 +14,13 @@ const MUSIC_DIR: String = "user://music/"
 static var test_music_dir: String = ""
 const SFX_DIR: String = "user://sfx/"
 const SR: int = 22050
+## Wave 11 (spec 15.9): the rate of the cues that need the top octave (shots, glass, the whistle, cicadas). Every helper
+## takes its rate as an optional last argument.
+const SR_HI: int = 44100
+## Every tone and noise lets go over this long, so a cue that is cut before it died away does not click.
+const RELEASE_S: float = 0.003
+## _to_wav's soft clip: samples below this level pass untouched (see soft_clip).
+const CLIP_KNEE: float = 0.8
 const FADE_OUT: float = 0.5
 const SFX_CUES: Array[String] = ["impact_light", "impact_medium", "impact_heavy", "whoosh_down", "freeze_tick", "crate_smash",
 	"body_fall", "slide_whistle", "groan", "phone_buzz", "engine_roar", "neck_crack", "helmet_clonk",
@@ -170,22 +177,22 @@ static func music_gain(r: float, length: float, stream_len: float) -> float:
 # Synthesis helpers
 # ---------------------------------------------------------------------------
 ## Shared with Phase W (called by name from its scripts): signature frozen, do not rename.
-static func _tone(dur: float, f0: float, f1: float, amp: float, decay: float) -> PackedFloat32Array:
-	var n: int = int(dur * SR)
+static func _tone(dur: float, f0: float, f1: float, amp: float, decay: float, sr: int = SR) -> PackedFloat32Array:
+	var n: int = int(dur * sr)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var ph: float = 0.0
 	for i: int in n:
-		var t: float = float(i) / SR
+		var t: float = float(i) / sr
 		var f: float = lerpf(f0, f1, t / dur)
-		ph += TAU * f / SR
+		ph += TAU * f / sr
 		out[i] = sin(ph) * amp * exp(-decay * t)
-	return out
+	return _release(out, RELEASE_S, sr)
 
 
 ## Shared with Phase W (called by name from its scripts): signature frozen, do not rename.
-static func _noise(dur: float, amp: float, decay: float, rng_seed: int, lp: float = 0.0) -> PackedFloat32Array:
-	var n: int = int(dur * SR)
+static func _noise(dur: float, amp: float, decay: float, rng_seed: int, lp: float = 0.0, sr: int = SR) -> PackedFloat32Array:
+	var n: int = int(dur * sr)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var rng := RandomNumberGenerator.new()
@@ -194,27 +201,137 @@ static func _noise(dur: float, amp: float, decay: float, rng_seed: int, lp: floa
 	for i: int in n:
 		var v: float = rng.randf_range(-1.0, 1.0)
 		prev = lerpf(v, prev, lp)
-		out[i] = prev * amp * exp(-decay * float(i) / SR)
-	return out
+		out[i] = prev * amp * exp(-decay * float(i) / sr)
+	return _release(out, RELEASE_S, sr)
+
+
+## The last `secs` of a buffer (a quarter of it at most) faded to 0, in place.
+static func _release(buf: PackedFloat32Array, secs: float, sr: int = SR) -> PackedFloat32Array:
+	var n: int = mini(int(secs * sr), buf.size() / 4)
+	for i: int in n:
+		buf[buf.size() - 1 - i] *= float(i) / float(n)
+	return buf
+
+
+## A beep's envelope, in place: it fades in over `attack` s and out over `release` s.
+static func _env(buf: PackedFloat32Array, attack: float, release: float, sr: int = SR) -> PackedFloat32Array:
+	var n: int = mini(int(attack * sr), buf.size() / 4)
+	for i: int in n:
+		buf[i] *= float(i) / float(n)
+	return _release(buf, release, sr)
+
+
+## Scales a buffer to a peak, in place.
+static func _level(buf: PackedFloat32Array, peak: float) -> PackedFloat32Array:
+	var m: float = 0.0
+	for v: float in buf:
+		m = maxf(m, absf(v))
+	if m > 0.000001:
+		var g: float = peak / m
+		for i: int in buf.size():
+			buf[i] *= g
+	return buf
+
+
+## Air (spec 15.9): white noise through a band-pass whose centre glides f0 -> f_mid -> f1 (Hz; f_mid at the loudest
+## moment), under one sine-shaped swell that peaks at `at` (0..1 of the length). `width` is the band's width against its
+## centre (0.4 a thin blade, 1.4 a flapping sandal). Silent at both ends.
+static func _whoosh(dur: float, f0: float, f_mid: float, f1: float, width: float, peak: float, rng_seed: int, at: float = 0.5, sr: int = SR) -> PackedFloat32Array:
+	var n: int = int(dur * sr)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed
+	var bend: float = log(0.5) / log(clampf(at, 0.05, 0.95))   # u^bend is 0.5 at the peak: one sine over the whole length
+	var low: float = 0.0
+	var band: float = 0.0
+	var k: float = 0.0
+	for i: int in n:
+		var w: float = pow(float(i) / float(n), bend)
+		if i % 16 == 0:   # the filter follows the glide in steps of 16 samples
+			var fc: float = f0 * pow(f_mid / f0, w * 2.0) if w < 0.5 else f_mid * pow(f1 / f_mid, w * 2.0 - 1.0)
+			k = 2.0 * sin(PI * minf(fc, sr / 6.5) / sr)
+		band += k * (rng.randf_range(-1.0, 1.0) - low - width * band)
+		low += k * band
+		out[i] = band * sin(PI * w)
+	return _level(out, peak)
+
+
+## A gunshot in three layers at SR_HI (spec 15.9): a 3 ms crack; a body falling from 180 to 60 Hz (times kf); a tail of
+## noise in a band around tail_hz, dying at tail_decay, with two early echoes off the houses at echo_s and 1.9 x echo_s.
+## Peaks a little over full scale on purpose: _to_wav's soft clip rounds it.
+static func _shot(dur: float, body: float, body_decay: float, tail: float, tail_hz: float, tail_decay: float, echo_s: float, rng_seed: int, kf: float = 1.0) -> PackedFloat32Array:
+	var sr: int = SR_HI
+	var n: int = int(dur * sr)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed
+	var crack_n: int = int(0.003 * sr)
+	var prev: float = 0.0
+	var low: float = 0.0
+	var band: float = 0.0
+	var k: float = 2.0 * sin(PI * tail_hz * kf / sr)
+	var ph: float = 0.0
+	for i: int in n:
+		var t: float = float(i) / sr
+		var x: float = rng.randf_range(-1.0, 1.0)
+		band += k * (x - low - 0.9 * band)
+		low += k * band
+		ph += TAU * (60.0 + 120.0 * exp(-t * 13.0)) * kf / sr
+		var v: float = sin(ph) * body * exp(-t * body_decay) * minf(1.0, t / 0.001) + band * tail * exp(-t * tail_decay)
+		if i < crack_n:
+			v += (x - prev) * 0.95 * (1.0 - float(i) / float(crack_n))   # differenced noise: only the bright half
+		prev = x
+		out[i] = v
+	var dry: PackedFloat32Array = out.duplicate()
+	for e: int in 2:
+		var o: int = int(echo_s * (1.0 if e == 0 else 1.9) * sr)
+		var g: float = 0.34 if e == 0 else 0.2
+		var a: float = 0.55 if e == 0 else 0.7    # each echo a little duller
+		var lp: float = 0.0
+		for j: int in range(o, n):
+			lp = lerpf(dry[j - o], lp, a)
+			out[j] += lp * g
+	return _release(out, dur * 0.15, sr)
 
 
 ## Shared with Phase W (called by name from its scripts): signature frozen, do not rename.
-static func _paste(buf: PackedFloat32Array, voice: PackedFloat32Array, at: float, gain: float) -> void:
-	var o: int = int(at * SR)
+static func _paste(buf: PackedFloat32Array, voice: PackedFloat32Array, at: float, gain: float, sr: int = SR) -> void:
+	var o: int = int(at * sr)
 	var n: int = mini(voice.size(), buf.size() - o)
 	for i: int in range(maxi(0, -o), n):
 		buf[o + i] += voice[i] * gain
 
 
-## Shared with Phase W (called by name from its scripts): signature frozen, do not rename.
-static func _to_wav(buf: PackedFloat32Array) -> AudioStreamWAV:
+## Wave 11 (spec 15.9): one sample of the soft clip: untouched up to CLIP_KNEE, above it x / (1 + x) over the room that is
+## left, so a peak bends over and never reaches 1 (a clamp cut it flat: a harsh buzz). The knee keeps every quiet part at
+## the level it had: the bare curve scaled back to the peak would lift it by up to 6 dB.
+static func soft_clip(x: float) -> float:
+	var a: float = absf(x)
+	if a <= CLIP_KNEE:
+		return x
+	var u: float = (a - CLIP_KNEE) / (1.0 - CLIP_KNEE)
+	return signf(x) * (CLIP_KNEE + (1.0 - CLIP_KNEE) * u / (1.0 + u))
+
+
+## Shared with Phase W (called by name from its scripts): do not rename (the rate is optional). A buffer that stays within
+## full scale is written as it is; one that goes over is soft-clipped.
+static func _to_wav(buf: PackedFloat32Array, sr: int = SR) -> AudioStreamWAV:
+	var peak: float = 0.0
+	for v: float in buf:
+		peak = maxf(peak, absf(v))
 	var data := PackedByteArray()
 	data.resize(buf.size() * 2)
-	for i: int in buf.size():
-		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32000.0))
+	if peak > 1.0:
+		for i: int in buf.size():
+			data.encode_s16(i * 2, int(soft_clip(buf[i]) * 32000.0))
+	else:
+		for i2: int in buf.size():
+			data.encode_s16(i2 * 2, int(buf[i2] * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = SR
+	w.mix_rate = sr
 	w.stereo = false
 	w.data = data
 	return w
@@ -258,7 +375,7 @@ static func _synth_sfx(cue: String) -> AudioStreamWAV:
 		"impact_heavy":
 			return _to_wav(_mix([_noise(0.25, 0.8, 16.0, 3, 0.5), _tone(0.5, 110.0, 38.0, 0.9, 6.0)]))
 		"whoosh_down":
-			return _to_wav(_noise(0.45, 0.4, 4.0, 4, 0.85))
+			return _to_wav(_whoosh(0.45, 1200.0, 750.0, 260.0, 0.8, 0.15, 4, 0.3))
 		"freeze_tick":
 			return _to_wav(_tone(0.06, 2600.0, 2300.0, 0.4, 50.0))
 		"crate_smash":
@@ -274,7 +391,7 @@ static func _synth_sfx(cue: String) -> AudioStreamWAV:
 			gap.resize(int(0.1 * SR))
 			var b := PackedFloat32Array()
 			for i: int in 2:
-				b.append_array(_tone(0.18, 175.0, 175.0, 0.5, 0.0))
+				b.append_array(_env(_tone(0.18, 175.0, 175.0, 0.5, 0.0), 0.004, 0.012))
 				b.append_array(gap)
 			return _to_wav(b)
 		"engine_roar":
@@ -349,7 +466,8 @@ static func _synth_sfx(cue: String) -> AudioStreamWAV:
 				_paste(kb, _mix([_noise(0.02, 0.5, 160.0, 30 + k2, 0.1), _tone(0.02, 2400.0 + 90.0 * (k2 % 4), 2000.0, 0.15, 150.0)]), 0.075 * k2 + 0.012 * (k2 % 3), 1.0)
 			return _to_wav(kb)
 		"glass_crack":  # a mirror cracking: bright noise tick, high ringing shards
-			return _to_wav(_mix([_noise(0.12, 0.7, 30.0, 22, 0.0), _tone(0.5, 3100.0, 2900.0, 0.18, 8.0), _tone(0.5, 4300.0, 4100.0, 0.12, 9.0)]))
+			return _to_wav(_mix([_noise(0.12, 0.7, 30.0, 22, 0.0, SR_HI), _tone(0.5, 3100.0, 2900.0, 0.18, 8.0, SR_HI), _tone(0.5, 4300.0, 4100.0, 0.12, 9.0, SR_HI),
+				_tone(0.35, 6900.0, 6700.0, 0.09, 14.0, SR_HI), _tone(0.2, 10300.0, 10100.0, 0.06, 24.0, SR_HI)]), SR_HI)
 		"sword_clang":  # steel on steel (or on a wooden staff): a ringing strike
 			return _to_wav(_mix([_tone(0.8, 1650.0, 1600.0, 0.35, 4.0), _tone(0.8, 2470.0, 2430.0, 0.2, 5.0), _noise(0.05, 0.6, 80.0, 23, 0.1)]))
 		"blade_snap":   # the cheap katana snapping: a sharp crack and a falling ping
@@ -407,7 +525,7 @@ static func _square(dur: float, f: float, amp: float) -> PackedFloat32Array:
 	for i: int in n:
 		var t: float = float(i) / SR
 		out[i] = (1.0 if fmod(t * f, 1.0) < 0.5 else -1.0) * amp * (1.0 - t / dur)
-	return out
+	return _env(out, 0.002, 0.004)
 
 
 ## Distant motorbike engines revving up: two detuned pulsing low voices (firing rate rising) plus filtered noise, faded in

@@ -8,8 +8,9 @@
 # notes. Wave 8: every slot plays at CineAudio.slot_gain_db (the levelling table to -14 LUFS plus SLOT_DB, the trims
 # meant on purpose: mission_canteen -6 dB so Dolly's hum stays audible, the coffin dance and night_escape +3). duck(on): a replay with its
 # own track fades the bed out (players keep running) and back in. RESUME_SLOTS (free roam) continue where they stopped.
-# focus_muffle(on) (bullet time, plan 2026-10-30-w3-shared.md): the low-pass slides to MUFFLE_CUTOFF over MUFFLE_TIME real
-# seconds and back to the tension cutoff on release (BulletTime reaches it as GameFX.music, guarded).
+# focus_muffle(on, owner) (bullet time, plan 2026-10-30-w3-shared.md; Wave 11: the pause menu too, each its own owner): the
+# low-pass slides to MUFFLE_CUTOFF over MUFFLE_TIME real seconds and back to the tension cutoff once every owner released it
+# (BulletTime reaches it as GameFX.music, guarded).
 # GameFX creates one node at startup:  GameFX.music_play("stage1_race", 0.3) · GameFX.music_tension(0.7) · GameFX.music_stop()
 # Loading (review I2): both OGG and MP3 are read and parsed whole (an 8-50 MB file is tens of ms or more), so streams live
 # in a small static cache and warm(slots) loads them on WorkerThreadPool tasks ahead of time (FreeRoam warms both roam
@@ -111,6 +112,8 @@ var _filter: AudioEffectLowPassFilter
 var _cutoff_set: float = -1.0
 var muffle: float = 0.0          # 0 = the tension cutoff, 1 = MUFFLE_CUTOFF (bullet time)
 var muffle_target: float = 0.0
+## Wave 11 (spec 15.8): who asks for the muffle ("focus" = bullet time, "pause" = the pause menu): it holds while any does.
+var muffle_owners: Dictionary = {}
 ## Wave 10: the parked-bike low-pass (0 off .. 1 at MUFFLE_CUTOFF), slid like the muffle.
 var park: float = 0.0
 var park_target: float = 0.0
@@ -453,9 +456,14 @@ func _step_ducks(real_dt: float) -> void:
 
 
 ## Bullet time (W-1): a low-pass override on the bed. On: the cutoff slides to MUFFLE_CUTOFF over MUFFLE_TIME real
-## seconds; off: back to the slot's tension cutoff. Idempotent (a repeated call changes nothing).
-func focus_muffle(on: bool) -> void:
-	muffle_target = 1.0 if on else 0.0
+## seconds; off: back to the slot's tension cutoff. Idempotent (a repeated call changes nothing). Wave 11: keyed by
+## owner, so bullet time ending under the pause menu (or the other way round) never clears the other's muffle.
+func focus_muffle(on: bool, owner_key: String = "focus") -> void:
+	if on:
+		muffle_owners[owner_key] = true
+	else:
+		muffle_owners.erase(owner_key)
+	muffle_target = 0.0 if muffle_owners.is_empty() else 1.0
 
 
 ## Wave 10: the parked bike (spec 15.6): the bed's low-pass slides to MUFFLE_CUTOFF (900 Hz) over MUFFLE_TIME real s.

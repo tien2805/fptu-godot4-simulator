@@ -194,12 +194,8 @@ static func synth_variant(cue: String, v: int) -> AudioStreamWAV:
 	return synth(cue)
 
 
-static func _whoosh_hit(sd: int, _kf: float, kd: float) -> AudioStreamWAV:
-	var w: PackedFloat32Array = CineAudio._noise(0.12, 0.35, 0.0, 301 + sd, 0.7)
-	for i: int in w.size():
-		var u: float = float(i) / float(w.size())
-		w[i] *= sin(u * PI) * (1.0 - u * 0.4 * kd)
-	return CineAudio._to_wav(w)
+static func _whoosh_hit(sd: int, kf: float, kd: float) -> AudioStreamWAV:
+	return CineAudio._to_wav(CineAudio._whoosh(0.12, 550.0 * kf, 1800.0 * kf, 900.0 * kf, 0.7, 0.17, 301 + sd, 0.42 / kd))
 
 
 static func _thud(sd: int, kf: float, kd: float) -> AudioStreamWAV:

@@ -12,6 +12,9 @@
 #             down, TRAFFIC_DB at TRAFFIC_RANGE_M. Parented to the vehicle body (no Doppler: recycled vehicles teleport).
 #   quiet     everything stops while roam.cine_player != null; -MISSION_DUCK_DB during a story mission; inside the room
 #             (home's roam meta "in_room") the beds and the traffic stop and a quiet room tone plays instead.
+#   rain      Wave 11: while RainNight.raining() (stream look3's script, read by path: without it the layer is silent) the
+#             "rain" bed fades in over the zone's beds, which drop to RAIN_HUSH (crickets, birds and cicadas shelter);
+#             inside the room it is heard through the wall (RAIN_INDOORS).
 # The 15.7 jokes (the karaoke, the vendor megaphones, the school drum, the animals, the neighbour's radio) hang below
 # it as the child AudioJokes when that script exists.
 # No _process: one Timer at 4 Hz. Its cost per tick is kept (tick_us_last / tick_us_max) for the reports.
@@ -38,8 +41,14 @@ const WALLA_FULL: int = 12
 const OWNER_LAYERS: Array[String] = ["amb_city_day", "amb_walla"]
 ## Linear level per layer (0 = off). The bed levels sit well under the music and the gameplay cues.
 const LEVELS_DEFAULT: Dictionary = {"crickets": 0.16, "cicadas": 0.11, "birds": 0.14, "water": 0.13, "frogs": 0.1,
-	"room": 0.09, "amb_city_day": 0.3, "amb_walla": 0.25}
+	"room": 0.09, "rain": 0.2, "amb_city_day": 0.3, "amb_walla": 0.25}
 
+const RAIN_SCRIPT: String = "res://scripts/look/RainNight.gd"
+const RAIN_HUSH: float = 0.25
+const RAIN_INDOORS: float = 0.25
+
+## Tests: another script with a static raining() -> bool (read when an ambience enters the tree).
+static var rain_script: String = RAIN_SCRIPT
 ## Tuning and tests: the level table (copy of LEVELS_DEFAULT).
 static var levels: Dictionary = LEVELS_DEFAULT.duplicate()
 
@@ -60,6 +69,8 @@ var zone: String = "road"
 var night: bool = false
 var in_room: bool = false
 var quiet_cine: bool = false
+var raining: bool = false
+var _rain: Script = null
 var ducked: bool = false
 var jokes: Node = null
 var tick_us_last: int = 0
@@ -86,6 +97,7 @@ static func attach(r: Node3D) -> Node:
 
 func _ready() -> void:
 	_rng.seed = 1010
+	_rain = rain_source(rain_script)
 	if md == null:
 		md = MapData.load_default()
 	zidx = index_map(md)
@@ -235,9 +247,21 @@ static func zone_at(idx: Dictionary, p: Vector2) -> String:
 	return "road"
 
 
+## The script that says whether it rains, or null (not merged, or without a static raining()).
+static func rain_source(path: String) -> Script:
+	if not ResourceLoader.exists(path):
+		return null
+	var s: Script = load(path) as Script
+	if s != null:
+		for m: Dictionary in s.get_script_method_list():
+			if String(m["name"]) == "raining" and int(m["flags"]) & METHOD_FLAG_STATIC:
+				return s
+	return null
+
+
 ## Bed targets (0..1, before LEVELS) for a zone and a time of day (night = the "night" preset, dawn counts as day).
-static func bed_targets(z: String, is_night: bool, walla: float = 0.0, has_city: bool = false) -> Dictionary:
-	var t: Dictionary = {"crickets": 0.0, "cicadas": 0.0, "birds": 0.0, "water": 0.0, "frogs": 0.0, "room": 0.0,
+static func bed_targets(z: String, is_night: bool, walla: float = 0.0, has_city: bool = false, rain: bool = false) -> Dictionary:
+	var t: Dictionary = {"crickets": 0.0, "cicadas": 0.0, "birds": 0.0, "water": 0.0, "frogs": 0.0, "room": 0.0, "rain": 0.0,
 		"amb_city_day": 0.0, "amb_walla": 0.0}
 	if is_night:
 		t["crickets"] = 0.45 if z == "mall" else 1.0
@@ -263,6 +287,10 @@ static func bed_targets(z: String, is_night: bool, walla: float = 0.0, has_city:
 		if has_city and z != "campus":
 			t["amb_city_day"] = 0.6 if z == "residential" else 1.0
 		t["amb_walla"] = walla
+	if rain:
+		for l: String in ["crickets", "cicadas", "birds"]:
+			t[l] = float(t[l]) * RAIN_HUSH
+		t["rain"] = 1.0
 	return t
 
 
@@ -286,6 +314,7 @@ func tick() -> void:
 	ducked = roam != null and is_instance_valid(roam) and roam.has_method(&"story_mission_active") \
 		and bool(roam.call(&"story_mission_active"))
 	night = roam != null and is_instance_valid(roam) and String(roam.get(&"tod_preset")) == "night"
+	raining = _rain != null and bool(_rain.call(&"raining"))
 	var pos: Vector3 = listener()
 	zone = zone_at(zidx, Vector2(pos.x, pos.z))
 	if quiet_cine:
@@ -295,11 +324,11 @@ func tick() -> void:
 		_traffic_off()
 	elif in_room:
 		for l2: String in beds.keys():
-			target[l2] = 1.0 if l2 == "room" else 0.0
+			target[l2] = 1.0 if l2 == "room" else (RAIN_INDOORS if l2 == "rain" and raining else 0.0)
 		_fade_beds()
 		_traffic_off()
 	else:
-		var tg: Dictionary = bed_targets(zone, night, _walla(pos), _streams.has("amb_city_day"))
+		var tg: Dictionary = bed_targets(zone, night, _walla(pos), _streams.has("amb_city_day"), raining)
 		for l3: String in beds.keys():
 			target[l3] = float(tg.get(l3, 0.0))
 		_fade_beds()
