@@ -59,8 +59,8 @@ const REP_WRONG: int = 35
 const REP_DECOY: int = 70                   # the decoy costs double
 const REP_FORCED: int = 10                  # a real cheat booked without a photo
 ## The shifts (index = shift(); 0 = free play). "tells": the kinds dealt, "starts": the exam second each of them wakes up
-## (empty: the kind's own TELL_INFO start), "gap": the factor on the wait between two tells of a cheat, "swap": two students in each other's seats, "typo": one wrong digit on the seat
-## list, "decoy": the student who acts guilty, "rule": the sheet's new line.
+## (empty: the kind's own TELL_INFO start), "gap": the factor on the wait between two tells of a cheat, "swap": two
+## students in each other's seats, "typo": a misprint on the seat list (one digit of a code, or a name), "decoy": the student who acts guilty, "rule": the sheet's new line.
 const SHIFTS: Array[Dictionary] = [
 	{"desks": 16, "need": 5, "scale": 1.0, "gap": 1.65, "tells": [Tell.ALT_TAB, Tell.ALT_TAB, Tell.PHONE, Tell.PHONE, Tell.EARBUD, Tell.WATCH],
 		"starts": [], "swap": false, "typo": false, "decoy": false, "rule": "Đủ mọi thủ đoạn, đủ mọi lý do."},
@@ -75,7 +75,7 @@ const SHIFTS: Array[Dictionary] = [
 		"rule": "Tay che tai có đốm sáng: tai nghe. Cổ tay sáng xanh: Táo Cắn Dở."},
 	{"desks": 16, "need": 6, "scale": 0.9, "gap": 1.55, "tells": [Tell.EARBUD, Tell.ALT_TAB, Tell.WATCH, Tell.PHONE, Tell.PHONE],
 		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": false,
-		"rule": "Đổi chỗ: thẻ lệch CẢ tên lẫn mã so với danh sách, bấm [Q] khi soi. Lệch một số là lỗi gõ máy."},
+		"rule": "Đổi chỗ: thẻ lệch CẢ tên lẫn mã so với danh sách, bấm [Q] khi soi. Chỉ lệch tên hoặc chỉ lệch mã là lỗi gõ máy."},
 	{"desks": 16, "need": 6, "scale": 0.8, "gap": 1.35, "tells": [Tell.WATCH, Tell.EARBUD, Tell.PHONE, Tell.ALT_TAB, Tell.PHONE],
 		"starts": [0.0, 6.0, 14.0, 24.0, 34.0], "swap": true, "typo": true, "decoy": true,
 		"rule": "Có một em nhìn rất gian mà oan. Đọc kỹ ảnh trước khi ký: bắt oan em này mất gấp đôi uy tín."}
@@ -104,6 +104,8 @@ const DECOY_INFO: Dictionary = {
 	Tell.WATCH: "Đồng hồ kim của ông nội, mặt tối thui, chết máy từ 2009"
 }
 const NAMES: Array[String] = ["Tuấn", "Linh", "Khoa", "My", "Đạt", "Trang", "Huy", "Ngân", "Phúc", "Vy", "Long", "Hà", "Quân", "Thảo", "Bảo", "Nhi"]
+## Names of nobody in the room: a misprinted name on the seat list.
+const MISPRINTS: Array[String] = ["Tú", "Lan", "Nam", "Thư", "Hùng", "Vân"]
 const GREEN_SCREEN := Color("#1F7A4D")
 const BLUE_GLOW := Color("#74B9FF")
 const SNACK_GLOW := Color("#FFA63D")
@@ -593,6 +595,13 @@ func _deal_shift() -> void:
 	card_kind = Tell.NONE
 	card_t = 0.0
 	cctv_left = cctv_max()
+	# who sits where changes with every deal: a desk's name on the prompt alone never tells a seat swap
+	var names: Array[String] = NAMES.duplicate()
+	for i: int in range(names.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var nm: String = names[i]
+		names[i] = names[j]
+		names[j] = nm
 	var order: Array[int] = []
 	for i: int in pool.size():
 		var st: Dictionary = pool[i]
@@ -603,7 +612,7 @@ func _deal_shift() -> void:
 		node.position = Vector3((i % 4 - 1.5) * 2.6, 0.0, (floorf(i / 4.0) - (rows - 1) * 0.5) * pitch)
 		var code: String = "SE%04d" % rng.randi_range(1000, 9999)
 		st.merge({"is_cheater": false, "tell": Tell.NONE, "decoy": false, "next_tell": 0.0, "tell_active": false, "tell_left": 0.0,
-			"evidence": 0, "booked": false, "fidget": 0.0, "typo": false, "name": NAMES[i], "code": code, "list_name": NAMES[i], "list_code": code}, true)
+			"evidence": 0, "booked": false, "fidget": 0.0, "typo": false, "name": names[i], "code": code, "list_name": names[i], "list_code": code}, true)
 		if not sim:
 			CharacterBuilder.pose(st["student"], "type", float(i) * 0.7)
 			_set_screen(st, "exam")
@@ -633,9 +642,12 @@ func _deal_shift() -> void:
 	if bool(cfg["typo"]):
 		var ty: Dictionary = stations[order.pop_back()]
 		ty["typo"] = true
-		var c: String = ty["list_code"]
-		var at: int = rng.randi_range(2, 5)
-		ty["list_code"] = c.substr(0, at) + str((int(c[at]) + rng.randi_range(1, 9)) % 10) + c.substr(at + 1)
+		if rng.randf() < 0.5:                   # the name or the code, never both: only a swap has both wrong
+			ty["list_name"] = MISPRINTS[rng.randi_range(0, MISPRINTS.size() - 1)]
+		else:
+			var c: String = ty["list_code"]
+			var at: int = rng.randi_range(2, 5)
+			ty["list_code"] = c.substr(0, at) + str((int(c[at]) + rng.randi_range(1, 9)) % 10) + c.substr(at + 1)
 	if bool(cfg["decoy"]):
 		var de: Dictionary = stations[order.pop_back()]
 		de["decoy"] = true

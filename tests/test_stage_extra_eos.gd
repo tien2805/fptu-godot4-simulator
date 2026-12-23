@@ -266,9 +266,11 @@ func _wave11() -> void:
 		for s: Dictionary in stage.stations:
 			if s["is_cheater"] and not kinds.has(s["tell"]):
 				kinds.append(s["tell"])
-			if s["name"] != s["list_name"]:
+			var bad_name: bool = s["name"] != s["list_name"]
+			var bad_code: bool = s["code"] != s["list_code"]
+			if bad_name and bad_code:
 				swaps.append(s)
-			if s["name"] == s["list_name"] and s["code"] != s["list_code"]:
+			elif bad_name or bad_code:
 				typos.append(s)
 			if s["decoy"]:
 				decoys.append(s)
@@ -403,6 +405,23 @@ func _hud_checks() -> void:
 
 
 func _swap_and_decoy() -> void:
+	# fix round S2: over 60 deals the misprint is a name about half the time, never both, and no desk keeps its name
+	var by_name: int = 0
+	var desk1: Dictionary = {}
+	StageShell.force_level = 4
+	for k: int in 60:
+		stage.rng.seed = 300 + k
+		stage._deal_shift()
+		desk1[stage.stations[0]["list_name"]] = true
+		var seen: Dictionary = {}
+		for s: Dictionary in stage.stations:
+			seen[s["name"]] = true
+			if s["typo"]:
+				_check((s["name"] != s["list_name"]) != (s["code"] != s["list_code"]) and not s["is_cheater"], "a misprint is the name or the code, not both")
+				by_name += int(s["name"] != s["list_name"])
+		_check(seen.size() == 16, "sixteen different names in the room")
+	_check(by_name >= 18 and by_name <= 42, "the misprint is the name about half the time (%d of 60)" % by_name)
+	_check(desk1.size() >= 8, "the names move with every deal (desk 1 had %d)" % desk1.size())
 	await _shift(4)
 	var a: int = _find(func(s: Dictionary) -> bool: return int(s["tell"]) == 5)
 	stage._inspect_station(a)

@@ -6,7 +6,8 @@
 #   - WRONG of its reads are wrong: a tell taken for nothing, a stretch taken for a tell (a wasted photo), the decoy's photo
 #     taken for proof, a swapped tag passed over, a typing error on the list taken for a swap;
 #   - hands: it walks 4.2 m/s in straight lines (the desks are not solid in the game), needs AIM_S to put the mouse on a desk
-#     in the CCTV view, INSPECT_S to open, read and sign a report, TAG_S to compare a tag with the seat list;
+#     in the CCTV view, INSPECT_S to open, read and sign a report, TAG_S to compare a tag with the seat list, CODE_S
+#     more for the code when the name is not the listed one (a swap has both wrong, a misprint one);
 #   - head: it goes to the desk it suspects and waits there for the next tell (GIVE_UP_S at most), else patrols; it opens the
 #     CCTV in BURST_S bursts while it has no suspect; out of photos it signs for a student it saw twice.
 # The bot reads the stage's state only through what it "sees". play(stage) -> {"won", "caught", "wrong", "photos", "rep",
@@ -19,6 +20,7 @@ const WRONG: float = 0.10
 const AIM_S: float = 0.45
 const INSPECT_S: float = 1.4
 const TAG_S: float = 1.6
+const CODE_S: float = 0.6
 const GIVE_UP_S: float = 11.0
 const BURST_S: float = 7.0
 const WALK_S: float = 8.0
@@ -188,7 +190,8 @@ func _decide() -> void:
 	# tags against the seat list, at the desk in front
 	if bool(st.rules()["swap"]) and near != -1 and near == goal and not checked.has(near) and _open(near) and pos.distance_to(_at(near)) < 1.6:
 		checked[near] = true
-		_do(TAG_S, _compare.bind(near))
+		var tag: Dictionary = st.stations[near]
+		_do(TAG_S + (CODE_S if tag["name"] != tag["list_name"] else 0.0), _compare.bind(near))
 		return
 	if goal == -1:
 		return
