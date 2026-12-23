@@ -57,7 +57,7 @@ const REPLAY_SLOTS: Array[String] = ["seg_d0_race", "seg_d0_exam", "seg_d1_chase
 ## Slots whose tension also drives the low-pass (the others play with the filter open).
 const TENSION_SLOTS: Array[String] = ["stage1_race", "stage6_capstone", "roam_day", "roam_night", "roam_wanted"]
 ## Wave 10: optional owner slots that are not in the catalogue (a missing file is the plain roam track, not silence).
-const OPTIONAL_SLOTS: Array[String] = ["roam_wanted"]
+const OPTIONAL_SLOTS: Array[String] = ["roam_wanted", "d7_lift"]
 ## Wave 10: the prefix of the bike radio's slots ("radio:<slot>").
 const RADIO_PREFIX: String = "radio:"
 ## Radio songs within this many seconds of their end start over instead of resuming.
