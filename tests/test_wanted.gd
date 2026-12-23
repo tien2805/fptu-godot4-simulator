@@ -291,11 +291,57 @@ func _part_w10() -> void:
 	_check(not wanted.change_clothes(), "change_clothes outside the free state: refused")
 	wanted.state = "free"
 	wanted.clear()
+	_part_van()
 	_part_fine()
 	_part_punish()
 	wanted.roam = null
 	_part_bike_heat(stub, ped)
 	stub.queue_free()
+
+
+## Wave 11 (world2 M8, M4): the van's sight stops while he hides or is in his room (last_seen stays where they lost
+## him); the guard outfit's star1_lose shortens the lose timer at one star only.
+func _part_van() -> void:
+	var tv := VanTraffic.new()
+	var v := RoamTraffic.Vehicle.new()
+	v.body = AnimatableBody3D.new()
+	arena.add_child(v.body)
+	v.body.global_position = player.global_position + Vector3(12.0, 0.0, 12.0)
+	tv.vehicles.append(v)
+	wanted.traffic = tv
+	wanted.add_heat(26.0)
+	wanted.van_idx = 0
+	wanted.seen = false
+	var lost_at := Vector3(77.0, 0.0, 77.0)
+	wanted.target = wanted.target_pos()
+	wanted.last_seen = lost_at
+	wanted.hidden = true
+	wanted.call("_van_step")
+	_check(wanted.van_idx == 0 and not wanted.van_sees and wanted.last_seen == lost_at, "hidden: the van does not see him, the search circle stays")
+	wanted.hidden = false
+	wanted.in_room_decay(true)
+	wanted.call("_van_step")
+	_check(not wanted.van_sees and wanted.last_seen == lost_at, "in his room: the van does not see him")
+	wanted.in_room_decay(false)
+	wanted.call("_van_step")
+	_check(wanted.van_sees and wanted.last_seen == wanted.target, "out in the open the van keeps the circle on him")
+	wanted.van_idx = -1
+	wanted.clear()
+	wanted.traffic = null
+	v.body.queue_free()
+	tv.free()
+	var on0: bool = Perks.enabled
+	Perks.enabled = true
+	wanted.add_heat(4.0)
+	var one: float = wanted.lose_s()
+	Perks.hold("test_outfit", {"star1_lose": 0.8})
+	_check(is_equal_approx(wanted.lose_s(), one * maxf(0.8, 1.0 - Perks.CAP)), "star1_lose: one star fades sooner (%.1f -> %.1f s)" % [one, wanted.lose_s()])
+	wanted.add_heat(9.0)
+	var two: float = wanted.lose_s()
+	Perks.release("test_outfit")
+	_check(wanted.stars == 2 and is_equal_approx(wanted.lose_s(), two), "two stars: star1_lose does nothing")
+	Perks.enabled = on0
+	wanted.clear()
 
 
 ## w10-world2 (spec 10.3): the HUD line by stars; a catch at one star is the 50 CV fine when he can pay (the stars clear,
@@ -431,6 +477,20 @@ func _part_bike_heat(stub: Node3D, ped: Pedestrian) -> void:
 	stub.set("story_roam", null)
 	bk.queue_free()
 	story.queue_free()
+
+
+class VanTraffic extends RoamTraffic:
+	func bodies() -> Array:
+		return []
+
+	func is_police_riding(idx: int) -> bool:
+		return idx == 0
+
+	func release_vehicle(_idx: int) -> void:
+		pass
+
+	func release_police() -> void:
+		pass
 
 
 class BikeStub extends Node3D:

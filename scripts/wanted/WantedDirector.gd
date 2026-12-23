@@ -479,9 +479,11 @@ func _drop_star() -> void:
 		cleared.emit()
 
 
-## The seconds unseen before a star drops (LOSE_S with Perks wanted_lose; halved by Người nhà's telling-off).
+## The seconds unseen before a star drops (LOSE_S with Perks wanted_lose; halved by Người nhà's telling-off; at one star
+## x Perks star1_lose, the guard outfit: Wave 11, world2 M4).
 func lose_s() -> float:
-	return LOSE_S[clampi(stars, 1, 3) - 1] * Perks.mul("wanted_lose") * (0.5 if star1_safe() else 1.0)
+	return LOSE_S[clampi(stars, 1, 3) - 1] * Perks.mul("wanted_lose") * (0.5 if star1_safe() else 1.0) \
+		* (Perks.mul("star1_lose") if stars == 1 else 1.0)
 
 
 ## w10-world2: how fast the lose timer runs: ROOM_DECAY_K in the room, hide_k in a hide spot, else 1.
@@ -801,7 +803,7 @@ func _van_step() -> void:
 		_van_say_tick()
 		return
 	var body: Node3D = traffic.vehicles[van_idx].body
-	van_sees = can_see(body)
+	van_sees = not (hidden or room_now()) and can_see(body)   # Wave 11 (world2 M8): not in a hide spot or his room
 	if van_sees and not seen:
 		last_seen = target
 	_van_t -= SLOW_S
