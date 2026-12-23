@@ -343,6 +343,18 @@ func _payoff_checks() -> void:
 	stage._book(_find(func(s: Dictionary) -> bool: return s["is_cheater"] and not s["booked"]), false)
 	await _payoff_over()
 	_check(not (stage.card_panel as Control).visible, "a second catch of the kind shows no card")
+	# fix round M1: still at that desk, the prompt comes back after the booking, and after the CCTV closes
+	stage.proctor.global_position = (stage.stations[alt]["node"] as Node3D).global_position + Vector3(0.0, 0.85, 0.7)
+	for back: String in ["a booking", "the CCTV"]:
+		if back == "a booking":
+			stage._payoff_begin(stage.stations[alt], true, Callable())
+			await _payoff_over()
+		else:
+			stage._toggle_cctv()
+			stage._toggle_cctv()
+		await process_frame
+		await process_frame
+		_check((stage.prompt_panel as Control).visible and int(stage.current_idx) == alt and (stage.prompt_label as Label).text.contains("ĐÃ LẬP BIÊN BẢN"), "the desk's prompt is back after %s" % back)
 	# wrongful: the room looks
 	var bad: int = _find(func(s: Dictionary) -> bool: return not s["is_cheater"])
 	var other: int = _find(func(s: Dictionary) -> bool: return not s["is_cheater"] and s["idx"] != bad and absf((s["node"] as Node3D).position.x) > 2.0)

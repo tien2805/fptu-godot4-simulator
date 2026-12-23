@@ -440,6 +440,7 @@ func _tick_glint(delta: float) -> void:
 func _end_glint() -> void:
 	glint_state = "done"
 	glint_star.visible = false
+	current_idx = -1
 	if is_cctv:
 		cctv_cam.make_current()
 		cctv_panel.visible = true
@@ -1214,6 +1215,7 @@ func _toggle_cctv() -> void:
 	cctv_panel.visible = is_cctv
 	cctv_marker.visible = false
 	prompt_panel.visible = false
+	current_idx = -1
 	cctv_hover_idx = -1
 	GameFX.play_sfx("beep", -8.0, 0.8 if is_cctv else 1.2)
 	if is_cctv:
@@ -1528,6 +1530,7 @@ func _tick_payoff(rdt: float) -> void:
 
 func _payoff_clear() -> void:
 	payoff = {}
+	current_idx = -1                        # the prompt was hidden: _update_proximity shows it again
 	if stamp_label:
 		stamp_label.visible = false
 
