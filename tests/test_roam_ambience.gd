@@ -7,6 +7,8 @@
 #   - traffic: 4 emitters at most, on the 4 nearest active vehicles inside 45 m, pitched by speed, a bus an octave down,
 #     back home when the vehicles leave;
 #   - silent in a cinematic, ducked 10 dB in a story mission, only the room tone inside the room (home's "in_room");
+#   - Wave 11: the rain bed follows RainNight.raining() (a fake here): silent without the script, over hushed crickets
+#     outdoors, faint inside the room;
 #   - no user:// write; the cost of a tick.
 # Run:  bash tools/gdtest.sh tests/test_roam_ambience.gd
 extends SceneTree
@@ -41,9 +43,12 @@ func _initialize() -> void:
 	WeaponAudio.sfx_dir = TmpUser.dir("sfx_none")
 	world = Node3D.new()
 	root.add_child(world)
+	RoamAmbience.rain_script = "res://scripts/look/no_such_rain.gd"
 	_synth()
 	_zones()
 	await _ambience()
+	await _rain()
+	RoamAmbience.rain_script = RoamAmbience.RAIN_SCRIPT
 	world.queue_free()
 	await process_frame
 	WeaponAudio.sfx_dir = WeaponAudio.SFX_DIR
@@ -252,5 +257,53 @@ func _ambience() -> void:
 	print("  tick cost: last %d us, max %d us over %d ticks; %d voices playing" % [a.tick_us_last, a.tick_us_max, a.ticks, RoamAmbience.voices(roam)])
 	_check(a.tick_us_max < 3000, "a tick stays cheap (%d us)" % a.tick_us_max)
 	_check(RoamAmbience.voices(roam) <= 4 + 3, "the voices stay few (%d)" % RoamAmbience.voices(roam))
+	roam.queue_free()
+	await process_frame
+
+
+func _rain() -> void:
+	var wet: Dictionary = RoamAmbience.bed_targets("road", true, 0.0, false, true)
+	_check(float(wet["rain"]) == 1.0 and is_equal_approx(float(wet["crickets"]), RoamAmbience.RAIN_HUSH), "rain at night: the rain bed over hushed crickets")
+	_check(float(RoamAmbience.bed_targets("road", true)["rain"]) == 0.0, "no rain bed on a dry night")
+	var roam: Node3D = _mk(FAKE_ROAM) as Node3D
+	roam.set("md", MapData.load_default())
+	roam.set("tod_preset", "night")
+	roam.set("at", Vector3(1500.0, 0.0, 0.0))
+	world.add_child(roam)
+	var a: RoamAmbience = RoamAmbience.attach(roam) as RoamAmbience
+	roam.add_child(a)
+	await process_frame
+	(a.get_node("Tick") as Timer).stop()
+	a.adopt(true)
+	var w: AudioStreamWAV = a._streams["rain"]
+	_check(w.stereo and w.loop_end == int(w.get_length() * w.mix_rate + 0.5), "the rain is one stereo loop (%.2f s)" % w.get_length())
+	for i: int in 10:
+		a.tick()
+	_check(a._rain == null and not a.raining and not ("rain" in a.playing_layers()), "without RainNight.gd: silent (%s)" % str(a.playing_layers()))
+	# a real file, because RainNight is read by its path
+	var path: String = TmpUser.file("fake_rain.gd")
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("extends RefCounted\nstatic var wet := false\nstatic func raining() -> bool:\n\treturn wet\n")
+	f.close()
+	a._rain = RoamAmbience.rain_source(path)
+	if _check(a._rain != null, "a script with a static raining() is taken"):
+		a.tick()
+		_check(not a.raining and not ("rain" in a.playing_layers()), "a dry night: silent")
+		a._rain.set("wet", true)
+		a.tick()
+		_check(a.raining and float(a.gain["rain"]) > 0.0 and float(a.gain["rain"]) < 1.0, "the rain fades in")
+		for i2: int in 10:
+			a.tick()
+		_check("rain" in a.playing_layers() and float(a.gain["rain"]) >= 1.0 and is_equal_approx(float(a.gain["crickets"]), RoamAmbience.RAIN_HUSH), "it rains over quiet crickets (%s)" % str(a.playing_layers()))
+		roam.set_meta(&"in_room", true)
+		for i3: int in 10:
+			a.tick()
+		_check(is_equal_approx(float(a.gain["rain"]), RoamAmbience.RAIN_INDOORS) and "room" in a.playing_layers() and not ("crickets" in a.playing_layers()), "inside the room: faint, through the wall")
+		roam.set_meta(&"in_room", false)
+		a._rain.set("wet", false)
+		for i4: int in 10:
+			a.tick()
+		_check(not ("rain" in a.playing_layers()) and is_equal_approx(float(a.gain["crickets"]), 1.0), "it stops: the crickets are back")
+	_check(RoamAmbience.rain_source("res://scripts/audio/SfxVary.gd") == null, "a script without raining() is not taken")
 	roam.queue_free()
 	await process_frame

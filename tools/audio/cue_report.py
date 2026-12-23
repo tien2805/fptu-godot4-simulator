@@ -19,6 +19,8 @@ import numpy as np
 def load(path):
     with wave.open(path, "rb") as w:
         x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(float) / 32768.0
+        if w.getnchannels() == 2:   # one ear: the two sides of a stereo bed measure the same
+            x = x[::2]
         return x, w.getframerate()
 
 
