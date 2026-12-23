@@ -78,6 +78,9 @@ var e_kind: String = ""
 var e_node: Node3D = null
 var e_env: String = ""
 var e_text: String = ""
+## Wave 11: the brute's grab: the mash prompt with the presses left ("" = nobody holds the player).
+var mash_text: String = ""
+var _mash_n: int = 0
 var flow_shown: bool = false
 var flow_text: String = ""
 var _flow_n: int = -1
@@ -275,6 +278,10 @@ func _process(delta: float) -> void:
 	prop_node = e_node as ImprovisedWeapon if e_kind == "prop" else null
 	prop_shown = prop_node != null
 	e_text = prompt_of(e_kind, e_env)
+	var mn: int = combat.mash_left if visible and combat.held_by != null else 0
+	if mn != _mash_n:
+		_mash_n = mn
+		mash_text = CombatData.T_GRAB_MASH % mn if mn > 0 else ""
 	var fc: int = combat.flow.count
 	flow_shown = visible and combat.fight_active and fc >= FLOW_MIN
 	if fc != _flow_n:
@@ -518,6 +525,8 @@ class WorldLayer extends Control:
 		var f: Font = CombatHUD.font()
 		var acc: Color = CombatHUD.accent()
 		var t: float = float(Time.get_ticks_msec()) / 1000.0
+		if hud.mash_text != "":
+			_draw_mash(f)
 		for v: Variant in c.enemies:
 			if not is_instance_valid(v):
 				continue
@@ -570,6 +579,16 @@ class WorldLayer extends Control:
 				var p: Vector2 = Vector2(sp.x - 120.0, sp.y + 30.0)
 				draw_string_outline(f, p, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, 18, 5, CombatHUD.INK)
 				draw_string(f, p, hud.e_text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, 18, CombatHUD.GOLD)
+
+	## Wave 11: the mash prompt under the screen's middle, clear of the two bodies, with a bar that fills press by press.
+	func _draw_mash(f: Font) -> void:
+		var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.68)
+		draw_string_outline(f, c - Vector2(200.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 26, 7, CombatHUD.INK)
+		draw_string(f, c - Vector2(200.0, 0.0), hud.mash_text, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 26, CombatHUD.GOLD)
+		var k: float = 1.0 - float(hud.combat.mash_left) / float(maxi(CombatData.grab_presses(), 1))
+		var r := Rect2(c + Vector2(-90.0, 12.0), Vector2(180.0, 10.0))
+		draw_rect(r.grow(3.0), CombatHUD.INK)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y)), CombatHUD.GOLD)
 
 	## Edge markers: an outward arrow head and a pulsing arc, amber (light), red (heavy) or gold with "[Q]" (the counter cue).
 	func _draw_edges() -> void:

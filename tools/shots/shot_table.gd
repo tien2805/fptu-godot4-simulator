@@ -1256,4 +1256,14 @@ const SHOTS: Array = [
 	{"id": "radio_dj", "group": "w10-sound2", "tod": "morning", "cam": "bike", "hud": true, "tp": ["be6_door", 0, 0, 14], "face": ["be6_door", 0, 0, 40],
 		"steps": [["call", "/root/FreeRoam/BikeRadio", "cycle"], ["run", 90]], "settle": 4, "closes": true,
 		"place": "BE6 plaza, on the bike", "desc": "The bike radio: [N] tuned to the first station, its DJ line typed at the bottom"},
+	# --- w11-fixes ---
+	{"id": "w11f_bin_done", "group": "w11-fixes", "scene": "file", "session": "w11f", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-3.6, 2.3, 1.0), "look": Vector3(0.0, 1.1, -1.9), "fov": 55.0, "hud": true, "settle": 480,
+		"steps": [["call", "", "show_view", ["bin_done"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "After the bin finisher: no KO stars left floating over the bin"},
+	{"id": "w11f_grab", "group": "w11-fixes", "scene": "file", "session": "w11f", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-2.8, 1.8, 0.6), "look": Vector3(0.0, 1.0, -0.6), "fov": 55.0, "hud": true, "settle": 300,
+		"steps": [["call", "", "show_view", ["grab"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "The brute holds the player: the mash prompt and its bar half filled"},
+	{"id": "w11f_grab_env", "group": "w11-fixes", "scene": "file", "session": "w11f", "path": "res://tests/support/fight2_stage.tscn", "cam": "free", "pos": Vector3(-2.8, 1.8, 0.6), "look": Vector3(0.0, 1.0, -1.4), "fov": 55.0, "hud": true, "settle": 240, "closes": true,
+		"steps": [["call", "", "show_view", ["grab_env"]]],
+		"place": "Fight yard (tests/support/fight2_stage.tscn)", "desc": "A foe held for a throw in front of a bin: the gold rim and [E] Up thung rac"},
 ]

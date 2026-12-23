@@ -47,10 +47,11 @@ const LOOK_AGAIN_S: float = 1.0
 const LANE_GAIN: float = 0.45
 
 var MAX_TRIES: int = int(OS.get_environment("SIM_MAX_TRIES")) if OS.get_environment("SIM_MAX_TRIES") != "" else 8
-var TMP: String = "user://sim_day6_%d.cfg" % OS.get_process_id()
-var TMP_U: String = "user://sim_day6_u_%d.cfg" % OS.get_process_id()
-var TMP_C: String = "user://sim_day6_c_%d.cfg" % OS.get_process_id()
-var TMP_B: String = "user://sim_day6_b_%d.cfg" % OS.get_process_id()
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+var TMP: String = TmpUser.file("sim_day6.cfg")
+var TMP_U: String = TmpUser.file("sim_day6_u.cfg")
+var TMP_C: String = TmpUser.file("sim_day6_c.cfg")
+var TMP_B: String = TmpUser.file("sim_day6_b.cfg")
 var rng := RandomNumberGenerator.new()
 var sc: StoryCanal
 var m: StoryMission
@@ -147,8 +148,7 @@ func _run_all() -> void:
 	StoryCanal.test_opts = {}
 	StoryRankCard.skip_all = DisplayServer.get_name() == "headless"
 	Difficulty.set_easy(false)
-	for p: String in [TMP, TMP_U, TMP_C, TMP_B]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	TmpUser.cleanup()
 	StoryChapters.unlocks_path = StoryChapters.UNLOCKS_PATH
 	StoryChapters.chapters_path = StoryChapters.CHAPTERS_PATH
 	StoryChapters.backup_path = StoryChapters.BACKUP_PATH

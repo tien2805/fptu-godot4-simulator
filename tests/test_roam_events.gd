@@ -171,6 +171,22 @@ func _part_gates() -> void:
 	cp.free()
 	ev.tick()
 	_check(ev.people[i_ship].visible, "after the cinematic the people are back")
+	# Wave 11 (world2 M2): a real cut (the tree pauses inside play_cinematic, the 4 Hz tick never sees it)
+	var tl: CineTimeline = (load("res://scripts/cine/timelines/wanted_busted.gd") as GDScript).new()
+	tl.set("catcher", "guard")
+	tl.build()
+	var rp: Variant = fr.call("play_cinematic", tl, {"xf": Transform3D(Basis.IDENTITY, pl.global_position + Vector3(0.0, 0.0, 8.0)), "music": false, "fade": false})
+	_check(rp is CinePlayer and paused, "a real cinematic plays (the tree paused)")
+	_check(not ev.people[i_ship].visible and not ev.hook_panel.visible and ev.near_i < 0, "on its first frame the people and the hook are hidden")
+	if rp is CinePlayer:
+		(rp as CinePlayer).force_skip_hold = true
+		for k: int in 240:
+			if fr.get("cine_player") == null:
+				break
+			await process_frame
+	_check(fr.get("cine_player") == null and not paused, "the cinematic is over")
+	ev.tick()
+	_check(ev.people[i_ship].visible, "after the real cinematic the people are back")
 	var sr: Variant = fr.get("story_roam")
 	if sr is Object and is_instance_valid(sr):
 		(sr as Object).set("busy", true)

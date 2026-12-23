@@ -181,9 +181,25 @@ func _tech_press(c: PlayerCombat, pl: ThirdPersonController) -> void:
 		c.try_dodge()
 
 
+var _held: bool = false
+var _mash_t: float = 0.0
+
+
 func _bot(c: PlayerCombat) -> void:
 	var pl: Node3D = fr.get("player")
 	_tech_press(c, pl as ThirdPersonController)
+	if c.held_by != null:                    # Wave 11: a brute holds him: he mashes, a reaction later, 4-6 presses a second
+		_plan.clear()
+		c.block_override = null
+		if not _held:
+			_held = true
+			_mash_t = _react()
+		_mash_t -= DT
+		if _mash_t <= 0.0:
+			_mash_t = rng.randf_range(0.17, 0.25)
+			c.light_override = true
+		return
+	_held = false
 	var foes: Array = vo.fight.alive() if vo.fight else []
 	# the tells: a light wind-up or a red heavy tell entered near the player
 	for e0: Variant in foes:

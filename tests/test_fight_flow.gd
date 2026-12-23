@@ -459,6 +459,10 @@ func _env(t: int) -> void:
 				_check(b.transform.basis.y.y < -0.9 and b.global_position.y > 1.5, "in the bin head first, legs up (up.y %.2f, feet at %.2f m)" % [b.transform.basis.y.y, b.global_position.y])
 				_check(WeaponMath.flat(b.global_position, bin.global_position) < 0.15, "over the bin (%.2f m)" % WeaponMath.flat(b.global_position, bin.global_position))
 				_check(bool(fin.spots[0]["used"]) and fin.lit_count() == 0, "the bin is spent: its rim stays off")
+				var hang: int = 0
+				for sd: Dictionary in combat.fx.cine._stars:   # Wave 11 (fight2 M4): his KO stars do not hang where his head was
+					hang += 1 if sd["actor"] == e else 0
+				_check(hang == 0, "no star node left at his old head height (%d sets)" % hang)
 				_go(6)
 		6:
 			if _wait(combat.state == PlayerCombat.St.IDLE, "idle after the bin"):

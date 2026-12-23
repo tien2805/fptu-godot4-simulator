@@ -42,6 +42,9 @@ const STUCK_TIME: float = 3.0
 const STUCK_RECYCLE: float = 10.0
 const SEPARATION_R: float = 1.2
 const SEPARATION_EVERY: int = 4          # tính lực tách đám mỗi 4 khung vật lý (lệch pha theo wseed)
+const COAST_M: float = 12.0              # Wave 11 (perf margin): farther than this from the player a walker on open flat ground slides every
+const COAST_FAR_M: float = 20.0          # other frame, farther than this every fourth (between slides the same velocity carries him)
+const STAND_EVERY: int = 8               # ... and one standing still on the floor every eighth
 const SNAP_EVERY: int = 30               # tầng giữa: đặt lại lên mặt sàn mỗi 30 khung vật lý
 const STEP_HEIGHT: float = 0.35          # bậc lề 0,12-0,15 m, bậc sân campus tới 0,32 m (như ThirdPersonController)
 const PLAYER_RADIUS: float = 0.4
@@ -120,6 +123,15 @@ var react_kind: String = ""
 var react_left: float = 0.0
 var _react_prev: int = State.WALK
 var _react_prop: Node3D = null
+## Wave 11 (perf margin): the mid tier's straight leg, worked out once per leg: its velocity, the metres left to the node,
+## the node and the state it was worked out for (-1 = none).
+var _leg_v: Vector3 = Vector3.ZERO
+var _leg_left: float = 0.0
+var _leg_node: int = -1
+var _leg_state: int = -1
+var _leg_yaw: float = 0.0
+var _leg_turned: bool = false
+var _coast: int = 0                      # near tier: 0 slides every frame, 1 every other, 2 every fourth (COAST_M, COAST_FAR_M)
 
 
 ## Tuỳ chọn CharacterBuilder.build() của một danh tính (dùng chung với bake người nộm của CrowdImpostors).
@@ -167,6 +179,8 @@ func setup(g: PedWalkGraph, node: int, ident: Dictionary) -> void:
 	hits.clear()
 	stuck_out = false
 	lod_far = false
+	_leg_node = -1
+	_coast = 0
 	collision_layer = 1
 	_t = 0.0
 	_cool = 0.0
@@ -225,6 +239,9 @@ func set_far(far: bool) -> void:
 	if far == lod_far:
 		return
 	lod_far = far
+	_leg_node = -1
+	_coast = 0
+	_has_last = false                        # the stuck watch starts again on the new tier
 	_shadows(not far)
 	# tầng giữa không phản ứng va chạm nên cũng không được là capsule cứng chắn người chơi / xe
 	if far:
@@ -250,7 +267,11 @@ func snap_to_floor() -> void:
 
 func _physics_process(delta: float) -> void:
 	_t += delta
-	_cool = maxf(0.0, _cool - delta)
+	if _cool > 0.0:
+		_cool = maxf(0.0, _cool - delta)
+	if lod_far and _leg_node == target_node and _leg_state == state and _leg_left > 0.0:
+		_far_leg(delta)
+		return
 	match state:
 		State.WALK, State.FLEE:
 			_walk(delta)
@@ -345,8 +366,16 @@ func _walk(delta: float) -> void:
 	if to.length() < ARRIVE_R:
 		_arrive()
 		return
-	if not lod_far and (Engine.get_physics_frames() + _sep_phase) % SEPARATION_EVERY == 0:
-		_sep = _separation()
+	if not lod_far:
+		var fr: int = Engine.get_physics_frames() + _sep_phase
+		if fr % SEPARATION_EVERY == 0:
+			_sep = _separation()
+		elif _coast > 0 and (_coast == 2 or fr % 2 == 1) and _push_v == Vector3.ZERO and is_on_floor() and get_floor_normal().y > 0.999 and not is_on_wall():
+			# Wave 11 (perf margin): on open flat ground the last slide's velocity carries this frame (the next one slides)
+			global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
+			_face(velocity, delta)
+			_stuck_check(delta)
+			return
 	var dir: Vector3 = (to.normalized() + (Vector3.ZERO if lod_far else _sep * 0.8)).normalized()
 	var sp: float = FLEE_SPEED if state == State.FLEE else walk_speed
 	velocity.x = dir.x * sp + _push_v.x
@@ -357,6 +386,13 @@ func _walk(delta: float) -> void:
 		global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
 		if (Engine.get_physics_frames() + _sep_phase * 7) % SNAP_EVERY == 0:
 			snap_to_floor()
+		if _push_v == Vector3.ZERO:
+			_leg_v = Vector3(velocity.x, 0.0, velocity.z)
+			_leg_left = to.length() - ARRIVE_R
+			_leg_node = target_node
+			_leg_state = state
+			_leg_yaw = atan2(-dir.x, -dir.z)
+			_leg_turned = false
 	else:
 		_gravity(delta)
 		if is_on_wall() and _wall_is_low_static():
@@ -365,6 +401,23 @@ func _walk(delta: float) -> void:
 	_face(dir, delta)
 	CharacterBuilder.set_speed(model, sp)
 	_stuck_check(delta)
+	if state == State.FLEE and _t >= flee_left:
+		state = State.WALK
+
+
+## Wave 11 (perf margin): a frame of the mid tier along the leg _walk worked out: no graph, no normalising, no stuck watch
+## (nothing can stop him); the turn until he faces it, the floor every SNAP_EVERY frames.
+func _far_leg(delta: float) -> void:
+	position += _leg_v * delta               # the spawner does not turn or scale
+	_leg_left -= _leg_v.length() * delta
+	if not _leg_turned:
+		var y: float = lerp_angle(model.rotation.y, _leg_yaw, minf(1.0, delta * 8.0))
+		model.rotation.y = y
+		_leg_turned = absf(wrapf(_leg_yaw - y, -PI, PI)) < 0.01
+	if (Engine.get_physics_frames() + _sep_phase * 7) % SNAP_EVERY == 0:
+		snap_to_floor()
+		if global_position.y < -20.0:
+			stuck_out = true
 	if state == State.FLEE and _t >= flee_left:
 		state = State.WALK
 
@@ -394,7 +447,7 @@ func _idle(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		_gravity(delta)
-		move_and_slide()
+		_settle()
 	_idle_left -= delta
 	if _idle_left <= 0.0:
 		CharacterBuilder.stop_clip(model)
@@ -422,7 +475,7 @@ func _knockdown(delta: float) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, THROW_DECEL * delta)
 		velocity.z = move_toward(velocity.z, 0.0, THROW_DECEL * delta)
-	move_and_slide()
+	_settle()
 	CharacterBuilder.set_speed(model, 0.0)
 	if _t >= FALL_TIME and not _getting_up:
 		_getting_up = true
@@ -566,7 +619,7 @@ func _knocked_out(delta: float) -> void:
 	_gravity(delta)
 	velocity.x = move_toward(velocity.x, 0.0, THROW_DECEL * delta)
 	velocity.z = move_toward(velocity.z, 0.0, THROW_DECEL * delta)
-	move_and_slide()
+	_settle()
 	CharacterBuilder.set_speed(model, 0.0)
 	ko_left -= delta
 	if ko_left <= GETUP_TIME and not _getting_up:
@@ -592,7 +645,7 @@ func _stinking(delta: float) -> void:
 	_gravity(delta)
 	velocity.x = move_toward(velocity.x, 0.0, STUMBLE_DECEL * delta)
 	velocity.z = move_toward(velocity.z, 0.0, STUMBLE_DECEL * delta)
-	move_and_slide()
+	_settle()
 	CharacterBuilder.set_speed(model, 0.0)
 	if _t >= STINK_TIME:
 		flee_from(_flee_src, FLEE_HIT_TIME)
@@ -603,7 +656,7 @@ func _dancing(delta: float) -> void:
 	_push_v = _push_v.move_toward(Vector3.ZERO, PUSH_DECEL * delta)
 	velocity.x = _push_v.x
 	velocity.z = _push_v.z
-	move_and_slide()
+	_settle()
 	CharacterBuilder.set_speed(model, 0.0)
 	if _t >= DANCE_TIME:
 		flee_from(_flee_src, FLEE_HIT_TIME)
@@ -660,7 +713,7 @@ func _reacting(delta: float) -> void:
 		_gravity(delta)
 		velocity.x = 0.0
 		velocity.z = 0.0
-		move_and_slide()
+		_settle()
 	CharacterBuilder.set_speed(model, 0.0)
 	react_left -= delta
 	if react_left <= 0.0:
@@ -696,6 +749,14 @@ static func _flat_dir(v: Vector3) -> Vector3:
 # ---------------------------------------------------------------------------
 # PHỤ TRỢ
 # ---------------------------------------------------------------------------
+## Wave 11 (perf margin): move_and_slide for the states that stand: once he is still on the floor only every STAND_EVERY-th
+## frame (nothing pushes him but the slide itself).
+func _settle() -> void:
+	if velocity == Vector3.ZERO and is_on_floor() and (Engine.get_physics_frames() + _sep_phase) % STAND_EVERY != 0:
+		return
+	move_and_slide()
+
+
 func _gravity(delta: float) -> void:
 	if is_on_floor():
 		velocity.y = minf(velocity.y, 0.0)
@@ -767,9 +828,11 @@ func _separation() -> Vector3:
 		var l: float = d.length()
 		if l > 0.01 and l < SEPARATION_R:
 			push += d / l * (1.0 - l / SEPARATION_R)
+	_coast = 0
 	if player and player.is_inside_tree():
 		var dp := Vector3(global_position.x - player.global_position.x, 0.0, global_position.z - player.global_position.z)
 		var lp: float = dp.length()
+		_coast = 2 if lp > COAST_FAR_M else (1 if lp > COAST_M else 0)
 		if lp > 0.01 and lp < SEPARATION_R * 1.5:
 			push += dp / lp * (1.0 - lp / (SEPARATION_R * 1.5))
 	return push

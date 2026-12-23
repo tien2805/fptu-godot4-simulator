@@ -53,7 +53,9 @@ const ATTACKERS: Array[int] = [2, 2]
 const HP_K: Array[float] = [1.4, 1.0]
 ## w10-world2: the fights whose club takes the player's damage perks back on Thường (perk_hp_k(): x melee_dmg / dmg_taken
 ## on every opponent's hp; the HP and regen perks still count). vo_be6 without it: 1.31 fails perks off, 0.56 on (16 seeds).
-const PERK_HP_FIGHTS: Array[String] = ["vo_be6"]
+## w11-fixes: vo_cau too: the brute's grab ends in a throw or a kick for whoever mashes, which with every perk took it to 0.31
+## (16 seeds); with this 0.84 (32). vo_hem holds without it (every perk 0.78, off 1.31).
+const PERK_HP_FIGHTS: Array[String] = ["vo_be6", "vo_cau"]
 const REGEN_DELAY: Array[float] = [10.0, CombatData.REGEN_DELAY]
 const START_LINE: String = "Vovinam đường phố, nghiêm!"
 const RING_M: float = 4.5
