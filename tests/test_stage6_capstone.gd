@@ -206,6 +206,9 @@ func _tokens() -> void:
 			tokens += 1
 		else:
 			plain += 1
+	st.call("_process", DT)
+	st.call("_process", DT)
+	_check((st.get("log_lines") as Array).filter(func(l: String) -> bool: return l.contains("sát thương x2")).size() == 1, "wave 3 says once what a blue word does")
 	_check(absf(float(tokens) / 400.0 - 0.3) < 0.08, "wave 3: %d of 400 words are tokens" % tokens)
 	var hp: float = st.get("boss_hp")
 	_word("git rebase -i")

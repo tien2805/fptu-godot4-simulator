@@ -157,6 +157,7 @@ var mem_typed: String = ""
 var mem_right: int = 0
 var mem_asked: int = 0
 var enter_mute: float = 0.0
+var _token_told: bool = false
 var _after_mem: Callable = Callable()
 var _fireworks: Array[Node] = []
 
@@ -326,6 +327,7 @@ func start_session() -> void:
 	mem_right = 0
 	mem_asked = 0
 	enter_mute = 0.0
+	_token_told = false
 	var pool: Array = QUESTIONS.duplicate()
 	_shuffle(pool)
 	mem_queue.assign(pool.slice(0, question_count()))
@@ -895,6 +897,10 @@ func _process_battle(delta: float) -> void:
 		if not mem_queue.is_empty() and hand.is_empty() and _elapsed() >= MEM_AT[mem_asked]:
 			_ask_memory(func() -> void: state = State.BATTLE)
 			return
+
+	if has_tokens() and not _token_told and _wave() >= 3:
+		_token_told = true
+		_log("Chữ viền xanh có ký hiệu (i:=0, null->ptr) là lỗi nặng: gõ trúng thì sát thương x2!")
 
 	# Cooldown & điện thoại
 	for m: Dictionary in members:
