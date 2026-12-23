@@ -30,7 +30,7 @@ const T_EASY_ON: String = "Đang chơi Chế độ Dễ. Đổi lại trong Tạ
 ## Wave 11 story2 (spec 17.8): one line under the reason per kind of fail (by the card's title), the next one each time.
 const QUIPS: Dictionary = {
 	"TOANG!": ["Coi như thi thử, lần sau mới tính điểm.", "Không sao, điểm chuyên cần vẫn còn.", "Đứng dậy đi, sàn này chưa ai lau đâu."],
-	"BỊ LỘ": ["Đi nhẹ kiểu đó cả ký túc xá dậy luôn.", "Bảo vệ nhớ mặt mày hơn giảng viên nhớ.", "Núp vậy là núp với chính mình thôi."],
+	"BỊ LỘ": ["Đi nhẹ kiểu đó cả ký túc xá dậy luôn.", "Bảo vệ nhớ mặt mày còn hơn giảng viên.", "Núp vậy là núp với chính mình thôi."],
 	"08:00": ["Trễ một phút cũng là trễ, hỏi phòng thi đi.", "Mai mốt nhớ đặt năm cái báo thức.", "Cổng đóng rồi, năn nỉ chú bảo vệ không kịp đâu."],
 }
 const TIP_DEFAULT: String = "Đọc dòng phím trên màn hình rồi thử một cách khác. Hạng không chặn truyện."

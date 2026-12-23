@@ -51,7 +51,7 @@ const SCRIPTS: Dictionary = {
 		[58.0, "phuc", "Tao ngồi quán đối diện nè. Bả ngó ra cửa hoài, chờ hàng á.", ""]],
 	"d6_backroom": [
 		[4.0, "anh_duy", "Hộp nhạc kêu là guard ra tắt. Lúc đó e lướt tường trái.", "Hộp nhạc kêu thì đi sát tường trái ra két.", true],
-		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. E giữ E là xong.", "Đứng sát két, giữ E, anh lo phần mã.", true]],
+		[14.0, "anh_duy", "Két đời cũ, a brute force mã giùm. Em giữ phím E là xong.", "Đứng sát két, giữ E, anh lo phần mã.", true]],
 	"d6_boat": [
 		[16.0, "anh_duy", "Cano bả độ máy, top speed hơn e xíu. Đừng nhả ga.", "Cano bà ta nhanh hơn chút, cứ giữ ga.", true],
 		[44.0, "phuc", "Tao trên cầu nè! Sà lan phía trước bắn pháo, né pháo lạc!", "", true]],

@@ -41,8 +41,8 @@ const LINES: Dictionary = {
 	"warehouse": [
 		[0.8, "anh_duy", "Nghỉ xíu đi e, a hack cái thang máy r."],
 		[4.0, "van_lo", "Thang này của thầy. Ai cho hack?"],
-		[7.2, "anh_duy", "Pass thang là 123456. Vậy là thầy mời a vô á."],
-		[10.4, "van_lo", "Im. Thầy đổi thành 1234567 rồi."]],
+		[7.2, "anh_duy", "Pass thang là sinh nhật thầy, in bự trên banner á."],
+		[10.4, "van_lo", "Im. Mai thầy đổi ngày sinh."]],
 	"servers": [
 		[0.8, "van_lo", "Đi thang nhớ quẹt thẻ nha em, một lượt 5k."],
 		[4.0, "anh_duy", "Trừ lương Alexander đi thầy, nó đang nằm dưới kho."],
