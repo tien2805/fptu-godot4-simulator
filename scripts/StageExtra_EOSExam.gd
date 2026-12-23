@@ -1176,13 +1176,14 @@ func _update_cctv_hover() -> void:
 		if d < best_d:
 			best_d = d
 			best = int(st["idx"])
+	if best != cctv_hover_idx:
+		_mark_seat(best)
 	cctv_hover_idx = best
 	cctv_marker.visible = best != -1
 	if best != -1:
 		cctv_marker.global_position = (stations[best]["node"] as Node3D).global_position + Vector3(0, 0.2, 0.3)
 		prompt_panel.visible = true
 		prompt_label.text = _desk_prompt(best, true)
-		_mark_seat(best)
 	else:
 		prompt_panel.visible = false
 
