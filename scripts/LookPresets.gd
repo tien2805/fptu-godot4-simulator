@@ -54,6 +54,13 @@ const PRESETS: Dictionary = {
 		"key": {"col": Color("#9db4ff"), "energy": 0.3, "shadow": 0.5},
 		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0},
 		"cine": {"amb": 0.32, "amb_col": Color("#4f3f8f"), "key": {"col": Color("#8ea6ff"), "energy": 0.32, "shadow": 0.5}, "lut": "night_deep"}},
+	# W11 look3 (spec 14.10): RainNight's "Đêm mưa": night_city with the fog pulled in to 300 m, a little more colour, and
+	# reflections on screen ("ssr") at quality CAO only.
+	"rain_night": {"exposure": 1.05, "glow": 0.75, "glow_strength": 1.0, "thr": 1.4, "cap": 3.0, "bloom": 0.0,
+		"fog": Color("#2c2148"), "fog_begin": 20.0, "fog_end": 300.0, "fog_density": 0.88,
+		"brightness": 1.0, "contrast": 1.05, "sat": 1.2, "amb": 0.42, "amb_col": Color("#5a5ec8"), "ssr": true,
+		"key": {"col": Color("#9db4ff"), "energy": 0.26, "shadow": 0.4},
+		"fill": {"col": Color("#ffb36b"), "energy": 0.1, "elev": 22.0, "azim": 30.0}},
 	# Day 2 chase and duel: cyan key, magenta back fill, stronger glow on headlights and LED eyes (threshold 1.25).
 	"tokyo_drift": {"exposure": 1.08, "glow": 0.85, "glow_strength": 1.05, "thr": 1.25, "cap": 4.0, "bloom": 0.0,
 		"fog": Color("#2a1450"), "fog_begin": 30.0, "fog_end": 550.0, "fog_density": 0.85,
@@ -321,6 +328,11 @@ static func _write_env(e: Environment, p: Dictionary, q: int) -> void:
 	e.glow_hdr_threshold = float(p["thr"])
 	e.glow_hdr_luminance_cap = float(p["cap"])
 	e.glow_bloom = float(p["bloom"])
+	if bool(p.get("ssr", false)):
+		e.ssr_enabled = q >= 2
+		e.ssr_max_steps = 32
+		e.ssr_fade_in = 0.2
+		e.ssr_fade_out = 2.0
 	if q <= 0:
 		e.set_glow_level(3, 0.0)
 		e.set_glow_level(4, 0.0)

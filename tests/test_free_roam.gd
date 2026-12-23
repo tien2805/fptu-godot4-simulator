@@ -696,11 +696,16 @@ func _phase_tod_and_retry() -> bool:
 	var saved_style: String = String(fx.get("art_style")) if fx else "vice"
 	if fx:
 		fx.set("art_style", "vice")
+	roam.call("cycle_time_of_day")   # W11 look3: night -> Đêm mưa (still night) -> dawn
+	if not _check(String(roam.get("tod_preset")) == "night" and RainNight.raining() and LookPresets.active(roam) == "rain_night", "vice: [T] at night starts the rainy night"):
+		return false
 	roam.call("cycle_time_of_day")   # night -> dawn
 	var ve: Environment = we.environment
 	var vdawn: Dictionary = ViceStyle.params_for("dawn")
 	print("  [T] vice night -> %s: ambient %.2f %s" % [String(roam.get("tod_preset")), ve.ambient_light_energy, str(ve.ambient_light_color)])
 	if not _check(String(roam.get("tod_preset")) == "dawn" and ve.ambient_light_color.is_equal_approx(vdawn["amb_col"]) and absf(ve.ambient_light_energy - float(vdawn["amb"])) < 0.001, "vice: dawn after night uses the dawn look ambient"):
+		return false
+	if not _check(not RainNight.raining() and LookPresets.active(roam) == "", "vice: it is dry again at dawn"):
 		return false
 	roam.call("cycle_time_of_day")   # dawn -> morning (vice day)
 	# Q3: by day the campus_day look preset is layered on a copy of the vice environment

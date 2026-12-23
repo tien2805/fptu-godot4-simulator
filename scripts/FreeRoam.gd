@@ -86,6 +86,8 @@ const HINT_RIDING: String = "[F] xuống xe · [W]/[S] ga/phanh · [A]/[D] lái 
 const HINT_NO_DISMOUNT: String = "Không có chỗ trống cạnh xe để xuống (nước / tường / vật cản) – chạy ra chỗ rộng rồi bấm [F]"
 const HINT_RESCUED: String = "Rơi xuống kênh! Đã đưa bạn về chỗ khô gần nhất"
 const HINT_SERVICE_BIKE: String = "Đang lao động công ích – làm xong mới được lấy xe"
+const LOOK_FADE := "res://scripts/look/LookFade.gd"    # W11 look3
+const RAIN_NIGHT := "res://scripts/look/RainNight.gd"  # W11 look3
 const TOD_NAMES: Dictionary = {"dawn": "Bình minh 06:00", "morning": "Buổi sáng 07:30", "noon": "Giữa trưa 11:30", "sunset": "Hoàng hôn 17:45", "night": "Đêm khuya 23:00"}
 const HOTSPOT_COLORS: Dictionary = {1: Color("#F37021"), 2: Color("#3498DB"), 3: Color("#2ECC71"), 4: Color("#E74C3C"), 5: Color("#F1C40F"), 6: Color("#9B59B6"), 7: Color("#1ABC9C")}
 
@@ -1253,6 +1255,7 @@ func set_time_of_day(preset: String) -> void:
 	if key == tod_preset:
 		return
 	tod_preset = key
+	if ResourceLoader.exists(LOOK_FADE): load(LOOK_FADE).call("cross", self)   # W11 look3
 	clock_offset_min = _clock_offset_for(key)
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and _base_env:
@@ -1288,6 +1291,7 @@ func _music_director() -> Node:
 
 
 func cycle_time_of_day() -> void:
+	if ResourceLoader.exists(RAIN_NIGHT) and bool(load(RAIN_NIGHT).call("cycle_step", self)): return   # W11 look3: night, then đêm mưa
 	if tod_cycle.is_empty():
 		return
 	var i: int = tod_cycle.find(tod_preset)
