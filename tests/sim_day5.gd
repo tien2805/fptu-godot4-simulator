@@ -42,7 +42,8 @@ const CROSS_Z0: float = 17.2
 const CROSS_Z1: float = 21.8
 const ROUTE: Array[Vector3] = [Vector3(LANE_X, 0.0, 31.0), Vector3(LANE_X, 0.0, 8.2), Vector3(3.0, 0.0, 6.2), Vector3(0.0, 0.0, 5.6)]
 
-var TMP: String = "user://sim_day5_%d.cfg" % OS.get_process_id()
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+var TMP: String = TmpUser.file("sim_day5.cfg")
 var rng := RandomNumberGenerator.new()
 ## Wave 8 (spec 16.4): a share of the bot's pistol hits lands on the head (above GunData.HEAD_Y: x2.4 damage). Its own
 ## generator, seeded from the run's, so every other roll of the bot stays the same as before headshots.
@@ -136,7 +137,7 @@ func _run_all() -> void:
 		audit.queue_free()
 	StoryBasement.test_opts = {}
 	Difficulty.set_easy(false)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
+	TmpUser.cleanup()
 	finished = true
 	quit(0)
 

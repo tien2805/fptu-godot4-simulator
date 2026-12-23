@@ -59,12 +59,23 @@ static func pay_side(id: String, rank: String) -> int:
 		return 0
 	var n: int = Progress.pay_once("side." + id, rank, SIDE_FIRST, R_SIDE % rank)
 	if n > 0:
+		_shipper_bonus(id, n)
 		return n
 	if Progress.paid("side." + id) == "":
 		return 0   # the [paid] line could not be written (a locked or unsaved profile): nothing, not even the repeat
 	var r: int = int(SIDE_REPEAT[rank])
 	Progress.earn(r, R_SIDE_AGAIN)
+	_shipper_bonus(id, r)
 	return r
+
+
+## Wave 11 (spec 12.4): the delivery clothes ("Đồ shipper", Perks "delivery_pay") add their share to a delivery's pay.
+static func _shipper_bonus(id: String, amount: int) -> void:
+	if not id.begins_with("giao_"):
+		return
+	var extra: int = int(round(float(amount) * (Perks.mul("delivery_pay") - 1.0)))
+	if extra > 0:
+		Progress.earn(extra, "Đồ shipper")
 
 
 ## Wave 9 (spec 3.2, 7.2): a class level passed. The first pass of a level (or a better rank later, the difference)

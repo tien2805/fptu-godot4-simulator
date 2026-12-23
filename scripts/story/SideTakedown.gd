@@ -46,6 +46,9 @@ const STABILITY: Array[float] = [50.0, 100.0]
 ## 35-36, 1.19 at 32; Dễ 0.00 over 8).
 const STABILITY_AT: Dictionary = {"td_cong_truong": 40.0, "td_soi": 36.0}
 const AGGRESSION: Array[float] = [0.7, 0.45]
+## w11-fixes: a challenge's own Thường aggression (Dễ keeps AGGRESSION[1]). td_soi at stability 36 (sloppy bot, 32 seeds,
+## perks off): 1.09 fails at 0.55, 1.22 at 0.6 (0.7 gave 1.53); stability 38 with 0.85: 0.63 over 16.
+const AGGRESSION_AT: Dictionary = {"td_soi": 0.55}
 const ORDER: Array[String] = ["td_soi", "td_bay", "td_cong_truong"]
 const TIME_LIMIT_S: float = 180.0
 ## Seconds per wave for the rank (all of them down by then).
@@ -111,7 +114,7 @@ func start() -> void:
 	for w: Array in waves_of(id):
 		var spawns: Array = []
 		for i: int in w.size():
-			var o: Dictionary = {"kind": String(w[i]), "label": NAMES[k % NAMES.size()], "aggression": float(Difficulty.pick(AGGRESSION[0], AGGRESSION[1])),
+			var o: Dictionary = {"kind": String(w[i]), "label": NAMES[k % NAMES.size()], "aggression": float(Difficulty.pick(float(AGGRESSION_AT.get(id, AGGRESSION[0])), AGGRESSION[1])),
 				"hold_k": float(Difficulty.pick(HOLD_K[0], HOLD_K[1]))}
 			if String(w[i]) in ["rider", "stick"]:
 				o["hp"] = int(Difficulty.pick(HP[0], HP[1]))

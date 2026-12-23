@@ -125,6 +125,17 @@ const ENEMY_HEAVY: Dictionary = {"clip": "kick", "from": 0.15, "hit_at": 0.5, "d
 ## Wave 10 fight2: the armed foe's overhead swing (after the 0.5 s red telegraph, like any heavy) and the thrower's lob
 ## (the slipper leaves his hand at "hit").
 const ENEMY_PROP: Dictionary = {"clip": "chop", "from": 0.1, "hit_at": 0.5, "dur": 0.6, "hit": 0.2}
+## Wave 11 (spec 16.7): the brute's grab, behind the 0.5 s red telegraph (never blocked, roll out of it): it holds the
+## player at GRAB_GAP_M until he mashes the left button grab_presses() times (then the brute reels GRAB_STUN_S), or for
+## GRAB_HOLD_S (then he shoves him off, a light hit). A brute grabs again after GRAB_CD_S at the earliest.
+const ENEMY_GRAB: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.5, "hit": 0.2}
+const GRAB_PRESSES: Vector2i = Vector2i(8, 6)   # Thường, Dễ
+const GRAB_HOLD_S: float = 4.0
+const GRAB_CD_S: float = 8.0
+const GRAB_GAP_M: float = 0.75
+const GRAB_ARMS_DOWN: float = 0.45       # rad, the pose "grab_down"
+const GRAB_STUN_S: float = 1.0
+const GRAB_FREE_S: float = 0.35          # nobody hits him in the first moments after he tears loose
 const ENEMY_THROW: Dictionary = {"clip": "punch", "from": 0.25, "hit_at": 0.57, "dur": 0.45, "hit": 0.18}
 ## The thrower's slipper: the arc's height; a kick (any heavy) meets one on its way down within SLIPPER_KICK_M in front
 ## and sends it back to him in SLIPPER_BACK_S, where it hits like SLIPPER_BACK.
@@ -175,7 +186,7 @@ const ARCHETYPES: Dictionary = {
 	"brute": {"hp": 90.0, "stagger_max": 80.0, "speed": 2.9, "circle_speed": 0.9, "circle_r": 3.0, "reach": 1.4,
 		"light_dmg": 10.0, "heavy_dmg": 24.0, "heavy_chance": 0.3, "windup": 0.25, "recover": 1.1, "chain": 1,
 		"block_chance": 0.05, "dodge_chance": 0.0, "think": Vector2(0.7, 1.5), "cooldown": Vector2(1.0, 2.0),
-		"taunt_chance": 0.2, "flee_at": 0.0, "finisher_ko": true, "poise": 20.0, "scale": 1.15,
+		"taunt_chance": 0.2, "flee_at": 0.0, "finisher_ko": true, "poise": 20.0, "scale": 1.15, "grab": 0.35,
 		"look": {"preset": "student_m", "seed": 5151, "female": false, "backpack": false, "glasses": false}},
 	## "thrower": keeps about 6 m away (circle_r: he backs off when the player comes closer) and lobs slippers ("ranged":
 	## a fly-second arc that hits within hit_r of where it lands; block it, roll, or kick it back). Under "min" he punches.
@@ -197,6 +208,7 @@ const SLAM_SPEED: float = 2.2            # m/s of knockback at least for a slam
 const THROW_RANGE: float = 1.5           # [E] grabs a staggered / blocking / recovering enemy this close
 const THROW_S: float = 0.6
 const THROW_IMPACT: float = 0.28         # the release, into the move
+const THROW_ENV_IMPACT: float = 0.6       # Wave 11: a foe grabbed next to a marked object is held this long: [E] again = its finisher
 const THROW_SPEED: float = 6.0           # m/s along the throw (about 3.5 m with the slide)
 const THROW_UP: float = 3.2
 const THROW_DMG: float = 14.0
@@ -243,6 +255,10 @@ const T_ENV: Dictionary = {"bin": "VÀO THÙNG!", "cart": "TRẮNG NHƯ BỘT!",
 	"fridge": "LON LĂN TỨ TUNG!", "rack": "MƯA KHAY!", "wall": "ĐẬP TƯỜNG", "behind": "NGỦ NGON NHÉ"}
 ## ... a slipper kicked back at its thrower.
 const T_KICK_BACK: String = "TRẢ DÉP!"
+## Wave 11: the brute's grab: the popup, the mash prompt (key glyph: a control hint; the presses left), tearing loose.
+const T_GRAB: String = "BỊ TÚM!"
+const T_GRAB_MASH: String = "Bấm liên tục [Chuột trái] · còn %d"
+const T_GRAB_FREE: String = "THOÁT RỒI!"
 const T_CONTROLS_PROP: String = "[Chuột trái] vụt · [Chuột phải] đập mạnh · [Q] hoặc [F] đỡ · [Space] lăn né · [E] hạ gục, ném"
 
 # ----- sounds (CineAudio A1 cues, WeaponAudio Phase W cues) -----
@@ -255,6 +271,11 @@ const UPPER_JOINTS: Array[String] = ["torso", "head", "shoulder_l", "shoulder_r"
 static var _pose_cache: Dictionary = {}
 static var _howl_scratch: Dictionary = {}
 static var _react_scratch: Dictionary = {}
+
+
+## Wave 11: the presses that break the brute's grab.
+static func grab_presses() -> int:
+	return GRAB_PRESSES.y if Difficulty.easy else GRAB_PRESSES.x
 
 
 ## The factor on the melee enemies' time between attacks for the current difficulty (see PRESSURE).
@@ -328,6 +349,11 @@ static func pose(pose_name: String, u: float) -> Dictionary:
 			return _pose_cache[pose_name]
 		"stunned", "taunt", "dodge_lean", "hip_throw", "winded", "grab":   # grab: Wave 10 fight2, the sleeper hold
 			return CineMoves.code_pose(pose_name, u)
+		"grab_down":             # Wave 11: the brute's hold: "grab" with the arms reaching down onto a smaller man's shoulders
+			var gd: Dictionary = CineMoves.code_pose("grab", u)
+			for s: String in ["shoulder_l", "shoulder_r"]:
+				gd[s] = (gd[s] as Vector3) - Vector3(GRAB_ARMS_DOWN, 0.0, 0.0)
+			return gd
 		"react_front", "react_back", "react_l", "react_r":
 			return _react_pose(pose_name, u)
 		"howl":                  # Sói Xám: head thrown back, arms spread, a tremble (loop phase u; one reused Dictionary)

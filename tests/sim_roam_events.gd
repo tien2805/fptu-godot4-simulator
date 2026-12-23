@@ -27,6 +27,8 @@
 #   PERKS_ALL=1 every perk on).
 extends SceneTree
 
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+
 const WRONG_P: float = 0.15
 const SPRINT_P: float = 0.8
 const MAX_TRIES: int = 8
@@ -107,6 +109,7 @@ func _run() -> void:
 	ev = RoamEvents.of(fr)
 	if ev == null:
 		print("SCRIPT ERROR: no RoamEvents")
+		TmpUser.cleanup()
 		quit(1)
 		return
 	ev.manual = true
@@ -125,6 +128,7 @@ func _run() -> void:
 	_summary()
 	_release()
 	Difficulty.set_easy(false)
+	TmpUser.cleanup()
 	quit(0)
 
 
@@ -154,7 +158,7 @@ func _attempt(id: String) -> Array:
 	var st: Dictionary = RoamEvents.STORIES[i]
 	var play: String = String(st["play"])
 	_n_att += 1
-	Progress.path = "user://sim_roam_events_%d.cfg" % _n_att   # a fresh ledger each attempt (the story is not won yet)
+	Progress.path = TmpUser.file("sim_roam_events_%d.cfg" % _n_att)   # a fresh ledger each attempt (the story is not won yet)
 	Progress.reset_for_test()
 	RandomScares.last_any_msec = -100000000
 	_t = 0.0
@@ -210,7 +214,6 @@ func _attempt(id: String) -> Array:
 		ev.quit()
 	await _frames(3)
 	Progress.reset_for_test()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.path))
 	return out
 
 

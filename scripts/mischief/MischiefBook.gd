@@ -109,8 +109,10 @@ const REWARDS: Array = [[1, "toy.banana"], [1, "emote.bo_tay"], [3, "emote.tan"]
 const REWARD_NAMES: Dictionary = {
 	"toy.banana": "Vỏ chuối (giữ [%s] để chọn)", "toy.confetti": "Pháo giấy (giữ [%s] để chọn)",
 	"emote.bo_tay": "emote Bó tay (giữ [B])", "emote.tan": "emote Tấn Vovinam (giữ [B])",
+	"toy.water": "Súng nước (giữ [%s] để chọn)", "toy.duster": "Chổi lông gà (giữ [%s] để chọn)",   # W11 shops2
+	"toy.itch": "Bột ngứa (giữ [%s] để chọn)", "toy.blower": "Máy thổi lá (giữ [%s] để chọn)",
 }
-const TOYS: Array[String] = ["toy.banana", "toy.confetti"]
+const TOYS: Array[String] = ["toy.banana", "toy.confetti", "toy.water", "toy.duster", "toy.itch", "toy.blower"]   # W11 shops2: the last four
 const EMOTE_IDS: Array[String] = ["emote.cui_chao", "emote.bo_tay", "emote.tan", "emote.ngu_gat", "emote.vay_goi", "emote.an_va"]
 ## Completion groups (spec 4.2): id, title, Wave 8 total, page order.
 const GROUP_ORDER: Dictionary = {"prank": 40, "emote": 45, "gag": 46, "toy": 90}

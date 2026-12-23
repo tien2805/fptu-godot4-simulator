@@ -1,11 +1,13 @@
 # File: res://scripts/mischief/PrankWheel.gd
 # The prank wheel (spec 9.4), a RoamExtras node: a third RadialWheel with the prank tools (PrankTools.TOOLS: Vỏ chuối,
-# Pháo giấy; the other six wedges greyed "Sắp có" for the tools of later waves). Hold [G] to open it and choose; a tap of
+# Pháo giấy and the four bought at "Sạp Đồ Chơi Ba Trợn": Súng nước, Chổi lông gà, Bột ngứa, Máy thổi lá; the last wedge
+# stays "Sắp có"). Hold [G] to open it and choose; a tap of
 # [G] uses the chosen tool. When the weapon wheel's key is set to G (UserPrefs.wheel_key), this wheel answers [V]
 # instead. A tool not owned yet is greyed with how to get it ("Làm 1 trò để có"). Refused (the wheel does not open, a
 # tap does nothing) while the notebook is not armed (a cinematic, a story mission, a mission HUD hold), while
 # roam.mayhem_blocked() (riding, busted...), and while another wheel is open. The 8 weapons are not touched.
-# The tools' work (peels at 10 Hz while one lies, the confetti) is PrankTools, stepped from _process.
+# The tools' work (peels, jets and the people they caught at 10 Hz, only while there is any) is PrankTools, stepped from
+# _process.
 # w9-allies: the wedge after the tools is "Còi gọi Lu" (AllyPowers, a child of this node, which also holds Chú Bảy's
 # [F] bike summon); greyed with what it needs ("Thân Chú Bảy bậc 2") or its recharge.
 class_name PrankWheel
@@ -174,5 +176,5 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if not tools.peels.is_empty():
+	if tools.active():
 		tools.step(delta)

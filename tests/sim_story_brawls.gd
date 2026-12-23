@@ -31,7 +31,8 @@ const TRY_CAP_S: float = 240.0
 const BEATS: Array[String] = ["d1_brawl", "d4_brawl", "d2_duel", "d1_corridor", "d2_bridge"]
 const MOVE_SPEED: float = 4.0
 
-var TMP: String = "user://sim_story_brawls_%d.cfg" % OS.get_process_id()
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")   # W11: outside user://, removed at the end
+var TMP: String = TmpUser.file("sim_story_brawls.cfg")
 var rng := RandomNumberGenerator.new()
 ## Wave 8 (spec 16.6): knocked down in a fight, the bot presses [Space] TECH_P of the time, a reaction (250-400 ms) after
 ## the roll opens; its own generator, seeded from the run's, so every other roll of a seed stays as before.
@@ -137,7 +138,7 @@ func _run_all() -> void:
 		print("SIM %s %s FLOW: full %.2f per fight (%d in %d tries, at most %d a fight) | takedowns %d | ground finishers %d | finishers %d (env %s)" % [id, tag,
 			float(full_n) / float(maxi(tries, 1)), full_n, tries, full_max, tk_n, gr_n, fn_n, str(env_n)])
 	Difficulty.set_easy(false)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
+	TmpUser.cleanup()
 	finished = true
 	quit(0)
 

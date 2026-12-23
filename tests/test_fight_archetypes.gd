@@ -103,6 +103,8 @@ func _run() -> void:
 	_data()
 	await _armed()
 	await _brute()
+	await _grab()
+	await _grab_env()
 	await _thrower()
 	await _perf()
 	_finish()
@@ -195,6 +197,230 @@ func _armed() -> void:
 	await _frames(2)
 	_check(fight.props.is_empty() and combat.props.filter(func(p: Variant) -> bool: return is_instance_valid(p)).is_empty(), "stop() frees it")
 	fight.queue_free()
+	await _frames(2)
+
+
+# ---------------------------------------------------------------------------
+# Wave 11 (spec 16.7): the brute's grab
+# ---------------------------------------------------------------------------
+func _presses(n: int) -> void:
+	for i: int in n:
+		combat.light_override = true
+		await _frames(3)
+
+
+## The brute grabs now (forced); true when it holds the player.
+func _grab_now(b: MeleeEnemy) -> bool:
+	b.force_attack("grab")
+	for i: int in 70:
+		await physics_frame
+		if combat.held_by == b:
+			return true
+	return false
+
+
+func _grab() -> void:
+	var A: Dictionary = CombatData.ARCHETYPES
+	var who: Array[String] = []
+	for k: String in A.keys():
+		if float((A[k] as Dictionary).get("grab", 0.0)) > 0.0:
+			who.append(k)
+	_check(who == ["brute"], "only the brute grabs (%s)" % str(who))
+	var easy0: bool = Difficulty.easy
+	Difficulty.set_easy(true)
+	_check(CombatData.grab_presses() == 6, "the mash: 6 presses on Dễ")
+	Difficulty.set_easy(false)
+	_check(CombatData.grab_presses() == 8, "8 on Thường")
+	_check(_plain(CombatData.T_GRAB) and _plain((CombatData.T_GRAB_MASH % 8).replace("·", "")) and _plain(CombatData.T_GRAB_FREE), "plain texts: '%s'" % (CombatData.T_GRAB_MASH % 8))
+	_reset_player()
+	var b: MeleeEnemy = _enemy("brute", Vector3(0.0, 0.0, -1.3), {"hp": 400.0, "stagger_max": 999.0})
+	var c: MeleeEnemy = _enemy("clone", Vector3(1.2, 0.0, 0.2), {"hp": 400.0, "stagger_max": 999.0})
+	await _frames(2)
+	# the tell, through a held guard
+	combat.block_override = true
+	b.force_attack("grab")
+	var red: int = 0
+	for i: int in 90:
+		await physics_frame
+		if combat.held_by != null:
+			break
+		if b.flash_on:
+			red += 1
+			if red == 10:
+				_check(b.incoming() == 2, "the grab counts as a red attack on its way")
+	_check(red >= 30 and combat.held_by == b and b.state_name() == "grab", "0.5 s of red, then he holds the player through the guard (%d frames, %s)" % [red, b.state_name()])
+	combat.block_override = null
+	await _frames(2)
+	_check(combat.mash_left == 8 and combat.holds == 1 and not b.has_token, "8 presses to go, his turn to attack given to the others")
+	combat.fight_active = true   # the HUD shows in a fight only; from here the "no prompt left" check below means something
+	for i: int in 3:   # the HUD writes its texts in _process
+		await process_frame
+	_check(combat.hud.mash_text == CombatData.T_GRAB_MASH % 8, "the prompt says what to press (%s)" % combat.hud.mash_text)
+	_check(player.combat_speed_cap == 0.0 and combat.try_dodge() and combat.state != PlayerCombat.St.DODGE and combat.e_action().is_empty() and not combat.roll_ready,
+		"held: no walking, no roll, no [E]")
+	combat.heavy_override = true
+	await _frames(2)
+	_check(combat.state == PlayerCombat.St.IDLE, "nor a kick")
+	# the others punch
+	var hp0: float = combat.hp
+	c.force_attack("light")
+	await _frames(40)
+	_check(combat.hp < hp0 and combat.held_by == b, "a clone's punch lands while he holds (%.0f -> %.0f)" % [hp0, combat.hp])
+	# the mash
+	await _presses(7)
+	_check(combat.held_by == b and combat.mash_left == 1, "7 presses: still held (%d left)" % combat.mash_left)
+	await _presses(1)
+	_check(combat.held_by == null and combat.holds_broken == 1 and b.state_name() == "stagger", "the 8th tears him loose, the brute reels (%s)" % b.state_name())
+	_check(combat.state == PlayerCombat.St.IDLE and combat.hud.mash_text == "" , "free again, no prompt left")
+	_check(b.can_be_thrown(), "reeling: a throw can take him")
+	# a roll out of the tell
+	await _frames(90)
+	_reset_player()
+	await _frames(2)
+	b.place(Vector3(0.0, 0.0, -1.3))
+	b.force_attack("grab")
+	await _frames(36)
+	combat.fight_active = true
+	combat.try_dodge()
+	await _frames(40)
+	_check(combat.held_by == null and combat.holds == 1, "a roll at the end of the tell gets out of it (%s)" % str(b.results.back()))
+	# another's heavy knocks him out of the hold
+	await _frames(60)
+	_reset_player()
+	b.place(Vector3(0.0, 0.0, -1.3))
+	c.place(Vector3(1.2, 0.0, 0.2))
+	await _frames(2)
+	_check(await _grab_now(b), "held again")
+	c.force_attack("heavy")
+	await _frames(60)
+	_check(combat.held_by == null and b.state_name() != "grab", "a clone's heavy knocks him out of the hold (%s)" % b.state_name())
+	# nobody mashes: the shove
+	await _frames(150)
+	_reset_player()
+	b.place(Vector3(0.0, 0.0, -1.3))
+	await _frames(2)
+	_check(await _grab_now(b), "held a third time")
+	hp0 = combat.hp
+	var n: int = 0
+	while combat.held_by != null and n < 400:
+		await physics_frame
+		n += 1
+	_check(absf(float(n) / 60.0 - CombatData.GRAB_HOLD_S) < 0.1 and absf(hp0 - combat.hp - float(CombatData.ARCHETYPES["brute"]["light_dmg"])) < 0.01,
+		"no press: he lets go after %.1f s with a shove (%.0f damage)" % [float(n) / 60.0, hp0 - combat.hp])
+	# he goes down or leaves while holding
+	await _frames(90)
+	_reset_player()
+	b.place(Vector3(0.0, 0.0, -1.3))
+	await _frames(2)
+	_check(await _grab_now(b), "held a fourth time")
+	combat.revive()
+	_check(combat.held_by == null, "a retry frees him")
+	await _frames(2)
+	_check(b.state_name() != "grab", "and the brute lets go (%s)" % b.state_name())
+	await _frames(30)
+	_check(await _grab_now(b), "held a fifth time")
+	b.take_strike(_info("weapon", 999.0, 0.0, true))
+	_check(b.is_ko() and combat.held_by == null, "his knockout frees the player")
+	_drop(b)
+	b = _enemy("brute", Vector3(0.0, 0.0, -1.3), {"hp": 400.0, "stagger_max": 999.0})
+	await _frames(2)
+	_reset_player()
+	_check(await _grab_now(b), "another brute holds him")
+	_drop(b)
+	await _frames(3)
+	_check(combat.held_by == null and player.combat_speed_cap > 100.0, "a brute taken away frees him")
+	_drop(c)
+	# the AI: grabs, not more often than GRAB_CD_S
+	_reset_player()
+	b = _enemy("brute", Vector3(0.0, 0.0, -1.6), {"hp": 4000.0, "stagger_max": 9999.0, "grab": 1.0, "cooldown": Vector2(0.2, 0.3), "think": Vector2(0.1, 0.2)}, true)
+	combat.god = true
+	var at: Array[float] = []
+	var others: int = 0
+	var was: int = -1
+	for i: int in 1500:
+		await physics_frame
+		if b.st != was and b.st == MeleeEnemy.St.TELEGRAPH and b.attack_kind == "grab":
+			at.append(float(i) / 60.0)
+		elif b.st != was and (b.st == MeleeEnemy.St.WINDUP or b.st == MeleeEnemy.St.TELEGRAPH):
+			others += 1
+		was = b.st
+		if combat.held_by != null and i % 6 == 0:
+			combat.light_override = true
+	var gap: float = INF
+	for i: int in range(1, at.size()):
+		gap = minf(gap, at[i] - at[i - 1])
+	_check(at.size() >= 2 and gap >= CombatData.GRAB_CD_S and others >= 2, "the AI grabs every %.0f s at the soonest (%s, %d other attacks)" % [CombatData.GRAB_CD_S, str(at), others])
+	combat.god = false
+	combat.fight_active = false
+	_drop(b)
+	_reset_player()
+	Difficulty.set_easy(easy0)
+	await _frames(2)
+
+
+## Wave 11 (spec 16.7 "dazed or grabbed"): a foe held for a throw next to a marked object: [E] again takes its finisher.
+func _grab_env() -> void:
+	_reset_player()
+	var fin := Finishers.new()
+	arena.add_child(fin)
+	fin.setup(combat)
+	combat.env_fin = fin
+	combat.fight_active = true
+	var bin: Node3D = Finishers.build("bin")
+	arena.add_child(bin)
+	bin.global_position = Vector3(0.0, 0.0, -2.7)
+	fin.add_spot("bin", bin)
+	var e: MeleeEnemy = _enemy("clone", Vector3(0.0, 0.0, -1.2), {"hp": 100.0})
+	await _frames(2)
+	e.force_stagger(5.0)
+	_check(String(combat.e_action().get("kind", "")) == "throw" and fin.lit_count() == 0, "a reeling foe by a bin: the throw first, no rim")
+	combat.finisher_override = true
+	await _frames(4)
+	var act: Dictionary = combat.e_action()
+	_check(combat.state == PlayerCombat.St.THROW and String(act.get("kind", "")) == "env" and String(act.get("env", "")) == "bin" and act.get("target") == e,
+		"held for the throw: [E] is the bin's finisher (%s)" % str(act))
+	await process_frame
+	await process_frame
+	_check(combat.hud.e_text == CombatData.T_ENV_PROMPT["bin"] and fin.lit_count() > 0, "its prompt and the gold rim show (%s, %d)" % [combat.hud.e_text, fin.lit_count()])
+	await _frames(12)
+	combat.finisher_override = true
+	await _frames(3)
+	_check(combat.state == PlayerCombat.St.FINISHER and combat.env_done == 1 and e.state_name() == "held", "[E] again starts it (%s)" % e.state_name())
+	for i: int in 90:
+		await physics_frame
+		if e.is_ko():
+			break
+	_check(e.is_ko() and int(fin.played.get("bin", 0)) == 1, "knocked out into the bin")
+	await _frames(60)
+	_drop(e)
+	# the bin spent: a plain throw, on time
+	_reset_player()
+	e = _enemy("clone", Vector3(0.0, 0.0, -1.2), {"hp": 100.0})
+	await _frames(2)
+	e.force_stagger(5.0)
+	combat.finisher_override = true
+	await _frames(4)
+	_check(combat.state == PlayerCombat.St.THROW and combat.e_action().is_empty(), "the bin is spent: nothing more on [E] during the throw")
+	await _frames(18)
+	_check(e.thrown or e.state_name() == "knockdown", "the throw lets go at its usual time (%s)" % e.state_name())
+	await _frames(120)
+	_drop(e)
+	# one press only near a fresh bin: still a throw, a moment later
+	fin.reset()
+	_reset_player()
+	e = _enemy("clone", Vector3(0.0, 0.0, -1.2), {"hp": 100.0})
+	await _frames(2)
+	e.force_stagger(5.0)
+	combat.finisher_override = true
+	await _frames(50)
+	_check(e.state_name() == "knockdown" and combat.env_done == 1, "one [E] only: the throw (%s)" % e.state_name())
+	await _frames(60)
+	_drop(e)
+	combat.env_fin = null
+	combat.fight_active = false
+	fin.queue_free()
+	bin.queue_free()
+	_reset_player()
 	await _frames(2)
 
 

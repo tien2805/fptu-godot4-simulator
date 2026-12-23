@@ -11,6 +11,8 @@
 #   armed      the armed foe in his red telegraph, the stool raised
 #   thrower    the thrower's slipper in the air on its way to the player
 #   brute      the brute beside a clone (his size)
+#   grab       Wave 11: the brute holding the player, the mash prompt half filled
+#   grab_env   Wave 11: a foe held for a throw in front of a bin: the gold rim and "[E] Úp thùng rác"
 # `state` is "busy" while staging, then "frozen <view>" (also printed to the shot log). No autoload is referenced.
 extends Node3D
 
@@ -196,6 +198,30 @@ func _stage(view: String, run: int) -> void:
 			_foe("brute", Vector3(-0.8, 0.0, -1.7))
 			_foe("clone", Vector3(0.8, 0.0, -1.7))
 			await _phys(30)
+		"grab":
+			var gb: MeleeEnemy = _foe("brute", FOE_AT)
+			_foe("clone", Vector3(1.5, 0.0, -0.6))
+			await _phys(20)
+			gb.force_attack("grab")
+			await _until(func() -> bool: return combat.held_by == gb, 90, run)
+			await _phys(20)
+			for i: int in combat.mash_left / 2:
+				if _live(run):
+					combat.light_override = true
+				await _phys(4)
+			await _phys(6)
+		"grab_env":
+			var gbin: Node3D = Finishers.build("bin")
+			actors.add_child(gbin)
+			gbin.global_position = FOE_AT + Vector3(0.0, 0.0, -1.2)
+			fin.add_spot("bin", gbin)
+			var ge: MeleeEnemy = _foe("clone", FOE_AT)
+			await _phys(20)
+			ge.force_stagger(5.0)
+			await _phys(4)
+			combat.finisher_override = true
+			await _until(func() -> bool: return combat.state == PlayerCombat.St.THROW, 30, run)
+			await _phys(20)
 
 
 func _until(cond: Callable, max_frames: int, run: int) -> void:

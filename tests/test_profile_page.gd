@@ -166,6 +166,9 @@ static func register_static() -> void:
 			Progress.mark(String(g[0]), "t%02d" % i)
 	for ph: Dictionary in PhotoSpots.SPOTS:   # Wave 11: the photo spots' group, registered through RoamExtras
 		Progress.mark(PhotoSpots.GROUP, String(ph["id"]))
+	for g: Array in ShopHost.OWN_GROUPS:   # w11-shops2's groups (clothes, accessories, the room's things): everything bought
+		for own: String in ShopHost.own_ids(String(g[0])):
+			Progress.unlock(own, true)
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned

@@ -5,14 +5,16 @@
 # guarded by has_method (the Q2 combat-feel stream: get_tree().get_first_node_in_group("fx_pool")).
 #
 # Kinds (KINDS): sparks, dust, dust_ring, smoke, debris, splash, fire, rain_burst, speed_lines, nitro_flame, confetti (Wave 8
-# mischief: the prank tool "Pháo giấy", flat paper bits in five colours that tumble down). Every kind owns
+# mischief: the prank tool "Pháo giấy", flat paper bits in five colours that tumble down), and the toys of Wave 11 (stream
+# shops2): water (a short jet along dir), leaves (leaves and paper bits blown along dir), itch (a cloud of powder),
+# feathers. Every kind owns
 # a fixed number of prebuilt CPUParticles3D emitters (its budget), all built in _ready with shared meshes, materials,
 # colour ramps and curves (static caches): spawning never creates a node or a resource. A spawn takes a free emitter of
 # the kind, else steals the one that frees soonest (`steals` counts them); the emitter moves to pos (world-space particles:
 # moving it later never drags live particles).
 # dir contract: dust, dust_ring, smoke, fire and rain_burst always stand upright (local +Y = UP, dir is ignored: a
 # horizontal attacker-to-target dir never tips a dust ring into a vertical disc); sparks, debris, splash, speed_lines
-# nitro_flame and confetti point their local +Y along dir (UP_KINDS lists the upright ones). One-shot kinds burst once; continuous kinds
+# nitro_flame, confetti, water, leaves and feathers point their local +Y along dir (UP_KINDS lists the upright ones). One-shot kinds burst once; continuous kinds
 # (fire, rain_burst, speed_lines, nitro_flame) emit for their "dur" seconds (x scale) and are stopped by the pool's
 # _process, which only walks the few continuous emitters. scale multiplies particle size and emission radius, speeds by
 # sqrt(scale). Quality 0 (GameFX THẤP) halves every particle amount (decided once in _ready).
@@ -36,12 +38,16 @@ const KINDS: Dictionary = {
 	"speed_lines": {"budget": 2, "amount": 24, "life": 0.25, "dur": 0.6},
 	"nitro_flame": {"budget": 2, "amount": 24, "life": 0.18, "dur": 0.4},
 	"confetti": {"budget": 2, "amount": 40, "life": 1.6, "dur": 0.0},
+	"water": {"budget": 6, "amount": 16, "life": 0.5, "dur": 0.0},
+	"leaves": {"budget": 5, "amount": 8, "life": 0.75, "dur": 0.0},
+	"itch": {"budget": 1, "amount": 20, "life": 1.5, "dur": 0.0},
+	"feathers": {"budget": 1, "amount": 10, "life": 1.1, "dur": 0.0},
 }
 ## Kinds that ignore spawn()'s dir and always emit upright (ground puffs, rising smoke and flames, falling rain).
-const UP_KINDS: Array[String] = ["dust", "dust_ring", "smoke", "fire", "rain_burst"]
+const UP_KINDS: Array[String] = ["dust", "dust_ring", "smoke", "fire", "rain_burst", "itch"]
 ## Spawn order of the kinds in the flat emitter list (fixed, so indices are stable).
 const ORDER: Array[String] = ["sparks", "dust", "dust_ring", "smoke", "debris", "splash", "fire", "rain_burst", "speed_lines", "nitro_flame",
-	"confetti"]
+	"confetti", "water", "leaves", "itch", "feathers"]
 
 static var _soft_tex: GradientTexture2D = null
 static var _res: Dictionary = {}           # cached meshes / materials / ramps / curves by key
@@ -343,7 +349,7 @@ func _build(kind: String) -> CPUParticles3D:
 			p.color_ramp = _ramp("rain", [Color(0.75, 0.88, 1.0, 0.55), Color(0.75, 0.88, 1.0, 0.35)])
 		"speed_lines":
 			p.mesh = _quad("streak_speed", Vector2(0.03, 1.4))
-			p.material_override = _mat("add_streak", false, true)
+			p.material_override = _streak_mat()
 			p.explosiveness = 0.0
 			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
 			p.emission_ring_axis = Vector3.UP
@@ -389,6 +395,68 @@ func _build(kind: String) -> CPUParticles3D:
 			p.scale_amount_min = 0.7
 			p.scale_amount_max = 1.3
 			p.color_initial_ramp = _steps("confetti", [Color("#FF4FA3"), Color("#FFE14D"), Color("#3FF2FF"), Color("#7CFF6B"), Color("#B58CFF")])
+			p.color_ramp = _ramp("confetti_fade", [Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
+		"water":
+			p.mesh = _quad("jet", Vector2(0.24, 0.24))
+			p.material_override = _mat("mix_dot", true, false)
+			p.explosiveness = 0.5
+			p.spread = 3.0
+			p.initial_velocity_min = 12.0
+			p.initial_velocity_max = 13.5
+			p.gravity = Vector3(0.0, -7.0, 0.0)
+			p.emission_sphere_radius = 0.02
+			p.scale_amount_min = 0.7
+			p.scale_amount_max = 1.3
+			p.scale_amount_curve = _curve("grow", 0.45, 1.0)
+			p.color_ramp = _ramp("water", [Color(0.75, 0.93, 1.0, 1.0), Color(0.3, 0.66, 1.0, 1.0), Color(0.45, 0.75, 1.0, 0.0)])
+		"leaves":
+			p.mesh = _quad("leaf", Vector2(0.12, 0.08))
+			p.material_override = _mat("confetti", false, false)
+			p.explosiveness = 0.4
+			p.spread = 20.0
+			p.initial_velocity_min = 8.0
+			p.initial_velocity_max = 12.0
+			p.gravity = Vector3(0.0, -1.5, 0.0)
+			p.emission_sphere_radius = 0.25
+			p.angle_min = -180.0
+			p.angle_max = 180.0
+			p.angular_velocity_min = -900.0
+			p.angular_velocity_max = 900.0
+			p.scale_amount_min = 0.6
+			p.scale_amount_max = 1.4
+			p.color_initial_ramp = _steps("leaves", [Color("#7FB04A"), Color("#C98A2B"), Color("#F4F1E6"), Color("#9C6B30"), Color("#F4F1E6")])
+			p.color_ramp = _ramp("confetti_fade", [Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
+		"itch":
+			p.mesh = _quad("smoke", Vector2(1.0, 1.0))
+			p.material_override = _mat("mix_dot", true, false)
+			p.spread = 80.0
+			p.initial_velocity_min = 1.2
+			p.initial_velocity_max = 2.6
+			p.gravity = Vector3(0.0, 0.1, 0.0)
+			p.damping_min = 1.5
+			p.damping_max = 2.5
+			p.explosiveness = 0.95
+			p.emission_sphere_radius = 0.6
+			p.scale_amount_min = 0.7
+			p.scale_amount_max = 1.3
+			p.scale_amount_curve = _curve("grow", 0.45, 1.0)
+			p.color_ramp = _ramp("itch", [Color(1.0, 0.86, 0.45, 0.65), Color(1.0, 0.78, 0.5, 0.4), Color(1.0, 0.85, 0.65, 0.0)])
+		"feathers":
+			p.mesh = _quad("feather", Vector2(0.035, 0.12))
+			p.material_override = _mat("confetti", false, false)
+			p.spread = 60.0
+			p.initial_velocity_min = 1.0
+			p.initial_velocity_max = 2.4
+			p.gravity = Vector3(0.0, -1.2, 0.0)
+			p.damping_min = 1.0
+			p.damping_max = 2.0
+			p.angle_min = -180.0
+			p.angle_max = 180.0
+			p.angular_velocity_min = -240.0
+			p.angular_velocity_max = 240.0
+			p.scale_amount_min = 0.7
+			p.scale_amount_max = 1.2
+			p.color_initial_ramp = _steps("feathers", [Color("#C8502B"), Color("#5A2E1C"), Color("#E8B45A")])
 			p.color_ramp = _ramp("confetti_fade", [Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
 	return p
 
@@ -462,6 +530,33 @@ static func _box(key: String, size: Vector3) -> BoxMesh:
 
 ## dot: soft round texture (else a flat streak); add: additive blend. Billboards: dots face the camera, streaks turn
 ## around their own Y (aligned to the velocity by particle_flag_align_y). "debris" = shaded boxes.
+## The speed lines' additive material: each quad keeps its long side on its flight direction and only rolls around it to
+## face the camera. (BILLBOARD_FIXED_Y stands every quad upright, which showed the lines as thick white bars in the sky.)
+static func _streak_mat() -> ShaderMaterial:
+	if _res.has("mat_add_streak"):
+		return _res["mat_add_streak"]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+void vertex() {
+	vec3 at = MODEL_MATRIX[3].xyz;
+	vec3 side = cross(MODEL_MATRIX[1].xyz, INV_VIEW_MATRIX[3].xyz - at);
+	side = length(side) > 0.0001 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
+	vec3 face = normalize(cross(side, MODEL_MATRIX[1].xyz));
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(side * length(MODEL_MATRIX[0].xyz), 0.0), vec4(MODEL_MATRIX[1].xyz, 0.0), vec4(face, 0.0), vec4(at, 1.0));
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ALPHA = COLOR.a;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_meta("vice_done", true)
+	_res["mat_add_streak"] = m
+	return m
+
+
 static func _mat(key: String, dot: bool, add: bool) -> StandardMaterial3D:
 	var k: String = "mat_" + key
 	if _res.has(k):

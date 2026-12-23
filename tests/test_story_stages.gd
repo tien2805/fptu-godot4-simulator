@@ -1,7 +1,7 @@
 # File: res://tests/test_story_stages.gd
 # Headless test of the story missions inside stages (spec A2-D10, A2-D11): with StageManager.story_context naming the
 # Extra stage, the protagonist model replaces the proctor (badge "{name} · GIÁM THỊ PHỤ"), Mr.T (role mr_t, lecturer)
-# stands at the front desk, a replay recorder tracks the protagonist and the six cheaters; the fifth confiscation marks the
+# stands at the front desk, a replay recorder tracks the protagonist and shift 1's five cheaters (Wave 11); the fifth confiscation marks the
 # blow, plays the seg_d0_exam replay (the game pauses), then reports: StoryDirector completes d0_exam (E1, next beat,
 # autosave), the card gets "QUA MÔN!" (w8-world: plus "Uy tín +N %" when the result raised the completion) and the story buttons replace the stage's own; a fail gets "TOANG!" with
 # THỬ LẠI (same context) + VỀ THẾ GIỚI MỞ. Outside the story the Extra stage is unchanged, and the Stage 1 bike rider is the
@@ -73,7 +73,7 @@ func _process(_d: float) -> bool:
 			var mt: Node3D = stage.get("mr_t")
 			_check(mt != null and String(mt.get_meta("role", "")) == "mr_t" and String(mt.get_meta("preset", "")) == "lecturer", "Mr.T NPC at the front desk")
 			var rec: CineReplayRecorder = stage.get("story_rec")
-			_check(rec != null and rec.tracked().size() == 7, "recorder tracks the protagonist + 6 cheaters (%d)" % (rec.tracked().size() if rec else -1))
+			_check(rec != null and rec.tracked().size() == 6, "recorder tracks the protagonist + shift 1's 5 cheaters (%d)" % (rec.tracked().size() if rec else -1))
 			phase = 2
 			frames = 0
 		2:

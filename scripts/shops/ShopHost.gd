@@ -20,6 +20,9 @@
 #     runs, the start line "Đang có: ..." for Buffs.LINE_S.
 #   - VèoBus (BusStops, a child), the garage's looks on the free-roam bike (Garage.apply_looks), the completion groups
 #     "dish" (13), "garage" (9) and "stop" (33), their lists, and the bag section of the "Hồ sơ" page.
+#   - Wave 11 (stream shops2): "Shop Đồ Si Tuyển" and its fitting booth (Outfits; the booth's [E] stays while wanted, for
+#     "Thay đồ cắt đuôi"), "Sạp Đồ Chơi Ba Trợn" (PrankTools.shop_rows), the groups "outfit" (8), "hat" (6) and "room"
+#     (16, DecorShop), and keepout(): the discs StreetLayer leaves free for the three new fronts.
 # Every system here runs at 4 Hz or on a signal; nothing is allocated per frame. No autoload identifiers here.
 class_name ShopHost
 extends Node
@@ -38,12 +41,17 @@ const BLIP_M: float = 140.0
 const STOP_BLIP_M: float = 90.0
 const EAT_S: float = 1.5
 const AWAY_M: float = 7.0
+const KEEP: Dictionary = {"si_tuyen": Vector2(3030.9, -391.6), "fitting_booth": Vector2(3560.8, -234.5), "ba_tron": Vector2(1955.5, -79.5)}
+const KEEP_R: float = 4.5
 const DISH_TOTAL: int = 13
 const GARAGE_TOTAL: int = 9
 const STOP_TOTAL: int = 33
 const GROUP_ORDER: Array = [["dish", "Thực đơn", 70], ["garage", "Tiệm sửa xe", 71], ["stop", "Trạm VèoBus", 72]]
+## w11-shops2: what is owned of the clothes, the accessories and the room's things (counted by their unlocks).
+const OWN_GROUPS: Array = [["outfit", "Quần áo", 73], ["hat", "Phụ kiện", 74], ["room", "Đồ trang trí phòng", 75]]
 const T_FOOD_USE: String = "Ghé %s"
 const T_GARAGE_USE: String = "Vào %s"
+const T_BOOTH_USE: String = "Vào phòng thử đồ"
 const T_FOOD_SUB: String = "Ăn ngay để hồi máu và có bùa · mang đi bỏ túi (3 món) · không tốn buổi"
 const T_EAT: String = "Ăn ngay"
 const T_CARRY: String = "Mang đi"
@@ -115,10 +123,35 @@ static func register_groups() -> void:
 	for g: Array in GROUP_ORDER:
 		var total: int = DISH_TOTAL if g[0] == "dish" else (GARAGE_TOTAL if g[0] == "garage" else STOP_TOTAL)
 		Progress.register_group(String(g[0]), String(g[1]), total, int(g[2]))
+	for o: Array in OWN_GROUPS:
+		var ids: Array[String] = own_ids(String(o[0]))
+		Progress.register_group(String(o[0]), String(o[1]), ids.size(), int(o[2]), ShopHost.count_own.bind(String(o[0])))
 	ProfilePage.set_detail("dish", ShopHost.dish_list)
 	ProfilePage.set_detail("garage", ShopHost.garage_list)
 	ProfilePage.add_section(40, Buffs.bag_section)
 	Garage.register_levels()
+
+
+## The ids for sale of an OWN_GROUPS group (the milestone's coat is a gift, not counted).
+static func own_ids(group: String) -> Array[String]:
+	return DecorShop.ids() if group == "room" else Outfits.sold(group)
+
+
+static func count_own(group: String) -> int:
+	var n: int = 0
+	for id: String in own_ids(group):
+		if Progress.has(id):
+			n += 1
+	return n
+
+
+## StreetLayer.KEEPOUT_SCRIPTS: [centre, radius] of the ground the three Wave 11 fronts and their customers stand on
+## (KEEP: where place_all puts them; tests/test_shops.gd holds the table to it).
+static func keepout(_m: MapData) -> Array:
+	var out: Array = []
+	for id: String in KEEP:
+		out.append([KEEP[id], KEEP_R])
+	return out
 
 
 func _setup() -> void:
@@ -147,6 +180,10 @@ func _setup() -> void:
 	bus.setup(roam)
 	_build_hud()
 	Garage.apply_looks(roam.get("bike") as PlayerBike)
+	Outfits.hold_perk()
+	var pl: Variant = roam.get("player")
+	if pl is Object and is_instance_valid(pl) and (pl as Object).get("model") is Node3D and not Outfits.look(Outfits.current(), Outfits.hat()).is_empty():
+		Outfits.apply_player((pl as Object).get("model"), Outfits.current(), Outfits.hat())   # the rider is built dressed
 
 
 func ui() -> ShopUI:
@@ -253,9 +290,9 @@ static func _road_check(c: Vector2, segs: Array) -> Dictionary:
 
 static func _search(p: Dictionary, a: Vector3, r: Node, taken: Array[Vector3], segs: Array, face_out: Vector3,
 		cards: Array[Vector3] = []) -> Dictionary:
-	var garage: bool = String(p.get("kind", "")) == "garage"
-	var half_w: float = 2.0 if garage else 1.1
-	var depth: float = 1.6 if garage else 0.6
+	var wide: bool = String(p.get("kind", "")) in ["garage", "clothes"]
+	var half_w: float = 2.0 if wide else 1.1
+	var depth: float = 1.6 if wide else (0.9 if String(p.get("kind", "")) == "booth" else 0.6)
 	for rad: int in range(0, MAX_R + 1, RING_STEP):
 		var n: int = 1 if rad == 0 else maxi(12, int(ceil(TAU * float(rad) / 2.5)))
 		for k: int in n:
@@ -340,6 +377,12 @@ static func build_front(p: Dictionary, s: Dictionary) -> Node3D:
 			_build_garage(body, String(p["name"]), col)
 		"counter":
 			_build_counter(body, String(p["name"]), col)
+		"clothes":
+			_build_clothes(body, String(p["name"]), col)
+		"booth":
+			_build_booth(body, String(p["name"]), col)
+		"toys":
+			_build_toys(body, String(p["name"]), col)
 		_:
 			_build_cart(body, String(p["name"]), col)
 	if merge_fronts:
@@ -532,20 +575,135 @@ static func _build_garage(body: StaticBody3D, title: String, col: Color) -> void
 	CharacterBuilder._box(body, Vector3(-1.3, 0.6, 1.2), Vector3(0.9, 1.2, 0.5), _mat(Color("#C0392B"))).name = "Toolbox"
 	CharacterBuilder._box(body, Vector3(0.0, 0.05, 0.6), Vector3(3.8, 0.04, 1.8), dark)
 	_sign(body, Vector3(0.0, 3.55, -0.65), title, 60, col, 3.6)
+	_slogan(body, Vector3(0.0, 2.75, -0.7), ShopData.GARAGE_SLOGAN)
+	var bulb: StandardMaterial3D = _mat(Color("#BFF6FF"), 2.0)
+	CharacterBuilder._box(body, Vector3(0.0, 2.92, 1.0), Vector3(2.4, 0.05, 0.08), bulb).name = "Tube"
+	_lamp(body, Vector3(0.0, 2.7, 0.2), Color("#DDF6FF"))
+
+
+static func _slogan(body: Node3D, pos: Vector3, text: String) -> void:
 	var slogan := Label3D.new()
 	slogan.name = "Slogan"
-	slogan.text = ShopData.GARAGE_SLOGAN
+	slogan.text = text
 	slogan.font_size = 36
 	slogan.pixel_size = 0.004
 	slogan.modulate = Color("#FFE14D")
 	slogan.outline_size = 8
 	slogan.outline_modulate = Color("#1B0F33")
-	slogan.position = Vector3(0.0, 2.75, -0.7)
+	slogan.position = pos
 	slogan.rotation_degrees.y = 180.0
 	body.add_child(slogan)
-	var bulb: StandardMaterial3D = _mat(Color("#BFF6FF"), 2.0)
-	CharacterBuilder._box(body, Vector3(0.0, 2.92, 1.0), Vector3(2.4, 0.05, 0.08), bulb).name = "Tube"
-	_lamp(body, Vector3(0.0, 2.7, 0.2), Color("#DDF6FF"))
+
+
+## The clothes shop (spec 12.4): an open stall under a striped awning, two rails of second-hand shirts, a table with a
+## pile, a dummy in a floral shirt.
+static func _build_clothes(body: StaticBody3D, title: String, col: Color) -> void:
+	var wall: StandardMaterial3D = _mat(Color("#F3E3EE"))
+	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
+	var metal: StandardMaterial3D = _mat(Color("#B9BCC6"))
+	var cloths: Array[Color] = [Color("#E4572E"), Color("#3FB8AF"), Color("#F2C14E"), Color("#5B8DEF"), Color("#F4F1FF"), Color("#7BC950"), Color("#C77DFF")]
+	CharacterBuilder._box(body, Vector3(0.0, 1.4, 1.55), Vector3(4.0, 2.8, 0.1), wall).name = "BackWall"
+	_collide(body, Vector3(0.0, 1.4, 1.55), Vector3(4.0, 2.8, 0.12))
+	CharacterBuilder._box(body, Vector3(0.0, 0.03, 0.6), Vector3(4.0, 0.05, 2.0), _mat(Color("#8C6E8F")))
+	for sx: float in [-1.95, 1.95]:
+		CharacterBuilder._box(body, Vector3(sx, 1.4, -0.35), Vector3(0.07, 2.8, 0.07), dark)
+	for k: int in 8:                              # the striped awning
+		CharacterBuilder._box(body, Vector3(-1.75 + 0.5 * float(k), 2.85, 0.45), Vector3(0.5, 0.05, 2.3), _mat(col) if k % 2 == 0 else wall).rotation_degrees.x = -6.0
+	for rail: Array in [[Vector3(-1.0, 1.65, 1.15), 1.6, 0], [Vector3(1.05, 1.65, 1.15), 1.5, 3]]:
+		var c: Vector3 = rail[0]
+		var w: float = rail[1]
+		CharacterBuilder._box(body, c, Vector3(w, 0.035, 0.035), metal)
+		for sx2: float in [-0.5, 0.5]:
+			CharacterBuilder._box(body, Vector3(c.x + sx2 * w, 0.83, c.z), Vector3(0.035, 1.66, 0.035), metal)
+		for i: int in 9:                           # shirts on hangers, side on
+			var cm: StandardMaterial3D = _mat(cloths[(i * 2 + int(rail[2])) % cloths.size()])
+			var x: float = c.x - w * 0.42 + w * 0.105 * float(i)
+			CharacterBuilder._box(body, Vector3(x, c.y - 0.38, c.z), Vector3(0.06, 0.62, 0.4), cm)
+			CharacterBuilder._box(body, Vector3(x, c.y - 0.16, c.z), Vector3(0.05, 0.2, 0.62), cm)
+	CharacterBuilder._box(body, Vector3(0.0, 0.42, 0.05), Vector3(1.5, 0.06, 0.6), _mat(Color("#A9743F"))).name = "Table"
+	for sx3: float in [-0.65, 0.65]:
+		CharacterBuilder._box(body, Vector3(sx3, 0.21, 0.05), Vector3(0.06, 0.42, 0.5), dark)
+	for i2: int in 7:                             # the pile on the table
+		CharacterBuilder._box(body, Vector3(-0.5 + 0.17 * float(i2), 0.5 + 0.05 * float(i2 % 3), 0.05 + 0.08 * float(i2 % 2)), Vector3(0.34, 0.1, 0.3),
+			_mat(cloths[i2 % cloths.size()]), Vector3(0.0, 0.5 * float(i2), 0.0))
+	_collide(body, Vector3(0.0, 0.35, 0.05), Vector3(1.5, 0.7, 0.6))
+	# the dummy
+	var skin: StandardMaterial3D = _mat(Color("#EBD8C3"))
+	CharacterBuilder._cyl(body, Vector3(1.6, 0.35, 0.0), 0.03, 0.16, 0.7, dark)
+	CharacterBuilder._cyl(body, Vector3(1.6, 1.0, 0.0), 0.2, 0.15, 0.62, _mat(Color("#FF8A5B"))).name = "Dummy"
+	CharacterBuilder._cyl(body, Vector3(1.6, 1.37, 0.0), 0.05, 0.05, 0.12, skin)
+	CharacterBuilder._sphere(body, Vector3(1.6, 1.5, 0.0), 0.11, skin)
+	_sign(body, Vector3(0.0, 3.6, -0.6), title, 60, col, 3.4)
+	_slogan(body, Vector3(0.0, 3.14, -0.68), ShopData.CLOTHES_SLOGAN)
+	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
+	for k2: int in 7:
+		CharacterBuilder._box(body, Vector3(-1.8 + 0.6 * float(k2), 2.72, -0.66), Vector3(0.07, 0.07, 0.07), bulb)
+	_lamp(body, Vector3(0.0, 2.4, 0.2), Color("#FFE3C4"))
+
+
+## The fitting booth (spec 12.4): a curtained cabin with a mirror and a small rail.
+static func _build_booth(body: StaticBody3D, title: String, col: Color) -> void:
+	var frame: StandardMaterial3D = _mat(Color("#2A2233"))
+	var cloth: StandardMaterial3D = _mat(col)
+	var fold: StandardMaterial3D = _mat(col.darkened(0.22))
+	CharacterBuilder._box(body, Vector3(0.0, 1.1, 0.85), Vector3(1.6, 2.2, 0.06), cloth).name = "Back"
+	for sx: float in [-0.8, 0.8]:
+		CharacterBuilder._box(body, Vector3(sx, 1.1, 0.2), Vector3(0.05, 2.2, 1.3), cloth)
+		CharacterBuilder._box(body, Vector3(sx, 1.12, -0.45), Vector3(0.07, 2.24, 0.07), frame)
+	CharacterBuilder._box(body, Vector3(0.0, 2.24, 0.2), Vector3(1.7, 0.06, 1.42), frame)
+	for k: int in 7:                              # the curtain, drawn two thirds
+		CharacterBuilder._box(body, Vector3(-0.72 + 0.15 * float(k), 1.13, -0.43 + (0.03 if k % 2 == 0 else -0.02)), Vector3(0.15, 2.0, 0.04), cloth if k % 2 == 0 else fold)
+	CharacterBuilder._box(body, Vector3(0.45, 1.2, 0.8), Vector3(0.5, 1.5, 0.03), _mat(Color("#CFE9F5"), 0.15)).name = "Mirror"
+	CharacterBuilder._box(body, Vector3(1.15, 0.8, -0.1), Vector3(0.04, 1.6, 0.04), frame)
+	CharacterBuilder._box(body, Vector3(1.15, 1.6, 0.1), Vector3(0.04, 0.04, 0.7), frame)
+	for i: int in 4:
+		CharacterBuilder._box(body, Vector3(1.15, 1.25, -0.15 + 0.17 * float(i)), Vector3(0.42, 0.6, 0.05), _mat([Color("#3FB8AF"), Color("#F2C14E"), Color("#F4F1FF"), Color("#E4572E")][i]))
+	_collide(body, Vector3(0.0, 1.1, 0.2), Vector3(1.65, 2.2, 1.35))
+	_sign(body, Vector3(0.0, 2.65, -0.48), title, 48, col, 2.3)
+	_slogan(body, Vector3(0.0, 2.33, -0.52), ShopData.BOOTH_SLOGAN)
+	_lamp(body, Vector3(0.0, 2.1, -0.9), Color("#FFD9E8"))
+
+
+## The toy stall (spec 12.5): the cart's canopy over a stepped shelf of toys, balloons on a post, the leaf blower and the
+## feather dusters hung at the side.
+static func _build_toys(body: StaticBody3D, title: String, col: Color) -> void:
+	var paint: StandardMaterial3D = _mat(col)
+	var white: StandardMaterial3D = _mat(Color("#F4F1FF"))
+	var dark: StandardMaterial3D = _mat(Color("#2A2233"))
+	var hues: Array[Color] = [Color("#E4572E"), Color("#5B8DEF"), Color("#F2C14E"), Color("#C77DFF"), Color("#3FB8AF"), Color("#FF6FB5")]
+	for step: int in 3:
+		CharacterBuilder._box(body, Vector3(0.0, 0.35 + 0.28 * float(step), -0.25 + 0.3 * float(step)), Vector3(2.0, 0.06, 0.32), white)
+		CharacterBuilder._box(body, Vector3(0.0, 0.17 + 0.14 * float(step), -0.1 + 0.3 * float(step)), Vector3(1.96, 0.34 + 0.28 * float(step), 0.05), paint)
+		for i: int in 7:
+			var at := Vector3(-0.84 + 0.28 * float(i), 0.45 + 0.28 * float(step), -0.25 + 0.3 * float(step))
+			var m: StandardMaterial3D = _mat(hues[(i + step * 2) % hues.size()])
+			match (i + step) % 3:
+				0:
+					CharacterBuilder._sphere(body, at, 0.085, m)          # balls
+				1:                                                     # water guns
+					CharacterBuilder._box(body, at + Vector3(0.0, 0.02, 0.0), Vector3(0.2, 0.07, 0.05), m)
+					CharacterBuilder._box(body, at + Vector3(0.05, -0.05, 0.0), Vector3(0.05, 0.1, 0.045), dark)
+				_:
+					CharacterBuilder._cyl(body, at, 0.05, 0.07, 0.15, m)  # powder tins
+	for corner: Vector2 in [Vector2(-1.08, -0.6), Vector2(1.08, -0.6), Vector2(-1.08, 0.6), Vector2(1.08, 0.6)]:
+		CharacterBuilder._box(body, Vector3(corner.x, 1.4, corner.y), Vector3(0.05, 2.8, 0.05), dark)
+	for k: int in 6:
+		CharacterBuilder._box(body, Vector3(-0.95 + 0.38 * float(k), 2.82, 0.0), Vector3(0.38, 0.05, 1.45), paint if k % 2 == 0 else white).rotation_degrees.x = -6.0
+	for d: int in 3:                              # feather dusters on the left post
+		CharacterBuilder._cyl(body, Vector3(-1.2, 1.5, -0.45 + 0.24 * float(d)), 0.012, 0.012, 0.5, _mat(Color("#8A5A32")))
+		CharacterBuilder._sphere(body, Vector3(-1.2, 1.15, -0.45 + 0.24 * float(d)), 0.09, _mat(hues[(d * 2) % hues.size()]), Vector3(1.0, 2.0, 1.0))
+	CharacterBuilder._cyl(body, Vector3(1.22, 1.35, -0.3), 0.06, 0.09, 0.6, _mat(Color("#F28C28")), Vector3(1.1, 0.0, 0.0))   # the blower
+	CharacterBuilder._box(body, Vector3(1.22, 1.5, 0.0), Vector3(0.2, 0.24, 0.26), _mat(Color("#F28C28")))
+	for b: int in 5:                              # balloons
+		var bp := Vector3(1.05 + 0.16 * float(b % 2), 2.25 + 0.2 * float(b), 0.75 + 0.14 * float((b * 2) % 3))
+		CharacterBuilder._sphere(body, bp, 0.15, _mat(hues[b % hues.size()]), Vector3(1.0, 1.2, 1.0))
+	CharacterBuilder._cyl(body, Vector3(1.1, 1.5, 0.8), 0.008, 0.008, 1.9, white)
+	var bulb: StandardMaterial3D = _mat(Color("#FFE9A8"), 2.2)
+	for k2: int in 7:
+		CharacterBuilder._box(body, Vector3(-1.05 + 0.35 * float(k2), 2.7, -0.7), Vector3(0.07, 0.07, 0.07), bulb).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sign(body, Vector3(0.0, 3.25, -0.6), title, 50, col, 2.7)
+	_lamp(body, Vector3(0.0, 2.45, -0.5), Color("#FFE3A0"))
+	_collide(body, Vector3(0.0, 0.7, 0.05), Vector3(2.1, 1.4, 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -554,13 +712,19 @@ static func _build_garage(body: StaticBody3D, title: String, col: Color) -> void
 func _use_label(p: Dictionary) -> String:
 	if ui_node.is_open() or eating or bus.riding:
 		return ""
-	return (T_GARAGE_USE if String(p["kind"]) == "garage" else T_FOOD_USE) % String(p["name"])
+	match String(p["kind"]):
+		"garage":
+			return T_GARAGE_USE % String(p["name"])
+		"booth":
+			return T_BOOTH_USE
+	return T_FOOD_USE % String(p["name"])
 
 
-## Why a place's panel closes (or does not open): wanted, a mission, a cinematic, walked away.
+## Why a place's panel closes (or does not open): wanted, a mission, a cinematic, walked away. The booth serves a chased
+## player too ("Thay đồ cắt đuôi"), but nobody once he is caught (review S3: the stamp, the cutscene, the punishment).
 func _closes(place_id: String) -> String:
 	var w: String = ShopUI.wanted_refusal(roam)
-	if w != "":
+	if w != "" and (String(ShopData.place(place_id).get("kind", "")) != "booth" or String((roam.get("wanted") as Object).get("state")) != "free"):
 		return w
 	if HudSlots.quiet() or roam.get("cine_player") != null:
 		return T_MISSION
@@ -581,8 +745,15 @@ func open_place(place_id: String) -> bool:
 	var p: Dictionary = ShopData.place(place_id)
 	if p.is_empty():
 		return false
-	if String(p["kind"]) == "garage":
-		return ui_node.open(roam, String(p["name"]), ShopData.GARAGE_SLOGAN, Garage.rows.bind(_bike_fn), _closes.bind(place_id))
+	match String(p["kind"]):
+		"garage":
+			return ui_node.open(roam, String(p["name"]), ShopData.GARAGE_SLOGAN, Garage.rows.bind(_bike_fn), _closes.bind(place_id))
+		"clothes":
+			return ui_node.open(roam, String(p["name"]), Outfits.T_SUB, Outfits.rows.bind(_roam_fn), _closes.bind(place_id))
+		"toys":
+			return ui_node.open(roam, String(p["name"]), PrankTools.T_SHOP_SUB, PrankTools.shop_rows, _closes.bind(place_id))
+		"booth":
+			return ui_node.open(roam, String(p["name"]), Outfits.T_BOOTH_SUB, Outfits.booth_rows.bind(_roam_fn), _closes.bind(place_id))
 	return ui_node.open(roam, String(p["name"]), T_FOOD_SUB, food_rows.bind(place_id), _closes.bind(place_id))
 
 
@@ -593,6 +764,29 @@ func _bike() -> PlayerBike:
 
 func _bike_fn() -> PlayerBike:
 	return _bike()
+
+
+func _roam_fn() -> Node:
+	return roam
+
+
+## The screenshot tool (tools/shots): puts the player at a place's counter, facing it.
+func shot_stand(place_id: String) -> void:
+	var s: Dictionary = place_all(roam).get(place_id, {})
+	var pl: Variant = roam.get("player")
+	if s.is_empty() or not (pl is Node3D):
+		return
+	var d: Vector3 = (s["pos"] as Vector3) - (s["front"] as Vector3)
+	(pl as Node3D).call("teleport", (s["front"] as Vector3) + Vector3(0.0, 0.1, 0.0), atan2(-d.x, -d.z))
+
+
+## Shots: dresses the hero (the shot tool's throwaway profile). "" = his own.
+func shot_wear(outfit: String, hat: String) -> void:
+	for id: String in [outfit, hat]:
+		if id != "":
+			Progress.unlock(id, true)
+	Outfits.wear(Outfits.SLOT, outfit, roam)
+	Outfits.wear(Outfits.HAT_SLOT, hat, roam)
 
 
 ## The rows of a food place.
