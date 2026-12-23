@@ -108,8 +108,18 @@ func _world() -> void:
 	tools.book = book
 
 
-func _ped(at: Vector3, seed_v: int) -> Pedestrian:
+func _tris(m: Mesh) -> int:
+	return 0 if m == null else m.get_faces().size() / 3
+
+
+## A pedestrian; `preset` "" = the plain student of mayhem_world, else dressed as that preset (the pool's own way).
+func _ped(at: Vector3, seed_v: int, preset: String = "") -> Pedestrian:
 	var ped: Pedestrian = MW.ped(roam, at, seed_v, tpc)
+	if preset != "":
+		ped.setup(ped.graph, 0, {"preset": preset, "seed": seed_v})
+		ped.position = at + Vector3(0.0, 0.05, 0.0)
+		ped.state = Pedestrian.State.IDLE
+		ped.set("_idle_left", 999.0)
 	peds.append(ped)
 	(roam.pedestrians as StubRoam.FakeSpawner).list.append(ped)
 	return ped
@@ -264,6 +274,13 @@ func _blower() -> void:
 	var off_side: Pedestrian = _ped(p0 + side * 3.0, 32)
 	var o: Officer = _officer(p0 + fwd * 4.0 + side * 0.8)
 	o.state = Officer.State.CHASE
+	# the crowd's own bodies, their hats merged into the head's one mesh (review S1): a helmet, a nón lá, and no hat
+	var hatted: Array[Pedestrian] = [_ped(p0 + fwd * 3.4 - side * 0.9, 33, "shipper"), _ped(p0 + fwd * 5.0 - side * 0.6, 34, "co_do_bo")]
+	var heads: Array[MeshInstance3D] = []
+	var full: Array[Mesh] = []
+	for h: Pedestrian in hatted:
+		heads.append(((h.model.get_meta("rig") as Dictionary)["head"] as Node3D).get_node_or_null(^"Props") as MeshInstance3D)
+		full.append(heads[-1].mesh)
 	var hat: Node3D = ((o.model.get_meta("rig") as Dictionary)["head"] as Node3D).get_node_or_null(^"HatFit") as Node3D
 	await physics_frame
 	_check(tools.use("toy.blower"), "a tap starts the blower")
@@ -271,7 +288,13 @@ func _blower() -> void:
 	_check(a.state == Pedestrian.State.FLEE and a._push_v.dot(fwd) > 3.0, "the pedestrian is pushed back (%.1f m/s)" % a._push_v.dot(fwd))
 	_check(o._push_v.dot(fwd) > 3.0 and o.state == Officer.State.CHASE, "the officer too (%.1f m/s)" % o._push_v.dot(fwd))
 	_check(off_side._push_v == Vector3.ZERO, "nobody beside the cone")
-	_check(hat != null and not hat.visible and tools.blown == 1 and book.find_child("BlownHat", true, false) != null, "the guard's cap flies off")
+	_check(hat != null and not hat.visible and tools.blown == 3 and book.find_child("BlownHat", true, false) != null, "the guard's cap flies off, and two hats of the crowd (%d)" % tools.blown)
+	for i: int in 2:
+		var loose: Array = full[i].get_meta(&"hat_split", [null, null])
+		_check(heads[i].mesh != full[i] and heads[i].mesh == loose[0] and _tris(loose[0]) + _tris(loose[1]) == _tris(full[i]) and _tris(loose[1]) > 0,
+			"%s: bare-headed, the hat's triangles are what is gone" % hatted[i].identity["preset"])
+	var twin: Pedestrian = _ped(p0 - fwd * 6.0, 33, "shipper")
+	_check((((twin.model.get_meta("rig") as Dictionary)["head"] as Node3D).get_node(^"Props") as MeshInstance3D).mesh == full[0], "another walker of the same look keeps his")
 	_check(is_equal_approx(wanted.heat, 0.0), "no heat in the first seconds")
 	_go(2.9)
 	_check(tools.jet == "", "a tap blows 3 s")
@@ -285,7 +308,7 @@ func _blower() -> void:
 	for i: int in 10:
 		await process_frame
 	_go(46.0)
-	_check(hat.visible, "the cap is back on him 45 s later (pooled bodies keep their hats)")
+	_check(hat.visible and heads[0].mesh == full[0] and heads[1].mesh == full[1], "the hats are back 45 s later (pooled bodies keep theirs)")
 	await process_frame
 	_check(book.find_child("BlownHat", true, false) == null, "the blown hat is gone")
 	_clear()

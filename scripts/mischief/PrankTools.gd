@@ -501,18 +501,15 @@ func _blow_hat(n: Node3D, dir: Vector3) -> void:
 	var head: Variant = ((model as Node3D).get_meta("rig") as Dictionary).get("head")
 	if not (head is Node3D):
 		return
-	var hat: Node3D = (head as Node3D).get_node_or_null(^"HatFit") as Node3D
-	if hat == null or not hat.visible:
+	var fly: Node3D = CharacterBuilder.hat_off(head)
+	if fly == null:
 		return
-	hat.visible = false
 	blown += 1
-	var fly: Node3D = hat.duplicate() as Node3D
 	fly.name = "BlownHat"
-	fly.visible = true
-	var t: Transform3D = hat.global_transform
+	var t: Transform3D = (head as Node3D).global_transform * fly.transform
 	_send_flying(fly, t, t.origin + dir * 4.5 + Vector3(0.0, n.global_position.y - t.origin.y - 0.1, 0.0), 1.3)
 	_shout(n, T_BLOW, 1.8)
-	book.later_for(hat, HAT_BACK_S, func(h: Node3D) -> void: h.visible = true)
+	book.later_for(head, HAT_BACK_S, CharacterBuilder.hat_on)
 
 
 ## The street's plastic stools within the cone: a stool of the same kind goes tumbling (one place once per 20 s).
