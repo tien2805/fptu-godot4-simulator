@@ -121,6 +121,7 @@ func _run() -> void:
 	Progress.mark("story_test", "x")   # the bus re-checks
 	_check(Progress.done("milestone", "m50") and _wallet() == w0 + 800 and "bike.underglow_pink" in Progress.unlocked("bike."),
 		"a later mark pays the 50 % (500) and unlocks the underglow")
+	_check(ProfilePage.next_line(34).begins_with("Mốc kế: 75 %"), "a percentage that fell back (new things to do): no paid milestone promised again (%s)" % ProfilePage.next_line(34))
 	# S4: a script with register_static (stream mischief's name) registers too; an extras script that does not load
 	# stops the milestones (its groups are unknown)
 	var gs := GDScript.new()

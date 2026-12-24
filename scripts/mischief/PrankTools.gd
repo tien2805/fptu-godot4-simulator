@@ -193,6 +193,8 @@ func step(dt: float) -> void:
 	if not book.armed():
 		_stop_jet()               # a hold, the pause: the jet stops, the peels lie still and trip nobody
 		return
+	if jet != "" and book.roam != null and bool(book.roam.get_meta(&"mayhem_off", false)):
+		_stop_jet()               # the photo camera is up, or he stepped into his room
 	if _pouch != null:
 		_fly_pouch(dt)
 	_acc += dt

@@ -587,6 +587,11 @@ func _part_g() -> void:
 		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
 		n += 1
 	_check(rc.calls == 1 and absf(float(n) * StoryTravel.TICK_S - RideCalls.RIDE_S) <= 0.5, "after %.1f s toward the marker the phone rings" % (n * StoryTravel.TICK_S))
+	sr.roam.set_meta(&"mayhem_off", true)
+	for i: int in 40:
+		rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
+	_check(rc.said == 1 and not rc.current.is_empty(), "behind the photo camera the call waits")
+	sr.roam.remove_meta(&"mayhem_off")
 	_check(rc.last_id == "phuc_fame" and sr.toast_panel.visible and sr.toast_typer.body == String(RideCalls.CALLS[0]["lines"][0][1]), "Phúc, typed in the toast (%s)" % sr.toast_label.text)
 	rc.tick(StoryTravel.TICK_S, at, "d1_stakeout", left, true)
 	_check(rc.said == 1 and (sr.get("_toasts") as Array).is_empty(), "the next line waits its turn, not in the queue")

@@ -119,8 +119,8 @@ func tick(dt: float, pp: Vector2, target: String, left: float, mounted: bool) ->
 		_hang_up()
 		ride_s = 0.0
 		return
-	if story.phone != null and story.phone.is_open():
-		return                               # looking at the phone: the count and the call wait
+	if (story.phone != null and story.phone.is_open()) or bool(story.roam.get_meta(&"mayhem_off", false)):
+		return                               # looking at the phone, or through its camera: the count and the call wait
 	if not current.is_empty():
 		_next_line()
 		return

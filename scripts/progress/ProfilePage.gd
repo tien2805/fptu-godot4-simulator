@@ -225,6 +225,9 @@ static func summary_line() -> String:
 ## "Mốc kế: 50 % (+500 Cóc Vàng, đèn gầm "Hồng neon")", or the all-done line.
 static func next_line(pct: int) -> String:
 	var m: Dictionary = Payouts.next_milestone(pct)
+	# new things to do lower an old profile's percentage: a milestone that was paid already is not promised again
+	while not m.is_empty() and Progress.done("milestone", "m%d" % int(m["pct"])):
+		m = Payouts.next_milestone(int(m["pct"]))
 	if m.is_empty():
 		return T_ALL
 	return T_NEXT % [int(m["pct"]), int(m["cv"]), String(m["what"])]
