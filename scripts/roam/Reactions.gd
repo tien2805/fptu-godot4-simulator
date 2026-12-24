@@ -5,10 +5,12 @@
 #   1. Comments (2 Hz, one pedestrian at a time: the nearest standing or walking one within COMMENT_M): the pools of
 #      Pedestrian.PED_LINES "c_*" by what the player is doing (context_kind: the bike passing within SPEED_NEAR_M above
 #      SPEED_KMH, riding on a footway, holding the sầu riêng, holding the loa kẹo kéo, sprinting on campus, out at night
-#      in the estate), or else one ambient line by zone at most every AMBIENT_S. The same pool waits SAME_KIND_S.
+#      in the estate), or else a line about the bought outfit he wears (Outfits, at most every OUTFIT_S, two lines per
+#      outfit in turn), or else one ambient line by zone at most every AMBIENT_S. The same pool waits SAME_KIND_S.
 #   2. Snitches: with a star and no officer seeing the player, a near pedestrian that has seen the player for SNITCH_SEE_S
 #      may point and shout a "c_snitch" line (SNITCH_CHANCE, once per SNITCH_GAP_S) and calls
-#      WantedDirector.report_sighting(player): the search centre moves there.
+#      WantedDirector.report_sighting(player): the search centre moves there. Never with Perks "no_snitch" on (the
+#      outfit "Ninja chống nắng").
 #   3. Phones out: a person knocked out or launched (4 Hz watch of the near pedestrians going down): each bystander
 #      within FILM_M films (FILM_CHANCE, Pedestrian.film, instead of fleeing); CLIP_DELAY_S later a text from Phúc (story)
 #      or a flash line (KHÁM PHÁ CAMPUS) from CLIP_LINES by the weapon in hand; the likes go to the stat clip_likes.
@@ -31,6 +33,8 @@ const SPEED_NEAR_M: float = 6.0
 const SPEED_KMH: float = 80.0
 const AMBIENT_S: float = 40.0
 const SAME_KIND_S: float = 8.0
+const OUTFIT_S: float = 22.0
+const K_OUTFIT: String = "c_outfit"
 const SNITCH_SEE_S: float = 2.0
 const SNITCH_CHANCE: float = 0.35
 const SNITCH_GAP_S: float = 10.0
@@ -77,6 +81,7 @@ var _t_watch: float = 0.0
 var _clock: float = 0.0
 var _amb_t: float = -1000.0
 var _kind_t: Dictionary = {}       # kind -> clock of its last line
+var _outfit_i: int = 0             # which of the outfit's two lines comes next
 var _snitch_t: float = -1000.0
 var _snitch_ped: Node3D = null
 var _snitch_seen: float = 0.0
@@ -289,6 +294,13 @@ func comment_step(dt: float = COMMENT_S) -> void:
 	var kind: String = context_kind({"mounted": _mounted(), "bike_kmh": float(_bike().get("current_speed_ms")) * 3.6 if _bike() else 0.0,
 		"bike_dist": d, "footway": _mounted() and _on_footway(), "slot": _slot_name(), "zone": zone, "night": _night(),
 		"sprinting": not _mounted() and bool(player.get("is_sprinting"))})
+	if kind == "" and not _mounted() and _clock - float(_kind_t.get(K_OUTFIT, -1000.0)) >= OUTFIT_S:
+		var text: String = Outfits.line(Outfits.current(), _outfit_i)
+		if text != "":
+			if _say(ped, K_OUTFIT, text):
+				_kind_t[K_OUTFIT] = _clock
+				_outfit_i += 1
+			return
 	if kind == "":
 		if _clock - _amb_t < AMBIENT_S:
 			return
@@ -301,9 +313,13 @@ func comment_step(dt: float = COMMENT_S) -> void:
 			_amb_t = _clock
 
 
-func _say(ped: Node3D, kind: String) -> bool:
-	var ok: Variant = spawner.call("request_line", ped, kind)
+## text: a line that is not in Pedestrian.PED_LINES (an outfit's): the shared bubble is asked for with an ambient pool, so
+## its gap and its place hold, then shows the text instead.
+func _say(ped: Node3D, kind: String, text: String = "") -> bool:
+	var ok: Variant = spawner.call("request_line", ped, kind if text == "" else "c_amb_road")
 	var shown: bool = ok is bool and bool(ok)
+	if shown and text != "" and spawner.get("_bubble"):
+		(spawner.get("_bubble") as Label3D).text = text
 	said.append([kind, String((spawner.get("_bubble") as Label3D).text) if shown and spawner.get("_bubble") else ""])
 	if said.size() > LOG_MAX:
 		said.remove_at(0)
@@ -315,7 +331,7 @@ func _say(ped: Node3D, kind: String) -> bool:
 # ---------------------------------------------------------------------------
 func _snitch_step(p: Vector3, dt: float) -> bool:
 	if wanted == null or not is_instance_valid(wanted) or int(wanted.get("stars")) <= 0 or bool(wanted.get("seen")) \
-			or String(wanted.get("state")) != "free":
+			or String(wanted.get("state")) != "free" or Perks.on("no_snitch"):
 		_snitch_ped = null
 		_snitch_seen = 0.0
 		return false

@@ -266,6 +266,8 @@ func _row(r: Dictionary) -> Button:
 			b.text = "%s · %s" % [String(r["title"]), StoryChapters.NEED_PLAY_LINE]
 		if state != "locked" and String(r.get("rank", "")) != "":
 			b.text += " · " + rank_text(String(r["rank"]))
+		if state != "locked" and Feats.has(String(r["id"])):
+			b.text += " · " + feats_text(String(r["id"]))   # W11 story2: the mission feats
 		b.disabled = state != "open"
 		if state == "open":
 			b.pressed.connect(ask_rewind.bind(String(r["id"])))
@@ -349,6 +351,11 @@ static func ending_row_text(r: Dictionary) -> String:
 ## "Hạng A" (Wave 3 ranks, plain text).
 static func rank_text(letter: String) -> String:
 	return "Hạng %s" % letter
+
+
+## "Thành tích 2/3" (W11 story2, Feats).
+static func feats_text(id: String) -> String:
+	return "Thành tích " + Feats.text(id)
 
 
 static func rewind_question(title: String) -> String:

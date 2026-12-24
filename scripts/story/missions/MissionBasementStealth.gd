@@ -273,7 +273,7 @@ func _on_power_row(_row: int) -> void:
 func _blackout_beats(dt: float) -> void:
 	if not beats.has("leds") and blackout_t >= LEDS_AFTER_S:
 		beats.append("leds")
-		radio("Mất điện r e, tụi nó chỉ thấy trong cone đèn pin thôi, canh chấm LED trên kính mà né.", "Bảo vệ chỉ thấy trong vùng đèn pin. Nhìn chấm sáng trên kính mà tránh.", 5.0)
+		radio("Mất điện r e, tụi nó chỉ thấy trong cone đèn pin thôi.", "Né vùng đèn pin, nhìn chấm sáng trên kính tụi nó.", 5.0)
 	if not beats.has("face") and blackout_t >= FACE_AFTER_S:
 		beats.append("face")
 		var soft: bool = _reduce_scares()
@@ -282,7 +282,7 @@ func _blackout_beats(dt: float) -> void:
 		if not soft:
 			whispers += 1
 			play_cue("whisper_bed", -9.0)
-		radio_as("za_man", "Điện là của anh. Màn hình cũng của anh. Em đi đâu anh cũng thấy.", "", 4.0)
+		radio_as("za_man", "Điện của anh, màn hình cũng của anh. Em trốn đâu cho thoát.", "", 4.0)
 	if not beats.has("dud") and blackout_t >= DUD_AFTER_S:
 		_dud_start()
 	if dud_t >= 0.0:

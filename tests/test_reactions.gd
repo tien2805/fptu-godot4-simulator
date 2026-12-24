@@ -170,6 +170,35 @@ func _run() -> void:
 	r.advance(10.0)
 	r.comment_step()
 	_check(r.said.size() == 3, "the ambient line waits 40 s")
+	# --- the bought outfit (w11-shops2, spec 10.1 "wearing a bought outfit")
+	Progress.unlock("outfit.pijama", true)
+	Progress.equip("outfit", "outfit.pijama")
+	r.comment_step()
+	_check(r.said.size() == 4 and String(r.said[3][0]) == Reactions.K_OUTFIT and String(r.said[3][1]) == "Ủa ra đường mặc vậy luôn?",
+		"a passer-by comments on the pyjamas (%s)" % str(r.said[r.said.size() - 1]))
+	r.advance(10.0)
+	r.comment_step()
+	_check(r.said.size() == 4, "the outfit line waits %d s" % int(Reactions.OUTFIT_S))
+	r.advance(13.0)
+	r.comment_step()
+	_check(r.said.size() == 5 and String(r.said[4][1]) == "Bộ đồ ngủ đẹp đó.", "... then the outfit's other line")
+	wp.current = WeaponData.Slot.DURIAN
+	r.advance(30.0)
+	r.comment_step()
+	_check(String(r.said[r.said.size() - 1][0]) == "c_durian", "what he does goes before what he wears")
+	wp.current = WeaponData.Slot.UNARMED
+	Progress.equip("outfit", "")
+	# --- no snitch in the sun-ninja clothes
+	Progress.unlock("outfit.ninja", true)
+	Perks.enabled = true
+	Outfits.wear("outfit", "outfit.ninja")
+	wd.stars = 2
+	for i0: int in 200:
+		r.advance(0.5)
+		r.comment_step(0.5)
+	_check(wd.reports.is_empty(), "nobody snitches on the ninja (100 s in sight)")
+	Outfits.wear("outfit", "")
+	Perks.enabled = false
 	# --- snitch
 	wd.stars = 2
 	var steps: int = 0

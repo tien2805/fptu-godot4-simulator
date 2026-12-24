@@ -70,7 +70,7 @@ func _start() -> void:
 	chase.wave_started.connect(func(_i: int) -> void: mark_ko_checkpoint())   # Wave 3 ranks: the wave checkpoint
 	chase.start()                             # (mounting the bike switches FreeRoam to its roam track ...)
 	_music(SLOT, 0.0)                         # ... so the chase track starts after it, with no fade-in: the drop rides on it
-	radio("Ok e, a ping vị trí Bầy Sói lên map r, cứ bám route ra cầu Rạch Hầm nhé.", "Đuổi theo tụi nó tới cầu Rạch Hầm.")
+	radio("A ping Bầy Sói lên map r, bám route ra cầu Rạch Hầm nha.", "Đuổi theo tụi nó tới cầu Rạch Hầm.")
 
 
 ## The chase track's playback position in seconds (the opening's drop), -1 when it is not playing (no owner file).

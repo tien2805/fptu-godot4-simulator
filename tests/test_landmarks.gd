@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_route_pieces(md)
 	_keepout(md)
 	_atlas()
+	_glow_follows_f10()
 	_finish()
 
 
@@ -507,6 +508,22 @@ func _disc_r(ko: Array, q: Vector2) -> float:
 		if (k[0] as Vector2).distance_to(q) <= float(k[1]):
 			return float(k[1])
 	return 0.0
+
+
+## W11 look3: the glow materials follow the [F10] night set.
+func _glow_follows_f10() -> void:
+	var saved: String = LookSwitch.night_set
+	var n: int = 0
+	for id: String in LookSwitch.NIGHT_SETS.keys():
+		_check(LookSwitch.pick("night", id, false), "night set %s" % id)
+		n = 0
+		for m: Variant in Landmarks._mats.values():
+			if m is ShaderMaterial and (m as ShaderMaterial).has_meta(Landmarks.META_K):
+				n += 1
+				var want: float = float(LookSwitch.NIGHT_SETS[id]["signs"]) * float((m as ShaderMaterial).get_meta(Landmarks.META_K))
+				_check(is_equal_approx(float((m as ShaderMaterial).get_shader_parameter("energy")), want), "set %s: a landmark glow at %.2f" % [id, want])
+	_check(n >= 4, "%d glow materials follow the night set" % n)
+	LookSwitch.pick("night", saved, false)
 
 
 func _atlas() -> void:

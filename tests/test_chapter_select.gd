@@ -396,8 +396,8 @@ func _ranks() -> void:
 	var b1: Button = cs.row_button("d1_brawl")
 	var b2: Button = cs.row_button("d1_chase")
 	var b3: Button = cs.row_button("d1_corridor")
-	_check(b1 != null and b1.text.ends_with(" · " + ChapterSelect.rank_text("A")), "Chọn cảnh: d1_brawl reads '... · Hạng A' (%s)" % (b1.text if b1 else "none"))
-	_check(b2 != null and b2.text.ends_with("Hạng B"), "Chọn cảnh: d1_chase reads '... · Hạng B' (%s)" % (b2.text if b2 else "none"))
+	_check(b1 != null and b1.text.ends_with(" · " + ChapterSelect.rank_text("A") + " · Thành tích 0/3"), "Chọn cảnh: d1_brawl reads '... · Hạng A' (%s)" % (b1.text if b1 else "none"))
+	_check(b2 != null and b2.text.ends_with("Hạng B · Thành tích 0/3"), "Chọn cảnh: d1_chase reads '... · Hạng B' (%s)" % (b2.text if b2 else "none"))
 	_check(b3 != null and not b3.text.contains("Hạng"), "Chọn cảnh: an unranked run shows no rank (%s)" % (b3.text if b3 else "none"))
 	_check(_clean(ChapterSelect.rank_text("S")), "the rank text is plain")
 	# the screen stays until the test quits: its deferred focus call runs while it is still in the tree
@@ -458,7 +458,7 @@ func _rewind_through_ui() -> void:
 	_check(cs.list_box.get_node_or_null("Day4") == null, "a day with nothing unlocked is hidden")
 	_check(cs.row_button("d0_bed") == null and cs.row_button("d1_start") == null, "bed / day beats are not chapters")
 	var row: Button = cs.row_button("d1_corridor")
-	_check(row != null and not row.disabled and row.text == "Hành lang tối", "the d1_corridor row with its beat title")
+	_check(row != null and not row.disabled and row.text == "Hành lang tối · Thành tích 0/3", "the d1_corridor row with its beat title")
 	_check(not cs.restore_btn.visible, "no restore button without a backup")
 	var vp: Rect2 = root.get_visible_rect().grow(1.0)
 	for c: Control in [cs.back_btn, cs.scroll, cs.tab_buttons["gallery"]]:
@@ -496,7 +496,10 @@ func _after_rewind() -> void:
 	_check(StoryChapters.unlocked_beats().size() == before and StoryChapters.is_beat_unlocked("d2_morning"), "new story: the unlocks never shrink")
 	_check(not _snap("d2_morning").is_empty(), "new story: earlier snapshots stay")
 	_check(String(_read_save(TMP_SAVE).get("step", "")) == "d0_cold", "new story saved at d0_cold")
-	sd.call("complete_step", "d0_cold")   # past the cold open: d0_wake's snapshot is this story's (the rewind below plays it)
+	# W11 story2 (review B1): the old story's "before rewind" backup is not offered in the new one
+	_check(not StoryChapters.has_backup(sd) and not FileAccess.file_exists(TMP_B), "new story: the old story's backup is out of the way")
+	_walk_to("d2_morning")   # past the cold open: d0_wake's snapshot is this story's (the rewind below plays it)
+	_check(StoryChapters.rewind(sd, "d1_corridor"), "the new story rewinds too")
 	sd.call("on_leave_to_menu")
 	_open_cs()
 
@@ -640,9 +643,11 @@ func _phase_c() -> void:
 	sd.call("reset_state")
 	sd.call("from_dict", {"active": true, "day": 5, "tod": "night", "step": "d5_end_c", "evidence": ["E1"], "choices": {"zaman_offer": "accept"},
 		"flags": {"ending": "C"}, "protagonist": P, "texts": [], "objective": "", "spawn": null, "ending": "C"})
-	sd.call("save_game", TMP_B)
+	sd.call("save_game")
 	sd.call("reset_state")
-	sd.call("new_story", P)
+	_rm(TMP_B)
+	_check(StoryChapters.rewind(sd, "d1_corridor"), "a finished story rewinds")
+	sd.call("on_leave_to_menu")
 	_open_cs()
 	_check(cs.restore_btn.visible, "the restore button shows with a backup")
 	cs.ask_restore()

@@ -1,8 +1,9 @@
 # File: res://tests/test_mayhem_perf.gd
 # Phase W performance gate (spec section 7): FreeRoam with the full daytime crowd and traffic at the BE6 spawn, 3 stars with
-# the second police wave (catching off), then two measured windows of 120 physics frames against one baseline with the
+# the second police wave (catching off), then three measured windows of 120 physics frames against one baseline with the
 # crowd, traffic, weapons, wanted level and emotes disabled:
 #   W1 weapons + wanted: the loa kẹo kéo blasting into the crowd, a stink cloud, officers chasing, police bikes;
+#   W3 (w11-shops2) the leaf blower, tapped on and on into the crowd and the officers (its tools stepped inside the window);
 #   W2 emote: "Siuuu!" from its run-up through the landing (bystanders within 10 m react) into the hold.
 # Each window must cost < 3 ms per physics frame more than the baseline (headless script time, the phase-change frame
 # dropped), by two statistics of its per-frame times:
@@ -39,6 +40,8 @@ var trimmed: Array[float] = []
 var with_w: float = 0.0
 var with_e: float = 0.0
 var without: float = 0.0
+var with_b: float = 0.0
+var tools: PrankTools = null
 
 
 func _check(ok: bool, msg: String) -> void:
@@ -157,6 +160,26 @@ func _on_physics() -> void:
 				for k: String in em.reactions.keys():
 					n_react += int(em.reactions[k])
 				print("  emote: %d bystanders reacted %s" % [n_react, str(em.reactions)])
+				_next("w3_wait")
+		"w3_wait":
+			if t >= 60 and (not pl.is_knocked_down() or t >= 300):
+				var pw: PrankWheel = roam.get_node("PrankWheel") as PrankWheel
+				pw.book()
+				tools = pw.tools
+				pw.set_process(false)          # stepped below, inside the measured part of the frame
+				Progress._data().set_value("unlock", "toy.blower", true)   # in memory only
+				_check(tools.use("toy.blower"), "the leaf blower starts in the crowd")
+				_next("w3")
+		"w3":
+			if t % 60 == 0:
+				tools.use("toy.blower")
+			tools.step(1.0 / 60.0)
+			if t == 1:
+				_start_window()
+			if t == WINDOW + 1:
+				with_b = _window_us()
+				print("  blower: %d hats, %d stools, jet %s, heat %.1f" % [tools.blown, tools.stools, tools.jet, w.heat])
+				tools.clear()
 				_next("base_wait")
 		"base_wait":
 			if t == 150:
@@ -170,10 +193,14 @@ func _on_physics() -> void:
 				without = _window_us()
 				var cost_w: float = (with_w - without) / 1000.0
 				var cost_e: float = (with_e - without) / 1000.0
-				var trim_w: float = (trimmed[0] - trimmed[2]) / 1000.0
-				var trim_e: float = (trimmed[1] - trimmed[2]) / 1000.0
-				print("  W1 weapons + wanted + crowd + traffic: %.2f ms per physics frame median, %.2f ms trimmed mean (median %.0f vs %.0f us; trimmed %.0f vs %.0f us; mean %.0f vs %.0f us)" % [cost_w, trim_w, with_w, without, trimmed[0], trimmed[2], means[0], means[2]])
-				print("  W2 emote + bystanders + crowd + traffic: %.2f ms per physics frame median, %.2f ms trimmed mean (median %.0f vs %.0f us; trimmed %.0f vs %.0f us; mean %.0f vs %.0f us)" % [cost_e, trim_e, with_e, without, trimmed[1], trimmed[2], means[1], means[2]])
+				var trim_w: float = (trimmed[0] - trimmed[3]) / 1000.0
+				var trim_e: float = (trimmed[1] - trimmed[3]) / 1000.0
+				var cost_b: float = (with_b - without) / 1000.0
+				var trim_b: float = (trimmed[2] - trimmed[3]) / 1000.0
+				print("  W1 weapons + wanted + crowd + traffic: %.2f ms per physics frame median, %.2f ms trimmed mean (median %.0f vs %.0f us; trimmed %.0f vs %.0f us; mean %.0f vs %.0f us)" % [cost_w, trim_w, with_w, without, trimmed[0], trimmed[3], means[0], means[3]])
+				print("  W2 emote + bystanders + crowd + traffic: %.2f ms per physics frame median, %.2f ms trimmed mean (median %.0f vs %.0f us; trimmed %.0f vs %.0f us; mean %.0f vs %.0f us)" % [cost_e, trim_e, with_e, without, trimmed[1], trimmed[3], means[1], means[3]])
+				print("  W3 leaf blower + wanted + crowd + traffic: %.2f ms per physics frame median, %.2f ms trimmed mean" % [cost_b, trim_b])
+				_check(cost_b < GATE_MS and trim_b < GATE_MS, "the leaf blower + wanted + crowd + traffic < 3 ms per physics frame (%.2f / %.2f)" % [cost_b, trim_b])
 				_check(cost_w < GATE_MS, "weapons + wanted + crowd + traffic < 3 ms per physics frame at BE6 with 3 stars, median (%.2f)" % cost_w)
 				_check(trim_w < GATE_MS, "weapons + wanted + crowd + traffic < 3 ms per physics frame, 5 %%-trimmed mean (%.2f)" % trim_w)
 				_check(cost_e < GATE_MS, "the Siuuu! emote with bystanders + crowd + traffic < 3 ms per physics frame, median (%.2f)" % cost_e)

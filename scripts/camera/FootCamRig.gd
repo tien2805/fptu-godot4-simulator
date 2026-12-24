@@ -201,7 +201,7 @@ func update(delta: float, snap: bool) -> void:
 	var allowed: float = full_dist if hit == INF else clampf(hit - CameraRules.PULL_MARGIN, CameraRules.PULL_HARD_MIN, full_dist)
 	# the actual camera spot (its shoulder offset shrinking close in, the crane) must be reachable along its own arm and
 	# seen by the player (rays from the head and the hips, both ways); a hit pulls it in. All within this frame.
-	var bones: bool = _resolve_bones()
+	var bones: bool = c.move_state != "FLY" and _resolve_bones()   # (the flip off a bike turns the head past the body)
 	var head_p: Vector3 = _bone_point(0) if bones else pivot
 	var hips_p: Vector3 = _bone_point(2) if bones else pivot - Vector3.UP * 0.6
 	for pass_i: int in CameraRules.LOS_PASSES:

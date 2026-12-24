@@ -15,11 +15,16 @@ class_name AmbienceSynth
 extends RefCounted
 
 const SR: int = 22050
-const BEDS: Array[String] = ["crickets", "cicadas", "birds", "water", "frogs", "room"]
+const BEDS: Array[String] = ["crickets", "cicadas", "birds", "water", "frogs", "room", "rain"]
 const SHOTS: Array[String] = ["gecko", "rooster", "squeal", "school_drum", "far_dog"]
 ## Loop lengths (s) of the beds.
-const BED_S: Dictionary = {"crickets": 6.0, "cicadas": 8.0, "birds": 8.0, "water": 6.0, "frogs": 8.0, "room": 4.0}
+const BED_S: Dictionary = {"crickets": 6.0, "cicadas": 8.0, "birds": 8.0, "water": 6.0, "frogs": 8.0, "room": 4.0, "rain": 6.0}
 const XFADE_S: float = 0.35
+
+
+## Wave 11 (spec 15.9): the rate a cue is synthesized at (the cicadas live in the top octave).
+static func cue_rate(nm: String) -> int:
+	return CineAudio.SR_HI if nm == "cicadas" else SR
 
 
 ## Every named cue as a stream (beds loop). Pure: safe on a worker thread.
@@ -30,11 +35,13 @@ static func build(names: Array) -> Dictionary:
 		var buf: PackedFloat32Array = samples(nm)
 		if buf.is_empty():
 			continue
-		var w: AudioStreamWAV = CineAudio._to_wav(buf)
+		var w: AudioStreamWAV = CineAudio._to_wav(buf, cue_rate(nm))
 		if nm in BEDS:
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
 			w.loop_end = buf.size()
+		if nm == "rain":
+			w = _wide(buf)
 		out[nm] = w
 	return out
 
@@ -44,7 +51,7 @@ static func samples(nm: String) -> PackedFloat32Array:
 		"crickets":
 			return _loopify(_crickets(BED_S["crickets"]))
 		"cicadas":
-			return _loopify(_cicadas(BED_S["cicadas"]))
+			return _loopify(_cicadas(BED_S["cicadas"]), cue_rate(nm))
 		"birds":
 			return _loopify(_birds(BED_S["birds"]))
 		"water":
@@ -53,6 +60,8 @@ static func samples(nm: String) -> PackedFloat32Array:
 			return _loopify(_frogs(BED_S["frogs"]))
 		"room":
 			return _loopify(_room(BED_S["room"]))
+		"rain":
+			return _loopify(_rain(BED_S["rain"]))
 		"gecko":
 			return _gecko()
 		"rooster":
@@ -83,26 +92,31 @@ static func _crickets(dur: float) -> PackedFloat32Array:
 	return buf
 
 
-## Noise band-passed 4 to 6 kHz, amplitude-modulated (the tymbal buzz), two detuned voices swelling out of phase.
+## Noise band-passed 4 to 6 kHz, amplitude-modulated (the tymbal buzz), two detuned voices swelling out of phase. At
+## SR_HI, each voice in its own band (4.6 and 5.4 kHz): the old one-pole pair leaked half of its hiss above 6 kHz.
 static func _cicadas(dur: float) -> PackedFloat32Array:
-	var n: int = int(dur * SR)
+	var sr: int = cue_rate("cicadas")
+	var n: int = int(dur * sr)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var rng := _rng(5202)
-	var lp_hi: float = 0.0
-	var lp_lo: float = 0.0
-	var a_hi: float = exp(-TAU * 6000.0 / SR)
-	var a_lo: float = exp(-TAU * 4000.0 / SR)
+	var k1: float = 2.0 * sin(PI * 4600.0 / sr)
+	var k2: float = 2.0 * sin(PI * 5400.0 / sr)
+	var low1: float = 0.0
+	var band1: float = 0.0
+	var low2: float = 0.0
+	var band2: float = 0.0
 	for i: int in n:
-		var t: float = float(i) / SR
+		var t: float = float(i) / sr
 		var x: float = rng.randf_range(-1.0, 1.0)
-		lp_hi = lerpf(x, lp_hi, a_hi)
-		lp_lo = lerpf(x, lp_lo, a_lo)
-		var band: float = lp_hi - lp_lo   # roughly 4 to 6 kHz
+		band1 += k1 * (x - low1 - 0.22 * band1)
+		low1 += k1 * band1
+		band2 += k2 * (x - low2 - 0.22 * band2)
+		low2 += k2 * band2
 		var v1: float = (0.5 + 0.5 * sin(TAU * 150.0 * t)) * pow(sin(PI * t / dur), 2.0)
 		var v2: float = (0.5 + 0.5 * sin(TAU * 137.0 * t + 1.3)) * pow(sin(PI * fmod(t / dur + 0.5, 1.0)), 2.0)
-		buf[i] = band * (v1 + 0.8 * v2) * 2.2
-	return _norm(buf, 0.5)
+		buf[i] = band1 * v1 + 0.8 * band2 * v2
+	return _norm(buf, 0.65)
 
 
 ## Groups of 2 to 5 short sweeps between 2 and 5 kHz over a very soft air.
@@ -144,6 +158,47 @@ static func _water(dur: float) -> PackedFloat32Array:
 		_paste_wrap(buf, _sweep(0.05, rng.randf_range(700.0, 1050.0), rng.randf_range(1100.0, 1400.0), 0.12), t2)
 		t2 += rng.randf_range(0.7, 1.6)
 	return _norm(buf, 0.45)
+
+
+## Rain (Wave 11, spec 15.9): the sprinklers' recipe (SwordAudio "rain": a hiss and a dull patter), wider and softer: the
+## hiss without its sharp top, a low wash under it, and drops on roofs and leaves close by.
+static func _rain(dur: float) -> PackedFloat32Array:
+	var n: int = int(dur * SR)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng := _rng(5707)
+	var hiss: float = 0.0
+	var soft: float = 0.0
+	var wash: float = 0.0
+	for i: int in n:
+		var x: float = rng.randf_range(-1.0, 1.0)
+		hiss = lerpf(x, hiss, 0.55)
+		soft = lerpf(hiss, soft, 0.45)
+		wash = lerpf(rng.randf_range(-1.0, 1.0), wash, 0.92)
+		buf[i] = soft * 0.34 + wash * 0.4
+	var t: float = 0.0
+	while t < dur - 0.05:
+		var f: float = rng.randf_range(900.0, 2600.0)
+		_paste_wrap(buf, CineAudio._tone(0.022, f, f * 0.7, rng.randf_range(0.03, 0.13), 160.0), t)
+		t += rng.randf_range(0.008, 0.045)
+	return _norm(buf, 0.45)
+
+
+## A mono loop as a stereo one: the right ear hears the same loop from its middle on, so the two sides never match and the
+## sound stands around the player instead of in front (no more synthesis, and the seam stays where it was).
+static func _wide(buf: PackedFloat32Array) -> AudioStreamWAV:
+	var n: int = buf.size()
+	var lr := PackedFloat32Array()
+	lr.resize(n * 2)
+	for i: int in n:
+		lr[i * 2] = buf[i]
+		lr[i * 2 + 1] = buf[(i + n / 2) % n]
+	var w: AudioStreamWAV = CineAudio._to_wav(lr)
+	w.stereo = true
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
 
 
 ## Two frogs in call and answer: short croaks of pulses (a 350 Hz and a 520 Hz voice) through a formant.
@@ -287,8 +342,8 @@ static func _paste_wrap(buf: PackedFloat32Array, v: PackedFloat32Array, at: floa
 
 
 ## The bed's end cross-faded into its start (equal power) over XFADE_S, then trimmed: the loop point is seamless.
-static func _loopify(buf: PackedFloat32Array) -> PackedFloat32Array:
-	var x: int = int(XFADE_S * SR)
+static func _loopify(buf: PackedFloat32Array, sr: int = SR) -> PackedFloat32Array:
+	var x: int = int(XFADE_S * sr)
 	var n: int = buf.size()
 	if n < x * 3:
 		return buf

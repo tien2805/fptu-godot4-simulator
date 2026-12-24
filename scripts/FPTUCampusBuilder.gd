@@ -44,6 +44,8 @@
 #   "no_grass_rects": Array[Rect2(u, v, w, h)] – vùng không rải cỏ (sân hiên căn tin...)
 #   "open_front_modules" / "open_back_modules": Array[int] – module tầng trệt để TRỐNG làm sảnh/căn tin
 #       (không khối mặt tiền, có cột tròn, sàn gạch, đèn trần, vách kính phía ngoài)
+#       W11 look3: with "walk_colliders" (the open world) and no list given, the front modules CANTEEN_MODULES are open
+#       and _build_canteen_hall furnishes them (merged: two meshes, no per-lamp lights); Màn 5 passes its own list.
 #   "palms": bool            – phong cách Vice City (plan VC-2; nơi gọi tự đọc art_style, builder này không đọc): cau vua
 #                              sân trước thành cọ v2 (PropBuilder.build_palm) + hai hàng cọ Đường D1 (PalmField MultiMesh,
 #                              chỉ để nhìn). Mặc định false: cảnh cổ điển giữ nguyên từng node.
@@ -292,6 +294,8 @@ static func make_materials() -> Dictionary:
 	var terr: StandardMaterial3D = _tex_mat("lab_floor_tiles.png", Color("#B9B4AA"), true, Vector3(0.83, 0.83, 0.83), 0.45, "lab_floor_tiles_n.png", 0.5)
 	terr.albedo_color = Color(0.86, 0.84, 0.8)
 	m["terrazzo"] = terr
+	# W11 look3: the canteen's own floor (4 x 4 tiles of 40 cm per image)
+	m["canteen_floor"] = _tex_mat("canteen_floor_tiles.png", Color("#D9D2C0"), true, Vector3.ONE / 1.6, 0.5)
 	m["wall_paint"] = _mat(Color("#F2F1EC"), 0.9)
 	m["ceiling"] = _mat(Color("#F7F7F5"), 0.95)
 	m["wood"] = _mat(Color("#8A5A3C"), 0.6)
@@ -672,24 +676,30 @@ static func build_module_wing(parent: Node3D, p_start: Vector3, p_end: Vector3, 
 			var outer_x: float = xc - inner_sign * depth_f * 0.5
 
 			if f == 0 and (k in open_modules):
+				# W11 look3: the open world merges the shell (one mesh) and has no lamp lights here (_build_canteen_hall)
+				var merge_shell: bool = bool(_opt("walk_colliders", false))
+				var shell: Node3D = Node3D.new() if merge_shell else wing
 				# TẦNG TRỆT MỞ (sảnh / căn tin): sàn gạch, cột tròn, vách kính phía ngoài, đèn trần; hiên cột phía sân
-				_box(wing, Vector3(xc, 0.055, zc), Vector3(depth_f - 0.3, 0.05, module_w + LINK_W), m["terrazzo"])
+				_box(shell, Vector3(xc, 0.055, zc), Vector3(depth_f - 0.3, 0.05, module_w + LINK_W), m["canteen_floor"])
+				_walk_col_box(wing, Vector3(xc, 0.055, zc), Vector3(depth_f - 0.3, 0.05, module_w + LINK_W))
 				for cz: float in [zc - module_w * 0.25, zc + module_w * 0.25]:
 					for cx: float in [xc - inner_sign * (depth_f * 0.5 - 3.2), xc + inner_sign * (depth_f * 0.5 - 3.2)]:
-						_cyl(wing, Vector3(cx, FLOOR_H * 0.5, cz), 0.3, 0.32, FLOOR_H, m["white"])
+						_cyl(shell, Vector3(cx, FLOOR_H * 0.5, cz), 0.3, 0.32, FLOOR_H, m["white"])
 						_col_cyl(wing, Vector3(cx, FLOOR_H * 0.5, cz), 0.34, FLOOR_H)
 				var ox: float = outer_x - inner_sign * 0.12
-				_box(wing, Vector3(ox + inner_sign * 0.2, 0.45, zc), Vector3(0.3, 0.9, module_w), m["wall_paint"])
+				_box(shell, Vector3(ox + inner_sign * 0.2, 0.45, zc), Vector3(0.3, 0.9, module_w), m["wall_paint"])
 				_col_box(wing, Vector3(ox + inner_sign * 0.2, 0.45, zc), Vector3(0.3, 0.9, module_w))
-				_box(wing, Vector3(ox + inner_sign * 0.2, 2.15, zc), Vector3(0.06, 2.5, module_w), m["glass"])
+				_box(shell, Vector3(ox + inner_sign * 0.2, 2.15, zc), Vector3(0.06, 2.5, module_w), m["glass"])
 				_col_box(wing, Vector3(ox + inner_sign * 0.2, 2.15, zc), Vector3(0.3, 2.5, module_w))
 				var mz: float = zc - module_w * 0.5
 				while mz <= zc + module_w * 0.5 + 0.01:
-					_box(wing, Vector3(ox + inner_sign * 0.2, 2.15, mz), Vector3(0.1, 2.5, 0.08), m["white"])
+					_box(shell, Vector3(ox + inner_sign * 0.2, 2.15, mz), Vector3(0.1, 2.5, 0.08), m["white"])
 					mz += module_w / 4.0
 				for lz: float in [zc - module_w * 0.3, zc, zc + module_w * 0.3]:
 					for lx: float in [xc - inner_sign * depth_f * 0.22, xc + inner_sign * depth_f * 0.22]:
-						_box(wing, Vector3(lx, FLOOR_H - 0.28, lz), Vector3(1.3, 0.06, 0.28), m["lamp"])
+						_box(shell, Vector3(lx, FLOOR_H - 0.28, lz), Vector3(1.3, 0.06, 0.28), m["lamp"])
+						if merge_shell:
+							continue
 						var ol := OmniLight3D.new()
 						ol.position = Vector3(lx, FLOOR_H - 0.6, lz)
 						ol.light_color = Color(1.0, 0.97, 0.9)
@@ -700,11 +710,13 @@ static func build_module_wing(parent: Node3D, p_start: Vector3, p_end: Vector3, 
 						wing.add_child(ol)
 				var az: float = zc - module_w * 0.5 + 1.2
 				while az <= zc + module_w * 0.5 - 1.2:
-					_cyl(wing, Vector3(inner_x - inner_sign * 0.35, FLOOR_H * 0.5, az), 0.22, 0.24, FLOOR_H, m["white"])
+					_cyl(shell, Vector3(inner_x - inner_sign * 0.35, FLOOR_H * 0.5, az), 0.22, 0.24, FLOOR_H, m["white"])
 					_col_cyl(wing, Vector3(inner_x - inner_sign * 0.35, FLOOR_H * 0.5, az), 0.26, FLOOR_H)
 					az += 3.4
-				_exposed_beams(wing, xc, zc, depth_f, module_w + LINK_W, FLOOR_H, m)
-				_white_railing(wing, Vector3(inner_x - inner_sign * 0.2, FLOOR_H, zc), module_w, 0.0, m)
+				_exposed_beams(shell, xc, zc, depth_f, module_w + LINK_W, FLOOR_H, m)
+				_white_railing(shell, Vector3(inner_x - inner_sign * 0.2, FLOOR_H, zc), module_w, 0.0, m)
+				if merge_shell:
+					PropBuilder.bake_into(wing, shell, "HallShell%d" % k, Vector3.ZERO)
 			elif f == 0 and k == lobby_module:
 				_build_lobby_trong_dong(wing, xc, zc, depth_f, module_w, inner_sign, m)
 			elif is_atrium:
@@ -802,6 +814,13 @@ static func build_module_wing(parent: Node3D, p_start: Vector3, p_end: Vector3, 
 				if f_link >= 2:
 					_box(wing, Vector3(0.0, (FLOOR_H + float(f_link) * FLOOR_H) * 0.5, zl), Vector3(link_d, float(f_link - 1) * FLOOR_H, LINK_W), m["white"])
 				for cx: float in [-(link_d * 0.5 - 0.5), link_d * 0.5 - 0.5]:
+					if bool(_opt("walk_colliders", false)) and cx * inner_sign > 0.0:
+						# W11 look3: in the open world the courtyard column stood in the class ring, before cô Tư's sign:
+						# two slim ones under the edges of the link instead
+						for side: float in [-1.0, 1.0]:
+							_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl + side * 1.32), 0.16, 0.18, FLOOR_H, m["white"])
+							_col_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl + side * 1.32), 0.2, FLOOR_H)
+						continue
 					_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl), 0.3, 0.32, FLOOR_H, m["white"])
 					_col_cyl(wing, Vector3(cx, FLOOR_H * 0.5, zl), 0.34, FLOOR_H)
 				_box(wing, Vector3(0.0, FLOOR_H - 0.3, zl), Vector3(link_d, 0.6, LINK_W), m["white"])
@@ -1373,6 +1392,147 @@ static func _build_front_plaza(root: Node3D, m: Dictionary) -> void:
 		_cyl(root, Vector3(lx, 2.2, -4.6), 0.07, 0.1, 4.4, m["steel"])
 		_sphere(root, Vector3(lx, 4.55, -4.6), 0.28, m["lamp"]).add_to_group(NIGHT_GLOBE_GROUP)
 
+## The open ground-floor modules of the front wing: the caller's list, else the canteen in the open world.
+static func _front_open_modules() -> Array:
+	return _opt("open_front_modules", CANTEEN_MODULES if bool(_opt("walk_colliders", false)) else [])
+
+
+## W11 look3 (spec 14.11): the open-world canteen hall, in the two open front modules round canteen_center(). Local frame:
+## x = u, z = v off the centre; the room is x -16.5..16.5, z -11.6 (the glass on the D1 side) .. 0, the veranda in front
+## of it (z 0..2) stays free. Counter, back counter and tray racks in the middle (cô Tư of the notebook stands between
+## the counters at z -6), three rows of long tables with plastic stools on each side, clear of the round columns.
+## One vertex-colour mesh, one glass, one sign; a few boxes to bump into; two short lights that fade out at distance.
+const CANTEEN_MODULES: Array[int] = [3, 4]
+const CANTEEN_TABLE_X: Array[float] = [8.3, 11.0, 13.7]
+const CANTEEN_ROW_Z: Array[float] = [-3.4, -6.1, -10.6]
+const CANTEEN_SEE_M: float = 110.0
+
+static func _build_canteen_hall(root: Node3D, m: Dictionary) -> Node3D:
+	var hall := Node3D.new()
+	hall.name = "CanteenHall"
+	hall.position = canteen_center()
+	root.add_child(hall)
+	var steel := Color("#B9C2C9")
+	var steel_d := Color("#7F8A92")
+	var wood := Color("#C79A62")
+	var red := Color("#C8362C")
+	var blue := Color("#2566B0")
+	var white := Color("#F2F0E8")
+	var orange := Color("#EE7326")
+	var k := PropBuilder.Tinted.new()
+	var y0: float = 0.08
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5011
+	for side: float in [-1.0, 1.0]:
+		for ri: int in range(CANTEEN_ROW_Z.size()):
+			var z: float = CANTEEN_ROW_Z[ri]
+			for tx: float in CANTEEN_TABLE_X:
+				var at := Vector3(side * tx, y0, z)
+				k.box(at + Vector3(0.0, 0.74, 0.0), Vector3(2.4, 0.04, 0.8), wood)
+				k.box(at + Vector3(0.0, 0.70, 0.0), Vector3(2.3, 0.04, 0.7), steel_d)
+				for lx: float in [-1.0, 1.0]:
+					k.box(at + Vector3(lx * 1.05, 0.35, 0.0), Vector3(0.05, 0.7, 0.05), steel)
+					k.box(at + Vector3(lx * 1.05, 0.03, 0.0), Vector3(0.06, 0.05, 0.62), steel)
+				for sx: float in [-0.6, 0.6]:
+					for sz: float in [-1.0, 1.0]:
+						var out: float = 0.62 if rng.randf() < 0.75 else 0.78   # some were left pushed back
+						_canteen_stool(k, at + Vector3(sx + rng.randf_range(-0.08, 0.08), 0.0, sz * out), red if (ri + int(tx)) % 2 == 0 else blue)
+				if rng.randf() < 0.55:
+					_canteen_tray(k, at + Vector3(rng.randf_range(-0.8, 0.8), 0.76, rng.randf_range(-0.15, 0.15)), rng.randf_range(-0.3, 0.3), rng.randi())
+				k.cyl(at + Vector3(0.0, 0.83, 0.0), 0.035, 0.045, 0.14, red if tx > 9.0 else Color("#3E8E41"), Vector3.ZERO, 8)   # chilli sauce / soy
+			_col_box(hall, Vector3(side * 11.0, 0.42, z), Vector3(7.8, 0.84, 0.8))
+	# the serving counter: orange front, steel top, eight food pans, the rice cooker, plates
+	k.box(Vector3(0.0, y0 + 0.45, -4.9), Vector3(7.0, 0.9, 0.7), white)
+	k.box(Vector3(0.0, y0 + 0.5, -4.54), Vector3(7.0, 0.55, 0.03), orange)
+	k.box(Vector3(0.0, y0 + 0.93, -4.9), Vector3(7.2, 0.06, 0.86), steel)
+	var foods: Array[Color] = [Color("#8E4B2A"), Color("#3E8E41"), Color("#E9B44C"), Color("#D3543A"), Color("#F4EFDF"), Color("#6B3A1E"), Color("#C4833A"), Color("#7FA650")]
+	for i: int in range(8):
+		var fx: float = -3.0 + float(i) * 0.72
+		k.box(Vector3(fx, y0 + 0.98, -4.95), Vector3(0.64, 0.05, 0.5), steel_d)
+		k.box(Vector3(fx, y0 + 1.0, -4.95), Vector3(0.56, 0.05, 0.42), foods[i])
+	k.cyl(Vector3(3.05, y0 + 1.14, -4.95), 0.24, 0.22, 0.36, white, Vector3.ZERO, 12)
+	k.cyl(Vector3(3.05, y0 + 1.35, -4.95), 0.1, 0.25, 0.08, steel_d, Vector3.ZERO, 12)
+	_col_box(hall, Vector3(0.0, 0.6, -4.9), Vector3(7.2, 1.2, 0.86))
+	# behind her: the back counter, pots, the tiled partition and the menu board
+	k.box(Vector3(0.0, y0 + 0.44, -7.85), Vector3(7.0, 0.88, 0.6), steel)
+	for i: int in range(3):
+		var px: float = -2.4 + float(i) * 1.5
+		k.cyl(Vector3(px, y0 + 1.08, -7.85), 0.3, 0.3, 0.4, steel_d, Vector3.ZERO, 12)
+		k.cyl(Vector3(px, y0 + 1.31, -7.85), 0.05, 0.31, 0.06, steel, Vector3.ZERO, 12)
+	for i: int in range(2):
+		k.box(Vector3(2.0 + float(i) * 0.7, y0 + 1.1, -7.85), Vector3(0.5, 0.44, 0.42), Color("#DDE3E6"))
+	k.box(Vector3(0.0, y0 + 1.3, -8.25), Vector3(8.0, 2.6, 0.12), Color("#E6EDEB"))
+	k.box(Vector3(0.0, y0 + 1.25, -8.18), Vector3(8.0, 0.08, 0.02), Color("#3C8F86"))
+	k.box(Vector3(0.0, y0 + 2.3, -8.16), Vector3(6.4, 0.72, 0.05), orange)
+	for i: int in range(4):
+		k.box(Vector3(-2.4 + float(i) * 1.6, y0 + 1.72, -8.17), Vector3(1.2, 0.3, 0.03), Color("#FFF6DC"))
+	_col_box(hall, Vector3(0.0, 1.3, -8.0), Vector3(8.0, 2.6, 0.9))
+	# the clean-tray rack and the return rack beside the counter
+	for side: float in [-1.0, 1.0]:
+		var rk := Vector3(side * 4.75, y0, -4.9)
+		for px: float in [-0.42, 0.42]:
+			for pz: float in [-0.26, 0.26]:
+				k.box(rk + Vector3(px, 0.75, pz), Vector3(0.04, 1.5, 0.04), steel_d)
+		for lv: int in range(4):
+			var ly: float = 0.2 + float(lv) * 0.4
+			k.box(rk + Vector3(0.0, ly, 0.0), Vector3(0.86, 0.03, 0.54), steel)
+			if side > 0.0:
+				k.box(rk + Vector3(0.0, ly + 0.02 + 0.04 * float(3 - lv), 0.0), Vector3(0.6, 0.08 * float(4 - lv), 0.42), red)
+			elif lv > 0:
+				_canteen_tray(k, rk + Vector3(0.0, ly + 0.02, 0.0), 0.0, lv * 7)
+		_col_box(hall, rk + Vector3(0.0, 0.7, 0.0), Vector3(0.9, 1.5, 0.6))
+	# ceiling fans over the tables
+	for side: float in [-1.0, 1.0]:
+		var fc := Vector3(side * 11.0, 2.72, -4.8)
+		k.bar(fc + Vector3(0.0, 0.35, 0.0), fc, 0.02, steel_d)
+		k.cyl(fc, 0.1, 0.1, 0.1, white, Vector3.ZERO, 10)
+		for b: int in range(3):
+			k.box(fc + Basis(Vector3.UP, float(b) * TAU / 3.0 + side) * Vector3(0.0, 0.0, 0.45), Vector3(0.13, 0.015, 0.72), white, Vector3(0.0, float(b) * TAU / 3.0 + side, 0.0))
+	var mi := MeshInstance3D.new()
+	mi.name = "Furniture"
+	mi.mesh = k.commit()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = CANTEEN_SEE_M
+	hall.add_child(mi)
+	var guard: MeshInstance3D = _box(hall, Vector3(0.0, y0 + 1.28, -4.52), Vector3(6.6, 0.46, 0.03), m["glass_clear"])
+	guard.name = "SneezeGuard"
+	guard.visibility_range_end = 40.0
+	var sign: Label3D = _label(hall, Vector3(0.0, y0 + 2.3, -8.12), "CĂN TIN CÔ TƯ", 72, Color("#FFF8E6"))
+	sign.pixel_size = 0.0068
+	sign.visibility_range_end = 60.0
+	for lx: float in [-8.5, 8.5]:
+		var ol := OmniLight3D.new()
+		ol.position = Vector3(lx, 2.75, -6.0)
+		ol.light_color = Color(1.0, 0.95, 0.84)
+		ol.light_energy = 1.3
+		ol.omni_range = 12.0
+		ol.omni_attenuation = 1.1
+		ol.shadow_enabled = false
+		ol.distance_fade_enabled = true
+		ol.distance_fade_begin = 45.0
+		ol.distance_fade_length = 15.0
+		hall.add_child(ol)
+	return hall
+
+
+## The low plastic stool: a square seat on four splayed legs with a ring.
+static func _canteen_stool(k: PropBuilder.Tinted, at: Vector3, col: Color) -> void:
+	k.box(at + Vector3(0.0, 0.43, 0.0), Vector3(0.3, 0.05, 0.3), col)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			k.box(at + Vector3(sx * 0.13, 0.21, sz * 0.13), Vector3(0.05, 0.42, 0.05), col.darkened(0.12), Vector3(sz * -0.1, 0.0, sx * 0.1))
+
+
+## A used tray: rice plate, soup bowl, a glass.
+static func _canteen_tray(k: PropBuilder.Tinted, at: Vector3, yaw: float, pick: int) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	k.box(at + Vector3(0.0, 0.012, 0.0), Vector3(0.44, 0.024, 0.32), Color("#D86A28") if pick % 2 == 0 else Color("#4F8FC0"), Vector3(0.0, yaw, 0.0))
+	k.cyl(at + b * Vector3(-0.08, 0.035, 0.02), 0.11, 0.08, 0.025, Color("#F7F7F2"), Vector3.ZERO, 10)
+	k.ball(at + b * Vector3(-0.08, 0.045, 0.02), 0.07, Color("#FBFBF4") if pick % 3 != 0 else Color("#C4833A"), Vector3(1.0, 0.45, 1.0))
+	k.cyl(at + b * Vector3(0.12, 0.05, -0.06), 0.055, 0.04, 0.05, Color("#F7F7F2"), Vector3.ZERO, 8)
+	k.cyl(at + b * Vector3(0.13, 0.07, 0.08), 0.032, 0.028, 0.11, Color("#C99A5A"), Vector3.ZERO, 8)
+
+
 static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	var u_a: float = RING_U0 + SIDE_D
 	var u_b: float = RING_U1 - SIDE_D
@@ -1382,7 +1542,7 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	# sảnh thông tầng + cầu thang trong nhà ở module 1–2 cánh phải (lên Lab 402)
 	var long_prof: Array = _long_wing_profile()
 	var side_prof: Array = _side_wing_profile()
-	build_module_wing(root, Vector3(u_a, 0.0, v_front), Vector3(u_b, 0.0, v_front), LONG_D, long_prof, m, -1.0, -1, true, _opt("open_front_modules", []), [], false, LOBBY_MODULE)
+	build_module_wing(root, Vector3(u_a, 0.0, v_front), Vector3(u_b, 0.0, v_front), LONG_D, long_prof, m, -1.0, -1, true, _front_open_modules(), [], false, LOBBY_MODULE)
 	build_module_wing(root, Vector3(u_a, 0.0, v_back), Vector3(u_b, 0.0, v_back), LONG_D, long_prof, m, 1.0, BACK_GAP_MODULE, true, _opt("open_back_modules", []))
 	var u_l: float = RING_U0 + SIDE_D * 0.5
 	var u_r: float = RING_U1 - SIDE_D * 0.5
@@ -1417,6 +1577,8 @@ static func _build_ring_building(root: Node3D, m: Dictionary) -> void:
 	_label(root, ck + Vector3(0.0, 4.2, 2.6), "PHÊ XỈU COFFEE", 20, Color("#E67E22"), 0.0)
 
 	_build_atrium_stair(root, m)
+	if bool(_opt("walk_colliders", false)):
+		_build_canteen_hall(root, m)
 
 ## Lan can kính + tay vịn thép dọc một đoạn thang/chiếu nghỉ (a -> b theo trục X, cùng STAIR_V).
 static func _stair_rail(root: Node3D, a: Vector3, b: Vector3, m: Dictionary, sides: Array = [-1.0, 1.0]) -> void:

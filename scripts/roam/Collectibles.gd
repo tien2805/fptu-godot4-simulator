@@ -347,6 +347,7 @@ func _build_card(i: int, at: Vector3) -> Node3D:
 	root.add_child(tag)
 	var hum := AudioStreamPlayer3D.new()
 	hum.stream = _hum
+	hum.bus = WeaponAudio.bus()   # W11 sound3: World, so ducking and slow motion reach it
 	hum.max_distance = HUM_M
 	hum.unit_size = 3.0
 	hum.volume_db = -16.0

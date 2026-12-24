@@ -35,9 +35,9 @@ const STARE_M: float = 1.7
 const LINH_AT: Array[float] = [2.5, 14.0, 26.0, 38.0]
 const T_LUNCH_OVER: String = "Hết giờ ăn trưa, Cừu Dolly lẩn vào đám đông mất rồi."
 const LINH_LINES: Array[String] = ["Dolly mê bài hộp nhạc lắm, lúc ăn hay ngân nga khe khẽ đó.",
-	"Nghe nói nó tự đan áo len màu kem. Kiểu gì tay áo cũng dính sợi len.",
-	"Nó ăn chay trường. Ý tao là... ăn cỏ. Khay nào toàn rau là đáng nghi.",
-	"Mày đứng nhìn người ta ăn lâu quá, coi chừng bị tưởng đi xin cơm đó."]
+	"Nó tự đan áo len màu kem đó, tay áo kiểu gì cũng dính len.",
+	"Nó ăn chay trường, ý là... ăn cỏ. Coi khay nào toàn rau.",
+	"Nhìn người ta ăn lâu vậy, coi chừng tưởng mày xin cơm đó."]
 const HUM_NOTE: String = "Đang ngân nga khe khẽ một giai điệu hộp nhạc..."
 const POP_NOTE: String = "Đang ngân nga theo tai nghe, nhạc pop sôi động."
 const WOOL_NOTE: String = "Tay áo dính sợi len màu kem."

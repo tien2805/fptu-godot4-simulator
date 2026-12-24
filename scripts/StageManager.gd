@@ -62,7 +62,7 @@ const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 ## (trước đây bảng mở ra ở các màn học cũ, phím cốt truyện nằm dưới mép cuộn).
 const CONTROLS_GUIDE: Array = [
 	["Chung", "[ESC] tạm dừng / đóng cửa sổ · [P] điện thoại khi chơi cốt truyện (tin nhắn, bằng chứng, nhiệm vụ) · [F3] bảng đo khung hình · Vật phẩm mua ở Cóc Mart (Màn 5) dùng được ở Màn 2, 3"],
-	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm"],
+	["Thế giới mở", "[WASD] đi · [Shift] chạy · chuột xoay camera (click để bắt, ESC thả) · [Z]/[C] xoay · [F] lên/xuống xe máy · [E] vào màn tại cột sáng · [T] giờ trong ngày · [M] bản đồ · giữ chuột giữa hoặc [Tab]: vòng vũ khí (đổi phím trong Cài đặt) · giữ [B]: vòng biểu cảm · chạy nhanh bấm [X] (hoặc [Ctrl]): trượt · [Space] sát bờ: leo lên · xe chạy thẳng giữ [Space]: bốc đầu · bản đồ: cuộn chuột phóng to, chuột phải đặt điểm đến · [E] ở điểm sống ảo: chụp hình"],
 	# w8-fight fix round (review S6): the [F] / mouse-4 block, the tech roll, headshots, the cover shuffle
 	["Đánh tay không", "chuột trái đấm · chuột phải đá tạt (phá thế đỡ) · giữ [Q] hoặc [F] (hoặc chuột 4) đỡ, đỡ đúng lúc = phản đòn · [SPACE] lăn né đòn sáng đỏ · bị hạ: [SPACE] lăn dậy · [E] hạ gục / quật / nhặt đồ"],
 	["Súng, kiếm", "giữ chuột phải ngắm, chuột trái bắn, trúng đầu đau hơn hẳn · [R] thay đạn · [Ctrl] nấp, [A]/[D] men theo chỗ nấp · [SPACE] lăn né, khi đang ngắm: lao người, thời gian chậm lại · kiếm: chuột trái chém, chuột phải đâm, giữ [Q] hoặc [F] gạt"],
@@ -72,9 +72,9 @@ const CONTROLS_GUIDE: Array = [
 	["Màn 2 – Chạy lên lớp", "[A]/[D] đổi làn · [SPACE] nhảy (trên vạch NHẢY! là nhảy xa) · [S] trượt · [SHIFT] sprint · [E] mua Quái Thú ở máy Cóc Mart · [Q] uống Quái Thú · trong cốt truyện: giữ [TAB] bỏ qua"],
 	["Màn 3 – Roll call FAP", "gõ mã + [ENTER] · [TAB] bật 4G · [SPACE] đúng nhịp · [C] cà phê · [B] bánh bao · [F] úp điện thoại · gõ đáp án khi bị gọi tên"],
 	["Màn 4 – Vovinam", "làm theo lời thầy: chuột trái đấm · chuột phải đá tạt · [Q] phản đòn khi viền vàng sáng · [SPACE] lăn né đòn đỏ · [E] hạ gục / quật / nhặt ghế · thi lên đai: [A] [D] [SPACE] [Q] [E] theo thế của huynh trưởng"],
-	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · đứng yên giữ [SPACE] cân khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
-	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict"],
-	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản"]
+	["Màn 5 – Căn tin", "[WASD] đi · [E] lấy khay / giao / vào Cóc Mart · giữ [SHIFT] đi cẩn thận · đứng yên giữ [SPACE] cân khay · [1]-[3] chọn phiếu / khay · cửa hàng: [←→↑↓] chọn, [ENTER] thêm, [BACKSPACE] bỏ, [SPACE] trả tiền"],
+	["Màn 6 – Boss Capstone", "gõ chữ trên đạn · [BACKSPACE] xoá · [TAB] đổi người · [ENTER] skill / gọi điện · [SPACE] mash khi gọi · [←]/[→] chọn khối code conflict, [↓] bỏ qua conflict giả · [1]-[3] chọn thẻ nâng cấp"],
+	["Extra – Giám thị EOS", "[WASD] đi tuần (theo hướng camera) · [C] CCTV · [F] chụp bằng chứng (trong CCTV: chuột trái cũng chụp) · [E] soi / lập biên bản · [Shift]+[SPACE] ép biên bản · [TAB] nội quy ca thi · ca 4, 5: đang soi bấm [Q] nếu thi hộ"]
 ]
 var pause_layer: CanvasLayer
 # Thẻ chuyển cảnh giữa các màn
@@ -442,6 +442,7 @@ func pause_game() -> void:
 	if pause_confirm:
 		pause_confirm.visible = false
 	get_tree().paused = true
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("pause_muffle", true)   # W11 sound3
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameFX.play_ui("pop", -6.0, 0.8)
 	pause_settings_box.show_tab("display")
@@ -462,6 +463,7 @@ func resume_game(restore_mouse: bool = true) -> void:
 	if pause_confirm:
 		pause_confirm.visible = false
 	get_tree().paused = false
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("pause_muffle", false)   # W11 sound3
 	if restore_mouse and _pause_mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		mouse_restored = true

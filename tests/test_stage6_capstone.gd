@@ -1,337 +1,425 @@
 # File: res://tests/test_stage6_capstone.gd
-# Test headless Màn 6: bot gõ chữ (có cố tình gõ sai 1 lần), đổi người bằng Tab, dùng skill,
-# gọi dậy bạn seen không rep (mash Space), resolve 3 git conflict (1 lần sai), gõ lệnh push cuối.
-# Kỳ vọng: không lỗi script, kết thúc THẮNG (Cóc Vàng).
-# Wave 9 fix round (spec 8.6): then the tuning bot, a typist at 45 words a minute (0.27 s a character) with 5 % typos,
-# who reads a conflict in 1.5 s and picks the right block 80 % of the time, uses the skills and wakes the sleeper. It
-# plays SIM_RUNS shifts per level, 1 to 5, on Thường and Dễ, stepped by hand (the stage's _process is called with a
-# fixed step), and prints "SIM6 ..." lines: wins, the mean final score (with the time bonus) and the ranks against the
-# level's thresholds. Bounds: level 1 Thường is won most of the time, Dễ is no harder than Thường.
-# Chạy:  godot --headless --path . --script tests/test_stage6_capstone.gd
+# Headless test of Màn 6 "Đồ án Capstone" (Wave 11 stream stages2, spec 8.6): TypingCore's cards, tokens and twins, the
+# five levels' numbers and Dễ's, the cards (the fight stands still, [1] [2] [3], each card's effect, the first one when
+# none is picked), the tokens (typable, a space inside, double damage), the decoy block, the two phone calls, the
+# council's questions, the two push commands, what a mistake costs, a pass and a fail report through StageShell and the
+# retry in place. Then the clean typist (tests/support/stage6_bot.gd) wins every level on Thường, and the sloppy one plays
+# three fights on Thường and on Dễ.
+# Run:  bash tools/gdtest.sh tests/test_stage6_capstone.gd
 extends SceneTree
 
-var stage: Node3D
-var frames: int = 0
-var started: bool = false
-var typo_done: bool = false
-var wrong_conflict_done: bool = false
-var last_state: int = -1
-var type_cooldown: int = 0
-const MAX_FRAMES: int = 60 * 60 * 5
+const TmpUser: Script = preload("res://tests/support/tmp_user.gd")
+const Bot: Script = preload("res://tests/support/stage6_bot.gd")
+const DT: float = 1.0 / 60.0
+enum St { INTRO, BATTLE, GIT, FINAL_PUSH, WIN, LOSE, MEMORY }
+
+var st: Node3D
+var keys: RefCounted
+var fails: Array[String] = []
+
+
+func _check(ok: bool, msg: String) -> bool:
+	if not ok:
+		fails.append(msg)
+		print("  FAIL ", msg)
+	return ok
+
 
 func _initialize() -> void:
-	for pair: Array in [["StageManager", "res://scripts/StageManager.gd"], ["GameFX", "res://scripts/GameFX.gd"]]:
-		if not root.has_node(pair[0]):
-			var s: Script = load(pair[1])
-			var n: Node = s.new()
-			n.name = pair[0]
-			root.add_child(n)
-	var packed: PackedScene = load("res://scenes/Stage6_CapstoneBoss.tscn")
-	stage = packed.instantiate()
-	root.add_child(stage)
-	Engine.time_scale = 2.0
-	print("--- TEST MÀN 6: BULLET-HELL TYPING + GIT CONFLICT ---")
-	started = true
+	print("== test_stage6_capstone")
+	_run.call_deferred()
 
-func _key(keycode: int, unicode: int = 0) -> void:
-	var ev := InputEventKey.new()
-	ev.physical_keycode = keycode
-	ev.keycode = keycode
-	ev.unicode = unicode
-	ev.pressed = true
-	stage.call("_unhandled_input", ev)
 
-func _type_string(s: String) -> void:
+func _type(s: String) -> void:
 	for ch: String in s:
-		if ch == " ":
-			_key(KEY_SPACE, 32)
-		else:
-			_key(KEY_A, ch.unicode_at(0))
-
-func _bot_battle() -> void:
-	var st: int = stage.get("state")
-	var bullets: Array = stage.get("bullets")
-	var typed: String = stage.get("typed")
-	var members: Array = stage.get("members")
-	# Gọi dậy bạn ngủ: chọn member 3 + Enter rồi mash Space
-	if stage.get("phone_active"):
-		if frames % 2 == 0:
-			_key(KEY_SPACE, 32)
-		return
-	if not members[3]["awake"] and float(stage.get("phone_cd")) <= 0.0 and frames % 40 == 0:
-		stage.call("_select_member", 3)
-		_key(KEY_ENTER)
-		return
-	# Dùng skill của người đang chọn mỗi ~3s, rồi Tab sang người khác
-	if frames % 180 == 0:
-		_key(KEY_ENTER)
-		_key(KEY_TAB)
-	# Gõ chữ: nếu đang khóa viên đạn thì gõ tiếp ký tự kế; nếu không, chọn viên thấp nhất
-	if type_cooldown > 0:
-		type_cooldown -= 1
-		return
-	if st == 3 and not stage.get("final_bullet").is_empty():
-		var fb: Dictionary = stage.get("final_bullet")
-		var word: String = fb["word"]
-		if typed.length() < word.length() and word.begins_with(typed):
-			var ch: String = word[typed.length()]
-			_type_string(ch)
-			type_cooldown = 1
-			return
-	var target: Dictionary = {}
-	var locked: Dictionary = stage.get("locked")
-	if not locked.is_empty() and not locked.get("dead", false):
-		target = locked
-	else:
-		var best_y: float = -1.0
-		for b: Dictionary in bullets:
-			if not b.get("dead", false) and float(b["y"]) > best_y:
-				best_y = float(b["y"])
-				target = b
-	if target.is_empty():
-		return
-	var word: String = str(target["word"]).to_lower()
-	if not word.begins_with(typed):
-		_key(KEY_ESCAPE)
-		return
-	if typed.length() < word.length():
-		var ch: String = word[typed.length()]
-		if not typo_done and frames > 200:
-			typo_done = true
-			ch = "z" if ch != "z" else "q"
-		_type_string(ch)
-		type_cooldown = 2
-
-func _bot_git() -> void:
-	var conflicts: Array = stage.get("conflicts")
-	var idx: int = stage.get("conflict_idx")
-	if idx >= conflicts.size():
-		return
-	if float(stage.get("conflict_timer")) > 7.0:
-		return
-	var correct: int = int(conflicts[idx]["correct"])
-	if not wrong_conflict_done:
-		wrong_conflict_done = true
-		correct = KEY_RIGHT if correct == KEY_LEFT else KEY_LEFT
-	_key(correct)
-
-func _process(_delta: float) -> bool:
-	if not started or stage == null:
-		return false
-	frames += 1
-	var state: int = stage.get("state")
-	if state != last_state:
-		last_state = state
-		print("  frame %d: state -> %d (boss %d, score %d, words %d, typos %d, hits %d)" % [frames, state, stage.get("boss_hp"), stage.get("score"), stage.get("words_destroyed"), stage.get("typos"), stage.get("hits_taken")])
-	match state:
-		1, 3: _bot_battle()
-		2: _bot_git()
-	if frames % 600 == 0:
-		var members: Array = stage.get("members")
-		print("  frame %d: time_left %.1f boss %d words %d combo %d hp=[%d,%d,%d,%d] awake4=%s" % [frames, stage.get("time_left"), stage.get("boss_hp"), stage.get("words_destroyed"), stage.get("combo"), members[0]["hp"], members[1]["hp"], members[2]["hp"], members[3]["hp"], str(members[3]["awake"])])
-	if state == 4 or state == 5:
-		# Wave 9: the result is the shell's card (StageShell.last), shown after the win animation
-		var title: String = String(StageShell.last.get("headline", ""))
-		if title == "" and state == 4:
-			return false # chờ thẻ thắng hiện sau animation
-		_check_shell(state == 4)
-		print("  Kết thúc sau %d frame: %s" % [frames, title])
-		print("  words=%d typos=%d hits=%d conflicts_right=%d awake4=%s" % [stage.get("words_destroyed"), stage.get("typos"), stage.get("hits_taken"), stage.get("conflicts_right"), str((stage.get("members") as Array)[3]["awake"])])
-		if shell_ok and state == 4 and int(stage.get("typos")) >= 1 and int(stage.get("conflicts_right")) == 2:
-			started = false
-			_sims()
-			return false              # keep the tree running: the sims quit when done
-		else:
-			print("❌ FAILED: unexpected ending (state %d)" % state)
-			quit(1)
-		return true
-	if frames >= MAX_FRAMES:
-		print("❌ FAILED: timeout in state %d" % state)
-		quit(1)
-		return true
-	return false
+		keys.call("type_char", ch)
 
 
-var shell_ok: bool = true
-
-## Wave 9: the win shows the shell card: QUA MÔN!, level 1 thresholds, MÀN TIẾP to the Extra.
-func _check_shell(won: bool) -> void:
-	var last: Dictionary = StageShell.last
-	var texts: String = " | ".join(PackedStringArray(last.get("texts", [])))
-	print("  shell card: %s" % texts)
-	if not won or String(last.get("result", "")) != "win" or String(last.get("headline", "")) != "QUA MÔN!" or not texts.contains("Nộp lúc") or not (last.get("actions", []) as Array).has("[Enter] MÀN TIẾP"):
-		shell_ok = false
-		print("  ✗ shell card %s" % str(last))
-	if not is_equal_approx(float(stage.call("gap_k")), 1.0) or not is_equal_approx((stage.call("rank_thresholds") as Vector3).x, 2600.0):
-		shell_ok = false
-		print("  ✗ level 1: spawn gap x1.0, S at 2600")
+func _tap(code: int) -> void:
+	keys.call("key", code)
 
 
-# ---------------------------------------------------------------------------
-# THE TUNING BOT (spec 8.6): 45 wpm, 5 % typos
-# ---------------------------------------------------------------------------
-const SIM_RUNS: int = 3
-const SIM_DT: float = 1.0 / 60.0
-const CHAR_S: float = 60.0 / (45.0 * 5.0)
-const TYPO: float = 0.05
-const GIT_READ_S: float = 1.5
-const GIT_RIGHT: float = 0.8
+## The fight at level lv, at clock second `at_s`, no words in the air.
+func _fight(lv: int, at_s: float = 0.0) -> void:
+	st.call("restart_at", lv, at_s, 11)
+	st.set("state", St.BATTLE)
+	st.set("spawn_timer", 999.0)
 
 
-class Typist:
-	var st
-	var rng := RandomNumberGenerator.new()
-	var next_key: float = 0.0
-	var next_skill: float = 3.0
-	var git_seen: float = -1.0
-	var git_idx: int = -1
-	var t: float = 0.0
-
-	func _init(stage_node: Variant, seed_v: int) -> void:
-		st = stage_node
-		rng.seed = seed_v
-
-	func _key(keycode: int, unicode: int = 0) -> void:
-		var ev := InputEventKey.new()
-		ev.physical_keycode = keycode
-		ev.keycode = keycode
-		ev.unicode = unicode
-		ev.pressed = true
-		st.call("_unhandled_input", ev)
-
-	func _char(ch: String) -> void:
-		if ch == " ":
-			_key(KEY_SPACE, 32)
-		else:
-			_key(KEY_A, ch.unicode_at(0))
-
-	func step(dt: float) -> void:
-		t += dt
-		var state: int = st.get("state")
-		if state == 2:
-			var idx: int = st.get("conflict_idx")
-			if idx != git_idx:
-				git_idx = idx
-				git_seen = t
-			if t - git_seen >= GIT_READ_S:
-				var c: Dictionary = (st.get("conflicts") as Array)[idx]
-				var pick: int = int(c["correct"])
-				if rng.randf() >= GIT_RIGHT:
-					pick = KEY_RIGHT if pick == KEY_LEFT else KEY_LEFT
-				git_seen = t + 100.0
-				_key(pick)
-			return
-		if state != 1 and state != 3:
-			return
-		if bool(st.get("phone_active")):
-			if t >= next_key:
-				next_key = t + 0.125              # mashing [Space] at 8 a second
-				_key(KEY_SPACE, 32)
-			return
-		var members: Array = st.get("members")
-		if t >= next_skill:
-			next_skill = t + 4.0
-			if not bool(members[3]["awake"]) and float(st.get("phone_cd")) <= 0.0 and not bool(members[3]["down"]):
-				st.call("_select_member", 3)
-			_key(KEY_ENTER)
-			_key(KEY_TAB)
-			next_key = maxf(next_key, t + 0.3)
-			return
-		if t < next_key:
-			return
-		next_key = t + CHAR_S
-		var typed: String = st.get("typed")
-		var target: Dictionary = {}
-		if state == 3 and not (st.get("final_bullet") as Dictionary).is_empty():
-			target = st.get("final_bullet")
-		var locked: Dictionary = st.get("locked")
-		if target.is_empty() and not locked.is_empty() and not bool(locked.get("dead", false)):
-			target = locked
-		if target.is_empty():
-			var best_y: float = -1.0
-			for b: Dictionary in st.get("bullets"):
-				if not bool(b.get("dead", false)) and float(b["y"]) > best_y:
-					best_y = float(b["y"])
-					target = b
-		if target.is_empty():
-			return
-		var word: String = str(target["word"]).to_lower()
-		if not word.begins_with(typed):
-			_key(KEY_ESCAPE)
-			return
-		if typed.length() >= word.length():
-			return
-		var ch: String = word[typed.length()]
-		if rng.randf() < TYPO:
-			ch = "q" if ch != "q" else "j"
-		_char(ch)
+func _word(w: String, lane: int = 0, y: float = 0.1) -> Dictionary:
+	var b: Dictionary = {"word": w, "lane": lane, "y": y, "dead": false}
+	b["node"] = st.call("_make_bullet_node", b)
+	(st.get("bullets") as Array).append(b)
+	return b
 
 
-func _sims() -> void:
-	Engine.time_scale = 1.0
-	var packed: PackedScene = load("res://scenes/Stage6_CapstoneBoss.tscn")
-	var win_rate: Dictionary = {}
-	for easy: bool in [false, true]:
-		for lv: int in range(1, 6):
-			StageShell.force_level = lv
-			Difficulty.set_easy(easy)
-			var wins: int = 0
-			var score_sum: float = 0.0
-			var left_sum: float = 0.0
-			var ranks: Dictionary = {"S": 0, "A": 0, "B": 0, "C": 0, "fail": 0}
-			var why: Dictionary = {}
-			var th: Vector3 = Vector3.ZERO
-			for r: int in SIM_RUNS:
-				seed(9000 + lv * 37 + r * 101 + (5000 if easy else 0))
-				if is_instance_valid(stage):
-					stage.queue_free()
-					await process_frame
-				stage = packed.instantiate()
-				root.add_child(stage)
-				await process_frame
-				stage.set_process(false)
-				th = stage.call("rank_thresholds")
-				var bot := Typist.new(stage, 77 + lv * 13 + r)
-				var steps: int = 0
-				while int(stage.get("state")) != 4 and int(stage.get("state")) != 5 and steps < 60 * 200:
-					bot.step(SIM_DT)
-					stage.call("_process", SIM_DT)
-					steps += 1
-					if steps % 120 == 0:
-						await process_frame
-				var state: int = stage.get("state")
-				Engine.time_scale = 1.0           # the win's slow motion
-				if state == 4:
-					wins += 1
-					var final: int = int(stage.get("score")) + int(maxf(0.0, float(stage.get("time_left"))) / float(stage.call("time_k")) * 15.0)
-					score_sum += float(final)
-					left_sum += float(stage.get("time_left"))
-					ranks[root.get_node("GameFX").call("rank_for", float(final), th.x, th.y, th.z)] += 1
-				else:
-					ranks["fail"] += 1
-					var reason: String = "deadline" if float(stage.get("time_left")) <= 0.0 else ("down" if int(stage.call("_down_count")) >= 2 else "timeout")
-					why[reason] = int(why.get(reason, 0)) + 1
-					print("SIM6   fail: %s, boss HP %d/%d, git reached %s" % [reason, int(stage.get("boss_hp")), int(stage.get("boss_max")), str(bot.git_idx >= 0)])
-			var key: String = "%s/%d" % ["de" if easy else "thuong", lv]
-			win_rate[key] = float(wins) / float(SIM_RUNS)
-			print("SIM6 %s level %d: won %d/%d, mean score %d, mean time left %.1f s, ranks %s (S %d, A %d, B %d), fails %s" % ["Dễ" if easy else "Thường", lv,
-				wins, SIM_RUNS, int(score_sum / maxf(1.0, float(wins))), left_sum / maxf(1.0, float(wins)), str(ranks), int(th.x), int(th.y), int(th.z), str(why)])
+## Past the 0.5 s in which a new conflict takes no key.
+func _unlock() -> void:
+	for i: int in 32:
+		st.call("_process", DT)
+
+
+func _run() -> void:
+	Progress.reset_for_test()
+	Progress.path = TmpUser.file("s6_profile.cfg")
+	root.get_node("StageManager").set("story_context", {})
+	st = (load("res://scenes/Stage6_CapstoneBoss.tscn") as PackedScene).instantiate()
+	root.add_child(st)
+	st.set_process(false)
+	await process_frame
+	keys = Bot.new(st, 1, true)
+	_core()
+	_levels()
+	_cards()
+	_half_word()
+	_digit_keys()
+	_tokens()
+	_phone_and_git()
+	_call_dropped()
+	_council()
+	_ends()
+	_mistakes()
+	await _bot_runs()
+	await _sloppy_runs()
 	StageShell.force_level = 0
 	Difficulty.set_easy(false)
-	if is_instance_valid(stage):
-		stage.queue_free()
-	# Dễ no harder over the five levels. Three shifts a level are noisy and the runs are not bit-repeatable (other nodes
-	# draw from the global RNG between frames): one shift of slack in the 15. Before Dễ's 25 % longer clock (time_k) the
-	# Dễ losses were all deadlines in the Git phase / final push (14, 13 and 12 of 15 against Thường 15).
-	var de_sum: float = 0.0
-	var th_sum: float = 0.0
-	for lv: int in range(1, 6):
-		de_sum += float(win_rate["de/%d" % lv]) * float(SIM_RUNS)
-		th_sum += float(win_rate["thuong/%d" % lv]) * float(SIM_RUNS)
-	var ok: bool = float(win_rate["thuong/1"]) >= 0.6 and float(win_rate["de/1"]) >= 0.6 and de_sum >= th_sum - 1.0
-	if ok:
-		print("✅ SUCCESS: TYPING BATTLE, PHONE WAKE-UP, GIT CONFLICTS AND FINAL PUSH ALL WORK; TUNING BOT RUN")
-		quit(0)
+	Progress.reset_for_test()
+	TmpUser.cleanup()
+	Engine.time_scale = 1.0
+	if fails.is_empty():
+		print("✅ SUCCESS: CARDS, TOKENS, DECOY, TWO CALLS, THE COUNCIL AND THE DOUBLE PUSH; THE CLEAN TYPIST WINS EVERY LEVEL")
 	else:
-		print("❌ FAILED: tuning bot bounds (level 1 Thường won most of the time, Dễ no harder): %s" % str(win_rate))
-		quit(1)
+		print("❌ FAILED: %d checks: %s" % [fails.size(), " | ".join(PackedStringArray(fails))])
+	quit(0 if fails.is_empty() else 1)
+
+
+func _core() -> void:
+	for w: String in TypingCore.TOKENS:
+		_check(TypingCore.typable(w) and TypingCore.is_token(w) and TypingCore.shape_k(w) == 2, "token %s can be typed" % w)
+	_check(not TypingCore.typable("a[0]") and TypingCore.shape_k("bug") == 1, "no [ or ], a plain word counts once")
+	for q: Dictionary in st.get_script().get_script_constant_map()["QUESTIONS"]:
+		_check(TypingCore.typable(String(q["word"])) and not String(q["word"]).contains(" "), "the council's word %s can be typed" % q["word"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var h: Array[String] = TypingCore.deal_cards(3, ["pair"], rng)
+	_check(h.size() == 3 and not h.has("pair") and h[0] != h[1] and h[1] != h[2] and h[0] != h[2], "three different cards, none taken before")
+	_check(is_equal_approx(TypingCore.fall_k(["review"], 1, 1), 0.8) and is_equal_approx(TypingCore.fall_k(["review"], 2, 1), 1.0), "Code review: only the player's lane")
+	_check(TypingCore.self_pops(["caffeine"], "null", 0.5) and not TypingCore.self_pops(["caffeine"], "error", 0.9) and not TypingCore.self_pops([], "null", 0.9), "Caffeine: words of 4 letters or fewer")
+
+
+func _levels() -> void:
+	var gap: float = INF
+	for lv: int in range(1, 6):
+		_fight(lv)
+		_check(float(st.call("gap_k")) < gap, "level %d spawns faster" % lv)
+		gap = st.call("gap_k")
+		_check(is_equal_approx((st.call("rank_thresholds") as Vector3).x, roundf(2600.0 * (1.0 + 0.08 * (lv - 1)))) , "level %d: S at %d" % [lv, int((st.call("rank_thresholds") as Vector3).x)])
+		_check(int(st.call("conflict_count")) == (4 if lv >= 4 else 3) and bool(st.call("has_decoy")) == (lv >= 4) and int(st.call("phone_calls")) == (2 if lv >= 4 else 1), "level %d: conflicts, decoy, calls" % lv)
+		_check(bool(st.call("has_cards")) == (lv >= 2) and bool(st.call("has_tokens")) == (lv >= 3) and int(st.call("question_count")) == (2 if lv >= 5 else 0), "level %d: cards, tokens, questions" % lv)
+		var normal: Array = [st.call("gap_k"), st.call("fall_k"), st.call("time_k")]
+		Difficulty.set_easy(true)
+		_check(float(st.call("gap_k")) > float(normal[0]) and float(st.call("fall_k")) > float(normal[1]) and float(st.call("time_k")) > float(normal[2]), "level %d: Dễ spawns, falls and runs slower" % lv)
+		Difficulty.set_easy(false)
+	_check(is_equal_approx(float(st.call("boss_max_hp")), 2000.0), "level 5: the boss has 2 000 HP")
+	_check((st.get("council") as Node3D).visible, "level 5: the council stands by the boss")
+
+
+func _cards() -> void:
+	_fight(1, 31.0)
+	st.call("_process", DT)
+	_check((st.get("hand") as Array).is_empty(), "level 1: no cards")
+	_fight(2, 30.1)
+	var w: Dictionary = _word("deadlock")
+	_type("dea")
+	st.call("_process", DT)
+	_check((st.get("hand") as Array).size() == 3 and (st.get("card_panel") as Control).visible, "level 2: three cards at 30 s")
+	var left: float = st.get("time_left")
+	var y: float = w["y"]
+	_type("x")
+	for i: int in 60:
+		st.call("_process", DT)
+	_check(is_equal_approx(left, float(st.get("time_left"))) and is_equal_approx(y, float(w["y"])) and int(st.get("typos")) == 0 and st.get("typed") == "dea", "the fight stands still, letters wait")
+	for i: int in 70:
+		st.call("_process", DT)
+	_check(float(st.get("time_left")) < left and (st.get("hand") as Array).size() == 3 and not (st.get("card_panel") as Control).visible, "after 2 s it goes on, the cards still open")
+	_type("dlock")
+	_check(bool(w["dead"]), "the half typed word is finished")
+	st.set("hand", ["review", "extension", "pair"] as Array[String])
+	left = st.get("time_left")
+	_tap(KEY_2)
+	_check((st.get("cards") as Array) == ["extension"] and is_equal_approx(float(st.get("time_left")), left + 5.0) and (st.get("hand") as Array).is_empty(), "[2] takes the second card: +5 s")
+	# not picked: the first one
+	st.set("hand", ["caffeine", "review", "pair"] as Array[String])
+	st.set("card_hold", 0.01)
+	st.call("_process", DT)
+	_check((st.get("cards") as Array).has("caffeine"), "no pick: the first card")
+	var c: Dictionary = _word("null", 3, 0.6)
+	var hp: float = st.get("boss_hp")
+	st.call("_process", DT)
+	_check(bool(c["dead"]) and float(st.get("boss_hp")) < hp, "Caffeine: a short word blows up by itself")
+	# Pair programming: two lanes, one word clears both
+	st.set("hand", ["pair"] as Array[String])
+	_tap(KEY_1)
+	var lanes: Array = st.get("pair_lanes")
+	_check(lanes.size() == 2 and absi(int(lanes[0]) - int(lanes[1])) == 1, "Pair programming: two neighbouring lanes")
+	var a: Dictionary = _word("segfault", lanes[0])
+	var b: Dictionary = _word("segfault", lanes[1])
+	_type("segfault")
+	_check(bool(a["dead"]) and bool(b["dead"]), "typed once, both words go")
+	st.set("time_left", float(st.get("battle_len")) - 60.1)
+	st.call("_process", DT)
+	_check((st.get("hand") as Array).size() == 1 and int(st.get("cards_dealt")) == 2, "a second hand at 60 s, only cards not taken")
+	# a digit in a word is a letter while something is typed
+	_fight(3)
+	st.set("hand", ["review", "extension", "pair"] as Array[String])
+	_word("x=1")
+	_type("x=1")
+	_check((st.get("cards") as Array).is_empty() and int(st.get("words_destroyed")) == 1, "a digit inside a word does not pick a card")
+
+
+## The cards come by the clock, so a word is often half typed: a digit still takes the card and the word goes on.
+func _half_word() -> void:
+	for in_pause: bool in [true, false]:
+		_fight(2, 30.1)
+		var w: Dictionary = _word("deadlock")
+		_type("dea")
+		st.set("combo", 10)
+		st.call("_process", DT)
+		if not in_pause:
+			for i: int in 130:
+				st.call("_process", DT)
+			_check(float(st.get("card_pause")) <= 0.0 and (st.get("hand") as Array).size() == 3, "the fight goes on, the cards are open")
+		var id: String = (st.get("hand") as Array)[1]
+		_tap(KEY_2)
+		var where: String = "in the pause" if in_pause else "after the pause"
+		_check((st.get("cards") as Array) == [id] and st.get("typed") == "dea" and int(st.get("typos")) == 0 and int(st.get("combo")) == 10, "\"dea\" typed, [2] %s takes the card, no typo" % where)
+		_type("dlock")
+		_check(bool(w["dead"]), "the half typed word is finished after the pick %s" % where)
+
+
+## [1] [2] [3] by the key's place: the letter does not matter, and a release without a press counts (an input tool
+## swallowed the press). A normal press and release count once.
+func _digit_keys() -> void:
+	var held: Array[int] = []
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_KP_2
+	ev.keycode = KEY_UNKNOWN
+	ev.unicode = 233
+	ev.pressed = true
+	_check(TypingCore.digit_key(ev, held) == 1, "the keypad's 2, whatever letter comes with it")
+	ev.pressed = false
+	_check(TypingCore.digit_key(ev, held) == -1 and TypingCore.digit_key(ev, held) == 1, "a release after its press is nothing, one without is the press")
+	_fight(2)
+	st.set("hand", ["review", "extension", "pair"] as Array[String])
+	st.get("_held").clear()
+	ev.physical_keycode = KEY_3
+	st.call("_unhandled_input", ev)
+	_check((st.get("cards") as Array) == ["pair"], "a swallowed [3] still takes the third card")
+
+
+func _tokens() -> void:
+	_fight(3, 61.0)
+	st.set("cards_dealt", 2)
+	var plain: int = 0
+	var tokens: int = 0
+	for i: int in 400:
+		st.call("_spawn_bullet", 3)
+		var b: Dictionary = (st.get("bullets") as Array).pop_back()
+		(b["node"] as Node).free()
+		if TypingCore.is_token(String(b["word"])):
+			tokens += 1
+		else:
+			plain += 1
+	st.call("_process", DT)
+	st.call("_process", DT)
+	_check((st.get("log_lines") as Array).filter(func(l: String) -> bool: return l.contains("sát thương x2")).size() == 1, "wave 3 says once what a blue word does")
+	_check(absf(float(tokens) / 400.0 - 0.3) < 0.08, "wave 3: %d of 400 words are tokens" % tokens)
+	var hp: float = st.get("boss_hp")
+	_word("git rebase -i")
+	_type("git rebase -i")
+	var hit: float = hp - float(st.get("boss_hp"))
+	_check(is_equal_approx(hit, 2.0 * float(TypingCore.damage("git rebase -i", true, 1))), "a token is typed with its spaces, double damage (%d)" % int(hit))
+
+
+func _phone_and_git() -> void:
+	_fight(4)
+	for call_n: int in 2:
+		st.set("phone_cd", 0.0)
+		st.call("_select_member", 3)
+		_tap(KEY_ENTER)
+		_check(bool(st.get("phone_active")), "call %d rings" % (call_n + 1))
+		for i: int in 14:
+			_tap(KEY_SPACE)
+		_check(bool((st.get("members") as Array)[3]["awake"]) == (call_n == 1), "call %d: awake only after the second" % (call_n + 1))
+	st.call("_start_git_phase")
+	var cs: Array = st.get("conflicts")
+	_check(cs.size() == 5 and cs.filter(func(c: Dictionary) -> bool: return int(c["correct"]) == KEY_DOWN).size() == 1, "four conflicts and a decoy")
+	var hp: float = st.get("boss_hp")
+	for ch: int in [KEY_A, KEY_D, KEY_S, KEY_LEFT]:
+		_tap(ch)
+	_check(int(st.get("conflict_idx")) == 0, "a conflict that just opened takes no key")
+	_unlock()
+	_tap(KEY_S)
+	_check(int(st.get("conflict_idx")) == 0, "[S] is a letter, it never skips")
+	for c: Dictionary in cs:
+		_unlock()
+		if int(c["correct"]) == KEY_DOWN:
+			_check(c["head"] == c["theirs"], "both sides of the decoy are the same")
+			hp = st.get("boss_hp")
+			_tap(KEY_DOWN)
+			_check(is_equal_approx(hp, float(st.get("boss_hp"))), "[↓] skips the decoy")
+		else:
+			_tap(int(c["correct"]))
+	_check(int(st.get("conflicts_right")) == 5 and int(st.get("state")) == St.FINAL_PUSH, "all right: the push")
+	_type("git push origin main")
+	_check(int(st.get("state")) == St.WIN, "level 4: one command wins")
+
+
+func _call_dropped() -> void:
+	for ask: bool in [false, true]:
+		_fight(5)
+		st.call("_select_member", 3)
+		_tap(KEY_ENTER)
+		_check(bool(st.get("phone_active")), "the phone rings")
+		if ask:
+			st.call("_ask_memory", func() -> void: st.set("state", St.BATTLE))
+		else:
+			st.call("_start_git_phase")
+		_check(not bool(st.get("phone_active")) and not (st.get("phone_panel") as Control).visible and float(st.get("phone_cd")) <= 0.0, "the call ends when the %s opens" % ("question" if ask else "Git phase"))
+	# and the push's spaces are typed
+	st.call("_start_final_push")
+	_type("git push")
+	_check(st.get("typed") == "git push" and int(st.get("typos")) == 0, "[Space] types in the push")
+
+
+func _council() -> void:
+	_fight(5, 20.1)
+	st.call("_process", DT)
+	_check(int(st.get("state")) == St.MEMORY and (st.get("mem_panel") as Control).visible, "level 5: a question at 20 s")
+	var word: String = String((st.get("mem") as Dictionary)["word"])
+	_check((st.get("mem_word") as Label).text == word, "the word shows")
+	_type("abc")
+	_check(st.get("mem_typed") == "", "nothing can be typed while it shows")
+	for i: int in 125:
+		st.call("_process", DT)
+	_check(not (st.get("mem_word") as Label).text.contains(word), "after 2 s it is gone")
+	var hp: float = st.get("boss_hp")
+	_type(word)
+	_check(int(st.get("mem_right")) == 1 and int(st.get("state")) == St.BATTLE and float(st.get("boss_hp")) < hp, "typed from memory: right, the fight goes on")
+	# the right answer submits by itself: the [Enter] after it does nothing, a later one is the skill again
+	_check(not (st.get("mem_ask") as Label).text.contains("[Enter]"), "the question does not ask for [Enter]")
+	var leader: Dictionary = (st.get("members") as Array)[0]
+	_tap(KEY_ENTER)
+	_check(int(st.get("active_idx")) == 0 and float(leader["cd_left"]) <= 0.0, "[Enter] right after the answer fires no skill")
+	for i: int in 40:
+		st.call("_process", DT)
+	_tap(KEY_ENTER)
+	_check(float(leader["cd_left"]) > 0.0, "[Enter] 0.6 s later is the skill again")
+	st.call("_start_git_phase")
+	for c: Dictionary in st.get("conflicts"):
+		_unlock()
+		_tap(int(c["correct"]))
+	_check(int(st.get("state")) == St.MEMORY, "the question not reached is asked before the push")
+	for i: int in 125:
+		st.call("_process", DT)
+	var team: float = (st.get("members") as Array)[0]["hp"]
+	_type("sai")
+	_tap(KEY_ENTER)
+	_check(int(st.get("mem_right")) == 1 and float((st.get("members") as Array)[0]["hp"]) < team and int(st.get("state")) == St.FINAL_PUSH, "a wrong answer hurts the team, then the push")
+	_type("git push origin main")
+	_check(int(st.get("state")) == St.FINAL_PUSH and int(st.get("final_idx")) == 1, "the first command is not enough")
+	st.call("_next_final")
+	_type("git tag v1.0")
+	_check(int(st.get("state")) == St.WIN, "the second command wins")
+
+
+func _ends() -> void:
+	_fight(1)
+	st.set("time_left", 0.001)
+	st.call("_process", DT)
+	_check(int(st.get("state")) == St.LOSE and String(StageShell.last.get("result", "")) == "fail", "23:59 fails through StageShell")
+	st.call("shell_retry")
+	_check(int(st.get("state")) == St.INTRO and is_equal_approx(float(st.get("boss_hp")), float(st.call("boss_max_hp"))) and (st.get("bullets") as Array).is_empty() and root.get_node("StageManager").get("typing_mode"), "the retry starts the fight in place")
+	# Linh's free miss
+	st.set("state", St.BATTLE)
+	st.set("free_left", 1)
+	st.call("_bullet_hits_bottom", _word("bug", 1))
+	_check(int(st.get("hits_taken")) == 0, "Linh's free miss: the first word that lands does nothing")
+	st.call("_bullet_hits_bottom", _word("bug", 1))
+	_check(int(st.get("hits_taken")) == 1, "the second one hurts")
+
+
+## What a mistake costs: a typo the combo, a wrong conflict HP, two people down the fight.
+func _mistakes() -> void:
+	_fight(1)
+	_word("deadlock")
+	st.set("combo", 10)
+	_type("dq")
+	_check(int(st.get("combo")) == 0 and int(st.get("typos")) == 1 and st.get("typed") == "", "a typo clears the combo and the word")
+	st.call("_start_git_phase")
+	_unlock()
+	var team: Array = st.get("members")
+	var hp: float = team[0]["hp"]
+	var boss: float = st.get("boss_hp")
+	_tap(KEY_LEFT if int((st.get("conflicts") as Array)[0]["correct"]) == KEY_RIGHT else KEY_RIGHT)
+	_check(is_equal_approx(float(team[0]["hp"]), hp - 25.0) and is_equal_approx(float(st.get("boss_hp")), boss) and int(st.get("conflicts_right")) == 0, "a wrong conflict costs the team 25 HP and the boss nothing")
+	_fight(1)
+	team = st.get("members")
+	for lane: int in 2:
+		_check(int(st.get("state")) == St.BATTLE, "the fight goes on with %d down" % lane)
+		team[lane]["hp"] = 1.0
+		st.call("_bullet_hits_bottom", _word("bug", lane))
+	_check(int(st.get("state")) == St.LOSE and String(StageShell.last.get("result", "")) == "fail", "two people down lose the fight")
+
+
+## The sloppy bot of tests/sim_stage6_capstone.gd, three short looks a difficulty: every fight ends, Dễ is no harder.
+func _sloppy_runs() -> void:
+	var lost: Array[int] = [0, 0]
+	for easy: int in 2:
+		Difficulty.set_easy(easy == 1)
+		for lv: int in [1, 3, 5]:
+			st.call("restart_at", lv, 0.0, 700 + lv)
+			var bot: RefCounted = Bot.new(st, 80 + lv)
+			var steps: int = 0
+			while int(st.get("state")) != St.WIN and int(st.get("state")) != St.LOSE and steps < 60 * 200:
+				bot.call("step", DT)
+				st.call("_process", DT)
+				steps += 1
+				if steps % 120 == 0:
+					await process_frame
+			Engine.time_scale = 1.0
+			var won: bool = int(st.get("state")) == St.WIN
+			lost[easy] += 0 if won else 1
+			_check(won or int(st.get("state")) == St.LOSE, "level %d: the sloppy fight ends" % lv)
+			print("  SLOPPY %s level %d: %s, %d typos, %d hits, time left %.1f" % ["Dễ" if easy == 1 else "Thường", lv, "won" if won else "lost", int(st.get("typos")), int(st.get("hits_taken")), float(st.get("time_left"))])
+	Difficulty.set_easy(false)
+	_check(lost[1] <= lost[0] and lost[1] <= 1, "Dễ is no harder than Thường (lost %d and %d of 3)" % [lost[1], lost[0]])
+
+
+func _bot_runs() -> void:
+	for lv: int in range(1, 6):
+		var won: bool = false
+		for attempt: int in 3:
+			st.call("restart_at", lv, 0.0, 500 + lv * 10 + attempt)
+			StageShell.last = {}
+			var bot: RefCounted = Bot.new(st, 60 + attempt, true)
+			var steps: int = 0
+			while int(st.get("state")) != St.WIN and int(st.get("state")) != St.LOSE and steps < 60 * 200:
+				bot.call("step", DT)
+				st.call("_process", DT)
+				steps += 1
+				if steps % 120 == 0:
+					await process_frame
+			won = int(st.get("state")) == St.WIN
+			if won:
+				var guard: int = 0
+				while StageShell.last.is_empty() and guard < 3000:    # the card comes after the win animation
+					guard += 1
+					await process_frame
+				var texts: String = " | ".join(PackedStringArray(StageShell.last.get("texts", [])))
+				print("  RUN level %d.%d: %s, score %d, rank %s: %s" % [lv, attempt, StageShell.last.get("headline", ""), int(StageShell.last.get("score", 0)), StageShell.last.get("rank", ""), texts])
+				_check(String(StageShell.last.get("headline", "")) == "QUA MÔN!" and texts.contains("Nộp lúc") and (StageShell.last.get("actions", []) as Array).has("[Enter] MÀN TIẾP"), "level %d: the shell card" % lv)
+				break
+			print("  RUN level %d.%d: lost, boss %d, time left %.1f" % [lv, attempt, int(st.get("boss_hp")), float(st.get("time_left"))])
+		_check(won, "level %d: the clean typist passes" % lv)
+		Engine.time_scale = 1.0

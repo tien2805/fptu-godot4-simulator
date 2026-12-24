@@ -33,9 +33,9 @@ func _start() -> void:
 		goal_marker(pts["goal"], float(pts.get("goal_r", 2.5)) * 0.6)
 	_reset_state()
 	if String(beat.get("lair", "")) == "basement":
-		radio("A loop camera hầm r, e đi stealth qua mấy con guard, đừng để aggro nhé.", "Đi nhẹ thôi, đừng để bảo vệ thấy.")
+		radio("A loop camera hầm r, e đi stealth nha, đừng để aggro.", "Đi nhẹ thôi, đừng để bảo vệ thấy.")
 	else:
-		radio("A mute camera bến r, e lách qua mấy con guard, target là cái container giữa bãi.", "Lẻn tới container giữa bãi, đừng để bị thấy.")
+		radio("A mute camera bến r, target là cái container giữa bãi.", "Lẻn tới container giữa bãi, đừng để bị thấy.")
 
 
 ## The patrol's sight (HorrorStalker.SIGHT): w9-allies, Lớp học 5 (Perks stealth_detect). wave8 perks-on balance: the

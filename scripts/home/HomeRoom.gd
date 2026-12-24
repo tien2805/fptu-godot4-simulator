@@ -13,8 +13,9 @@
 #     him inside and sets them.
 #   - Fixtures ([E], only inside): the bed (refused while wanted, like the pink marker: StoryRoam.BLOCKED_HINT; then
 #     StoryRoam.use_room_bed(), else T_NOT_SLEEPY), the wardrobe
-#     (wanted.change_clothes() when world2 has it, a hint if it cleared stars or, with stars, why not; then the phone's
-#     "wardrobe" page), the laptop "Làm đồ án"
+#     (Outfits.change_clothes: with stars it says whether it worked or why not; then the phone's "wardrobe" page), the
+#     tablet "Chợ mạng" (DecorShop in the shops' panel), the bought speakers "Dàn loa" (the radio's stations through
+#     MusicDirector, off when he leaves), the laptop "Làm đồ án"
 #     (StoryClasses.launch("do_an") of the story's classes, else free roam's), the folder "Hồ sơ" (the phone's
 #     "profile" page), the shelf (RoomDecor's keepsakes), the mini fridge (one free trà đá through Buffs a story day:
 #     the day goes in the story's flags "fridge_day", so it holds across free-roam reloads and rides the story's next
@@ -29,10 +30,6 @@ const T_SEEN: String = "Đang bị để ý, chưa lên được"
 const T_NOT_SLEEPY: String = "Chưa buồn ngủ"
 const T_BED: String = "Đi ngủ (kết thúc ngày)"
 const T_WARDROBE: String = "Tủ đồ"
-## w10-world2 fix round M7: the clothes change says whether it worked (and why not, while he has stars).
-const T_CLOTHES_OK: String = "Thay đồ xong · bớt %d sao"
-const T_CLOTHES_WAIT: String = "Vừa thay đồ rồi, %d giây nữa mới thay tiếp được"
-const T_CLOTHES_NO: String = "Lúc này thay đồ cũng không thoát được"
 const T_DESK: String = "Làm đồ án"
 const T_PROFILE: String = "Hồ sơ"
 const T_SHELF: String = "Xem kệ kỷ vật"
@@ -42,6 +39,13 @@ const T_FRIDGE_EMPTY: String = "Tủ lạnh hết trà đá rồi. Mai mua tiế
 const T_WINDOW: String = "Nhìn ra cửa sổ"
 const T_WINDOW_DAY: String = "Vinhomes nắng chang chang. Dưới đường xe vẫn kẹt."
 const T_WINDOW_NIGHT: String = "Phố lên đèn. Dưới sân có ai đang hát karaoke."
+const T_SPEAKER_ON: String = "Mở dàn loa"
+const T_SPEAKER_NEXT: String = "Đổi đài / tắt loa · %s"
+const T_SPEAKER_PLAY: String = "Dàn loa: %s"
+const T_SPEAKER_OFF: String = "Tắt loa. Hàng xóm cảm ơn."
+const T_MARKET_WANTED: String = "Đang bị truy nã, chưa đặt hàng được"
+const SPEAKER_AT := Vector3(-1.75, 0.0, -1.3)
+const SPEAKER_ADVANCE_S: float = 1.6      # the next song starts this long before the end
 const T_NO_BIKE: String = "Xe để dưới sảnh"
 const T_CARDS: String = "Thẻ sinh viên nhặt được: %d/30"
 const CAR2_R: float = 2.4
@@ -63,6 +67,12 @@ var ids: Array[int] = []
 var _layer: CanvasLayer = null
 var _fade: ColorRect = null
 var _trip_tw: Tween = null
+var speaker_station: String = ""      # the radio station on the speakers ("" = off)
+var speaker_songs: Array[String] = []
+var speaker_i: int = 0
+## Tests: the story state for the stations (null = StoryChapters' file).
+var test_beats: Variant = null
+var test_endings: Variant = null
 
 
 static func car2_point() -> Vector3:
@@ -99,6 +109,9 @@ func setup(r: Node3D) -> void:
 	_fixture("bed", bed_text, use_bed, fx)
 	_fixture("wardrobe", func() -> String: return T_WARDROBE, use_wardrobe, fx)
 	_fixture("laptop", func() -> String: return T_DESK, use_desk, fx)
+	_fixture("market", func() -> String: return DecorShop.T_USE, use_market, fx)
+	ids.append(Interact.add(self, func() -> Vector3: return RoomBuilder.origin_xf() * SPEAKER_AT, RoomBuilder.FIXTURE_R, speaker_text, use_speaker,
+		{"when": func() -> bool: return in_room and not busy and rd.slots.has(RoomDecor.SPEAKER)}))
 	_fixture("folder", func() -> String: return T_PROFILE, use_profile, fx)
 	_fixture("shelf", func() -> String: return T_SHELF, use_shelf, fx)
 	_fixture("fridge", func() -> String: return T_FRIDGE, use_fridge, fx)
@@ -236,6 +249,10 @@ func _set_inside(on: bool) -> void:
 	room_root.visible = on
 	if on:
 		_refresh()
+	else:
+		speaker_off()
+	if decor != null and decor.has_method("set_live"):
+		decor.call("set_live", on)
 
 
 func _refresh() -> void:
@@ -284,6 +301,10 @@ func tick() -> void:
 		_set_inside(false)
 		return
 	room_root.visible = roam.get("cine_player") == null
+	if room_root.visible:
+		if decor != null and decor.has_method("tick"):
+			decor.call("tick")
+		_speaker_tick()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -330,16 +351,103 @@ func use_bed() -> bool:
 
 func use_wardrobe() -> bool:
 	var w: Object = _wanted()
-	if w != null and w.has_method("change_clothes"):
-		var before: int = int(w.get("stars"))
-		if bool(w.call("change_clothes")):
-			if before > int(w.get("stars")):
-				_hint(T_CLOTHES_OK % (before - int(w.get("stars"))))
-		elif before > 0:   # w10-world2 fix round M7: a refusal is not silent
-			var cd: float = float(w.call("clothes_cooldown")) if w.has_method("clothes_cooldown") else 0.0
-			_hint(T_CLOTHES_WAIT % ceili(cd) if cd > 0.0 else T_CLOTHES_NO)
+	if w != null and int(w.get("stars")) > 0:   # M7: it worked, or why not
+		_hint(String(Outfits.change_clothes(roam)["text"]))
 	_phone_page("wardrobe")
 	return true
+
+
+# --- "Chợ mạng Chốt Đơn" (DecorShop) in the shops' panel
+func use_market() -> bool:
+	var host: Node = roam.get_node_or_null(^"ShopHost") if roam != null else null
+	if host == null or not host.has_method("ui"):
+		return true
+	var ui: ShopUI = host.call("ui")
+	return ui.open(roam, DecorShop.T_TITLE, DecorShop.T_SUB, DecorShop.rows.bind(self), _market_closes)
+
+
+func _market_closes() -> String:
+	if not in_room:
+		return ShopHost.T_AWAY
+	return T_MARKET_WANTED if ShopUI.wanted_refusal(roam) != "" else ""
+
+
+# --- "Dàn loa": the radio's stations that have a song on this machine, through the room
+func _music() -> MusicDirector:
+	var fx: Node = get_node_or_null(^"/root/GameFX")
+	var m: Variant = fx.get(&"music") if fx != null else null
+	return m as MusicDirector if m is MusicDirector else null
+
+
+func speaker_text() -> String:
+	return T_SPEAKER_ON if speaker_station == "" else T_SPEAKER_NEXT % String(RadioData.station(speaker_station).get("name", ""))
+
+
+## [E] at the speakers: off -> each station with a playable song -> off.
+func use_speaker() -> bool:
+	var beats: Array = test_beats if test_beats is Array else StoryChapters.unlocked_beats()
+	var ends: Array = test_endings if test_endings is Array else Array(StoryChapters.reached_endings())
+	var on_air: Array[String] = []
+	var songs: Dictionary = {}
+	for st: Dictionary in RadioData.stations(beats, ends):
+		var l: Array[String] = RadioData.playable(String(st["id"]), beats, ends)
+		if not l.is_empty():
+			on_air.append(String(st["id"]))
+			songs[String(st["id"])] = l
+	if on_air.is_empty():
+		speaker_off()
+		_hint(RadioData.T_NO_SONG)
+		return true
+	var i: int = on_air.find(speaker_station) + 1
+	if i >= on_air.size():
+		speaker_off()
+		_hint(T_SPEAKER_OFF)
+		return true
+	speaker_station = on_air[i]
+	speaker_songs = songs[speaker_station]
+	speaker_i = 0
+	_speaker_play()
+	_hint(T_SPEAKER_PLAY % String(RadioData.station(speaker_station).get("name", "")))
+	return true
+
+
+func speaker_slot() -> String:
+	return "" if speaker_station == "" else MusicDirector.RADIO_PREFIX + speaker_songs[speaker_i % speaker_songs.size()]
+
+
+func _speaker_play() -> void:
+	var md: MusicDirector = _music()
+	if md != null:
+		md.play(speaker_slot(), 0.6)
+
+
+## Off (also on every way out of the room): the roam's own music comes back.
+func speaker_off() -> void:
+	if speaker_station == "":
+		return
+	speaker_station = ""
+	speaker_songs = [] as Array[String]
+	if roam != null and is_instance_valid(roam) and roam.is_inside_tree() and roam.get("cine_player") == null and roam.has_method("roam_music"):
+		roam.call("roam_music")
+
+
+## 4 Hz: the next song near the end of this one; something else put the roam track on (the time of day): the song again.
+func _speaker_tick() -> void:
+	if speaker_station == "":
+		return
+	var md: MusicDirector = _music()
+	if md == null:
+		return
+	if md.slot != speaker_slot():
+		_speaker_play()
+		return
+	var st: AudioStream = md.current_stream()
+	if st == null or speaker_songs.size() < 2:
+		return
+	var len_s: float = st.get_length()
+	if len_s > 0.0 and md.players[md.cur].playing and md.players[md.cur].get_playback_position() >= len_s - SPEAKER_ADVANCE_S:
+		speaker_i = (speaker_i + 1) % speaker_songs.size()
+		_speaker_play()
 
 
 func use_desk() -> bool:

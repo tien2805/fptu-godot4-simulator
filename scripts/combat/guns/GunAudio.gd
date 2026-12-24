@@ -34,8 +34,8 @@ static func _synth(cue: String) -> AudioStreamWAV:
 		"forklift_horn":         # two short square-ish honks
 			var b := PackedFloat32Array()
 			for i: int in 2:
-				b.append_array(CineAudio._mix([CineAudio._tone(0.16, 415.0, 415.0, 0.45, 2.0), CineAudio._tone(0.16, 830.0, 830.0, 0.2, 2.0),
-					CineAudio._tone(0.16, 1245.0, 1245.0, 0.1, 2.0)]))
+				b.append_array(CineAudio._env(CineAudio._mix([CineAudio._tone(0.16, 415.0, 415.0, 0.45, 2.0), CineAudio._tone(0.16, 830.0, 830.0, 0.2, 2.0),
+					CineAudio._tone(0.16, 1245.0, 1245.0, 0.1, 2.0)]), 0.006, 0.02))
 				var gap := PackedFloat32Array()
 				gap.resize(int(0.08 * sr))
 				b.append_array(gap)
@@ -67,6 +67,6 @@ static func _synth(cue: String) -> AudioStreamWAV:
 			for i2: int in p.size():
 				var t: float = float(i2) / sr
 				ph += TAU * lerpf(300.0, 520.0, minf(t / 0.3, 1.0)) / sr
-				p[i2] = (0.5 if fmod(ph, TAU) < PI else -0.5) * 0.35 * minf(1.0, (0.7 - t) * 6.0)
+				p[i2] = (0.5 if fmod(ph, TAU) < PI else -0.5) * 0.35 * minf(1.0, (0.7 - t) * 6.0) * minf(1.0, t / 0.004)
 			return CineAudio._to_wav(p)
 	return CineAudio._to_wav(CineAudio._tone(0.08, 800.0, 800.0, 0.4, 20.0))

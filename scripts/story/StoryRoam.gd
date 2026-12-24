@@ -630,13 +630,18 @@ func toast(text: String, cue: String = "phone_buzz") -> void:
 	_toast_cur = [text, cue]
 	_type_toast(text, cue)
 	_toast_t = maxf(TOAST_S, toast_typer.min_secs())
-	if cue != "" and roam.is_inside_tree():
+	if cue != "" and cue != RideCalls.CUE and roam.is_inside_tree():
 		var sp := AudioStreamPlayer.new()
 		sp.bus = CinePlayer._bus("SFX")
 		sp.stream = CineAudio.sfx(cue)
 		add_child(sp)
 		sp.play()
 		sp.finished.connect(sp.queue_free)
+
+
+## W11 story2: nothing shows in the toast and nothing waits for it.
+func toast_idle() -> bool:
+	return _toasts.is_empty() and not (toast_panel.visible and _toast_t > 0.0)
 
 
 ## Wave 7 (stream hud): a phone text ("phone_buzz") waits while a mission runs (it used to pop over the weapon box in
@@ -666,7 +671,7 @@ func _type_toast(text: String, cue: String) -> void:
 		add_child(toast_typer)
 	var sep: int = text.find(": ")
 	var sender: String = text.substr(0, sep) if sep > 0 else ""
-	if cue != "phone_buzz" or sender == "":
+	if (cue != "phone_buzz" and cue != RideCalls.CUE) or sender == "":
 		toast_typer.type_text(toast_label, text, "")
 		return
 	toast_typer.type_text(toast_label, text.substr(0, sep + 2), text.substr(sep + 2), "", DialogueVoice.voice_for("", sender))

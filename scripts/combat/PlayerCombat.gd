@@ -193,6 +193,17 @@ var _act: Dictionary = {}                # e_action()'s answer, reused (read it 
 ## a dazed foe next to a marked object, a wall or with the player behind him gets that one (e_action kind "env").
 var env_fin: Finishers = null
 var env_done: int = 0
+## Wave 11 (spec 16.7): the enemy holding the player (a brute's grab), or null: no move, block, roll or [E] until the left
+## button was pressed mash_left more times, he lets go, or a heavy hit knocks the player out of it. ThirdPersonController's
+## mantle and slide are off while it is set. Counts for tests and sims.
+var held_by: Node3D = null
+var mash_left: int = 0
+var holds: int = 0
+var holds_broken: int = 0
+## Wave 11: the marked object's finisher open on the foe held for a throw ("" = none), the throw's release and length.
+var _throw_env: String = ""
+var _throw_impact: float = CombatData.THROW_IMPACT
+var _throw_len: float = CombatData.THROW_S
 var _env_kind: String = ""
 
 
@@ -290,6 +301,7 @@ func add_enemy(e: Node3D) -> void:
 
 func remove_enemy(e: Node3D) -> void:
 	enemies.erase(e)
+	let_go(e)
 	if cue_enemy == e:
 		_set_cue(null)
 	if lock == e:
@@ -300,6 +312,7 @@ func remove_enemy(e: Node3D) -> void:
 
 func clear_enemies() -> void:
 	enemies.clear()
+	let_go(held_by)
 	_set_cue(null)
 	lock = null
 	strike_target = null
@@ -402,10 +415,16 @@ func flow_target() -> Node3D:
 ## finisher on a dazed foe next to an object, a wall or with the player behind him ("env", its kind in "env"), the finisher
 ## on a dazed foe ("finisher"), a throw ("throw"), the ground finisher on a foe lying after a knock-down ("ground"),
 ## picking up an improvised weapon ("prop"); {} = nothing ([E] goes on to the arena's table flip, a marker, a call).
+## Wave 11: while a throw holds its foe next to a marked object only that object's finisher ("env"); held by a brute nothing.
 ## {"kind", "target"[, "env"]}. The Dictionary is reused: read it at once, do not keep it.
 func e_action() -> Dictionary:
 	_act.clear()
-	if player == null:
+	if player == null or held_by != null:
+		return _act
+	if state == St.THROW:
+		if not hit_done and _throw_env != "" and _alive(_throw_target):
+			_set_act("env", _throw_target)
+			_act["env"] = _throw_env
 		return _act
 	var ft: Node3D = flow_target()
 	if ft != null:
@@ -484,6 +503,7 @@ func can_be_attacked() -> bool:
 
 ## Back on the feet with full (or the given) HP: state, queue, block and slow motion cleared.
 func revive(hp_v: float = INF) -> void:
+	let_go(held_by)
 	refresh_max_hp()
 	hp = clampf(hp_v, 1.0, max_hp)
 	state = St.IDLE
@@ -562,9 +582,16 @@ func _physics_process(delta: float) -> void:
 	var light: bool = _light_edge(can)
 	var heavy: bool = _heavy_edge(can)
 	var fin: bool = _finisher_edge(can)
-	var blk: bool = _block_held(can)
+	var held: bool = _held_now()             # Wave 11: a brute holds him: only the left button counts (the mash)
+	var blk: bool = _block_held(can and not held)
 	lock = lock_target() if can else null
-	_update_cue(can)
+	_update_cue(can and not held)
+	if held:
+		if light:
+			_mash()
+		light = false
+		heavy = false
+		fin = false
 	# Wave 7 input rules: the timed states end first, so a kept press comes out on the first free frame (not one later)
 	match state:
 		St.HITSTUN:
@@ -581,7 +608,10 @@ func _physics_process(delta: float) -> void:
 		St.FINISHER:
 			_finishing()
 		St.THROW:
-			_throwing()
+			if fin and not e_action().is_empty():
+				_start_env(_act["target"], String(_act["env"]))   # Wave 11: [E] again next to a marked object
+			else:
+				_throwing()
 	_buffered_dodge(_can_dodge(blocked))
 	if state == St.IDLE:
 		var kept: bool = false               # a click kept from a roll, a flinch, a finisher or a throw comes out now
@@ -603,7 +633,7 @@ func _physics_process(delta: float) -> void:
 	elif light:
 		_keep_attack("light")
 	_apply_body()
-	roll_ready = state != St.DOWN and _can_dodge(blocked) and in_fight()   # (in_fight's scan last: only when it matters)
+	roll_ready = state != St.DOWN and held_by == null and _can_dodge(blocked) and in_fight()   # (in_fight's scan last: only when it matters)
 	if hud:
 		var shown: bool = fight_active or hp < max_hp - 0.01 or state == St.DOWN
 		hud.visible = shown and enabled and player.visible and not blocked
@@ -1033,6 +1063,74 @@ func receive_attack(attacker: Node3D, info: Dictionary) -> String:
 	return "hit"
 
 
+## Wave 11: a grab could hold him now (MeleeEnemy asks before its telegraph).
+func can_be_held() -> bool:
+	return enabled and held_by == null and can_be_attacked()
+
+
+## Wave 11: a brute's grab lands (called at its impact frame). A block does not stop it; a roll does.
+## Returns "ignored" | "dodged" | "held".
+func receive_grab(e: Node3D) -> String:
+	if not can_be_held():
+		return "ignored"
+	if invuln_left > 0.0 or state == St.FINISHER or state == St.DODGE:
+		_log("grab", e, "dodged")
+		return "dodged"
+	_cancel_move()
+	blocking = false
+	_buf_attack = ""
+	_buf_dodge_t = -99.0
+	held_by = e
+	mash_left = CombatData.grab_presses()
+	holds += 1
+	if pose:
+		pose.set_pose("stunned", 0.8)
+	_cue("impact_medium", player.global_position + Vector3(0.0, 1.3, 0.0), -4.0)
+	Impact.edge_flash(self, Impact.EDGE_RED, 0.4)
+	if hud:
+		hud.popup(CombatData.T_GRAB, CombatHUD.WARN)
+	_log("grab", e, "held")
+	return "held"
+
+
+## The hold of `e` is over (he was hit off, let go, knocked out, removed); nothing when somebody else holds.
+func let_go(e: Variant) -> void:
+	if held_by == null or not is_same(e, held_by):
+		return
+	held_by = null
+	mash_left = 0
+	if pose and pose.pose_name == "stunned":
+		pose.clear()
+
+
+## Held right now: the holder is still there and holding; a knock-down or a cinematic ends it.
+func _held_now() -> bool:
+	if held_by == null:
+		return false
+	if not _alive(held_by) or state == St.DOWN or player.is_knocked_down() or not player.visible:
+		let_go(held_by)
+		return false
+	return true
+
+
+## One press of the left button while held; the last one tears him loose and the brute reels.
+func _mash() -> void:
+	mash_left -= 1
+	var at: Vector3 = player.global_position + Vector3(0.0, 1.3, 0.0)
+	_cue("swish", at, -6.0)
+	if mash_left > 0:
+		return
+	var e: Node3D = held_by
+	let_go(e)
+	holds_broken += 1
+	invuln_left = maxf(invuln_left, CombatData.GRAB_FREE_S)
+	if e.has_method("grab_broken"):
+		e.call("grab_broken", player.global_position)
+	_cue("impact_medium", at)
+	if hud:
+		hud.popup(CombatData.T_GRAB_FREE, CombatHUD.GOLD)
+
+
 ## Wave 7: a block still held keeps guarding through the start of its own counter-strike. The COUNTER state drops
 ## `blocking` until its recovery lets the block back (0.12 s), and a second attacker used to land a free hit in that gap.
 func _guard_through_counter() -> bool:
@@ -1125,6 +1223,8 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 	Impact.hit(self, "heavy" if heavy else "light", {"pos": player.global_position + Vector3(0.0, 1.3, 0.0), "dir": WeaponMath.flat_dir(away),
 		"fx": fx, "no_sound": true, "hitstop_k": 0.7, "punch_k": 1.3, "no_hitstop": ranged})
 	Impact.edge_flash(self, Impact.EDGE_RED, 0.8 if heavy else 0.55)
+	if heavy or hp <= 0.0:
+		let_go(held_by)                      # Wave 11: knocked out of the brute's hands
 	if hp <= 0.0:
 		state = St.DOWN
 		state_t = 0.0
@@ -1157,6 +1257,8 @@ func _take_damage(dmg: float, attacker: Node3D, heavy: bool, ranged: bool = fals
 func try_dodge() -> bool:
 	if state == St.DOWN:
 		return enabled                       # down in a fight: no jumping around either
+	if held_by != null:
+		return true                          # Wave 11: held: no roll, no jump
 	if player == null or not _can_dodge(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return false
 	if not in_fight():
@@ -1280,8 +1382,9 @@ func _start_finisher(e: Node3D) -> void:
 ## (take_finisher), the object's canned beat at its impact (env_fin.play) in place of the tumble; the grab for the sleeper
 ## hold, else the hip throw.
 func _start_env(e: Node3D, kind: String) -> void:
-	if e == null or kind == "" or not bool(e.call("take_finisher_start", self)):
+	if e == null or kind == "" or not bool(e.call("take_env_start", self)):
 		return
+	_throw_target = null                     # Wave 11: a foe held for a throw becomes the finisher's
 	state = St.FINISHER
 	state_t = 0.0
 	queued = ""
@@ -1465,11 +1568,14 @@ func _start_throw(e: Node3D) -> void:
 	blocking = false
 	hit_done = false
 	_throw_target = e
+	_throw_env = env_fin.grab_env_of(e) if env_fin != null and is_instance_valid(env_fin) else ""
+	_throw_impact = CombatData.THROW_IMPACT if _throw_env == "" else CombatData.THROW_ENV_IMPACT
+	_throw_len = CombatData.THROW_S + _throw_impact - CombatData.THROW_IMPACT
 	throws += 1
 	_face(e)
 	_chase_left = CombatData.LUNGE_MAX
 	if pose:
-		pose.set_pose("hip_throw", 0.0, CombatData.THROW_S * 0.9)
+		pose.set_pose("hip_throw", 0.0, _throw_len * 0.9)
 	_cue("whoosh_down", player.global_position + Vector3(0.0, 1.0, 0.0), -4.0)
 
 
@@ -1477,7 +1583,7 @@ func _start_throw(e: Node3D) -> void:
 func _throwing() -> void:
 	if not hit_done:
 		_track(_throw_target, 0.9)
-	if not hit_done and state_t >= CombatData.THROW_IMPACT:
+	if not hit_done and state_t >= _throw_impact:
 		hit_done = true
 		if _throw_target != null and is_instance_valid(_throw_target):
 			var d: Vector3 = _input_dir()
@@ -1496,7 +1602,7 @@ func _throwing() -> void:
 			if hud and r != "ignored":
 				hud.popup(CombatData.T_THROW, CombatHUD.GOLD)
 		_throw_target = null
-	if state_t >= CombatData.THROW_S:
+	if state_t >= _throw_len:
 		_throw_target = null
 		_last_end = _t
 		_to_idle()
@@ -1632,6 +1738,13 @@ func _apply_body() -> void:
 		St.IDLE:
 			if blocking:
 				cap = float(CombatData.SPEED_CAP["block"])
+	if held_by != null:                      # Wave 11: he stands where the brute has him, facing him
+		cap = 0.0
+		player.velocity.x = 0.0
+		player.velocity.z = 0.0
+		if player.model:
+			var dh: Vector3 = held_by.global_position - player.global_position
+			player.model.rotation.y = lerp_angle(player.model.rotation.y, atan2(-dh.x, -dh.z), minf(1.0, _dt * 12.0))
 	player.combat_speed_cap = cap
 	player.strafe_facing = blocking and state == St.IDLE and lock != null   # Wave 7: the legs strafe under a held guard
 	if held_prop != null and is_instance_valid(held_prop):
@@ -1733,7 +1846,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if not k.pressed or k.echo or k.physical_keycode != KEY_E or player == null:
 		return
-	if state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE or state == St.THROW:
+	if held_by != null:
+		get_viewport().set_input_as_handled()   # Wave 11: held: [E] does nothing, nor the table flip or a marker
+		return
+	if state == St.DOWN or state == St.FINISHER or state == St.HITSTUN or state == St.DODGE:
 		return
 	if not _can_act(blocked_fn.is_valid() and bool(blocked_fn.call())):
 		return

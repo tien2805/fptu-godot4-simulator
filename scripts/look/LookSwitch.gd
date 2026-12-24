@@ -6,10 +6,10 @@
 #       B vừa   windows 0.8, signs 1.6   (default; signs bloom above night_city's glow threshold 1.4, windows do not)
 #       C rực   windows 1.1, signs 2.0
 #   - by day the ground sets of MapBuilder.GROUND_SETS (A dusty olive, default; B calm green).
-# [Shift+F10] picks what [F10] drives, in the order tự động -> tòa -> phố -> cây đèn -> tự động: "tự động" (the two
+# [Shift+F10] picks what [F10] drives, in the order tự động -> tòa -> phố -> cây đèn -> mây -> tự động: "tự động" (the two
 # rows above, by the time of day) or one look row (wave "phố thật"; both art styles). The rows are open: a module
 # registers its own with LookSwitch.add_row(key, label, sets, apply_fn, default_id, show_id) (street: "street" phố,
-# parks: "tree" cây đèn); "tòa" (the tower skins A đúng màu / B nắng chiều, TowerSkins.set_look) is built in. Each
+# parks: "tree" cây đèn, SkyDome: "may" mây); "tòa" (the tower skins A đúng màu / B nắng chiều, TowerSkins.set_look) is built in. Each
 # row's pick is saved under look/<key> (look/toa, look/street, look/tree).
 # Both only in the Xavalo City art style (classic has no window lights and the old grass): there [F10] shows NOTE_CLASSIC.
 # A label shows the pick for LABEL_S at TOP_CENTER (HudSlots). The pick is kept in user://look.cfg through SaveFile, only
@@ -34,7 +34,7 @@ const CINE_PREVIEW: String = "res://scripts/cine/CinePreview.gd"
 const LABEL_S: float = 2.0
 const KEY: Key = KEY_F10
 ## The order of the known look rows after "tự động" ([Shift+F10]); rows of other keys follow in the order they were added.
-const ROW_ORDER: Array[String] = ["toa", "street", "tree"]
+const ROW_ORDER: Array[String] = ["toa", "street", "tree", "may"]
 ## The built-in row "tòa" (applied through load(), so LookSwitch adds no class dependency on the tower kit).
 const TOA_TARGET: String = "res://scripts/city/TowerSkins.gd"
 ## What [F10] drives: DRIVE_AUTO (night or ground by the time of day) or a look row key.
@@ -212,6 +212,9 @@ static func _num(v: float) -> String:
 	return ("%.1f" % v).replace(".", ",")
 
 
+static var _followers: Dictionary = {}       # key -> Callable (follow)
+
+
 static func _apply() -> void:
 	var s: Dictionary = NIGHT_SETS[night_set]
 	ViceStyle.set_night_energies(float(s["windows"]), float(s["signs"]))
@@ -220,6 +223,15 @@ static func _apply() -> void:
 		var fn: Callable = (_rows[key] as Dictionary)["apply"]
 		if fn.is_valid():
 			fn.call(extra_set(key))
+	for f: Callable in _followers.values():
+		if f.is_valid():
+			f.call()
+
+
+## `fn` (no argument) runs after every pick: a module whose lights follow the night set but which has no row of its own
+## (Landmarks: ViceStyle.sign_energy). Safe to repeat.
+static func follow(key: String, fn: Callable) -> void:
+	_followers[key] = fn
 
 
 static func _save() -> void:

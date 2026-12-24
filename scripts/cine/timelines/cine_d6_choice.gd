@@ -3,7 +3,7 @@
 # the canal after the chase. Thị Lọ's pink speedboat lies nose up on the stones, steaming; she climbs off it soaked, the
 # cash bag in her hand, and stops the protagonist: "Khoan! Bình tĩnh, nói chuyện người lớn." She opens the bag (a
 # dripping briefcase of cash): "Một vali. Coi như mày chưa thấy gì." - "Sao vali nhỏ nước tong tong vậy?" - "Tiền mới
-# rửa mà." Then the price: forget the ledger. "Không thì... còn cái nịt." The frame freezes on choice 3 (StoryChoice at
+# rửa mà." Then the price: forget the ledger. "Không thì... trắng tay nha." The frame freezes on choice 3 (StoryChoice at
 # 13.600 s real, the clock holds): "Nhận vali" (key take) / "Từ chối" (key refuse); on timeout the honest option is
 # taken: "Từ chối", with a comic line. The answer goes to StoryDirector.choices.bribe (evaluate_ending: "take" caps the
 # ending at D) and CinePlayer.choice_made("bribe", key, timed_out); the beat d6_choice_tail then plays
@@ -85,9 +85,9 @@ func build() -> void:
 	sub(7.2, 1.2, "lo", "Tiền mới rửa mà.")
 	joke(7.2, "the bribe is dripping canal water: freshly laundered money")
 	sub(8.6, 1.8, "lo", "Cầm đi, rồi quên cái sổ cái.")
-	sub(10.5, 1.7, "lo", "Không thì... còn cái nịt.")
+	sub(10.5, 1.7, "lo", "Không thì... trắng tay nha.")
 	choice(CHOICE_R, {"id": "bribe", "title": "Lựa chọn 3",
-		"prompt": "Thị Lọ chìa vali tiền, đổi lại mày quên cuốn sổ cái. Mày chọn sao?",
+		"prompt": "Cầm tiền rồi im, hay giữ cuốn sổ cái?",
 		"options": [{"key": "take", "label": "Nhận vali"}, {"key": "refuse", "label": "Từ chối"}],
 		"honest": "refuse", "timeout_line": "Im lặng mười giây... Thị Lọ hiểu là mày từ chối. Tiền ướt, khỏi cầm!"})
 

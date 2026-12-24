@@ -491,6 +491,6 @@ static func synth_samples(cue: String) -> PackedFloat32Array:
 		"call_hangup":   # three busy beeps after the line goes dead
 			var hu: PackedFloat32Array = _silence(1.4)
 			for k: int in 3:
-				CineAudio._paste(hu, CineAudio._mix([CineAudio._tone(0.25, 480.0, 480.0, 0.2, 0.0), CineAudio._tone(0.25, 620.0, 620.0, 0.2, 0.0)]), 0.45 * k, 1.0)
+				CineAudio._paste(hu, CineAudio._env(CineAudio._mix([CineAudio._tone(0.25, 480.0, 480.0, 0.2, 0.0), CineAudio._tone(0.25, 620.0, 620.0, 0.2, 0.0)]), 0.005, 0.012), 0.45 * k, 1.0)
 			return hu
 	return CineAudio._tone(0.08, 800.0, 800.0, 0.4, 20.0)

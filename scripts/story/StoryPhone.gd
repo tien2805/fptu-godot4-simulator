@@ -1,6 +1,7 @@
 # File: res://scripts/story/StoryPhone.gd
 # The protagonist's phone in story free roam ([P], spec A2-D7): a vice-styled panel on the right with three tabs
-#   "Tin nhắn"   one thread per sender (Mr.T, Phúc, Anh Duy, Số lạ: only senders who wrote); showing a thread marks it read,
+#   "Tin nhắn"   one thread per sender (Mr.T, Phúc, Anh Duy, Số lạ: only senders who wrote) and, last, the class group
+#                (ClassChat: "Nhóm lớp (99+)", worked out from the day and the choices, never unread); showing a thread marks it read,
 #   "Bằng chứng" E1-E7, a slot not owned yet reads "???",
 #   "Nhiệm vụ"   day, objective, days left; w7-travel: the xe ôm button ("Gọi xe ôm tới: ..." / "Gọi xe về BE6" on a bed
 #                beat) while a story marker is up: disabled with the reason when StoryTravel.skip_state() refuses;
@@ -28,7 +29,7 @@ const LEGACY_IDS: Array[String] = ["messages", "evidence", "missions", "wardrobe
 const PINK := Color("#FF4FA3")
 const CYAN := Color("#3FF2FF")
 const INK := Color("#1B0F33")
-const SENDER_COLORS: Dictionary = {"Mr.T": Color("#B98CFF"), "Phúc": Color("#FF9A3C"), "Anh Duy": Color("#5BD38A"), "Số lạ": Color("#FF5F7E"),
+const SENDER_COLORS: Dictionary = {ClassChat.NAME: ClassChat.COLOR, "Mr.T": Color("#B98CFF"), "Phúc": Color("#FF9A3C"), "Anh Duy": Color("#5BD38A"), "Số lạ": Color("#FF5F7E"),
 	"Linh": Color("#6EC6FF"), "Chú Bảy": Color("#E0B341")}
 ## w9-allies: the hero's own bubbles (a hangout's replies).
 const ME_COLOR := Color("#3FF2FF")
@@ -341,6 +342,19 @@ func thread_names() -> PackedStringArray:
 			out.append(String(m2["from"]))
 	if chat != null and is_instance_valid(chat) and not out.has(chat.sender):
 		out.append(chat.sender)   # w9-allies: a hangout with an ally who never texted before has its thread at once
+	if director != null and bool(director.get("active")):
+		out.append(ClassChat.NAME)   # W11 story2: the class group, always last
+	return out
+
+
+## The messages of thread `from`: the director's texts, or the class group's rows for this day and these choices.
+func thread_messages(from: String) -> Array[Dictionary]:
+	if from == ClassChat.NAME:
+		return ClassChat.rows(int(director.get("day")), director.get("choices"))
+	var out: Array[Dictionary] = []
+	for m: Dictionary in director.get("texts"):
+		if String(m["from"]) == from:
+			out.append(m)
 	return out
 
 
@@ -350,7 +364,9 @@ func _default_thread() -> String:
 	for i: int in range(texts.size() - 1, -1, -1):
 		if not bool(texts[i]["read"]):
 			return String(texts[i]["from"])
-	return String(texts[texts.size() - 1]["from"]) if not texts.is_empty() else ""
+	if texts.is_empty():
+		return ClassChat.NAME if director != null and bool(director.get("active")) else ""
+	return String(texts[texts.size() - 1]["from"])
 
 
 ## "E1 · <name>" when owned, "E1 · ???" when not.
@@ -445,6 +461,7 @@ func _fill_wardrobe() -> void:
 			b.pressed.connect(_wear.bind(String(r[1]), String(r[2])))
 		list.add_child(b)
 	list.add_child(_label(SideRewards.T_PENDING if SideRewards.pending else SideRewards.T_LIVE, 13, Color("#B8A9D9"), false))
+	if ResourceLoader.exists("res://scripts/shops/Outfits.gd"): load("res://scripts/shops/Outfits.gd").call("fill_page", list, self)   # W11 shops2
 
 
 ## w5-side T4: the pick shows on the rider at once (or once the story is free).
@@ -478,9 +495,7 @@ func _fill_messages() -> void:
 	list.add_child(_label(thread, 18, col, true))
 	last_bubble = null
 	var last_day: int = -1
-	for m: Dictionary in director.get("texts"):
-		if String(m["from"]) != thread:
-			continue
+	for m: Dictionary in thread_messages(thread):
 		var md: int = int(m.get("day", 0))
 		if md != last_day:
 			last_day = md   # day header between the days' messages (an old text never reads as today's)
@@ -501,7 +516,14 @@ func _fill_messages() -> void:
 		sb.content_margin_bottom = 6
 		bubble.add_theme_stylebox_override("panel", sb)
 		last_bubble = _label(String(m["text"]), 15, Color("#F4F1FF"), false)
-		bubble.add_child(last_bubble)
+		if m.has("who"):   # W11 story2: a group: who wrote it, above the line
+			var vb := VBoxContainer.new()
+			vb.add_theme_constant_override("separation", 0)
+			vb.add_child(_label(String(m["who"]), 13, ClassChat.NAME_COLORS.get(m["who"], col), true))
+			vb.add_child(last_bubble)
+			bubble.add_child(vb)
+		else:
+			bubble.add_child(last_bubble)
 		if me:
 			var mc := MarginContainer.new()
 			mc.name = "MeBubble"
@@ -511,6 +533,8 @@ func _fill_messages() -> void:
 		else:
 			list.add_child(bubble)
 	_fill_ally_end()
+	if thread == ClassChat.NAME:
+		scroll_to_end()   # W11 story2: 99+ of them: open on today's
 
 
 ## w9-allies: the end of an ally's thread: the chat's widgets while it plays, else the hangout button (when one can

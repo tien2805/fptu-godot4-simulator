@@ -17,6 +17,7 @@
 #     variant_k: ImpactAudio / WeaponAudio / SwordAudio.synth_variant), picked round-robin. They are built once on a
 #     WorkerThreadPool task (warm(), started from ImpactAudio.warm and WeaponAudio.warm) and swapped in only once ready;
 #     a cue the owner overrides with his own file (WeaponAudio.owner_file) keeps his file and only varies in pitch.
+#   - Wave 11 (spec 15.8): a cue that starts during slow motion starts MixBus.cue_pitch() lower (0.8), whatever its class.
 # Cinematic players never call this: their cues are timed and reviewed. Main thread only (static state). No autoload.
 class_name SfxVary
 extends RefCounted
@@ -103,7 +104,7 @@ static func apply(player: Node, cue: String, base_pitch: float = 1.0) -> void:
 			if st != null:
 				player.set("stream", st)
 				swapped += 1
-	player.set("pitch_scale", pitch)
+	player.set("pitch_scale", pitch * MixBus.cue_pitch())
 	if dv != 0.0:
 		player.set("volume_db", float(player.get("volume_db")) + dv)
 

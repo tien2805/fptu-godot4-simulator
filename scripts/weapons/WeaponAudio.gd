@@ -83,7 +83,7 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"punch":
 			return _punch(0, 1.0, 1.0)
 		"swish":
-			return CineAudio._to_wav(CineAudio._noise(0.22, 0.35, 10.0, 22, 0.8))
+			return CineAudio._to_wav(CineAudio._whoosh(0.22, 420.0, 1500.0, 650.0, 0.6, 0.15, 22, 0.4))
 		"knife_hit":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.05, 0.5, 70.0, 23, 0.2), CineAudio._tone(0.18, 1400.0, 900.0, 0.18, 18.0), CineAudio._tone(0.1, 160.0, 90.0, 0.4, 25.0)]))
 		"reload":
@@ -96,7 +96,7 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"shot_pistol":
 			return _shot_pistol(0, 1.0, 1.0)
 		"shot_shotgun":
-			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.42, 1.0, 9.0, 32, 0.3), CineAudio._tone(0.3, 120.0, 40.0, 0.9, 9.0)]))
+			return CineAudio._to_wav(CineAudio._shot(0.42, 1.0, 12.0, 3.6, 800.0, 9.5, 0.058, 32, 0.9), CineAudio.SR_HI)
 		"pump":
 			var p: PackedFloat32Array = CineAudio._mix([CineAudio._noise(0.06, 0.7, 60.0, 33, 0.2), CineAudio._tone(0.05, 900.0, 700.0, 0.3, 50.0)])
 			p.append_array(_gap(0.12))
@@ -111,7 +111,7 @@ static func synth(cue: String) -> AudioStreamWAV:
 		"bonk":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._tone(0.25, 520.0, 260.0, 0.6, 12.0), CineAudio._tone(0.25, 1040.0, 700.0, 0.15, 16.0)]))
 		"dep_whoosh":
-			return CineAudio._to_wav(CineAudio._noise(0.35, 0.3, 6.0, 52, 0.85))
+			return CineAudio._to_wav(CineAudio._whoosh(0.35, 260.0, 800.0, 330.0, 1.0, 0.115, 52, 0.35))
 		"durian_pop":
 			return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.5, 0.6, 6.0, 53, 0.7), CineAudio._tone(0.2, 140.0, 90.0, 0.5, 10.0)]))
 		"cough":
@@ -146,7 +146,7 @@ static func _punch(sd: int, kf: float, kd: float) -> AudioStreamWAV:
 
 
 static func _shot_pistol(sd: int, kf: float, kd: float) -> AudioStreamWAV:
-	return CineAudio._to_wav(CineAudio._mix([CineAudio._noise(0.18, 0.9, 22.0 * kd, 31 + sd, 0.15), CineAudio._tone(0.12, 220.0 * kf, 70.0 * kf, 0.7, 20.0 * kd)]))
+	return CineAudio._to_wav(CineAudio._shot(0.18, 0.7, 23.0 * kd, 2.4, 1300.0, 24.0 * kd, 0.036, 31 + sd, kf), CineAudio.SR_HI)
 
 
 ## The loa kẹo kéo without the owner's song (Wave 8 fix round, owner rule: music is never made in code): a looping

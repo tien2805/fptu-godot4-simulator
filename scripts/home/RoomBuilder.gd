@@ -5,7 +5,7 @@
 # the only way out) in the site basis (local x = BE6Site.right(), local -z = BE6Site.fwd(): the window wall looks out
 # over the forecourt). The tower's walls are one-sided, so the window shows the real city through them.
 # Fixtures, each its own small mesh (the Interact gold rim lights one fixture, not the room): the bed, the wardrobe, the
-# desk with the laptop ("Làm đồ án") and the folder ("Hồ sơ"), the shelf (the lost-card board), the mini fridge, the
+# desk with the laptop ("Làm đồ án"), the tablet ("Chợ mạng", w11-shops2) and the folder ("Hồ sơ"), the shelf (the lost-card board), the mini fridge, the
 # window and the door ("Xuống sảnh"). FIXTURES holds their local positions (the [E] point of each, on the floor).
 # Returns {"root", "fixtures" (name -> Node3D), "arrive" (Transform3D: just inside the door, facing the window),
 #          "box" (AABB in local space, for "is the player in the room"), "cards" (the Label3D of the card board)}.
@@ -25,6 +25,7 @@ const FIXTURES: Dictionary = {
 	"bed": Vector3(-2.2, 0.0, 0.8),
 	"wardrobe": Vector3(2.35, 0.0, 0.0),
 	"laptop": Vector3(1.0, 0.0, -1.55),
+	"market": Vector3(1.48, 0.0, -1.55),
 	"folder": Vector3(1.95, 0.0, -1.55),
 	"shelf": Vector3(-0.8, 0.0, 1.9),
 	"fridge": Vector3(0.7, 0.0, 1.85),
@@ -68,6 +69,10 @@ static func build(parent: Node3D) -> Dictionary:
 	_shell(shell)
 	_furniture(shell)
 	root.add_child(_mesh("RoomShell", shell, mat))
+	var chair := MapBuilder.Batch.new()   # its own mesh: the bought gaming chair takes its place (RoomDecor)
+	chair.col_on = true
+	_desk_chair(chair)
+	root.add_child(_mesh("DeskChair", chair, mat))
 	_colliders(root)
 	var fixtures: Dictionary = {}
 	for name: String in FIXTURES.keys():
@@ -108,6 +113,7 @@ static func _fixture_mesh(name: String, b: MapBuilder.Batch) -> void:
 		"wardrobe": _fx_wardrobe(b)
 		"laptop": _fx_laptop(b)
 		"folder": _fx_folder(b)
+		"market": _fx_market(b)
 		"shelf": _fx_shelf(b)
 		"fridge": _fx_fridge(b)
 		"door": _fx_door(b)
@@ -170,15 +176,30 @@ static func _shell(b: MapBuilder.Batch) -> void:
 	_box(b, Vector3(-0.5, SIZE.y - 0.04, -0.3), Vector3(0.5, SIZE.y, 0.3), Color("#FFF7E0"))
 
 
-## The fixed furniture that has no [E]: the rug, the desk chair, the shelf's frame boards are fixtures (below).
+## The fixed furniture that has no [E]: the rug, the wall clock; the shelf's frame boards are fixtures (below).
 static func _furniture(b: MapBuilder.Batch) -> void:
 	_box(b, Vector3(-1.1, 0.0, -0.7), Vector3(0.9, 0.012, 0.8), RUG_COL)
-	# the desk chair
+	# a wall clock and a small poster frame on the right wall
+	_box(b, Vector3(SIZE.x * 0.5 - 0.03, 1.9, -1.3), Vector3(SIZE.x * 0.5, 2.2, -1.0), DARK)
+
+
+static func _desk_chair(b: MapBuilder.Batch) -> void:
 	_box(b, Vector3(1.0, 0.42, -1.25), Vector3(1.5, 0.48, -0.8), DARK)
 	_box(b, Vector3(1.0, 0.48, -0.85), Vector3(1.5, 1.0, -0.8), DARK)
 	_box(b, Vector3(1.22, 0.0, -1.05), Vector3(1.28, 0.42, -0.99), STEEL)
-	# a wall clock and a small poster frame on the right wall
-	_box(b, Vector3(SIZE.x * 0.5 - 0.03, 1.9, -1.3), Vector3(SIZE.x * 0.5, 2.2, -1.0), DARK)
+
+
+## The tablet with the shopping page open, and the last parcel under the desk.
+static func _fx_market(b: MapBuilder.Batch) -> void:
+	_box(b, Vector3(1.27, 0.77, -2.0), Vector3(1.41, 0.78, -1.92), STEEL)
+	_box(b, Vector3(1.255, 0.78, -1.98), Vector3(1.425, 1.02, -1.965), DARK)
+	_box(b, Vector3(1.265, 0.79, -1.965), Vector3(1.415, 1.01, -1.96), Color("#FF7A2F"))
+	for i: int in 4:
+		var x: float = 1.275 + 0.07 * float(i % 2)
+		var y: float = 0.81 + 0.075 * float(i / 2)
+		_box(b, Vector3(x, y, -1.96), Vector3(x + 0.055, y + 0.06, -1.957), Color("#FFF4E6"))
+	_box(b, Vector3(1.9, 0.0, -2.1), Vector3(2.25, 0.26, -1.78), Color("#C79A63"))
+	_box(b, Vector3(2.04, 0.0, -2.102), Vector3(2.11, 0.262, -1.778), Color("#E8D9B8"))
 
 
 static func _fx_bed(b: MapBuilder.Batch) -> void:

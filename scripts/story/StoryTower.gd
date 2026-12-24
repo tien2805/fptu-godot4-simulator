@@ -22,7 +22,11 @@
 # ("Nâng thùng", "Ném vào chồng thùng"). No card when the missions run manual (tests) unless test_opts "cards" is true,
 # nor while cards_off.
 # test_opts (static, tests): "missions" (mission opts), "cine" (CinePlayer opts), "capture_mouse" (false), "go_roam" (false),
-# "cards" (the control cards in a test).
+# "cards" (the control cards in a test), "lift" (the lift rides in a test).
+# Wave 11 stream story2 (spec 17.7): a floor won in this scene and the next task on another floor: a LiftRide first
+# (start_lift: rest, health, the intercom, the next floor's control card; no mission runs, so the clock stands still),
+# then the mission. Never on TIẾP TỤC, a retry or a rewind (_lift_from is empty then), and not when the missions run
+# manual (tests, sims) unless test_opts "lift" is true.
 class_name StoryTower
 extends Node3D
 
@@ -46,6 +50,7 @@ const LAIR_MUSIC: Dictionary = {"parking": FLOOR_MUSIC, "warehouse": FLOOR_MUSIC
 const HINT_S: float = 2.6
 ## w9-dojo: the control scheme of each task (one card per change of scheme) and its card (StoryVillainCard data).
 const CARD_S: float = 2.0
+const LIFT_CARD_S: float = 6.0             # W11 story2: the same card in the lift, where nobody shoots
 const CARD_W: float = 520.0                # inside HudSlots' 620 px centre column
 const SCHEME_OF: Dictionary = {"parking": "bike", "warehouse": "forklift", "servers": "sword", "mannequins": "foot",
 	"lasers": "foot", "boss_guns": "guns", "boss_dark": "dark", "boss_saber": "sword", "typing": "typing"}
@@ -120,9 +125,14 @@ var _clock_seen: float = -1.0
 var last_scheme: String = ""
 var control_card: PanelContainer = null
 var _card_t: float = -1.0
+## W11 story2: the lift between two floors while it runs, and the task won last in this scene ("" = none yet).
+var lift: LiftRide = null
+var lifts: int = 0
+var _lift_from: String = ""
 
 
 func _ready() -> void:
+	if ResourceLoader.exists("res://scripts/audio/MixBus.gd"): load("res://scripts/audio/MixBus.gd").call("room_reverb", self)   # W11 sound3
 	_opts = test_opts.duplicate()
 	director = StoryUtil.director()
 	_build_env()
@@ -236,7 +246,7 @@ func _no_targets() -> Array:
 
 
 func weapons_blocked() -> bool:
-	return cine_player != null or player == null or not player.visible or get_tree().paused
+	return cine_player != null or lift != null or player == null or not player.visible or get_tree().paused
 
 
 func _build_ui() -> void:
@@ -452,11 +462,47 @@ func run_step() -> void:
 	runs += 1
 	match String(b.get("kind", "")):
 		"lair":
-			start_mission(b)
+			if _lift_on() and LiftRide.needed(_lift_from, String(b.get("task", ""))):
+				start_lift(b)
+			else:
+				start_mission(b)
 		"cine":
 			_play_cine(b)
 		_:
 			_leave()
+
+
+func _lift_on() -> bool:
+	var manual: bool = bool((_opts.get("missions", {}) as Dictionary).get("manual", false))
+	return bool(_opts.get("lift", not manual))
+
+
+## W11 story2: the ride to beat b's floor, then its mission.
+func start_lift(b: Dictionary) -> void:
+	var task: String = String(b.get("task", ""))
+	busy = true
+	lift = LiftRide.new()
+	lift.manual = bool((_opts.get("missions", {}) as Dictionary).get("manual", false))
+	add_child(lift)
+	lift.setup(self, _lift_from, task)
+	lift.done.connect(_on_lift_done.bind(b), CONNECT_ONE_SHOT)
+	lifts += 1
+	_lift_from = ""
+	_music(LiftRide.MUSIC)
+	_control_card(task, LIFT_CARD_S)
+	lift.begin()
+
+
+func _on_lift_done(_skipped: bool, b: Dictionary) -> void:
+	if lift and is_instance_valid(lift):
+		lift.queue_free()
+	lift = null
+	_drop_card()
+	busy = false
+	if left or director == null or String(director.get("step")) != String(b.get("id", "")):
+		_on_step("")
+		return
+	start_mission(b)
 
 
 func start_mission(b: Dictionary) -> bool:
@@ -501,7 +547,7 @@ func _cards_on() -> bool:
 
 
 ## The card for `task` when its scheme changed: shown for CARD_S (true).
-func _control_card(task: String) -> bool:
+func _control_card(task: String, secs: float = CARD_S) -> bool:
 	var sch: String = card_scheme(task, last_scheme)
 	last_scheme = String(SCHEME_OF.get(task, last_scheme))
 	if sch == "" or not _cards_on() or ui == null:
@@ -510,7 +556,7 @@ func _control_card(task: String) -> bool:
 	control_card = build_card(CONTROL_CARDS[sch])
 	ui.add_child(control_card)
 	HudSlots.claim(control_card, HudSlots.TOP_CENTER, 4, {"fit": true})
-	_card_t = CARD_S
+	_card_t = secs
 	return true
 
 
@@ -560,6 +606,7 @@ static func build_card(d: Dictionary) -> PanelContainer:
 
 
 func _on_mission_done(_info: Dictionary, b: Dictionary) -> void:
+	_lift_from = String(b.get("task", ""))
 	_free_mission()
 	if fail_ui:
 		fail_ui.visible = false
@@ -639,6 +686,7 @@ func restart_mission() -> void:
 
 
 func abort_mission() -> void:
+	_lift_from = ""
 	if fail_ui:
 		fail_ui.visible = false
 	_free_mission()

@@ -73,15 +73,23 @@ const CLIPS: Dictionary = {
 	"sword_combo": {"src": "ual2", "a": "Sword_Regular_Combo", "from": 1.2, "hit": 1.55, "y": true, "grip": "Sword_Slash",
 		"calm": ["cross", 0.5]},
 	"sword_block": {"src": "ual2", "a": "Sword_Block", "from": 0.0, "hit": 0.1, "y": true, "grip": "Sword_Slash"},
+	# batch 4 (Wave 11 move, spec 16.8), the player on foot in free roam: the climb onto a ledge and the slide (in, held,
+	# out). ThirdPersonController moves the body, so the climb's own 1 m rise is stripped; the slide keeps its low hips.
+	"climb_up": {"src": "ual2", "a": "ClimbUp_1m_RM", "from": 0.0, "fit": 0.45},
+	"slide_start": {"src": "ual2", "a": "Slide_Start", "from": 0.0, "y": true, "fit": 0.25},
+	"slide_loop": {"src": "ual2", "a": "Slide", "loop": true, "y": true},
+	"slide_exit": {"src": "ual2", "a": "Slide_Exit", "from": 0.0, "y": true, "fit": 0.3},
 }
 ## game clip (CharacterBuilder.play / CombatData.play_clip name) -> CLIPS id played instead where the body has it.
 ## "jab" / "cross" / "hook" are the player's three lights (CombatData.LIGHT; their PACK_CLIP fallbacks are today's left
 ## punch, right punch and sword slash); "flinch" / "hit_b" the light reactions (head / body), "knockdown" the heavy fall,
 ## "getup" getting up from it. Enemy attacks keep their own clips (their wind-up tells are tuned on them).
 ## Batch 3: "blade_a" / "blade_b" / "blade_c" / "blade_combo" the blade swings (SwordData), "blade_block" the katana's guard.
+## Batch 4: "mantle" and "slide_start" / "slide_loop" / "slide_exit" are the player's own moves (ThirdPersonController).
 const SWAP: Dictionary = {"jab": "jab", "cross": "cross", "hook": "hook", "flinch": "hit_head", "hit_b": "hit_chest",
 	"knockdown": "knockback", "getup": "lay_to_idle",
-	"blade_a": "sword_a", "blade_b": "sword_b", "blade_c": "sword_c", "blade_combo": "sword_combo", "blade_block": "sword_block"}
+	"blade_a": "sword_a", "blade_b": "sword_b", "blade_c": "sword_c", "blade_combo": "sword_combo", "blade_block": "sword_block",
+	"mantle": "climb_up", "slide_start": "slide_start", "slide_loop": "slide_loop", "slide_exit": "slide_exit"}
 ## Game clips with no CharacterBuilder.PACK_CLIP entry of their own: where the body has no library clip for one,
 ## CombatData.play_clip plays this one instead (today's clip; "" = none, the code pose alone).
 const FALLBACK: Dictionary = {"blade_a": "chop", "blade_b": "chop", "blade_c": "chop", "blade_combo": "chop", "blade_block": ""}

@@ -309,6 +309,7 @@ func _process(_d: float) -> bool:
 			_check(mb.eyes.size() == 4 and mb.soi != null and String(mb.soi.get_meta("cast_id", "")) == "soi_xam", "LED eyes in the dark: Sói Xám and the pack")
 			var we: WorldEnvironment = fr.get_node_or_null("WorldEnvironment") as WorldEnvironment
 			_check(we != null and we.environment.fog_enabled, "fog over the bank")
+			_check(we != null and we.environment == mb._env and is_equal_approx(we.environment.fog_depth_end, MissionBridge.FOG_END) and not RainNight.raining(), "the bank fog is on the shown environment, and the rain has stopped")   # W11 look3
 			mark["fog_saved"] = mb._fog_saved.duplicate()
 			_check(StoryRoam.mission_slot(sd.call("beat")) == "night_tense", "the horror beat plays the night tense track")
 			var away: Vector3 = mb.bank + Vector3(0.0, 0.0, 16.0)

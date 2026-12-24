@@ -69,13 +69,14 @@ func _cues() -> void:
 		var st: AudioStream = StingerAudio.stream(c)
 		_check(st is AudioStreamWAV and st.get_length() > 0.01 and st.get_length() < 0.6, "%s is a short synthesized cue (%.2f s)" % [c, st.get_length() if st else 0.0])
 	var w: PackedFloat32Array = StingerAudio.synth_samples("whistle")
-	var e1: float = _energy(w, 0.02, 0.16)
-	var gap: float = _energy(w, 0.19, 0.25)
-	var e2: float = _energy(w, 0.28, 0.42)
+	var sr: int = StingerAudio.cue_rate("whistle")   # Wave 11: 44.1 kHz
+	var e1: float = _energy(w, 0.02, 0.16, sr)
+	var gap: float = _energy(w, 0.19, 0.25, sr)
+	var e2: float = _energy(w, 0.28, 0.42, sr)
 	_check(e1 > 0.05 and e2 > 0.05 and gap < e1 * 0.01, "the whistle is two blasts (%.3f, gap %.4f, %.3f)" % [e1, gap, e2])
 	var zc: int = 0
-	var a: int = int(0.02 * StingerAudio.SR)
-	var b: int = int(0.16 * StingerAudio.SR)
+	var a: int = int(0.02 * sr)
+	var b: int = int(0.16 * sr)
 	for i: int in range(a + 1, b):
 		if (w[i - 1] < 0.0) != (w[i] < 0.0):
 			zc += 1
@@ -94,10 +95,10 @@ func _cues() -> void:
 		fx.set("reduce_scares", was)
 
 
-func _energy(x: PackedFloat32Array, t0: float, t1: float) -> float:
+func _energy(x: PackedFloat32Array, t0: float, t1: float, sr: int = StingerAudio.SR) -> float:
 	var s: float = 0.0
 	var n: int = 0
-	for i: int in range(int(t0 * StingerAudio.SR), mini(int(t1 * StingerAudio.SR), x.size())):
+	for i: int in range(int(t0 * sr), mini(int(t1 * sr), x.size())):
 		s += x[i] * x[i]
 		n += 1
 	return s / maxf(1.0, float(n))

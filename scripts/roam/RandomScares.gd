@@ -765,7 +765,13 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_set_music_duck(0.0)   # freed in the middle of a build-up: the music comes back
-	_end_visual()
-	if figure != null and is_instance_valid(figure):
-		figure.free()
+	# Wave 11: the figure's parent is busy while the tree is torn down (no remove_child, no free now): queued instead
+	var f: Node3D = figure if is_instance_valid(figure) else null
 	figure = null
+	_end_visual()
+	if f != null:
+		f.visible = false
+		if f.get_parent() != null:
+			f.queue_free()
+		else:
+			f.free()

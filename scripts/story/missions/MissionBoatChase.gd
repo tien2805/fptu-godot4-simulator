@@ -76,7 +76,7 @@ func _start() -> void:
 	_events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["s"]) < float(b["s"]))
 	chase.start()
 	popup("Đuổi theo Thị Lọ!", 1.8, PINK)
-	radio("Con cano hồng là của Thị Lọ, bám theo nó, đừng để mất dấu. Cầu thấp nhớ cúi nha e.", "Bám theo Thị Lọ, qua cầu thấp thì cúi đầu.", 5.5)
+	radio("Cano hồng là của Thị Lọ, bám theo đi. Cầu thấp nhớ cúi nha.", "Bám theo Thị Lọ, qua cầu thấp thì cúi đầu.", 5.5)
 	_refresh()
 
 
@@ -190,7 +190,7 @@ func _on_ski_down(_sk: JetSki, cause: String) -> void:
 
 func _on_wave(i: int) -> void:
 	if i == 0:
-		radio("Bầy Sói chạy jet ski áp sát hai bên kìa. Q đá trái, E đá phải.", "Jet ski hai bên: Q đá trái, E đá phải.", 4.5)
+		radio("Bầy Sói đi jet ski áp sát kìa. Q đá trái, E đá phải.", "Jet ski hai bên: Q đá trái, E đá phải.", 4.5)
 	else:
 		popup("Bầy Sói tới!", 1.2, WARN)
 

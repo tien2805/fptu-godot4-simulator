@@ -121,6 +121,7 @@ func _run() -> void:
 	Progress.mark("story_test", "x")   # the bus re-checks
 	_check(Progress.done("milestone", "m50") and _wallet() == w0 + 800 and "bike.underglow_pink" in Progress.unlocked("bike."),
 		"a later mark pays the 50 % (500) and unlocks the underglow")
+	_check(ProfilePage.next_line(34).begins_with("Mốc kế: 75 %"), "a percentage that fell back (new things to do): no paid milestone promised again (%s)" % ProfilePage.next_line(34))
 	# S4: a script with register_static (stream mischief's name) registers too; an extras script that does not load
 	# stops the milestones (its groups are unknown)
 	var gs := GDScript.new()
@@ -164,6 +165,11 @@ static func register_static() -> void:
 	for g: Array in [["dish", ShopHost.DISH_TOTAL], ["garage", ShopHost.GARAGE_TOTAL], ["stop", ShopHost.STOP_TOTAL]]:
 		for i: int in int(g[1]):
 			Progress.mark(String(g[0]), "t%02d" % i)
+	for ph: Dictionary in PhotoSpots.SPOTS:   # Wave 11: the photo spots' group, registered through RoamExtras
+		Progress.mark(PhotoSpots.GROUP, String(ph["id"]))
+	for g: Array in ShopHost.OWN_GROUPS:   # w11-shops2's groups (clothes, accessories, the room's things): everything bought
+		for own: String in ShopHost.own_ids(String(g[0])):
+			Progress.unlock(own, true)
 	for i: int in ProfilePage.CARDS_TOTAL:
 		Progress.mark("card", "c%02d" % i)
 	# w8-mischief's groups (prank, emote, toy; registered through RoamExtras): every prank done, every emote and toy owned

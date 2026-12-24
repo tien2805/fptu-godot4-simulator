@@ -37,7 +37,7 @@ func _start() -> void:
 	if pf:
 		markers.track(pf.forklift, "prompt", "Xe nâng", 2.6)
 	_track_boss()
-	radio("Alexander mua xe nâng mới r e. Lấy con xe nâng đỗ bên trái, F lên xe, húc hông nó lúc nó giơ càng!",
+	radio("Alexander có xe nâng mới r e. Con đỗ bên trái là của mình!",
 		"Lên xe nâng [F]. Khi nó SƠ HỞ hoặc giơ càng, húc vào hông.", 6.0)
 	beat_fx = D7Beat.new()
 	add_child(beat_fx)

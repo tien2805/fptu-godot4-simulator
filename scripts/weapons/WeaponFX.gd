@@ -79,6 +79,18 @@ func stars(target: Node3D, secs: float) -> void:
 	_busy_until = maxf(_busy_until, t + secs)
 
 
+## Wave 11 fixes: the stars stars() made for `target` go now (a finisher moved the body away from its head height).
+func stars_off(target: Node3D) -> void:
+	for i: int in range(cine._stars.size() - 1, -1, -1):
+		var st: Dictionary = cine._stars[i]
+		if not is_instance_valid(st["actor"]) or st["actor"] != target:
+			continue
+		for n: Node3D in st["nodes"]:
+			if is_instance_valid(n):
+				n.queue_free()
+		cine._stars.remove_at(i)
+
+
 ## A short-lived node owned by the FX layer: freed after `life`; if `mat` is given its alpha fades to 0 over the last
 ## `fade` seconds; `grow` scales it from 1 to 1 + grow over its life.
 func add_transient(node: Node3D, life: float, kind: String, mat: StandardMaterial3D = null, fade: float = 0.0, grow: float = 0.0) -> void:

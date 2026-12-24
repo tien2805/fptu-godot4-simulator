@@ -121,7 +121,7 @@ static func _staff_hit(sd: int, kf: float, kd: float) -> AudioStreamWAV:
 static func synth(cue: String) -> AudioStreamWAV:
 	match cue:
 		"staff_swish":       # a wooden pole cutting the air: low, airy
-			return CineAudio._to_wav(CineAudio._noise(0.26, 0.32, 9.0, 81, 0.88))
+			return CineAudio._to_wav(CineAudio._whoosh(0.26, 220.0, 620.0, 300.0, 0.7, 0.1, 81, 0.4))
 		"staff_hit":         # wood on a body: a dull thwack
 			return _staff_hit(0, 1.0, 1.0)
 		"staff_hit_heavy":
@@ -144,8 +144,8 @@ static func synth(cue: String) -> AudioStreamWAV:
 				rise[i] *= float(i) / float(rise.size())
 			return CineAudio._to_wav(CineAudio._mix([r, rise]))
 		"katana_slash":      # a sharp, thin whoosh
-			var w: PackedFloat32Array = CineAudio._noise(0.22, 0.4, 12.0, 87, 0.35)
-			return CineAudio._to_wav(CineAudio._mix([w, CineAudio._tone(0.18, 1800.0, 900.0, 0.05, 14.0)]))
+			var w: PackedFloat32Array = CineAudio._whoosh(0.22, 1700.0, 4200.0, 2100.0, 0.5, 0.34, 87, 0.3, CineAudio.SR_HI)
+			return CineAudio._to_wav(CineAudio._mix([w, CineAudio._tone(0.18, 1800.0, 900.0, 0.05, 14.0, CineAudio.SR_HI)]), CineAudio.SR_HI)
 		"katana_boing":      # the cheap blade bending: a wobbling "boing"
 			var n: int = int(0.6 * CineAudio.SR)
 			var b := PackedFloat32Array()
